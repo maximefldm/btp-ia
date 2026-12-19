@@ -9,7 +9,7 @@ export async function savePreferencesAction(_: ActionState, fd: FormData): Promi
   const ctx = await requireCtx();
   return run(async () => {
     await savePreferences(ctx, {
-      categories: NOTIFICATION_CATEGORIES.map((c) => ({ key: c.key, inApp: fd.get(`app:${c.key}`) === "1", email: fd.get(`email:${c.key}`) === "1" })),
+      categories: NOTIFICATION_CATEGORIES.map((c) => ({ key: c.key, inApp: fd.get(`app:${c.key}`) === "1", email: fd.get(`email:${c.key}`) === "1", push: fd.get(`push:${c.key}`) === "1" })),
       quietFrom: num(fd, "quietFrom"),
       quietTo: num(fd, "quietTo"),
     });

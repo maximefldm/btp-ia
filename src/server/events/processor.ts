@@ -1,4 +1,5 @@
 import "server-only";
+import { publish } from "../lib/realtime";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { alerts, domainEvents, memberships, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
@@ -112,10 +113,14 @@ export async function notify(tx: Tx, companyId: string, userIds: string[], n: { 
     const p = prefs.find((x) => x.userId === userId);
     const inApp = priority === 1 || (p?.inApp ?? true);
     const email = p?.email ?? false;
-    if (!inApp && !email) return [];
-    return [{ companyId, userId, type: n.type, title: n.title.slice(0, 200), body: n.body?.slice(0, 2000), link: n.link, priority, readAt: inApp ? null : new Date(), emailStatus: email ? "pending" : null }];
+    const push = p?.push ?? true;
+    if (!inApp && !email && !push) return [];
+    return [{ companyId, userId, type: n.type, title: n.title.slice(0, 200), body: n.body?.slice(0, 2000), link: n.link, priority, readAt: inApp ? null : new Date(), emailStatus: email ? "pending" : null, pushStatus: push ? "pending" : null }];
   });
-  if (rows.length) await tx.insert(notifications).values(rows);
+  if (rows.length) {
+    await tx.insert(notifications).values(rows);
+    await publish(tx, { c: companyId, k: "notification", u: rows.filter((r) => !r.readAt).map((r) => r.userId) });
+  }
 }
 
 /** Alerte vivante dédupliquée par clé : réapparition = incrément, pas de doublon. */

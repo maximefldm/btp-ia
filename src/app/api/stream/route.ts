@@ -1,0 +1,66 @@
+import type { NextRequest } from "next/server";
+import { getCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { listChannels } from "@/server/services/messaging";
+import { subscribe, type LiveEvent } from "@/server/lib/realtime";
+
+export const dynamic = "force-dynamic";
+
+const MAX_AGE = 15 * 60_000; // le navigateur se reconnecte : la session est revérifiée à chaque reconnexion
+const PING = 25_000;
+const CHANNELS_TTL = 2 * 60_000;
+
+/** Flux d'événements (SSE) de l'utilisateur connecté : identifiants seulement, jamais de contenu. */
+export async function GET(req: NextRequest) {
+  const ctx = await getCtx();
+  if (!ctx) return new Response("Non connecté", { status: 401 });
+  const canMsg = can(ctx, "messaging.read");
+  let channels = new Set<string>();
+  let channelsAt = 0;
+  // Liste des conversations lisibles, rafraîchie toutes les 2 min, ou au plus toutes les 10 s pour un canal inconnu (nouvelle conversation).
+  const refreshChannels = async (unknown = false) => {
+    if (!canMsg || Date.now() - channelsAt < (unknown ? 10_000 : CHANNELS_TTL)) return;
+    channelsAt = Date.now();
+    channels = new Set((await listChannels(ctx).catch(() => [])).map((c) => c.channel.id));
+  };
+  await refreshChannels();
+
+  const enc = new TextEncoder();
+  let close = () => {};
+  const stream = new ReadableStream({
+    async start(controller) {
+      let open = true;
+      const send = (event: string, data: unknown) => {
+        if (open) controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      const unsubscribe = await subscribe((e: LiveEvent) => {
+        if (e.c !== ctx.companyId) return;
+        if (e.k === "notification" && e.u.includes(ctx.userId)) send("notification", {});
+        else if (e.k === "message") {
+          void refreshChannels(!channels.has(e.ch)).then(() => channels.has(e.ch) && send("message", { channelId: e.ch }));
+        }
+      });
+      const ping = setInterval(() => open && controller.enqueue(enc.encode(": ping\n\n")), PING);
+      const timer = setTimeout(() => close(), MAX_AGE);
+      close = () => {
+        if (!open) return;
+        open = false;
+        clearInterval(ping);
+        clearTimeout(timer);
+        unsubscribe();
+        try {
+          controller.close();
+        } catch {}
+      };
+      req.signal.addEventListener("abort", () => close());
+      controller.enqueue(enc.encode("retry: 5000\n\n"));
+      send("ready", {});
+    },
+    cancel() {
+      close();
+    },
+  });
+  return new Response(stream, {
+    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" },
+  });
+}

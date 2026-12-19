@@ -39,3 +39,8 @@ Boucle : événements en attente, reprise des automatisations en délai, surveil
 ## Choix
 
 Voir DECISIONS.md.
+
+## Temps réel et notifications push
+- Les écritures publient un événement `pg_notify('btp_live', …)` dans leur transaction (envoyé au COMMIT). Chaque instance Next garde une connexion `LISTEN` partagée et la diffuse aux flux SSE `/api/stream` de ses utilisateurs.
+- Un événement ne contient que des identifiants (entreprise, utilisateurs, conversation). Le flux filtre par entreprise, par destinataire et par conversations lisibles ; le navigateur recharge ensuite les données par les routes habituelles (permissions appliquées). Le flux se ferme après 15 min et le navigateur se reconnecte, ce qui revérifie la session.
+- Push : `notify()` marque `push_status = pending` selon les préférences ; le worker envoie via Web Push (VAPID) à chaque appareil abonné, respecte la plage calme (sauf priorité 1) et supprime les abonnements expirés (404/410). À la page de connexion, l'appareil se désabonne (appareils partagés).

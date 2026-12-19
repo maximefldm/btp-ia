@@ -8,6 +8,7 @@ import { unreadTotal } from "@/server/services/messaging";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
 import { ChatPanel } from "@/components/chat-panel";
+import { LiveUpdates } from "@/components/live-updates";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -84,6 +85,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">{children}</main>
       </div>
+      <LiveUpdates />
       {can(ctx, "ai.use") && <ChatPanel />}
     </div>
   );

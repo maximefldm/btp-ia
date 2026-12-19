@@ -36,9 +36,11 @@ export const notifications = pgTable(
     /** Copie par email selon les préférences : pending → sent | skipped. */
     emailStatus: text("email_status"),
     emailedAt: ts("emailed_at"),
+    pushStatus: text("push_status"), // pending | sent | skipped
+
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt), index("notifications_email_idx").on(t.emailStatus, t.createdAt)],
+  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt), index("notifications_email_idx").on(t.emailStatus, t.createdAt), index("notifications_push_idx").on(t.pushStatus, t.createdAt)],
 );
 
 export const notificationPreferences = pgTable(
@@ -294,4 +296,21 @@ export const simulations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("simulations_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/** Abonnements Web Push (un par appareil et navigateur). */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull(),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+    lastUsedAt: ts("last_used_at"),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_uq").on(t.endpoint), index("push_subscriptions_user_idx").on(t.companyId, t.userId)],
 );

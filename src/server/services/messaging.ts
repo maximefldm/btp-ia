@@ -1,4 +1,5 @@
 import "server-only";
+import { publish } from "../lib/realtime";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
@@ -142,6 +143,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
       .values({ companyId: ctx.companyId, channelId: channel.id, membershipId: ctx.membershipId, lastReadAt: new Date() })
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
     await tx.update(channels).set({ updatedAt: new Date() }).where(eq(channels.id, channel.id));
+    await publish(tx, { c: ctx.companyId, k: "message", ch: channel.id });
     await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, siteId: channel.siteId, preview: d.body.slice(0, 140) }, audit: false });
     return m;
   });
@@ -155,6 +157,7 @@ export async function deleteMessage(ctx: Ctx, id: string) {
     if (m.authorMembershipId !== ctx.membershipId && ctx.role !== "owner" && ctx.role !== "admin") throw forbidden("Vous ne pouvez retirer que vos messages");
     await loadChannel(tx, ctx, m.channelId);
     await tx.update(messages).set({ deletedAt: new Date(), body: "", attachments: [] }).where(eq(messages.id, id));
+    await publish(tx, { c: ctx.companyId, k: "message", ch: m.channelId });
     await record(tx, ctx, { type: "message.deleted", entityType: "message", entityId: id, payload: { channelId: m.channelId } });
     return { ok: true, channelId: m.channelId };
   });

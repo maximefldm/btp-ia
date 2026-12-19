@@ -15,6 +15,12 @@ export function OfflineReset() {
   useEffect(() => {
     void import("@/lib/offline/store").then((m) => m.clearPersonalData()).catch(() => {});
     navigator.serviceWorker?.controller?.postMessage("clear-pages");
+    // Appareil partagé : plus de notifications push pour le compte précédent (le serveur purge l'abonnement au prochain envoi).
+    void navigator.serviceWorker
+      ?.getRegistration()
+      .then((r) => r?.pushManager?.getSubscription())
+      .then((s) => s?.unsubscribe())
+      .catch(() => {});
   }, []);
   return null;
 }

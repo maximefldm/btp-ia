@@ -9,7 +9,7 @@ import { parse, read, mutate } from "./_base";
 import { NOTIFICATION_CATEGORIES } from "../../lib/notification-types";
 
 /** Préférences personnelles (dans l'entreprise courante) : catégories × canal, plage horaire sans email. */
-const QUIET = "*"; // ligne globale : plage horaire
+export const QUIET = "*"; // ligne globale : plage horaire
 
 export async function getPreferences(ctx: Ctx) {
   const rows = await read(ctx, (tx) => tx.select().from(notificationPreferences).where(eq(notificationPreferences.userId, ctx.userId)));
@@ -17,7 +17,7 @@ export async function getPreferences(ctx: Ctx) {
   return {
     categories: NOTIFICATION_CATEGORIES.map((c) => {
       const r = rows.find((x) => x.type === c.key);
-      return { key: c.key, label: c.label, inApp: r?.inApp ?? true, email: r?.email ?? false };
+      return { key: c.key, label: c.label, inApp: r?.inApp ?? true, email: r?.email ?? false, push: r?.push ?? true };
     }),
     quietFrom: quiet?.quietFrom ?? null,
     quietTo: quiet?.quietTo ?? null,
@@ -26,7 +26,7 @@ export async function getPreferences(ctx: Ctx) {
 
 const hour = z.number().int().min(0).max(23).nullable();
 const prefsInput = z.object({
-  categories: z.array(z.object({ key: z.enum(NOTIFICATION_CATEGORIES.map((c) => c.key) as [string, ...string[]]), inApp: z.boolean(), email: z.boolean() })),
+  categories: z.array(z.object({ key: z.enum(NOTIFICATION_CATEGORIES.map((c) => c.key) as [string, ...string[]]), inApp: z.boolean(), email: z.boolean(), push: z.boolean().default(true) })),
   quietFrom: hour,
   quietTo: hour,
 });
@@ -34,16 +34,16 @@ const prefsInput = z.object({
 export async function savePreferences(ctx: Ctx, input: z.input<typeof prefsInput>) {
   const d = parse(prefsInput, input);
   return mutate(ctx, async (tx) => {
-    for (const c of [...d.categories.map((c) => ({ type: c.key, inApp: c.inApp, email: c.email, quietFrom: null, quietTo: null })), { type: QUIET, inApp: true, email: false, quietFrom: d.quietFrom, quietTo: d.quietTo }]) {
+    for (const c of [...d.categories.map((c) => ({ type: c.key, inApp: c.inApp, email: c.email, push: c.push, quietFrom: null, quietTo: null })), { type: QUIET, inApp: true, email: false, push: true, quietFrom: d.quietFrom, quietTo: d.quietTo }]) {
       await tx
         .insert(notificationPreferences)
         .values({ companyId: ctx.companyId, userId: ctx.userId, ...c })
-        .onConflictDoUpdate({ target: [notificationPreferences.companyId, notificationPreferences.userId, notificationPreferences.type], set: { inApp: c.inApp, email: c.email, quietFrom: c.quietFrom, quietTo: c.quietTo } });
+        .onConflictDoUpdate({ target: [notificationPreferences.companyId, notificationPreferences.userId, notificationPreferences.type], set: { inApp: c.inApp, email: c.email, push: c.push, quietFrom: c.quietFrom, quietTo: c.quietTo } });
     }
   });
 }
 
-const inQuiet = (h: number, from: number | null, to: number | null) => from !== null && to !== null && from !== to && (from < to ? h >= from && h < to : h >= from || h < to);
+export const inQuiet = (h: number, from: number | null, to: number | null) => from !== null && to !== null && from !== to && (from < to ? h >= from && h < to : h >= from || h < to);
 
 /**
  * Worker : envoie les copies email en attente, hors plage horaire de chacun (sauf urgences).

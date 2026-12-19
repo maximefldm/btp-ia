@@ -3,7 +3,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, withSystem, withTenant } from "../db";
 import * as schema from "../db/schema";
-import { aiConversations, aiMessages, auditLogs, memberships, messages, notifications, sessions, timeEntries, users, workers } from "../db/schema";
+import { aiConversations, aiMessages, auditLogs, memberships, messages, notifications, pushSubscriptions, sessions, timeEntries, users, workers } from "../db/schema";
 import { record } from "../events/record";
 import { verifyPassword, hashPassword } from "../auth/password";
 import { randomToken } from "../lib/crypto";
@@ -16,7 +16,7 @@ import type { Ctx } from "../permissions";
  * un compte supprimé est anonymisé, les documents de l'entreprise ne sont pas détruits.
  */
 
-const EXCLUDED_TABLES = new Set(["sessions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
+const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
 const SECRET_COLUMNS = new Set(["token_hash", "password_hash", "totp_secret_enc", "storage_key", "client_mutation_id"]);
 const MAX_ROWS = 50_000;
 
@@ -114,6 +114,7 @@ export async function deleteMyAccount(userId: string, password: string, confirm:
       .where(eq(users.id, userId));
     await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.userId, userId));
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   });
   for (const m of mems) {
     await withTenant(m.companyId, async (tx) => {
