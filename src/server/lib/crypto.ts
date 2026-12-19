@@ -1,5 +1,5 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 function key(): Buffer {
   const secret = process.env.APP_SECRET;
@@ -24,4 +24,16 @@ export function decrypt(payload: string): string {
   const d = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64url"));
   d.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([d.update(Buffer.from(data, "base64url")), d.final()]).toString("utf8");
+}
+
+/** Signature HMAC-SHA256 (liens publics sans session, ex. désinscription). */
+export function sign(data: string): string {
+  const secret = process.env.APP_SECRET;
+  if (!secret || secret.length < 32) throw new Error("APP_SECRET manquant ou trop court (32+ caractères)");
+  return createHmac("sha256", secret).update(data).digest("base64url").slice(0, 32);
+}
+export function verifySignature(data: string, sig: string): boolean {
+  const expected = Buffer.from(sign(data));
+  const got = Buffer.from(sig);
+  return expected.length === got.length && timingSafeEqual(expected, got);
 }

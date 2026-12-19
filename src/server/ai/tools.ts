@@ -19,6 +19,7 @@ import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
 import * as stockSvc from "../services/stock";
 import * as onboardingSvc from "../services/onboarding";
+import * as prospectsSvc from "../services/prospects";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
@@ -678,6 +679,93 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ id: zId }),
     run: (ctx, i) => stockSvc.sendPurchaseOrder(ctx, i.id),
     summarize: () => "Envoyer la commande au fournisseur",
+  }),
+  tool({
+    name: "list_prospects",
+    description: "Prospects (statut, segment, dernier contact, prochaine action). Filtre par recherche, statut ou segment.",
+    agent: "sales",
+    kind: "read",
+    permission: "prospects.read",
+    input: z.object({ q: z.string().max(100).optional(), status: z.enum(prospectsSvc.PROSPECT_STATUSES).optional(), segment: z.string().max(80).optional() }),
+    run: async (ctx, i) =>
+      (await prospectsSvc.listProspects(ctx, i)).slice(0, 60).map((p) => ({ id: p.id, name: p.name, kind: p.kind, contact: p.contactName, hasEmail: !!p.email, city: p.city, segment: p.segment, status: p.status, lastContactAt: p.lastContactAt, nextActionAt: p.nextActionAt, url: `/prospects/${p.id}` })),
+  }),
+  tool({
+    name: "prospect_stats",
+    description: "Tableau de bord de prospection : contactés, réponses, refus et raisons, rendez-vous, conversions, taux de conversion.",
+    agent: "sales",
+    kind: "read",
+    permission: "prospects.read",
+    input: z.object({ days: z.number().int().min(7).max(365).default(90) }),
+    run: (ctx, i) => prospectsSvc.prospectStats(ctx, i.days),
+  }),
+  tool({
+    name: "create_prospect",
+    description: "Ajoute un prospect. Un particulier ne peut être prospecté par email qu'avec son consentement (legalBasis=consent). N'invente jamais de coordonnées.",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({
+      name: z.string().min(1).max(200),
+      kind: z.enum(["company", "individual"]).default("company"),
+      contactName: z.string().max(200).optional(),
+      email: z.string().max(200).optional(),
+      phone: z.string().max(40).optional(),
+      city: z.string().max(120).optional(),
+      segment: z.string().max(80).optional(),
+      legalBasis: z.enum(["legitimate_interest", "consent"]).default("legitimate_interest"),
+      notes: z.string().max(4000).optional(),
+    }),
+    run: async (ctx, i) => {
+      const p = await prospectsSvc.createProspect(ctx, { ...i, source: "ai" });
+      return { id: p.id, url: `/prospects/${p.id}` };
+    },
+    summarize: (i) => `Ajouter le prospect « ${i.name} »`,
+  }),
+  tool({
+    name: "log_prospect_touch",
+    description: "Note un échange avec un prospect (appel, message LinkedIn ou WhatsApp envoyé par l'utilisateur, réponse reçue, rendez-vous) et la prochaine action.",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({ prospectId: zId, channel: z.enum(prospectsSvc.TOUCH_CHANNELS), direction: z.enum(["out", "in"]).default("out"), subject: z.string().max(200).optional(), body: z.string().max(5000).optional(), nextActionAt: zDate.optional() }),
+    run: async (ctx, i) => ({ id: (await prospectsSvc.logTouch(ctx, i)).id }),
+    summarize: (i) => `Noter un échange (${i.channel})`,
+  }),
+  tool({
+    name: "set_prospect_status",
+    description: "Change le statut d'un prospect. Pour un refus, la raison est obligatoire (Pas de besoin, Prix, Déjà un prestataire, Délais, Pas le bon interlocuteur, Autre).",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({ id: zId, status: z.enum(["new", "contacted", "replied", "meeting", "refused", "unsubscribed"]), refusalReason: z.string().max(200).optional() }),
+    run: (ctx, i) => prospectsSvc.setProspectStatus(ctx, i),
+    summarize: (i) => `Passer le prospect en « ${i.status} »`,
+  }),
+  tool({
+    name: "draft_prospect_campaign",
+    description:
+      "Prépare (brouillon) une campagne email de prospection : segment, ville, statuts visés, objet et message. Variables {{nom}}, {{contact}}, {{ville}}. Écris un message court, concret, au nom de l'entreprise, sans fausse urgence ni promesse invérifiable. N'envoie rien.",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({ name: z.string().min(1).max(120), segment: z.string().max(80).optional(), city: z.string().max(120).optional(), statuses: z.array(z.enum(["new", "contacted", "replied"])).min(1).default(["new"]), subject: z.string().min(1).max(150), body: z.string().min(1).max(5000) }),
+    run: async (ctx, i) => {
+      const c = await prospectsSvc.saveCampaign(ctx, i);
+      const r = await prospectsSvc.campaignRecipients(ctx, c.id);
+      return { id: c.id, recipients: r.recipients.length, url: `/prospects/campaigns/${c.id}` };
+    },
+    summarize: (i) => `Préparer la campagne « ${i.name} »`,
+  }),
+  tool({
+    name: "send_prospect_campaign",
+    description: "Envoie une campagne en brouillon à ses destinataires éligibles. Communication externe : confirmation obligatoire.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "prospects.send",
+    input: z.object({ id: zId }),
+    run: (ctx, i) => prospectsSvc.sendCampaign(ctx, i.id),
+    summarize: () => "Envoyer la campagne de prospection",
   }),
   tool({
     name: "save_company_profile",

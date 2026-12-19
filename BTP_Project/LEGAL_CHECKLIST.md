@@ -13,6 +13,6 @@
 | Durées de conservation (factures 10 ans, logs) | À concevoir |
 | Consentement et transparence sur l'usage de l'IA | À concevoir |
 | CGU / CGV SaaS, mentions légales | À concevoir |
-| Prospection B2B : API officielles uniquement, droit d'opposition | À concevoir |
+| Prospection : email aux particuliers seulement avec consentement, intérêt légitime pour les professionnels, identité de l'expéditeur et lien d'opposition dans chaque email, opposition définitive (empreinte gardée après effacement), purge à 3 ans, pas de scraping | Développé |
 | Acceptation de devis en ligne : preuve (nom, date, IP, empreinte du PDF) | Développé ; signature électronique simple au sens eIDAS, à compléter par un prestataire qualifié si besoin |
-| Accès support à un compte client : consentement et durée limitée | Schéma prêt, à développer |
+| Accès support à un compte client : consentement et durée limitée | Développé (demande, accord du patron, révocation, journal) |

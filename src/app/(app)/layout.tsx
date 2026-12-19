@@ -30,6 +30,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
     can(ctx, "sites.read") && { href: "/sites", label: "Chantiers", icon: "hardhat" },
     can(ctx, "clients.read") && { href: "/clients", label: "Clients", icon: "users" },
+    can(ctx, "prospects.read") && { href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "tasks.read") && { href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { href: "/team", label: "Équipes", icon: "team" },
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },

@@ -151,7 +151,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-const norm = (s: string) =>
+export const norm = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
@@ -159,7 +159,7 @@ const norm = (s: string) =>
     .replace(/[^a-z0-9]/g, "");
 
 /** Associe les colonnes du fichier aux champs, d'après des intitulés courants (FR/EN). */
-function mapColumns(header: string[], aliases: Record<string, string[]>) {
+export function mapColumns(header: string[], aliases: Record<string, string[]>) {
   const idx: Record<string, number> = {};
   header.forEach((h, i) => {
     const k = norm(h);
@@ -168,7 +168,7 @@ function mapColumns(header: string[], aliases: Record<string, string[]>) {
   return idx;
 }
 
-const CLIENT_COLS = {
+export const CLIENT_COLS = {
   name: ["nom", "name", "client", "raisonsociale", "societe", "nomclient"],
   contactName: ["contact", "interlocuteur", "nomcontact"],
   email: ["email", "mail", "courriel", "adressemail", "emailaddress"],

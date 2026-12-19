@@ -76,3 +76,13 @@ export function grantState(g: { approvedAt: Date | null; refusedAt: Date | null;
   if (g.expiresAt && g.expiresAt > new Date()) return { label: "En cours", tone: "green", active: true, pending: false };
   return { label: "Expiré", tone: "gray", active: false, pending: false };
 }
+export const PROSPECT_STATUS: Record<string, { label: string; tone: Tone }> = {
+  new: { label: "Nouveau", tone: "gray" },
+  contacted: { label: "Contacté", tone: "blue" },
+  replied: { label: "A répondu", tone: "amber" },
+  meeting: { label: "Rendez-vous", tone: "amber" },
+  converted: { label: "Client", tone: "green" },
+  refused: { label: "Refus", tone: "gray" },
+  unsubscribed: { label: "Opposition", tone: "red" },
+};
+export const TOUCH_CHANNEL: Record<string, string> = { email: "Email", phone: "Appel", linkedin: "LinkedIn", whatsapp: "WhatsApp", meeting: "Rendez-vous", note: "Note" };

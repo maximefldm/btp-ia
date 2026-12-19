@@ -20,6 +20,7 @@ export const MODULES = [
   { key: "time", label: "Temps et présence" },
   { key: "portal", label: "Portail client" },
   { key: "ai", label: "Assistant IA" },
+  { key: "sales", label: "Prospection" },
 ] as const;
 export type ModuleKey = (typeof MODULES)[number]["key"];
 
@@ -70,6 +71,9 @@ export const PERMISSIONS = {
   "ai.configure": { module: "ai", label: "Configurer les agents et l'autonomie" },
   "automations.read": { module: "ai", label: "Voir les automatisations" },
   "automations.write": { module: "ai", label: "Gérer les automatisations" },
+  "prospects.read": { module: "sales", label: "Voir les prospects et campagnes" },
+  "prospects.write": { module: "sales", label: "Gérer les prospects et préparer les campagnes" },
+  "prospects.send": { module: "sales", label: "Valider et envoyer les campagnes" },
   "field.site.budget": { module: "finance", label: "Voir budgets et marges des chantiers" },
   "field.worker.cost": { module: "team", label: "Voir le coût horaire des salariés" },
 } as const;

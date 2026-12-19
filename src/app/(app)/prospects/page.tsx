@@ -1,0 +1,91 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { listProspects, PROSPECT_STATUSES, prospectStats } from "@/server/services/prospects";
+import { ActionForm } from "@/components/action-form";
+import { ProspectFields } from "@/components/prospect-fields";
+import { Badge, Card, Empty, Field, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
+import { createProspectAction, importProspectsAction } from "@/app/_actions/prospects";
+import { dateFr, PROSPECT_STATUS } from "@/lib/format";
+
+export const metadata = { title: "Prospection" };
+
+export default async function ProspectsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+  const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
+  if (!can(ctx, "prospects.read")) return <PageHeader title="Prospection" subtitle="Vous n'avez pas accès à la prospection." />;
+  const sp = await searchParams;
+  const [rows, st] = await Promise.all([listProspects(ctx, { q: sp.q?.slice(0, 100), status: sp.status }), prospectStats(ctx)]);
+  const write = can(ctx, "prospects.write");
+  return (
+    <>
+      <PageHeader
+        title="Prospection"
+        subtitle="Prospects, échanges et campagnes email. Chaque email porte votre identité et un lien d'opposition ; rien ne part sans validation."
+        actions={<Link href="/prospects/campaigns" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Campagnes</Link>}
+      />
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        <Stat label="Prospects contactés" value={st.contacted} hint={`sur ${st.total}`} />
+        <Stat label="Réponses" value={st.replied} />
+        <Stat label="Rendez-vous" value={st.meetings} />
+        <Stat label="Conversions" value={st.converted} hint={`${String(st.conversionRate).replace(".", ",")} % des contactés`} tone={st.converted ? "ok" : undefined} />
+        <Stat label="Refus" value={st.refused} hint={st.reasons[0] ? `1re raison : ${st.reasons[0].reason}` : undefined} />
+        <Stat label="Oppositions" value={st.unsubscribed} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        <Card
+          title="Prospects"
+          actions={
+            <form className="flex gap-2" role="search">
+              <input name="q" defaultValue={sp.q} placeholder="Nom, contact, ville" aria-label="Rechercher" className="rounded-lg border border-line bg-paper px-2.5 py-1.5 text-sm" />
+              <select name="status" defaultValue={sp.status ?? ""} aria-label="Statut" className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm">
+                <option value="">Tous</option>
+                {PROSPECT_STATUSES.map((s) => <option key={s} value={s}>{PROSPECT_STATUS[s].label}</option>)}
+              </select>
+              <button className="press rounded-lg border border-line px-3 text-sm">Filtrer</button>
+            </form>
+          }
+        >
+          {rows.length === 0 ? (
+            <Empty>Aucun prospect. Ajoutez-en un, importez un fichier, ou demandez à l&apos;assistant de préparer une campagne.</Empty>
+          ) : (
+            <Table head={["Prospect", "Segment", "Dernier contact", "Prochaine action", "Statut"]}>
+              {rows.map((p) => (
+                <tr key={p.id} className="border-t border-line">
+                  <Td>
+                    <Link href={`/prospects/${p.id}`} className="font-medium hover:underline">{p.name}</Link>
+                    <div className="text-xs text-muted">{[p.contactName, p.city].filter(Boolean).join(" · ")}</div>
+                  </Td>
+                  <Td>{p.segment ?? "—"}</Td>
+                  <Td>{p.lastContactAt ? dateFr(p.lastContactAt) : "—"}</Td>
+                  <Td className={p.nextActionAt && p.nextActionAt < new Date() ? "text-danger" : undefined}>{p.nextActionAt ? dateFr(p.nextActionAt) : "—"}</Td>
+                  <Td><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label ?? p.status}</Badge></Td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Card>
+        {write && (
+          <div className="space-y-4">
+            <Card title="Nouveau prospect">
+              <ActionForm action={createProspectAction} submit="Ajouter">
+                <ProspectFields />
+              </ActionForm>
+            </Card>
+            <Card title="Importer un fichier CSV">
+              <ActionForm action={importProspectsAction} submit="Importer" variant="secondary">
+                <div className="space-y-3">
+                  <input type="file" name="file" accept=".csv,text/csv" required aria-label="Fichier CSV" className="block w-full text-sm" />
+                  <Field label="Segment par défaut" name="segment" />
+                  <Select label="Base légale" name="legalBasis" options={[{ value: "legitimate_interest", label: "Intérêt légitime (professionnels)" }, { value: "consent", label: "Consentement recueilli" }]} />
+                  <p className="text-xs text-muted">Colonnes reconnues : nom, contact, email, téléphone, ville, type, segment. Les particuliers sans consentement sont refusés. Les adresses opposées ne sont jamais réimportées.</p>
+                </div>
+              </ActionForm>
+            </Card>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

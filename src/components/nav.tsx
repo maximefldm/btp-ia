@@ -3,9 +3,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import clsx from "clsx";
-import { Bell, Calendar, ChartColumn, Clock, FileText, Folder, HardHat, House, Menu, MessageSquare, Package, Receipt, Settings, Smartphone, Sparkles, Users, UsersRound, X, Zap } from "lucide-react";
+import { Bell, Calendar, ChartColumn, Clock, FileText, Folder, HardHat, House, Menu, MessageSquare, Package, Receipt, Settings, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
 
-const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone };
+const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };
 
 export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {

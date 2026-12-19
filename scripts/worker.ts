@@ -11,6 +11,7 @@ import { lt } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
+import { purgeStaleProspects } from "../src/server/services/prospects";
 
 const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000 };
 let stopping = false;
@@ -34,8 +35,9 @@ void loop("monitor", EVERY.monitor, runMonitor);
 void loop("briefs", EVERY.briefs, () => runDueBriefs());
 // Agents spécialisés sur les alertes ouvertes (sans clé IA configurée : ne fait rien).
 void loop("agents", EVERY.agents, orchestrateAlerts);
-// Ménage : compteurs de débit et sessions expirés.
+// Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).
 void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  await purgeStaleProspects();
 });

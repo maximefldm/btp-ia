@@ -20,6 +20,7 @@ const AUTONOMY_KEYS: [string, string][] = [
   ["billing", "Agents : devis et factures"],
   ["finance", "Agents : dépenses"],
   ["ai", "Agents : mémoire et alertes"],
+  ["sales", "Agents : prospection"],
 ];
 
 export default async function SettingsPage() {

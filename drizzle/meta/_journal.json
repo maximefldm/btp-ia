@@ -50,6 +50,13 @@
       "when": 1797692027174,
       "tag": "0006_security",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797692412095,
+      "tag": "0007_prospecting",
+      "breakpoints": true
     }
   ]
 }

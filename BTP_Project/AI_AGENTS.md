@@ -46,3 +46,8 @@ Les textes générés suivent les règles humanizer (pas de formules creuses, ph
 
 ## État
 Non testé avec une vraie clé dans cet environnement.
+
+## Agent commercial (prospection)
+Outils : `list_prospects`, `prospect_stats` (lecture), `create_prospect`, `log_prospect_touch`, `set_prospect_status`, `draft_prospect_campaign` (écriture, selon l'autonomie « prospection »), `send_prospect_campaign` (sensible : confirmation obligatoire).
+Règles : email en priorité ; LinkedIn et WhatsApp sont journalisés à la main tant qu'aucune intégration officielle n'est branchée (T-051) ; aucun scraping ; jamais d'identité inventée ; oppositions et consentement vérifiés côté serveur, pas seulement dans le prompt.
+
