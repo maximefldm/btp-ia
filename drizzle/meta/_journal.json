@@ -57,6 +57,13 @@
       "when": 1797692412095,
       "tag": "0007_prospecting",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797692947699,
+      "tag": "0008_simulations",
+      "breakpoints": true
     }
   ]
 }

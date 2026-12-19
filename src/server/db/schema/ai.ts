@@ -276,3 +276,19 @@ export const agentRuns = pgTable(
     index("agent_runs_trigger_idx").on(t.companyId, t.triggerKey),
   ],
 );
+
+/** Scénarios de simulation enregistrés (aide à la décision), comparables entre eux. */
+export const simulations = pgTable(
+  "simulations",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(), // hire | new_site | equipment
+    inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull(),
+    result: jsonb("result").$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("simulations_company_idx").on(t.companyId, t.createdAt)],
+);

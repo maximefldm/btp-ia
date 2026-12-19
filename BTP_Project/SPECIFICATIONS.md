@@ -22,3 +22,7 @@ Référence complète : cahier des charges du 2026-12-19. Ce document suit l'ét
 | — | Portail client | Développé | Invitation depuis la fiche client, espace dédié (avancement des chantiers, devis, factures PDF, documents « visible client », messagerie avec l'entreprise), acceptation de devis en ligne (nom, case « Bon pour accord », horodatage, IP, empreinte SHA-256 du PDF), refus motivé, modules internes inaccessibles | Paiement en ligne, signature électronique qualifiée (eIDAS) |
 | — | Admin SaaS | À développer | Schéma plans, abonnements, tickets, accès support | Application séparée |
 | — | Hors ligne / mobile | À développer | Voir OFFLINE_SYNC.md | Capacitor, file d'attente locale |
+
+## Simulation et aide à la décision (§10)
+Page Simulations (permission « rentabilité ») et outils IA `simulate_site_shift`, `simulate_hire`, `simulate_new_site`, `simulate_equipment`. Lecture seule : aucune donnée modifiée. Chaque résultat donne un avis, des indicateurs, les hypothèses et les alertes (données manquantes, équipe insuffisante, marge sous la moyenne). Base de calcul : 90 derniers jours (factures, dépenses, heures pointées), coût horaire moyen des salariés, charge de tâches à 60 jours, délai de paiement. Les scénarios enregistrés (recalculés côté serveur) se comparent à 4 au plus.
+

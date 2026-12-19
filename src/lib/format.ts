@@ -86,3 +86,15 @@ export const PROSPECT_STATUS: Record<string, { label: string; tone: Tone }> = {
   unsubscribed: { label: "Opposition", tone: "red" },
 };
 export const TOUCH_CHANNEL: Record<string, string> = { email: "Email", phone: "Appel", linkedin: "LinkedIn", whatsapp: "WhatsApp", meeting: "Rendez-vous", note: "Note" };
+
+/** Valeur d'une simulation selon son unité. */
+export const fmtMetric = (m: { value: number; unit: string }) =>
+  m.unit === "cents"
+    ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(m.value / 100)
+    : m.unit === "percent"
+      ? `${String(m.value).replace(".", ",")} %`
+      : m.unit === "months"
+        ? m.value ? `${m.value} mois` : "—"
+        : m.unit === "hours"
+          ? `${m.value} h`
+          : String(m.value);

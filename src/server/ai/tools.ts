@@ -20,6 +20,7 @@ import * as msgSvc from "../services/messaging";
 import * as stockSvc from "../services/stock";
 import * as onboardingSvc from "../services/onboarding";
 import * as prospectsSvc from "../services/prospects";
+import * as simSvc from "../services/simulations";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
@@ -206,6 +207,33 @@ export const TOOLS: ToolDef[] = [
     permission: "sites.read",
     input: z.object({ siteId: zId, days: z.number().int() }),
     run: (ctx, i) => dashboard.simulateShift(ctx, i.siteId, i.days),
+  }),
+  tool({
+    name: "simulate_hire",
+    description: "SIMULATION sans modification : conséquences d'une embauche (coût, chiffre d'affaires possible, taux d'occupation minimal, trésorerie à avancer, charge prévue). Montants en centimes. Présente les hypothèses.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: simSvc.hireInput,
+    run: (ctx, i) => simSvc.simulateHire(ctx, i),
+  }),
+  tool({
+    name: "simulate_new_site",
+    description: "SIMULATION sans modification : rentabilité d'un ou plusieurs chantiers supplémentaires (marge, trésorerie à avancer, salariés disponibles sur la période). Montants en centimes HT. Demande les informations manquantes plutôt que de les inventer.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: simSvc.newSiteInput,
+    run: (ctx, i) => simSvc.simulateNewSite(ctx, i),
+  }),
+  tool({
+    name: "simulate_equipment",
+    description: "SIMULATION sans modification : achat de matériel (comptant ou financé), mensualité, retour sur investissement, gain net. Montants en centimes.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: simSvc.equipmentInput,
+    run: (ctx, i) => simSvc.simulateEquipment(ctx, i),
   }),
   tool({
     name: "list_documents",
