@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowUp, Sparkles, X } from "lucide-react";
+import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
+import { VoiceButton } from "./voice-button";
 import clsx from "clsx";
 
 type Action = { status: string; tool: string; summary?: string; error?: string; pendingActionId?: string };
@@ -19,6 +20,9 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [attached, setAttached] = useState<{ id: string; name: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const path = usePathname();
   const router = useRouter();
   const end = useRef<HTMLDivElement>(null);
@@ -29,10 +33,13 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
 
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
-    const message = input.trim();
-    if (!message || busy) return;
+    const typed = input.trim();
+    if ((!typed && !attached.length) || busy || uploading) return;
+    // Les pièces jointes sont désignées par leur identifiant : l'assistant les ouvre avec view_document.
+    const message = [typed || "Analyse la pièce jointe.", ...attached.map((a) => `[Pièce jointe : ${a.name}, document ${a.id}]`)].join("\n");
     setInput("");
-    setMsgs((m) => [...m, { role: "user", content: message }]);
+    setAttached([]);
+    setMsgs((m) => [...m, { role: "user", content: [typed, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n") }]);
     setBusy(true);
     try {
       const siteId = path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1];
@@ -47,6 +54,25 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
       setMsgs((m) => [...m, { role: "assistant", content: `⚠ ${err instanceof Error ? err.message : "Erreur"}` }]);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function attach(file: File) {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const siteId = path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1];
+      if (siteId) fd.append("siteId", siteId);
+      const res = await fetch("/api/ai/attach", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Envoi impossible");
+      setAttached((a) => [...a, { id: data.id, name: data.name }]);
+    } catch (err) {
+      setMsgs((m) => [...m, { role: "assistant", content: `⚠ ${err instanceof Error ? err.message : "Envoi impossible"}` }]);
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
     }
   }
 
@@ -104,7 +130,22 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
         <div ref={end} />
       </div>
       <form onSubmit={send} className="border-t border-line p-3">
+        {(attached.length > 0 || uploading) && (
+          <ul className="mb-2 flex flex-wrap gap-1.5 text-xs" aria-label="Pièces jointes">
+            {attached.map((a) => (
+              <li key={a.id} className="flex items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5">
+                <Paperclip size={12} aria-hidden /> {a.name}
+                <button type="button" onClick={() => setAttached((x) => x.filter((y) => y.id !== a.id))} aria-label={`Retirer ${a.name}`} className="ml-0.5 text-muted hover:text-ink"><X size={12} /></button>
+              </li>
+            ))}
+            {uploading && <li className="text-muted">Envoi du fichier…</li>}
+          </ul>
+        )}
         <div className="flex items-end gap-2 rounded-xl border border-line px-3 py-2 focus-within:border-accent">
+          <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && void attach(e.target.files[0])} aria-hidden tabIndex={-1} />
+          <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || uploading} aria-label="Joindre une photo ou un PDF" title="Joindre une photo, un plan ou un document PDF" className="press rounded-lg p-1.5 text-ink-2 hover:bg-soft disabled:opacity-40">
+            <Paperclip size={16} />
+          </button>
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -116,7 +157,8 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
             className="max-h-40 flex-1 resize-none bg-transparent text-sm outline-none"
             aria-label="Message à l'assistant"
           />
-          <button type="submit" disabled={busy || !input.trim()} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
+          <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
+          <button type="submit" disabled={busy || uploading || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
             <ArrowUp size={16} />
           </button>
         </div>
