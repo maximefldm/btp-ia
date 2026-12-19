@@ -9,8 +9,9 @@ Socle multi-entreprises, permissions, services métier, événements, automatisa
 ## Fait (lot 2)
 Documents et photos, PDF devis/factures avec mentions légales, pointage, messagerie, stocks et achats.
 
+Portail client.
+
 ## Prochains lots, dans l'ordre
-5. Portail client.
 6. Onboarding conversationnel et agents spécialisés + orchestrateur.
 7. Application mobile Capacitor et hors ligne.
 8. Admin SaaS, abonnements.

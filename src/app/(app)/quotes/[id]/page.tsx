@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -12,6 +13,7 @@ export const metadata = { title: "Devis" };
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const { quote: q, client, siteName, lines, invoices, totals } = await getQuote(ctx, id);
   const editable = can(ctx, "quotes.write") && q.status !== "accepted";

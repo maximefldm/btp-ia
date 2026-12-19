@@ -19,6 +19,6 @@ Référence complète : cahier des charges du 2026-12-19. Ce document suit l'ét
 | 13 | Administration et paramètres | Développé | Paramètres entreprise, modules activés, autonomie par module, invitations, rôles, 2FA TOTP, multi-entreprises | Éditeur de permissions fin, journal d'audit consultable |
 | — | Automatisations | Développé | Moteur événementiel, étapes action/notification/délai/condition, automatisations par défaut, surveillance périodique | Éditeur visuel |
 | — | Onboarding intelligent | En développement | Assistant de création d'entreprise en étapes | Onboarding conversationnel avec import |
-| — | Portail client | À développer | Rôle `client` et portée sur ses chantiers dans les permissions | Écrans dédiés |
+| — | Portail client | Développé | Invitation depuis la fiche client, espace dédié (avancement des chantiers, devis, factures PDF, documents « visible client », messagerie avec l'entreprise), acceptation de devis en ligne (nom, case « Bon pour accord », horodatage, IP, empreinte SHA-256 du PDF), refus motivé, modules internes inaccessibles | Paiement en ligne, signature électronique qualifiée (eIDAS) |
 | — | Admin SaaS | À développer | Schéma plans, abonnements, tickets, accès support | Application séparée |
 | — | Hors ligne / mobile | À développer | Voir OFFLINE_SYNC.md | Capacitor, file d'attente locale |

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -9,6 +10,7 @@ export const metadata = { title: "Devis" };
 
 export default async function QuotesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { status, q } = await searchParams;
   const rows = await listQuotes(ctx, { status, q });
   return (

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { overview } from "@/server/services/dashboard";
@@ -9,6 +10,7 @@ export const metadata = { title: "Centre de contrôle" };
 
 export default async function Dashboard() {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const o = await overview(ctx);
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (

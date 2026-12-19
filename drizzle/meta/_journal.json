@@ -15,6 +15,13 @@
       "when": 1797687316980,
       "tag": "0001_rls_and_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797690202929,
+      "tag": "0002_portal",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { desc } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { read } from "@/server/services/_base";
@@ -13,6 +14,7 @@ const SCOPE: Record<string, string> = { site: "Chantier", owner_preference: "PrÃ
 
 export default async function AssistantPage() {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   requirePerm(ctx, "ai.use");
   const memories = await read(ctx, (tx) => tx.select().from(aiMemories).orderBy(desc(aiMemories.updatedAt)).limit(100));
   return (

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -29,6 +30,7 @@ const EVENT_KIND: Record<string, string> = { incident: "Incident", blocker: "Blo
 
 export default async function SitePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const d = await getSite360(ctx, id);
   const s = d.site;
@@ -199,7 +201,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           {can(ctx, "messaging.read") && (
             <Card title="Conversations du chantier">
               <div className="flex flex-wrap gap-2">
-                {(ctx.role === "client" ? [["client", "Échanger avec l'entreprise"]] : ctx.role === "subcontractor" ? [["subcontractors", "Échanger avec l'équipe"]] : [["site", "Équipe"], ["subcontractors", "Sous-traitants"], ["client", "Client"]]).map(([kind, label]) => (
+                {(ctx.role === "subcontractor" ? [["subcontractors", "Échanger avec l'équipe"]] : [["site", "Équipe"], ["subcontractors", "Sous-traitants"], ["client", "Client"]]).map(([kind, label]) => (
                   <ActionForm key={kind} action={openSiteChannelAction} submit={label} variant="secondary">
                     <input type="hidden" name="siteId" value={id} />
                     <input type="hidden" name="kind" value={kind} />
@@ -228,7 +230,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <details className="mt-4">
                   <summary className="cursor-pointer text-sm font-medium">Ajouter des fichiers ou des photos</summary>
                   <div className="mt-3 space-y-4">
-                    <UploadForm siteId={id} folders={folders} canShare={ctx.role !== "client" && ctx.role !== "subcontractor"} />
+                    <UploadForm siteId={id} folders={folders} canShare={ctx.role !== "subcontractor"} />
                     <NewFolderForm siteId={id} />
                   </div>
                 </details>

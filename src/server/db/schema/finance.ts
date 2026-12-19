@@ -1,4 +1,4 @@
-import { date, doublePrecision, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites } from "./core";
 
@@ -73,6 +73,9 @@ export const quotes = pgTable(
     acceptedAt: ts("accepted_at"),
     refusedAt: ts("refused_at"),
     refusalReason: text("refusal_reason"),
+    // Acceptation en ligne par le client (portail) : nom saisi, horodatage, contexte technique
+    signedByName: text("signed_by_name"),
+    signatureMeta: jsonb("signature_meta").$type<{ ip?: string | null; userAgent?: string | null; membershipId?: string; pdfSha256?: string }>(),
     createdBy: uuid("created_by"),
     version: version(),
     createdAt: createdAt(),

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -9,6 +10,7 @@ export const metadata = { title: "Chantiers" };
 
 export default async function SitesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { q, status } = await searchParams;
   const rows = await listSites(ctx, { q, status });
   return (

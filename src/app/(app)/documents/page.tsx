@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listDocuments } from "@/server/services/documents";
@@ -8,6 +9,7 @@ export const metadata = { title: "Documents" };
 
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   if (!can(ctx, "documents.read")) return <PageHeader title="Documents" subtitle="Vous n'avez pas accès aux documents." />;
   const sp = await searchParams;
   const q = sp.q?.slice(0, 100);

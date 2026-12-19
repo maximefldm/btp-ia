@@ -18,7 +18,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     unreadTotal(ctx).catch(() => 0),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
-  const items: NavItem[] = [
+  // Portail client : espace dédié, sans les modules internes de l'entreprise.
+  const clientItems: NavItem[] = [
+    { href: "/portal", label: "Mon espace", icon: "home" },
+    { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
+    { href: "/notifications", label: "Notifications", icon: "bell", badge: unread.n || undefined },
+    { href: "/settings/security", label: "Mon compte", icon: "settings" },
+  ];
+  const staffItems: NavItem[] = [
     { href: "/", label: "Centre de contrôle", icon: "home" },
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
     can(ctx, "sites.read") && { href: "/sites", label: "Chantiers", icon: "hardhat" },
@@ -36,6 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/notifications", label: "Notifications", icon: "bell", badge: unread.n || undefined },
     { href: "/settings", label: "Paramètres", icon: "settings" },
   ].filter(Boolean) as NavItem[];
+  const items = ctx.role === "client" ? clientItems : staffItems;
 
   return (
     <div className="flex min-h-screen">

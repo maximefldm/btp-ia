@@ -36,7 +36,7 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-030 | Pointage et validation des heures | Pointage | services/time.ts, (app)/time, components/clock-in.tsx | T-011 | Développé | Page OK, heures de démo affichées |
 | T-031 | Messagerie de chantier | Messagerie | services/messaging.ts, (app)/messages | T-010 | Développé | Ouverture du canal et envoi testés |
 | T-032 | Stocks et achats (circuit de validation) | Stocks | services/stock.ts, (app)/stock, (app)/purchases | T-010 | Développé | Réception de commande testée, alerte stock bas levée |
-| T-033 | Portail client | Portail | — | T-013, T-028 | À développer | — |
+| T-033 | Portail client (invitation, espace, acceptation de devis en ligne) | Portail | services/portal.ts, (app)/portal, drizzle/0002_portal.sql | T-013, T-028 | Développé | Parcours testé : invitation → compte client → acceptation signée ; pages internes refusées |
 | T-034 | Agents spécialisés + orchestrateur | IA | — | T-020 | À concevoir | — |
 | T-035 | Onboarding conversationnel avec import | IA | — | T-020 | À concevoir | — |
 | T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | À concevoir | — |

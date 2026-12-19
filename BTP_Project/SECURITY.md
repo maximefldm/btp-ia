@@ -14,6 +14,9 @@
 - Fichiers : type déterminé sur les premiers octets (le type annoncé est ignoré), liste blanche (PDF, images, DWG, Office), clé de stockage générée par le serveur, téléchargement uniquement via `/api/documents/<id>` après contrôle d'accès, `Content-Disposition` attachment hors images/PDF, CSP `sandbox`, `nosniff`, aucune URL publique.
 - Paramètres entreprise validés par zod (SIRET, IBAN, préfixes).
 
+- Portail client : le rôle client ne voit que ses fiches (lien `portal_membership_id`), jamais les coûts ni marges ; pages internes redirigées ou refusées.
+- Erreurs de rendu : page neutre sans détail technique.
+
 ## Points ouverts
 - Limite de débit en mémoire : à remplacer par Redis/Postgres en multi-instance.
 - CSP stricte à ajouter.

@@ -215,7 +215,13 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
   });
 }
 
-export async function setQuoteStatus(ctx: Ctx, id: string, status: "sent" | "accepted" | "refused" | "expired", reason?: string) {
+export async function setQuoteStatus(
+  ctx: Ctx,
+  id: string,
+  status: "sent" | "accepted" | "refused" | "expired",
+  reason?: string,
+  signature?: { name: string; ip?: string | null; userAgent?: string | null; pdfSha256?: string },
+) {
   requirePerm(ctx, ctx.role === "client" ? "quotes.read" : "quotes.send");
   return mutate(ctx, async (tx) => {
     const [before] = await tx.select().from(quotes).where(eq(quotes.id, id)).for("update");
@@ -224,6 +230,7 @@ export async function setQuoteStatus(ctx: Ctx, id: string, status: "sent" | "acc
       const scope = await quoteScope(tx, ctx);
       const ok = await tx.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), scope));
       if (!ok.length || !["accepted", "refused"].includes(status) || before.status !== "sent") throw new AppError("Action impossible sur ce devis", "forbidden");
+      if (status === "accepted" && !signature?.name.trim()) throw new AppError("Indiquez votre nom pour accepter le devis", "invalid");
     }
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
@@ -236,11 +243,13 @@ export async function setQuoteStatus(ctx: Ctx, id: string, status: "sent" | "acc
         acceptedAt: status === "accepted" ? now : null,
         refusedAt: status === "refused" ? now : null,
         refusalReason: status === "refused" ? (reason ?? null) : null,
+        signedByName: status === "accepted" && signature ? signature.name.trim().slice(0, 200) : null,
+        signatureMeta: status === "accepted" && signature ? { ip: signature.ip ?? null, userAgent: signature.userAgent?.slice(0, 300) ?? null, membershipId: ctx.membershipId, pdfSha256: signature.pdfSha256 } : null,
         version: before.version + 1,
       })
       .where(eq(quotes.id, id))
       .returning();
-    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason } });
+    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", pdfSha256: signature?.pdfSha256 } });
     return q;
   });
 }

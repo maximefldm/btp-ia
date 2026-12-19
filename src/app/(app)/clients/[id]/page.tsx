@@ -4,7 +4,8 @@ import { can } from "@/server/permissions";
 import { getClient } from "@/server/services/clients";
 import { ActionForm } from "@/components/action-form";
 import { ClientFields } from "@/components/client-fields";
-import { Badge, Card, Empty, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader } from "@/components/ui";
+import { inviteClientAction } from "@/app/_actions/portal";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
 import { updateClientAction } from "@/app/_actions/core";
 
@@ -50,14 +51,29 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             </Card>
           )}
         </div>
-        {can(ctx, "clients.write") && (
-          <Card title="Fiche">
-            <ActionForm action={updateClientAction}>
-              <input type="hidden" name="id" value={c.id} />
-              <ClientFields c={c} />
-            </ActionForm>
-          </Card>
-        )}
+        <div className="space-y-4">
+          {can(ctx, "clients.write") && (
+            <Card title="Fiche">
+              <ActionForm action={updateClientAction}>
+                <input type="hidden" name="id" value={c.id} />
+                <ClientFields c={c} />
+              </ActionForm>
+            </Card>
+          )}
+          {can(ctx, "admin.users") && (
+            <Card title="Portail client">
+              {c.portalMembershipId ? (
+                <p className="text-sm">Ce client a accès à son espace : avancement, devis à signer, factures, documents partagés et messages.</p>
+              ) : (
+                <ActionForm action={inviteClientAction} submit="Créer le lien d'invitation" variant="secondary">
+                  <input type="hidden" name="clientId" value={c.id} />
+                  <Field label="Email du client" name="email" type="email" required defaultValue={c.email ?? ""} maxLength={200} />
+                  <p className="mt-2 text-xs text-muted">Le client verra ses chantiers, ses devis à accepter en ligne, ses factures et les documents marqués « visible client ».</p>
+                </ActionForm>
+              )}
+            </Card>
+          )}
+        </div>
       </div>
     </>
   );

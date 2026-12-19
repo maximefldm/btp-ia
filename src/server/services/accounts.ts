@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
 import { db, withTenant } from "../db";
-import { automations, companies, invitations, memberships, resourceShares, users, workers, type CompanySettings } from "../db/schema";
+import { automations, clients, companies, invitations, memberships, resourceShares, users, workers, type CompanySettings } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
@@ -105,16 +105,22 @@ export const inviteInput = z.object({
   role: z.enum(["admin", "site_manager", "worker", "subcontractor", "client"]),
   siteIds: z.array(z.uuid()).max(100).default([]),
   workerId: z.uuid().nullish(),
+  clientId: z.uuid().nullish(),
 });
 
 export async function inviteMember(ctx: Ctx, input: z.input<typeof inviteInput>) {
   requirePerm(ctx, "admin.users");
   const data = parse(inviteInput, input);
   if (data.role === "admin" && ctx.role !== "owner") throw new AppError("Seul le patron peut inviter un administrateur", "forbidden");
+  if (data.role === "client") {
+    if (!data.clientId) throw new AppError("Choisissez la fiche client à relier au portail", "invalid");
+    const [c] = await withTenant(ctx.companyId, (tx) => tx.select({ id: clients.id }).from(clients).where(and(eq(clients.id, data.clientId!), isNull(clients.deletedAt))));
+    if (!c) throw new AppError("Client introuvable", "not_found");
+  }
   const token = randomToken();
   const [inv] = await db
     .insert(invitations)
-    .values({ companyId: ctx.companyId, email: data.email, role: data.role, tokenHash: sha256(token), invitedBy: ctx.userId, siteIds: data.siteIds, expiresAt: new Date(Date.now() + 7 * 86400000) })
+    .values({ companyId: ctx.companyId, email: data.email, role: data.role, tokenHash: sha256(token), invitedBy: ctx.userId, siteIds: data.siteIds, clientId: data.role === "client" ? data.clientId : null, expiresAt: new Date(Date.now() + 7 * 86400000) })
     .returning();
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "member.invited", entityType: "invitation", entityId: inv.id, payload: { email: data.email, role: data.role, workerId: data.workerId } }));
   // Le lien est renvoyé à l'interface : aucun email n'est envoyé tant qu'aucun fournisseur n'est configuré.
@@ -149,6 +155,7 @@ export async function acceptInvitation(token: string, userId: string) {
       if (w) await tx.update(workers).set({ membershipId: m.id }).where(eq(workers.id, w.id));
       else await tx.insert(workers).values({ companyId: inv.companyId, membershipId: m.id, kind: inv.role === "subcontractor" ? "subcontractor" : "employee", firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), email: u.email });
     }
+    if (inv.role === "client" && inv.clientId) await tx.update(clients).set({ portalMembershipId: m.id, updatedAt: new Date() }).where(eq(clients.id, inv.clientId));
     if (inv.siteIds.length) await tx.insert(resourceShares).values(inv.siteIds.map((id) => ({ companyId: inv.companyId, resourceType: "site", resourceId: id, membershipId: m.id }))).onConflictDoNothing();
   });
   return { companyId: inv.companyId, role: inv.role as Role };

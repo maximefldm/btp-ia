@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -11,6 +12,7 @@ export const metadata = { title: "Facture" };
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const { invoice: i, client, siteName, lines, payments, quote, totals } = await getInvoice(ctx, id);
   const remaining = i.totalTtcCents - i.paidCents;

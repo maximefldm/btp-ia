@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { listInvoices } from "@/server/services/billing";
@@ -8,6 +9,7 @@ export const metadata = { title: "Factures" };
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; overdue?: string }> }) {
   const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
   const { status, overdue } = await searchParams;
   const rows = await listInvoices(ctx, { status, overdue: overdue === "1" });
   return (

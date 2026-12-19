@@ -14,4 +14,5 @@
 | Consentement et transparence sur l'usage de l'IA | À concevoir |
 | CGU / CGV SaaS, mentions légales | À concevoir |
 | Prospection B2B : API officielles uniquement, droit d'opposition | À concevoir |
+| Acceptation de devis en ligne : preuve (nom, date, IP, empreinte du PDF) | Développé ; signature électronique simple au sens eIDAS, à compléter par un prestataire qualifié si besoin |
 | Accès support à un compte client : consentement et durée limitée | Schéma prêt, à développer |

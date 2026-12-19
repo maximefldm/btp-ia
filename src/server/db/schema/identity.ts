@@ -110,6 +110,8 @@ export const invitations = pgTable(
     invitedBy: uuid("invited_by").notNull(),
     // Pour sous-traitants / clients : chantiers partagés dès l'invitation
     siteIds: jsonb("site_ids").$type<string[]>().notNull().default([]),
+    // Pour un client : fiche client reliée au compte du portail à l'acceptation
+    clientId: uuid("client_id"),
     acceptedAt: ts("accepted_at"),
     expiresAt: ts("expires_at").notNull(),
     createdAt: createdAt(),
