@@ -62,3 +62,25 @@ export async function commentDocumentAction(_: ActionState, fd: FormData): Promi
     return "Commentaire ajouté";
   });
 }
+
+/** Enregistre la version annotée d'une photo (PNG dessiné dans le navigateur). */
+export async function saveAnnotationAction(fd: FormData): Promise<ActionState & { id?: string }> {
+  const ctx = await requireCtx();
+  const file = fd.get("image");
+  let newId: string | undefined;
+  const r = await run(async () => {
+    if (!(file instanceof File) || !file.size) throw new AppError("Image manquante", "invalid");
+    if (file.size > docs.MAX_UPLOAD_BYTES) throw new AppError("Image trop volumineuse", "limit");
+    let annotations: unknown[] = [];
+    try {
+      const parsed = JSON.parse(str(fd, "annotations") ?? "[]");
+      if (Array.isArray(parsed)) annotations = parsed;
+    } catch {
+      throw new AppError("Annotations illisibles");
+    }
+    const d = await docs.saveAnnotatedPhoto(ctx, str(fd, "id") ?? "", new Uint8Array(await file.arrayBuffer()), annotations, str(fd, "replace") === "1");
+    newId = d.id;
+    return "Version annotée enregistrée";
+  });
+  return { ...r, id: newId };
+}

@@ -122,6 +122,19 @@ interface FileInput {
   bytes: Uint8Array;
 }
 
+/** Dossier standard d'après le type et le nom du fichier (règles simples et prévisibles). */
+export function autoFolder(kind: string | undefined, mime: string, name: string): string | null {
+  const n = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (kind === "quote_pdf" || /\bdevis\b/.test(n)) return "Devis";
+  if (kind === "invoice_pdf" || /\b(facture|avoir)\b/.test(n)) return "Factures";
+  if (kind === "plan" || mime === "image/vnd.dwg" || /\b(plan|coupe|facade|elevation)s?\b/.test(n)) return "Plans";
+  if (kind === "report" || /compte[ -]?rendu|\bcr\b|proces[ -]verbal|\bpv\b/.test(n)) return "Comptes rendus";
+  if (kind === "contract" || /\b(contrat|avenant|marche)\b/.test(n)) return "Contrats";
+  if (/\b(kbis|attestation|assurance|urssaf|decennale|dict|permis)\b/.test(n)) return "Documents administratifs";
+  if (kind === "photo" || (mime.startsWith("image/") && mime !== "image/vnd.dwg")) return "Photos";
+  return null;
+}
+
 /** Écrit le fichier puis la ligne en base. Utilisé par l'upload et par la génération de PDF. */
 export async function storeDocument(
   tx: Tx,
@@ -154,6 +167,13 @@ export async function storeDocument(
   if (meta.folderId) {
     const [f] = await tx.select().from(folders).where(eq(folders.id, meta.folderId));
     if (!f || f.siteId !== meta.siteId) throw new AppError("Dossier invalide pour ce chantier", "invalid");
+  } else if (meta.siteId) {
+    // Classement automatique dans le dossier standard du chantier (modifiable ensuite).
+    const target = autoFolder(meta.kind, mime, name);
+    if (target) {
+      const [f] = await tx.select({ id: folders.id }).from(folders).where(and(eq(folders.siteId, meta.siteId), ilike(folders.name, target))).limit(1);
+      if (f) meta = { ...meta, folderId: f.id };
+    }
   }
 
   const id = randomUUID();
@@ -318,4 +338,29 @@ export async function purgeDocuments(limit = 2000) {
   }
   if (batch.length) await flush();
   return { expired: expired.length, orphans };
+}
+
+/**
+ * Version annotée d'une photo (flèches, traits, textes dessinés sur le téléphone ou l'ordinateur).
+ * L'originale est conservée et reliée ; elle n'est retirée que si l'utilisateur le demande et en a le droit.
+ */
+export async function saveAnnotatedPhoto(ctx: Ctx, originalId: string, png: Uint8Array, annotations: unknown[], replaceOriginal: boolean) {
+  requirePerm(ctx, "documents.write");
+  if (replaceOriginal) requirePerm(ctx, "documents.delete");
+  if (annotations.length > 500) throw new AppError("Trop d'annotations", "limit");
+  return mutate(ctx, async (tx) => {
+    const orig = await loadDoc(tx, ctx, originalId, "documents.write");
+    if (!orig.mimeType.startsWith("image/") || orig.mimeType === "image/vnd.dwg") throw new AppError("Seules les photos peuvent être annotées");
+    if (sniff(png)?.mime !== "image/png") throw new AppError("Image annotée invalide");
+    const base = orig.name.replace(/\.[^.]+$/, "").replace(/ \(annotée\)$/, "");
+    const doc = await storeDocument(tx, ctx, { siteId: orig.siteId, folderId: orig.folderId, kind: "photo", visibility: orig.visibility as (typeof VISIBILITIES)[number], description: orig.description }, { name: `${base} (annotée).png`, bytes: png });
+    const [out] = await tx.update(documents).set({ annotatedFromId: orig.annotatedFromId ?? orig.id, annotations }).where(eq(documents.id, doc.id)).returning();
+    if (replaceOriginal) {
+      if (orig.kind === "invoice_pdf") throw new AppError("Document protégé", "conflict");
+      await tx.update(documents).set({ deletedAt: new Date() }).where(eq(documents.id, orig.id));
+      await record(tx, ctx, { type: "document.deleted", entityType: "document", entityId: orig.id, payload: { siteId: orig.siteId, name: orig.name, replacedBy: out.id } });
+    }
+    await record(tx, ctx, { type: "document.annotated", entityType: "document", entityId: out.id, payload: { siteId: out.siteId, originalId: orig.id, replaced: replaceOriginal } });
+    return out;
+  });
 }

@@ -269,6 +269,25 @@ export const TOOLS: ToolDef[] = [
     run: async (ctx, i) => (await docsSvc.listDocuments(ctx, { ...i, limit: 50 })).map((d) => ({ ...d, url: `/documents/${d.id}` })),
   }),
   tool({
+    name: "classify_document",
+    description: "Classe ou renomme un document : dossier du chantier (folderId, voir list_folders), nom, description, visibilité (internal, shared pour les sous-traitants, client).",
+    agent: "documents",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ id: zId, folderId: zId.nullish(), name: z.string().optional(), description: z.string().nullish(), visibility: z.enum(["internal", "shared", "client"]).optional() }),
+    run: (ctx, i) => docsSvc.updateDocument(ctx, i),
+    summarize: (i) => `Classer le document${i.name ? ` « ${i.name} »` : ""}`,
+  }),
+  tool({
+    name: "list_folders",
+    description: "Liste les dossiers documentaires d'un chantier.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ siteId: zId }),
+    run: async (ctx, i) => (await docsSvc.listFolders(ctx, i.siteId)).map((f) => ({ id: f.id, name: f.name })),
+  }),
+  tool({
     name: "view_document",
     description:
       "Ouvre une photo (JPEG, PNG, WebP) ou un plan/document PDF déposé dans BTP Pro pour l'analyser visuellement : état des lieux, métrés approximatifs, repérage des ouvrages avant un devis. Les quantités déduites d'une photo sont des estimations à faire confirmer (priceStatus=estimate). 10 Mo maximum.",

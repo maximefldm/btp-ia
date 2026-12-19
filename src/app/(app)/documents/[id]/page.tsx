@@ -37,9 +37,14 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           </span>
         }
         actions={
+          <>
+          {isImg && can(ctx, "documents.write") && (
+            <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
+          )}
           <a href={`${url}?download=1`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
             Télécharger
           </a>
+          </>
         }
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -53,6 +58,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <p className="text-sm text-muted">Aperçu indisponible pour ce type de fichier. Utilisez « Télécharger ».</p>
           )}
           {doc.description && <p className="mt-3 text-sm">{doc.description}</p>}
+          {doc.annotatedFromId && (
+            <p className="mt-3 text-xs text-muted">
+              Version annotée. <Link href={`/documents/${doc.annotatedFromId}`} className="underline">Voir la photo d&apos;origine</Link> (si elle n&apos;a pas été remplacée).
+            </p>
+          )}
         </Card>
         <div className="space-y-4">
           <Card title={`Commentaires (${comments.length})`}>
