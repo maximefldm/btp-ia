@@ -28,7 +28,7 @@ import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilt
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { geocode, unambiguous } from "../lib/geocode";
-import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText } from "./_base";
+import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import type { Tx } from "../db";
 
 export const DEFAULT_SITE_FOLDERS = ["Plans", "Photos", "Devis", "Factures", "Contrats", "Comptes rendus", "Documents administratifs"];
@@ -190,7 +190,7 @@ export async function createSite(ctx: Ctx, input: SiteInput) {
 export async function updateSite(ctx: Ctx, id: string, input: Partial<SiteInput> & { expectedVersion?: number }) {
   requirePerm(ctx, "sites.write");
   const { expectedVersion, ...rest } = input;
-  const parsed = parse(siteInput.partial(), rest);
+  const parsed = parsePartial(siteInput, rest);
   if (!can(ctx, "field.site.budget")) delete parsed.budgetCents;
   const { data, geoWarning } = parsed.address !== undefined ? await resolveGeo(parsed) : { data: parsed, geoWarning: undefined };
   const site = await mutate(ctx, async (tx) => {

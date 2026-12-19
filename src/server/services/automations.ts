@@ -5,7 +5,7 @@ import { automationRuns, automations } from "../db/schema";
 import { requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
-import { mutate, parse, read, zText } from "./_base";
+import { mutate, parse, read, zText, parsePartial } from "./_base";
 
 const stepSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("action"), tool: z.string().min(1).max(60), input: z.record(z.string(), z.unknown()).default({}), requiresApproval: z.boolean().optional() }),
@@ -53,7 +53,7 @@ export async function createAutomation(ctx: Ctx, input: z.input<typeof automatio
 
 export async function updateAutomation(ctx: Ctx, id: string, input: Partial<z.input<typeof automationInput>>) {
   requirePerm(ctx, "automations.write");
-  const data = parse(automationInput.partial(), input);
+  const data = parsePartial(automationInput, input);
   return mutate(ctx, async (tx) => {
     const [a] = await tx.update(automations).set(data).where(eq(automations.id, id)).returning();
     if (!a) throw notFound("Automatisation");

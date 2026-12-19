@@ -26,6 +26,16 @@ export function parse<S extends z.ZodType>(schema: S, input: unknown): z.infer<S
   return r.data;
 }
 
+/**
+ * Validation d'une mise à jour partielle : seuls les champs envoyés sont gardés.
+ * Sans cela, les valeurs par défaut du schéma (ex. affectations = []) écraseraient les données existantes.
+ */
+export function parsePartial<S extends z.ZodObject>(schema: S, input: unknown): Partial<z.infer<S>> {
+  const data = parse(schema.partial(), input) as Record<string, unknown>;
+  const sent = input && typeof input === "object" ? input as Record<string, unknown> : {};
+  return Object.fromEntries(Object.entries(data).filter(([k]) => sent[k] !== undefined)) as Partial<z.infer<S>>;
+}
+
 // Briques de validation communes
 export const zId = z.uuid();
 export const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date attendue AAAA-MM-JJ");

@@ -5,7 +5,7 @@ import { clients, invoiceLines, invoices, payments, priceHistory, priceItems, qu
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
-import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
+import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import type { Tx } from "../db";
 
 // ---------- Calculs ----------
@@ -203,7 +203,7 @@ export async function createQuote(ctx: Ctx, input: z.input<typeof quoteInput>) {
 
 export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<typeof quoteInput>>) {
   requirePerm(ctx, "quotes.write");
-  const { lines, ...data } = parse(quoteInput.partial(), input);
+  const { lines, ...data } = parsePartial(quoteInput, input);
   return mutate(ctx, async (tx) => {
     const [before] = await tx.select().from(quotes).where(eq(quotes.id, id)).for("update");
     if (!before) throw notFound("Devis");

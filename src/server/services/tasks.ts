@@ -5,7 +5,7 @@ import { sites, taskAssignees, taskDependencies, tasks, workers, TASK_STATUSES }
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { mutate, parse, read, zDate, zId, zOptText, zText } from "./_base";
+import { mutate, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import type { Tx } from "../db";
 
 export const taskInput = z.object({
@@ -140,7 +140,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
 
 export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput> & { expectedVersion?: number }) {
   const { expectedVersion, ...rest } = input;
-  const { assigneeIds, dependsOnIds, ...data } = parse(taskInput.partial(), rest);
+  const { assigneeIds, dependsOnIds, ...data } = parsePartial(taskInput, rest);
   return mutate(ctx, async (tx) => {
     const before = await loadTaskForWrite(tx, ctx, id);
     if (expectedVersion !== undefined && expectedVersion !== before.version) throw new AppError("La tâche a été modifiée entre-temps", "conflict");

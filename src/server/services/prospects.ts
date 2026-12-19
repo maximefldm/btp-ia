@@ -8,7 +8,7 @@ import { sendEmail } from "../integrations/email";
 import { sign, verifySignature } from "../lib/crypto";
 import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
-import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
+import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 import { createClient } from "./clients";
 import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
 
@@ -102,7 +102,8 @@ const updateInput = prospectInput.partial().extend({ id: zId });
 
 export async function updateProspect(ctx: Ctx, input: z.input<typeof updateInput>) {
   requirePerm(ctx, "prospects.write");
-  const { id, ...d } = parse(updateInput, input);
+  const { id } = parse(z.object({ id: zId }), input);
+  const d = parsePartial(prospectInput, input);
   return mutate(ctx, async (tx) => {
     const [cur] = await tx.select().from(prospects).where(and(eq(prospects.id, id), isNull(prospects.deletedAt)));
     if (!cur) throw notFound("Prospect");

@@ -5,7 +5,7 @@ import { absences, siteAssignments, sites, taskAssignees, tasks, timeEntries, wo
 import { can, redact, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText } from "./_base";
+import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const workerInput = z.object({
   kind: z.enum(["employee", "subcontractor"]).default("employee"),
@@ -87,7 +87,7 @@ export async function createWorker(ctx: Ctx, input: WorkerInput) {
 
 export async function updateWorker(ctx: Ctx, id: string, input: Partial<WorkerInput>) {
   requirePerm(ctx, "team.write");
-  const data = parse(workerInput.partial(), input);
+  const data = parsePartial(workerInput, input);
   if (!can(ctx, "field.worker.cost")) delete data.hourlyCostCents;
   return mutate(ctx, async (tx) => {
     const [w] = await tx.update(workers).set({ ...data, version: sql`${workers.version} + 1` }).where(eq(workers.id, id)).returning();

@@ -5,7 +5,7 @@ import { clients, invoices, quotes, sites } from "../db/schema";
 import { accessibleSiteIds, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
-import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
+import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const clientInput = z.object({
   kind: z.enum(["individual", "company"]).default("individual"),
@@ -82,7 +82,7 @@ export async function createClient(ctx: Ctx, input: ClientInput) {
 
 export async function updateClient(ctx: Ctx, id: string, input: Partial<ClientInput>) {
   requirePerm(ctx, "clients.write");
-  const data = parse(clientInput.partial(), input);
+  const data = parsePartial(clientInput, input);
   return mutate(ctx, async (tx) => {
     const [c] = await tx.update(clients).set({ ...data, version: sql`${clients.version} + 1` }).where(eq(clients.id, parse(zId, id))).returning();
     if (!c) throw notFound("Client");
