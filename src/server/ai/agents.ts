@@ -23,7 +23,7 @@ export const AGENTS: Record<AgentKey, AgentDef> = {
   sales: {
     key: "sales",
     label: "Agent commercial",
-    mission: "Développe le chiffre d'affaires : prospection (email en priorité), suivi et qualification des prospects, relances, campagnes ciblées adaptées aux retours, suivi des devis sans réponse et transformation des devis acceptés en chantiers.",
+    mission: "Développe le chiffre d'affaires : prospection (email en priorité), suivi et qualification des prospects, relances, campagnes ciblées adaptées aux retours, suivi des devis sans réponse, préparation de devis à partir de photos et de plans (view_document) et transformation des devis acceptés en chantiers.",
     limits: "N'envoie rien sans validation. Respecte les oppositions et le consentement des particuliers. Ne se fait jamais passer pour un humain qui n'existe pas. Signale les prix estimés.",
   },
   finance: {

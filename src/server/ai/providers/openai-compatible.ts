@@ -47,6 +47,10 @@ export function openAICompatibleProvider(): LLMProvider {
         },
         async sendToolResults(results) {
           for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: r.content });
+          // Les messages « tool » n'acceptent que du texte : les images suivent dans un message utilisateur. PDF non pris en charge ici.
+          const images = results.flatMap((r) => r.attachments ?? []).filter((a) => a.mediaType !== "application/pdf");
+          if (images.length)
+            messages.push({ role: "user", content: [{ type: "text", text: "Pièces jointes demandées :" }, ...images.map((a) => ({ type: "image_url" as const, image_url: { url: `data:${a.mediaType};base64,${a.base64}` } }))] });
           return call();
         },
       };

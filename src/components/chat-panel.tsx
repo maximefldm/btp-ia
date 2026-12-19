@@ -22,7 +22,10 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   const path = usePathname();
   const router = useRouter();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [msgs, busy]);
+  // Les navigateurs récents renvoient une promesse depuis scrollIntoView : l'effet ne doit rien renvoyer.
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, busy]);
 
   async function send(e?: React.FormEvent) {
     e?.preventDefault();

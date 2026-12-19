@@ -32,6 +32,9 @@ import { record } from "../events/record";
  * Chaque outil appelle les MÊMES services que l'interface : mêmes validations, permissions, événements.
  * kind : read (exécution libre), write (selon autonomie), sensitive (confirmation obligatoire).
  */
+/** Clé des pièces jointes (photos, plans) qu'un outil renvoie au modèle, hors JSON. */
+export const ATTACHMENTS = Symbol("attachments");
+
 export interface ToolDef<S extends z.ZodType = z.ZodType> {
   name: string;
   description: string;
@@ -262,6 +265,23 @@ export const TOOLS: ToolDef[] = [
     permission: "documents.read",
     input: z.object({ siteId: zId.optional(), kind: z.enum(docsSvc.DOCUMENT_KINDS).optional(), q: z.string().max(100).optional() }),
     run: async (ctx, i) => (await docsSvc.listDocuments(ctx, { ...i, limit: 50 })).map((d) => ({ ...d, url: `/documents/${d.id}` })),
+  }),
+  tool({
+    name: "view_document",
+    description:
+      "Ouvre une photo (JPEG, PNG, WebP) ou un plan/document PDF déposé dans BTP Pro pour l'analyser visuellement : état des lieux, métrés approximatifs, repérage des ouvrages avant un devis. Les quantités déduites d'une photo sont des estimations à faire confirmer (priceStatus=estimate). 10 Mo maximum.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ documentId: zId }),
+    run: async (ctx, i) => {
+      const { doc, bytes } = await docsSvc.readDocumentFile(ctx, i.documentId);
+      const VISUAL = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"] as const;
+      const mediaType = VISUAL.find((m) => m === doc.mimeType);
+      if (!mediaType) return { error: `Format non analysable visuellement (${doc.mimeType}). Formats pris en charge : photos JPEG, PNG, WebP et PDF.` };
+      if (bytes.length > 10_000_000) return { error: "Fichier trop lourd pour l'analyse (10 Mo maximum)." };
+      return { document: { id: doc.id, name: doc.name, kind: doc.kind, siteId: doc.siteId, description: doc.description }, [ATTACHMENTS]: [{ mediaType, base64: Buffer.from(bytes).toString("base64"), name: doc.name }] };
+    },
   }),
   tool({
     name: "get_billing_pdf_link",

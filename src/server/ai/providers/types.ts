@@ -14,6 +14,18 @@ export interface LLMTurn {
   stop: "end" | "tool_use" | "refusal" | "max_tokens" | "other";
   usage: { input: number; output: number };
 }
+/** Pièce jointe renvoyée par un outil (photo ou plan à analyser). */
+export interface LLMAttachment {
+  mediaType: "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "application/pdf";
+  base64: string;
+  name: string;
+}
+export interface LLMToolResult {
+  id: string;
+  content: string;
+  isError?: boolean;
+  attachments?: LLMAttachment[];
+}
 export interface LLMHistoryItem {
   role: "user" | "assistant";
   content: string;
@@ -25,7 +37,7 @@ export interface LLMHistoryItem {
  */
 export interface LLMSession {
   send(userText: string): Promise<LLMTurn>;
-  sendToolResults(results: { id: string; content: string; isError?: boolean }[]): Promise<LLMTurn>;
+  sendToolResults(results: LLMToolResult[]): Promise<LLMTurn>;
 }
 
 export interface LLMProvider {

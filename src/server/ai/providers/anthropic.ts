@@ -50,7 +50,21 @@ export function anthropicProvider(): LLMProvider {
           // Tous les résultats dans un seul message utilisateur.
           messages.push({
             role: "user",
-            content: results.map((r) => ({ type: "tool_result" as const, tool_use_id: r.id, content: r.content, is_error: r.isError })),
+            content: results.map((r) => ({
+              type: "tool_result" as const,
+              tool_use_id: r.id,
+              is_error: r.isError,
+              content: r.attachments?.length
+                ? [
+                    { type: "text" as const, text: r.content },
+                    ...r.attachments.map((a) =>
+                      a.mediaType === "application/pdf"
+                        ? { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: a.base64 }, title: a.name }
+                        : { type: "image" as const, source: { type: "base64" as const, media_type: a.mediaType, data: a.base64 } },
+                    ),
+                  ]
+                : r.content,
+            })) as Anthropic.Beta.BetaContentBlockParam[],
           });
           return call();
         },

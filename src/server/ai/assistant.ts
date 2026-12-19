@@ -8,9 +8,9 @@ import { ROLE_LABELS } from "../permissions/catalog";
 import { AppError, notFound } from "../lib/errors";
 import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
-import { toolsFor, TOOL_MAP } from "./tools";
+import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
 import { getProvider } from "./providers";
-import type { LLMHistoryItem, LLMProvider, LLMToolSpec } from "./providers/types";
+import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec } from "./providers/types";
 
 const MAX_STEPS = 14;
 
@@ -60,6 +60,7 @@ Tu pilotes réellement l'application grâce aux outils fournis. Méthode :
 Règles :
 - Montants en centimes dans les outils (12,50 € = 1250).
 - Devis : utilise search_prices ; un prix issu de la base = confirmed ; un prix que tu estimes = estimate ; inconnu = missing. Signale toujours les lignes estimées ou manquantes.
+- Devis à partir de photos ou de plans : retrouve le fichier (list_documents), ouvre-le (view_document), décris ce que tu vois, déduis les ouvrages et des quantités approximatives (cote lisible sur un plan = quantité fiable ; mesure devinée sur une photo = estimate), puis applique la règle des prix. Pose une question quand une dimension clé manque au lieu d'inventer.
 - Finances : ne jamais inventer de chiffres. Distinguer facturé, encaissé, dépenses, coûts réels, marge prévisionnelle et marge calculable ; citer les données manquantes et les hypothèses.
 - Simulations : utilise les outils de simulation, qui ne modifient rien, et présente les hypothèses avant toute modification réelle.
 - Réorganisation (absence, retard) : analyser disponibilités et conflits, proposer un plan clair, l'appliquer après accord.
@@ -126,7 +127,9 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
     await tx.update(aiConversations).set({ updatedAt: new Date() }).where(eq(aiConversations.id, conversationId!));
     await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: provider.name, model: provider.model, tokensIn: usageIn, tokensOut: usageOut });
   });
-  return { conversationId: conversationId!, reply, actions };
+  // Les lectures ne sont pas renvoyées à l'interface (volume, données brutes, pièces jointes).
+  const visible = actions.filter((a) => !(a.status === "executed" && TOOL_MAP.get(a.tool)?.kind === "read")).map((a) => (a.status === "executed" ? { status: a.status, tool: a.tool, result: undefined } : a));
+  return { conversationId: conversationId!, reply, actions: visible };
 }
 
 export type ToolLogEntry = { id: string; name: string; input: unknown; result?: unknown; status: string; summary?: string };
@@ -178,7 +181,8 @@ export async function runLoop(
         summary: res.status === "pending_approval" || res.status === "proposed" ? res.summary : undefined,
         result: res.status === "executed" && TOOL_MAP.get(call.name)?.kind !== "read" ? res.result : undefined,
       });
-      results.push({ id: call.id, content: serializeResult(res), isError: res.status === "error" });
+      const attachments = res.status === "executed" && res.result && typeof res.result === "object" ? ((res.result as Record<symbol, LLMAttachment[]>)[ATTACHMENTS] ?? undefined) : undefined;
+      results.push({ id: call.id, content: serializeResult(res), isError: res.status === "error", attachments });
     }
     turn = await session.sendToolResults(results);
   }
