@@ -27,6 +27,10 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   if (ascii.slice(4, 8) === "ftyp" && /hei[cfx]|mif1|msf1/.test(ascii.slice(8, 12))) return { mime: "image/heic", ext: "heic" };
   if (ascii.startsWith("AC10")) return { mime: "image/vnd.dwg", ext: "dwg" };
   if (hex.startsWith("504b0304")) return { mime: "application/zip", ext: "zip" }; // docx, xlsx, odt… (conteneur zip)
+  // Messages vocaux : WebM/Opus (Chrome, Android), MP4/AAC (Safari, iPhone), Ogg.
+  if (hex.startsWith("1a45dfa3")) return { mime: "video/webm", ext: "webm" };
+  if (ascii.startsWith("OggS")) return { mime: "audio/ogg", ext: "ogg" };
+  if (ascii.slice(4, 8) === "ftyp" && /M4A |isom|iso[2-6]|mp4[12]|dash/.test(ascii.slice(8, 12))) return { mime: "video/mp4", ext: "mp4" };
   return null;
 }
 
@@ -38,7 +42,8 @@ const OFFICE: Record<string, string> = {
   ods: "application/vnd.oasis.opendocument.spreadsheet",
 };
 
-export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "audio/webm", "audio/mp4", "audio/ogg", "video/mp4", "video/webm"]);
+export const AUDIO_MIMES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
 
 /** Clients et sous-traitants ne voient que les documents explicitement partagés. */
 function visibilityScope(ctx: Ctx) {
@@ -147,7 +152,7 @@ export async function storeDocument(
   if (file.bytes.length > MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux (25 Mo maximum)", "limit");
   await assertQuota(ctx.companyId, "storage", file.bytes.length);
   const type = sniff(file.bytes);
-  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, documents Office)", "invalid");
+  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, documents Office, audio, vidéo)", "invalid");
 
   let mime = type.mime;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -155,6 +160,8 @@ export async function storeDocument(
     if (!OFFICE[ext]) throw new AppError("Archive non acceptée : seuls les documents Office sont pris en charge", "invalid");
     mime = OFFICE[ext];
   }
+  // Un conteneur vidéo nommé comme un fichier audio (enregistrement vocal) est servi comme audio.
+  if ((mime === "video/webm" || mime === "video/mp4") && ["weba", "m4a", "oga", "opus"].includes(ext)) mime = mime === "video/webm" ? "audio/webm" : "audio/mp4";
   const name = file.name.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 200) || `document.${type.ext}`;
 
   const scan = await scanBytes(file.bytes);

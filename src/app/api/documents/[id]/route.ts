@@ -13,10 +13,27 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   try {
     const { doc, bytes } = await readDocumentFile(ctx, id);
     const inline = req.nextUrl.searchParams.get("download") !== "1" && INLINE_MIMES.has(doc.mimeType);
-    return new NextResponse(Buffer.from(bytes), {
+    // Lecture audio/vidéo : Safari exige les requêtes partielles (Range).
+    const media = /^(audio|video)\//.test(doc.mimeType);
+    const range = media ? req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/) : null;
+    let body = Buffer.from(bytes);
+    let status = 200;
+    const extra: Record<string, string> = media ? { "Accept-Ranges": "bytes" } : {};
+    if (range && (range[1] || range[2])) {
+      const size = bytes.length;
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      if (start >= size || start > end) return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+      body = body.subarray(start, end + 1);
+      status = 206;
+      extra["Content-Range"] = `bytes ${start}-${end}/${size}`;
+    }
+    return new NextResponse(body, {
+      status,
       headers: {
+        ...extra,
         "Content-Type": doc.mimeType,
-        "Content-Length": String(bytes.length),
+        "Content-Length": String(body.length),
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
         "Cache-Control": "private, no-store",
         // Le lecteur PDF du navigateur refuse un cadre « sandbox » : on ne l'applique qu'aux autres types.

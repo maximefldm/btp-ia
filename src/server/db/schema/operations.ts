@@ -200,6 +200,8 @@ export const messages = pgTable(
     attachments: jsonb("attachments").$type<{ documentId: string; name: string; mimeType: string }[]>().notNull().default([]),
     // Analyse IA (événement détecté, action proposée)
     aiAnalysis: jsonb("ai_analysis").$type<Record<string, unknown>>(),
+    // Adresses détectées dans le texte, géocodées à l'envoi (ambiguës = à vérifier, pas de lien direct)
+    places: jsonb("places").$type<{ text: string; label?: string; lat?: number; lon?: number; candidates?: string[] }[]>().notNull().default([]),
     clientMutationId: text("client_mutation_id"), // idempotence envoi hors ligne
     editedAt: ts("edited_at"),
     createdAt: createdAt(),

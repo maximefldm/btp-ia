@@ -51,11 +51,28 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                   </span>
                   <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-ink text-white" : "bg-soft"}`}>
                     {m.body}
-                    {m.attachments.map((a) => (
-                      <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block underline">
-                        {a.name}
-                      </Link>
-                    ))}
+                    {m.attachments.map((a) =>
+                      a.mimeType.startsWith("audio/") ? (
+                        <audio key={a.documentId} controls preload="none" src={`/api/documents/${a.documentId}`} className="mt-1 max-w-full" aria-label="Message vocal" />
+                      ) : (
+                        <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block underline">
+                          {a.name}
+                        </Link>
+                      ),
+                    )}
+                    {m.places.map((pl) =>
+                      pl.lat != null && pl.lon != null ? (
+                        <span key={pl.text} className="mt-1 flex flex-wrap gap-2 text-xs">
+                          <span>📍 {pl.label}</span>
+                          <a href={`https://www.google.com/maps/dir/?api=1&destination=${pl.lat},${pl.lon}`} target="_blank" rel="noopener noreferrer" className="underline">Itinéraire</a>
+                          <a href={`https://waze.com/ul?ll=${pl.lat},${pl.lon}&navigate=yes`} target="_blank" rel="noopener noreferrer" className="underline">Waze</a>
+                        </span>
+                      ) : (
+                        <span key={pl.text} className="mt-1 block text-xs">
+                          ⚠ Adresse « {pl.text} » ambiguë, à vérifier avant de partir : {pl.candidates?.join(" ; ")}
+                        </span>
+                      ),
+                    )}
                   </div>
                   {(mine || canModerate) && (
                     <ActionForm action={deleteMessageAction} hideSubmit className="mt-0.5">
@@ -67,7 +84,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
               );
             })}
           </ol>
-          {canWrite ? <MessageComposer action={postMessageAction} channelId={id} /> : <p className="border-t border-line p-3 text-sm text-muted">Lecture seule.</p>}
+          {canWrite ? <MessageComposer action={postMessageAction} channelId={id} voice={!!conv.channel.siteId} /> : <p className="border-t border-line p-3 text-sm text-muted">Lecture seule.</p>}
         </section>
       </div>
     </>

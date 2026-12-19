@@ -4,6 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import * as msg from "@/server/services/messaging";
 import { list, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
+import { AppError } from "@/server/lib/errors";
 
 export async function postMessageAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
@@ -39,4 +40,15 @@ export async function newConversationAction(_: ActionState, fd: FormData): Promi
   });
   if (res?.error) return res;
   redirect(`/messages/${id}`);
+}
+
+export async function postVoiceMessageAction(fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const f = fd.get("audio");
+    if (!(f instanceof File) || !f.size) throw new AppError("Enregistrement vide", "invalid");
+    if (f.size > 10_000_000) throw new AppError("Message vocal trop long (10 Mo maximum)", "limit");
+    await msg.postVoiceMessage(ctx, str(fd, "channelId") ?? "", { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }, str(fd, "cmid"));
+    return "Message vocal envoyé";
+  });
 }

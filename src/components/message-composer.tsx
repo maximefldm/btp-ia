@@ -1,9 +1,10 @@
 "use client";
 import { useActionState, useEffect, useRef } from "react";
 import type { ActionState } from "@/lib/forms";
+import { VoiceNote } from "./voice-note";
 
 /** Saisie d'un message : Entrée envoie, Maj+Entrée va à la ligne. Identifiant client pour éviter les doublons. */
-export function MessageComposer({ action, channelId }: { action: (p: ActionState, fd: FormData) => Promise<ActionState>; channelId: string }) {
+export function MessageComposer({ action, channelId, voice = false }: { action: (p: ActionState, fd: FormData) => Promise<ActionState>; channelId: string; voice?: boolean }) {
   const [state, formAction, pending] = useActionState(action, null);
   const form = useRef<HTMLFormElement>(null);
   const cmid = useRef<HTMLInputElement>(null);
@@ -36,6 +37,7 @@ export function MessageComposer({ action, channelId }: { action: (p: ActionState
             }
           }}
         />
+        {voice && <VoiceNote channelId={channelId} />}
         <button type="submit" disabled={pending} className="press rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
           Envoyer
         </button>
