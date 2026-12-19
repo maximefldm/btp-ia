@@ -22,6 +22,13 @@
       "when": 1797690202929,
       "tag": "0002_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797690624368,
+      "tag": "0003_agents",
+      "breakpoints": true
     }
   ]
 }

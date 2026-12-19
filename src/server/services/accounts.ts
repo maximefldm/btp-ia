@@ -177,6 +177,7 @@ export const companySettingsInput = z.object({
   invoicePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
   autonomy: z.record(z.string().max(40), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
   disabledModules: z.array(z.string().max(40)).max(30).optional(),
+  agents: z.object({ enabled: z.boolean(), dailyLimit: z.number().int().min(0).max(500) }).optional(),
   legal: z
     .object({
       legalForm: opt(40),

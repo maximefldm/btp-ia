@@ -265,6 +265,15 @@ export const TOOLS: ToolDef[] = [
     run: async (ctx, i) => (await stockSvc.listPurchaseOrders(ctx, i)).map((r) => ({ ...r.po, supplierName: r.supplierName, siteName: r.siteName, url: `/purchases/${r.po.id}` })),
   }),
   tool({
+    name: "delegate_to_agent",
+    description: "Confie une mission d'analyse ou de préparation à un agent spécialisé qui travaille en arrière-plan avec les permissions de l'utilisateur. Ses actions d'écriture seront soumises à validation. Agents : admin, sales, finance, sites, planning, purchasing, hr, documents, customer, monitoring.",
+    agent: "monitoring",
+    kind: "read",
+    permission: "ai.use",
+    input: z.object({ agent: z.enum(["admin", "sales", "finance", "sites", "planning", "purchasing", "hr", "documents", "customer", "monitoring"]), mission: z.string().trim().min(10).max(2000), siteId: zId.nullish() }),
+    run: async (ctx, i) => (await import("./orchestrator")).delegate(ctx, i.agent, i.mission, i.siteId),
+  }),
+  tool({
     name: "list_alerts",
     description: "Alertes proactives ouvertes, triées par urgence.",
     agent: "monitoring",

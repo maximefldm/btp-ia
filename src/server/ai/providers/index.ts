@@ -11,4 +11,8 @@ export function getProvider(): LLMProvider | null {
   if (!process.env.ANTHROPIC_API_KEY && process.env.NODE_ENV === "production") return null;
   return anthropicProvider();
 }
+/** Configuration explicite (clé ou passerelle) : requise pour les agents d'arrière-plan, qui tournent sans surveillance. */
+export function aiConfigured() {
+  return process.env.AI_PROVIDER === "openai-compatible" ? !!process.env.OPENAI_COMPAT_BASE_URL : !!process.env.ANTHROPIC_API_KEY;
+}
 export type { LLMProvider } from "./types";

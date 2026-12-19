@@ -244,3 +244,35 @@ export const aiUsage = pgTable(
   },
   (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt)],
 );
+
+/**
+ * Exécutions des agents spécialisés (arrière-plan ou délégation depuis le chat).
+ * Une seule exécution « running » par entité : évite que deux agents agissent en même temps sur le même chantier.
+ */
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: id(),
+    companyId: companyId(),
+    agent: text("agent").notNull(),
+    trigger: text("trigger").notNull(), // alert:<type> | delegation | event:<type>
+    triggerKey: text("trigger_key"), // ex. clé d'alerte, pour ne pas relancer la même analyse
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    chainId: uuid("chain_id"), // exécutions enchaînées par l'orchestrateur
+    actingUserId: uuid("acting_user_id").notNull(), // utilisateur représenté (mêmes permissions)
+    status: text("status").notNull().default("running"), // running | done | error | skipped
+    instructions: text("instructions").notNull(),
+    output: text("output"),
+    actions: jsonb("actions").$type<{ name: string; status: string; summary?: string }[]>().notNull().default([]),
+    tokensIn: integer("tokens_in").notNull().default(0),
+    tokensOut: integer("tokens_out").notNull().default(0),
+    error: text("error"),
+    createdAt: createdAt(),
+    finishedAt: ts("finished_at"),
+  },
+  (t) => [
+    index("agent_runs_company_idx").on(t.companyId, t.createdAt),
+    index("agent_runs_trigger_idx").on(t.companyId, t.triggerKey),
+  ],
+);

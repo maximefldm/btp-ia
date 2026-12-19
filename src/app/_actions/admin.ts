@@ -88,3 +88,11 @@ export async function deleteMemoryAction(_: ActionState, fd: FormData): Promise<
     })),
   );
 }
+
+export async function saveAgentsSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  requirePerm(ctx, "ai.configure");
+  return run(async () => {
+    await updateCompanySettings(ctx, { agents: { enabled: str(fd, "enabled") === "1", dailyLimit: Math.min(500, Math.max(0, num(fd, "dailyLimit") ?? 20)) } });
+  });
+}

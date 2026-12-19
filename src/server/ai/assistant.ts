@@ -9,12 +9,14 @@ import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
 import { toolsFor, TOOL_MAP } from "./tools";
 import { getProvider } from "./providers";
-import type { LLMHistoryItem, LLMToolSpec } from "./providers/types";
+import type { LLMHistoryItem, LLMProvider, LLMToolSpec } from "./providers/types";
 
 const MAX_STEPS = 14;
 
-function toolSpecs(ctx: Ctx): LLMToolSpec[] {
-  return toolsFor(ctx).map((t) => {
+export function toolSpecs(ctx: Ctx, only?: (t: ReturnType<typeof toolsFor>[number]) => boolean): LLMToolSpec[] {
+  return toolsFor(ctx)
+    .filter((t) => !only || only(t))
+    .map((t) => {
     const schema = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
     delete schema.$schema;
     const tag = t.kind === "sensitive" ? " [Confirmation obligatoire de l'utilisateur]" : "";
@@ -24,6 +26,15 @@ function toolSpecs(ctx: Ctx): LLMToolSpec[] {
 
 /** Règles d'écriture inspirées du skill humanizer : texte naturel, sans tics de style « IA ». */
 const WRITING_RULES = `Style : français simple et direct, phrases courtes, ton d'un collègue compétent. Pas d'emphase creuse, pas de formules du type « n'hésitez pas », « je serais ravi », pas de listes à rallonge, pas d'emojis. Montants en euros avec deux décimales, dates au format JJ/MM/AAAA.`;
+
+/** Assistant individuel : priorités adaptées au rôle (les permissions restent appliquées par les outils). */
+const ROLE_GUIDANCE: Partial<Record<Ctx["role"], string>> = {
+  owner: "Tu as la vision globale : rentabilité, trésorerie, risques, décisions. Va droit aux chiffres et aux arbitrages.",
+  admin: "Tu aides à l'administration : devis, factures, paramètres, équipes.",
+  site_manager: "Ton utilisateur dirige des chantiers : résumés de chantier, réorganisation des tâches autorisées, équipe, pointages à valider, commandes de matériel.",
+  worker: "Ton utilisateur est sur le terrain : ses tâches du jour, ses horaires, les consignes et l'adresse des chantiers, pointer ses heures. Réponses très courtes, lisibles sur téléphone.",
+  subcontractor: "Ton utilisateur est sous-traitant : uniquement les informations des chantiers qui lui sont partagés.",
+};
 
 async function buildSystem(ctx: Ctx, page?: { path?: string; siteId?: string }) {
   const memories = await read(ctx, (tx) =>
@@ -55,6 +66,7 @@ Règles :
 - Tu n'as accès qu'aux données autorisées pour cet utilisateur : n'essaie pas de contourner un refus de permission.
 - Intégrations non branchées (email, WhatsApp, téléphone) : dis-le honnêtement.
 ${WRITING_RULES}
+${ROLE_GUIDANCE[ctx.role] ?? ""}
 
 ${page?.path ? `Page ouverte par l'utilisateur : ${page.path}${page.siteId ? ` (chantier ${page.siteId})` : ""}.` : ""}
 ${memories.length ? `Mémoire de l'entreprise :\n${memories.map((m) => `- [${m.scope}] ${m.key} : ${m.content}`).join("\n")}` : ""}`;
@@ -95,14 +107,44 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   }
   await mutate(ctx, (tx) => tx.insert(aiMessages).values({ companyId: ctx.companyId, conversationId: conversationId!, role: "user", content: message }));
 
-  const session = provider.start({ system: await buildSystem(ctx, input.page), tools: toolSpecs(ctx), history });
+  const { reply, actions, toolLog, usageIn, usageOut } = await runLoop(ctx, provider, {
+    system: await buildSystem(ctx, input.page),
+    tools: toolSpecs(ctx),
+    history,
+    message,
+    mode: "chat",
+    conversationId: conversationId!,
+  });
+
+  await mutate(ctx, async (tx) => {
+    await tx.insert(aiMessages).values({ companyId: ctx.companyId, conversationId: conversationId!, role: "assistant", content: reply, toolCalls: toolLog, tokensIn: usageIn, tokensOut: usageOut });
+    await tx.update(aiConversations).set({ updatedAt: new Date() }).where(eq(aiConversations.id, conversationId!));
+    await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: provider.name, model: provider.model, tokensIn: usageIn, tokensOut: usageOut });
+  });
+  return { conversationId: conversationId!, reply, actions };
+}
+
+export type ToolLogEntry = { id: string; name: string; input: unknown; result?: unknown; status: string; summary?: string };
+
+/**
+ * Boucle outil commune au chat et aux agents : le modèle appelle les outils, l'exécuteur applique
+ * permissions et autonomie, les résultats réels sont renvoyés au modèle.
+ */
+export async function runLoop(
+  ctx: Ctx,
+  provider: LLMProvider,
+  o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number },
+) {
+  const session = provider.start({ system: o.system, tools: o.tools, history: o.history });
+  const allowed = new Set(o.tools.map((t) => t.name));
   const actions: ExecResult[] = [];
-  const toolLog: { id: string; name: string; input: unknown; result?: unknown; status: string }[] = [];
+  const toolLog: ToolLogEntry[] = [];
   let usageIn = 0;
   let usageOut = 0;
   let reply = "";
+  const maxSteps = o.maxSteps ?? MAX_STEPS;
 
-  let turn = await session.send(message);
+  let turn = await session.send(o.message);
   for (let step = 0; ; step++) {
     usageIn += turn.usage.input;
     usageOut += turn.usage.output;
@@ -112,26 +154,30 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
       break;
     }
     if (turn.stop !== "tool_use" || !turn.toolCalls.length) break;
-    if (step >= MAX_STEPS) {
+    if (step >= maxSteps) {
       reply = (reply ? reply + "\n\n" : "") + "J'ai atteint la limite d'actions pour une seule demande. Dites-moi si je dois continuer.";
       break;
     }
     const results = [];
     for (const call of turn.toolCalls) {
-      const res = await executeTool(ctx, call.name, call.input, { mode: "chat", conversationId: conversationId! });
+      // Un agent ne peut appeler que les outils de son périmètre, même si le modèle en invente un autre.
+      const res: ExecResult = allowed.has(call.name)
+        ? await executeTool(ctx, call.name, call.input, { mode: o.mode, conversationId: o.conversationId })
+        : { status: "error", tool: call.name, error: "Outil hors du périmètre de cet agent" };
       actions.push(res);
-      toolLog.push({ id: call.id, name: call.name, input: call.input, status: res.status, result: res.status === "executed" && TOOL_MAP.get(call.name)?.kind !== "read" ? res.result : undefined });
+      toolLog.push({
+        id: call.id,
+        name: call.name,
+        input: call.input,
+        status: res.status,
+        summary: res.status === "pending_approval" || res.status === "proposed" ? res.summary : undefined,
+        result: res.status === "executed" && TOOL_MAP.get(call.name)?.kind !== "read" ? res.result : undefined,
+      });
       results.push({ id: call.id, content: serializeResult(res), isError: res.status === "error" });
     }
     turn = await session.sendToolResults(results);
   }
-
-  await mutate(ctx, async (tx) => {
-    await tx.insert(aiMessages).values({ companyId: ctx.companyId, conversationId: conversationId!, role: "assistant", content: reply, toolCalls: toolLog, tokensIn: usageIn, tokensOut: usageOut });
-    await tx.update(aiConversations).set({ updatedAt: new Date() }).where(eq(aiConversations.id, conversationId!));
-    await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: provider.name, model: provider.model, tokensIn: usageIn, tokensOut: usageOut });
-  });
-  return { conversationId: conversationId!, reply, actions };
+  return { reply, actions, toolLog, usageIn, usageOut };
 }
 
 /** Résultat compact renvoyé au modèle (évite de saturer le contexte). */

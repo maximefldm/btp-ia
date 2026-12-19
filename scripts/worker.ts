@@ -6,8 +6,9 @@ import "dotenv/config";
 import { processPendingEvents } from "../src/server/events/processor";
 import { runMonitor } from "../src/server/automations/monitor";
 import { runDueBriefs } from "../src/server/services/brief";
+import { orchestrateAlerts } from "../src/server/ai/orchestrator";
 
-const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000 };
+const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000 };
 let stopping = false;
 
 async function loop(name: string, ms: number, fn: () => Promise<unknown>) {
@@ -27,3 +28,5 @@ console.log("[worker] démarré");
 void loop("events", EVERY.events, () => processPendingEvents());
 void loop("monitor", EVERY.monitor, runMonitor);
 void loop("briefs", EVERY.briefs, () => runDueBriefs());
+// Agents spécialisés sur les alertes ouvertes (sans clé IA configurée : ne fait rien).
+void loop("agents", EVERY.agents, orchestrateAlerts);

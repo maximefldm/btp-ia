@@ -1,0 +1,187 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { withSystem } from "../db";
+import { agentRuns, aiUsage, alerts, companies, memberships } from "../db/schema";
+import { loadCtx, type Ctx } from "../permissions";
+import { mutate, read } from "../services/_base";
+import { notify } from "../events/processor";
+import { AGENTS, type AgentDef } from "./agents";
+import { runLoop, toolSpecs } from "./assistant";
+import { aiConfigured, getProvider } from "./providers";
+import type { AgentKey } from "./tools";
+
+const MAX_AGENT_STEPS = 8;
+const DEFAULT_DAILY_LIMIT = 20;
+
+/**
+ * Orchestrateur : enchaîne les agents spécialisés sur un sujet (une alerte, une mission déléguée),
+ * transmet à chacun les conclusions des précédents, et empêche deux chaînes d'agir en même temps
+ * sur la même entité (index unique sur les exécutions « running »).
+ */
+export interface Step {
+  agent: AgentKey;
+  instructions: string;
+}
+
+/** Enchaînements par type d'alerte (exemple du cahier : planning → chantier → achats). */
+const PLAYBOOKS: Record<string, Step[]> = {
+  site_late: [
+    { agent: "planning", instructions: "Analyse le retard de ce chantier (tâches, dépendances, équipe, absences) et propose un planning réaliste. Prépare les décalages nécessaires : ils seront soumis à validation." },
+    { agent: "sites", instructions: "À partir de l'analyse du planning, évalue les conséquences pour le client, l'équipe et le budget, et prépare un message pour l'équipe du chantier." },
+    { agent: "purchasing", instructions: "Vérifie les commandes et livraisons liées à ce chantier : sont-elles cohérentes avec le nouveau planning ? Signale ce qu'il faut décaler ou relancer." },
+  ],
+  delivery_late: [
+    { agent: "purchasing", instructions: "Une livraison est en retard. Fais le point sur la commande et le fournisseur, et prépare une relance si utile." },
+    { agent: "planning", instructions: "Évalue l'impact de cette livraison en retard sur les tâches du chantier et propose une réorganisation si nécessaire." },
+  ],
+  absence_impact: [{ agent: "planning", instructions: "Une absence touche des chantiers en cours. Cherche des remplaçants disponibles et compétents, et propose les réaffectations." }],
+  double_booking: [{ agent: "planning", instructions: "Une personne est affectée à deux chantiers en même temps. Propose une résolution du conflit." }],
+  invoice_overdue: [{ agent: "finance", instructions: "Une facture est en retard de paiement. Fais le point (montant, relances déjà faites, historique du client) et prépare la relance adaptée." }],
+  budget: [{ agent: "finance", instructions: "Ce chantier consomme son budget. Explique l'écart (dépenses, main-d'œuvre, devis) et propose des mesures concrètes." }],
+  stock_low: [{ agent: "purchasing", instructions: "Un article est sous son seuil. Vérifie les besoins des chantiers à venir et prépare une commande de réapprovisionnement chez le fournisseur habituel." }],
+  quote_followup: [{ agent: "sales", instructions: "Un devis attend une réponse depuis longtemps. Fais le point et prépare une relance courte et personnalisée pour le client." }],
+  site_no_team: [{ agent: "planning", instructions: "Un chantier va démarrer sans équipe. Cherche les personnes disponibles et compétentes et propose une affectation." }],
+  time_open: [{ agent: "hr", instructions: "Un pointage est resté ouvert. Vérifie la situation et indique au responsable quoi corriger." }],
+};
+
+function agentSystem(ctx: Ctx, a: AgentDef, previous: { agent: string; output: string }[]) {
+  const now = new Date();
+  return `Tu es l'${a.label.toLowerCase()} de BTP Pro pour l'entreprise « ${ctx.companyName} ». Tu travailles en arrière-plan, pour le compte de ${ctx.userName}, avec exactement ses permissions.
+Nous sommes le ${now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" })} (ISO ${now.toISOString().slice(0, 10)}).
+
+Mission : ${a.mission}
+Limites : ${a.limits}
+
+Méthode : lis d'abord les données avec les outils de lecture, puis prépare les actions utiles avec les outils d'écriture de ton périmètre. En arrière-plan, tes écritures sont mises en attente de validation par un humain : c'est normal, ne les présente pas comme faites.
+Termine par un compte rendu de 3 à 6 phrases : constat chiffré, actions préparées (en attente de validation), points à décider. N'invente aucune donnée. Français simple, sans formules creuses.
+${previous.length ? `\nConclusions des agents précédents sur ce sujet :\n${previous.map((p) => `- ${AGENTS[p.agent as AgentKey]?.label ?? p.agent} : ${p.output}`).join("\n")}` : ""}`;
+}
+
+/** Utilisateur représenté par les agents d'arrière-plan : le patron (premier compte « owner » actif). */
+async function actingCtx(companyId: string) {
+  const [m] = await withSystem((tx) =>
+    tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active"))).orderBy(asc(memberships.createdAt)).limit(1),
+  );
+  if (!m) return null;
+  const ctx = await loadCtx(m.userId, companyId);
+  return { ...ctx, actor: "ai" as const };
+}
+
+async function runsToday(companyId: string) {
+  const since = new Date(Date.now() - 24 * 3600_000);
+  const [r] = await withSystem((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(agentRuns).where(and(eq(agentRuns.companyId, companyId), gte(agentRuns.createdAt, since))));
+  return r.n;
+}
+
+/** Exécute une chaîne d'agents. Renvoie null si la chaîne est déjà en cours sur l'entité ou si l'IA n'est pas configurée. */
+export async function runChain(
+  baseCtx: Ctx,
+  o: { steps: Step[]; trigger: string; triggerKey?: string; entityType?: string; entityId?: string | null; context: string },
+) {
+  const provider = aiConfigured() ? getProvider() : null;
+  if (!provider) return null;
+  const limit = baseCtx.settings.agents?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
+  if ((await runsToday(baseCtx.companyId)) + o.steps.length > limit) return null;
+  const chainId = randomUUID();
+  const previous: { agent: string; output: string }[] = [];
+  const runIds: string[] = [];
+
+  for (const step of o.steps) {
+    const def = AGENTS[step.agent];
+    const ctx: Ctx = { ...baseCtx, actor: "ai", agent: step.agent };
+    // Verrou : une seule exécution « running » par entité (index unique partiel).
+    let runId: string;
+    try {
+      const [row] = await mutate(ctx, (tx) =>
+        tx
+          .insert(agentRuns)
+          .values({ companyId: ctx.companyId, agent: step.agent, trigger: o.trigger, triggerKey: o.triggerKey, entityType: o.entityType, entityId: o.entityId ?? null, chainId, actingUserId: ctx.userId, instructions: step.instructions })
+          .returning({ id: agentRuns.id }),
+      );
+      runId = row.id;
+    } catch {
+      break; // un autre agent travaille déjà sur cette entité : on n'agit pas en parallèle
+    }
+    runIds.push(runId);
+    try {
+      const tools = toolSpecs(ctx, (t) => t.kind === "read" || t.agent === step.agent);
+      const res = await runLoop(ctx, provider, {
+        system: agentSystem(ctx, def, previous),
+        tools,
+        history: [],
+        message: `${step.instructions}\n\nSujet : ${o.context}`,
+        mode: "background",
+        maxSteps: MAX_AGENT_STEPS,
+      });
+      const output = res.reply.trim() || "(aucun compte rendu)";
+      previous.push({ agent: step.agent, output });
+      await mutate(ctx, async (tx) => {
+        await tx
+          .update(agentRuns)
+          .set({ status: "done", output, actions: res.toolLog.filter((t) => t.status !== "executed" || !t.name.startsWith("list_")).map((t) => ({ name: t.name, status: t.status, summary: t.summary })), tokensIn: res.usageIn, tokensOut: res.usageOut, finishedAt: new Date() })
+          .where(eq(agentRuns.id, runId));
+        await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: provider.name, model: provider.model, tokensIn: res.usageIn, tokensOut: res.usageOut });
+      });
+    } catch (e) {
+      console.error("[agents]", step.agent, e);
+      await mutate(ctx, (tx) => tx.update(agentRuns).set({ status: "error", error: String(e).slice(0, 500), finishedAt: new Date() }).where(eq(agentRuns.id, runId)));
+      break;
+    }
+  }
+
+  if (previous.length) {
+    const pending = await read(baseCtx, (tx) => tx.select({ actions: agentRuns.actions }).from(agentRuns).where(inArray(agentRuns.id, runIds)));
+    const nPending = pending.flatMap((p) => p.actions).filter((a) => a.status === "pending_approval").length;
+    await mutate(baseCtx, (tx) =>
+      notify(tx, baseCtx.companyId, [baseCtx.userId], {
+        type: "agents.report",
+        title: `${previous.map((p) => AGENTS[p.agent as AgentKey].label).join(" → ")} : analyse terminée${nPending ? `, ${nPending} action(s) à valider` : ""}`,
+        body: previous.at(-1)!.output.slice(0, 1500),
+        link: "/agents",
+        priority: nPending ? 1 : 2,
+      }),
+    );
+  }
+  return { chainId, runIds };
+}
+
+/** Appelé par le worker : lance les playbooks pour les alertes ouvertes pas encore traitées par les agents. */
+export async function orchestrateAlerts() {
+  if (!aiConfigured()) return;
+  const open = await withSystem((tx) =>
+    tx
+      .select({ alert: alerts, settings: companies.settings })
+      .from(alerts)
+      .innerJoin(companies, eq(companies.id, alerts.companyId))
+      .where(and(eq(alerts.status, "open"), eq(companies.status, "active"), inArray(alerts.type, Object.keys(PLAYBOOKS)), sql`not exists (select 1 from ${agentRuns} r where r.company_id = ${alerts.companyId} and r.trigger_key = ${alerts.key})`))
+      .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
+      .limit(10),
+  );
+  for (const { alert, settings } of open) {
+    if (settings.agents?.enabled === false) continue;
+    const ctx = await actingCtx(alert.companyId);
+    if (!ctx) continue;
+    await runChain(ctx, {
+      steps: PLAYBOOKS[alert.type],
+      trigger: `alert:${alert.type}`,
+      triggerKey: alert.key,
+      entityType: alert.entityType ?? undefined,
+      entityId: alert.siteId ?? alert.entityId,
+      context: `${alert.title}${alert.body ? ` (${alert.body})` : ""}. ${alert.entityType ? `Objet : ${alert.entityType} ${alert.entityId}.` : ""}${alert.siteId ? ` Chantier : ${alert.siteId}.` : ""}`,
+    }).catch((e) => console.error("[orchestrator]", alert.key, e));
+  }
+}
+
+/** Délégation depuis le chat : l'utilisateur confie une mission à un agent, qui travaille avec SES permissions. */
+export async function delegate(ctx: Ctx, agent: AgentKey, mission: string, siteId?: string | null) {
+  if (!aiConfigured()) return { started: false, reason: "Aucun fournisseur IA configuré" };
+  const steps: Step[] = [{ agent, instructions: mission }];
+  // Lancement détaché : la réponse du chat n'attend pas la fin de la mission.
+  void runChain({ ...ctx, actor: "ai" }, { steps, trigger: "delegation", entityType: siteId ? "site" : undefined, entityId: siteId ?? null, context: mission }).catch((e) => console.error("[delegate]", e));
+  return { started: true, agent: AGENTS[agent].label, followUp: "Le compte rendu arrivera dans les notifications et sur la page Agents." };
+}
+
+export async function listAgentRuns(ctx: Ctx, limit = 50) {
+  return read(ctx, (tx) => tx.select().from(agentRuns).orderBy(desc(agentRuns.createdAt)).limit(limit));
+}

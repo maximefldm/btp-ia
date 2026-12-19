@@ -70,6 +70,8 @@ export interface CompanySettings {
   laborHourlyCostCents?: number;
   /** Mentions légales imprimées sur les devis et factures. */
   legal?: CompanyLegal;
+  /** Agents d'arrière-plan : activés par défaut, nombre maximal d'exécutions par 24 h. */
+  agents?: { enabled?: boolean; dailyLimit?: number };
 }
 
 export interface CompanyLegal {
