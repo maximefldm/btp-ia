@@ -3,7 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import * as ob from "@/server/services/onboarding";
 import { updateCompanySettings } from "@/server/services/accounts";
 import { str, type ActionState } from "@/lib/forms";
-import { AppError } from "@/server/lib/errors";
+import { readCsvFile } from "@/server/lib/csv-file";
 import { run } from "./run";
 
 export async function importCsvAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -11,16 +11,7 @@ export async function importCsvAction(_: ActionState, fd: FormData): Promise<Act
   const kind = str(fd, "kind") === "workers" ? "workers" : "clients";
   const file = fd.get("file");
   return run(async () => {
-    if (!(file instanceof File) || !file.size) throw new AppError("Choisissez un fichier CSV", "invalid");
-    if (file.size > 2_000_000) throw new AppError("Fichier trop volumineux (2 Mo maximum)", "limit");
-    const buf = new Uint8Array(await file.arrayBuffer());
-    // Excel enregistre souvent en Windows-1252 : on bascule si l'UTF-8 n'est pas valide.
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
-    } catch {
-      text = new TextDecoder("windows-1252").decode(buf);
-    }
+    const text = await readCsvFile(file);
     const r = await ob.importCsv(ctx, kind, text);
     const parts = [`${r.created} ${kind === "clients" ? "client(s)" : "fiche(s)"} créé(s)`];
     if (r.skipped.length) parts.push(`${r.skipped.length} ignoré(s) (${r.skipped.slice(0, 3).map((s) => `ligne ${s.line} : ${s.reason}`).join(" ; ")}${r.skipped.length > 3 ? "…" : ""})`);

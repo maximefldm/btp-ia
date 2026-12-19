@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { searchPrices } from "@/server/services/billing";
@@ -15,7 +16,7 @@ export default async function PricesPage({ searchParams }: { searchParams: Promi
   const rows = await searchPrices(ctx, q, 500);
   return (
     <>
-      <PageHeader title="Base de prix" subtitle="Utilisée par les devis et par l'assistant (prix confirmés)." />
+      <PageHeader title="Base de prix" subtitle="Utilisée par les devis et par l'assistant (prix confirmés)." actions={can(ctx, "prices.write") ? <Link href="/quotes/prices/suppliers" className="press rounded-lg border border-line px-3 py-2 text-sm">Tarifs fournisseurs</Link> : null} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <form className="mb-4 flex gap-2"><input name="q" defaultValue={q} placeholder="Rechercher" className="flex-1 rounded-lg border border-line px-3 py-2 text-sm" /><button className="press rounded-lg border border-line px-3 py-2 text-sm">OK</button></form>

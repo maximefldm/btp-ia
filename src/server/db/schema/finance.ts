@@ -212,3 +212,22 @@ export type QuoteLineInput = {
   priceItemId?: string | null;
   priceStatus?: "confirmed" | "estimate" | "missing";
 };
+
+/** Tarifs fournisseurs importés : un relevé par ligne, l'historique est conservé. */
+export const supplierPrices = pgTable(
+  "supplier_prices",
+  {
+    id: id(),
+    companyId: companyId(),
+    supplierId: uuid("supplier_id").notNull(),
+    priceItemId: uuid("price_item_id").references(() => priceItems.id, { onDelete: "set null" }),
+    supplierRef: text("supplier_ref"),
+    label: text("label").notNull(),
+    unit: text("unit"),
+    purchasePriceCents: integer("purchase_price_cents").notNull(),
+    validFrom: date("valid_from").notNull(),
+    importedBy: uuid("imported_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("supplier_prices_item_idx").on(t.companyId, t.priceItemId, t.supplierId), index("supplier_prices_supplier_idx").on(t.companyId, t.supplierId)],
+);

@@ -21,6 +21,7 @@ import * as stockSvc from "../services/stock";
 import * as onboardingSvc from "../services/onboarding";
 import * as prospectsSvc from "../services/prospects";
 import * as simSvc from "../services/simulations";
+import * as supplierPricesSvc from "../services/supplier-prices";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
@@ -144,6 +145,24 @@ export const TOOLS: ToolDef[] = [
     permission: "quotes.read",
     input: z.object({ query: z.string() }),
     run: (ctx, i) => billing.searchPrices(ctx, i.query, 40),
+  }),
+  tool({
+    name: "compare_supplier_prices",
+    description: "Compare les derniers tarifs fournisseurs importés pour les articles de la base de prix : meilleur prix, économie par unité, marge actuelle et marge au meilleur prix. onlySavings=true pour ne garder que les articles où un fournisseur est moins cher.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "prices.write",
+    input: z.object({ query: z.string().optional(), onlySavings: z.boolean().optional() }),
+    run: (ctx, i) => supplierPricesSvc.compareSupplierPrices(ctx, { q: i.query, onlySavings: i.onlySavings, limit: 50 }),
+  }),
+  tool({
+    name: "apply_supplier_price",
+    description: "Remplace le prix d'achat d'un article de la base de prix par le meilleur tarif fournisseur connu (ou celui du fournisseur indiqué). Le prix de vente ne change pas ; l'ancien prix est historisé.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "prices.write",
+    input: z.object({ priceItemId: zId, supplierId: zId.optional() }),
+    run: (ctx, i) => supplierPricesSvc.applySupplierPrice(ctx, i.priceItemId, i.supplierId),
   }),
   tool({
     name: "list_quotes",
