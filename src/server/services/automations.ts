@@ -6,6 +6,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
 import { mutate, parse, read, zText, parsePartial } from "./_base";
+import { TRIGGER_KEYS } from "@/lib/automation-triggers";
 
 const stepSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("action"), tool: z.string().min(1).max(60), input: z.record(z.string(), z.unknown()).default({}), requiresApproval: z.boolean().optional() }),
@@ -17,7 +18,7 @@ const stepSchema = z.discriminatedUnion("type", [
 export const automationInput = z.object({
   name: zText(200),
   description: z.string().max(2000).nullish(),
-  trigger: z.string().min(3).max(60).describe("Type d'événement déclencheur"),
+  trigger: z.string().refine((t) => TRIGGER_KEYS.includes(t), "Déclencheur inconnu").describe("Type d'événement déclencheur"),
   conditions: z.array(stepSchema).max(20).default([]),
   steps: z.array(stepSchema).min(1).max(30),
   enabled: z.boolean().default(true),

@@ -184,6 +184,8 @@ export async function storeDocument(
     entityId: doc.id,
     payload: { siteId: doc.siteId, name: doc.name, kind: doc.kind, sha256: createHash("sha256").update(file.bytes).digest("hex") },
   });
+  // Déclencheur dédié « nouvelle photo » pour les automatisations.
+  if (doc.kind === "photo") await record(tx, ctx, { type: "photo.added", entityType: "document", entityId: doc.id, payload: { siteId: doc.siteId, name: doc.name }, audit: false });
   return doc;
 }
 

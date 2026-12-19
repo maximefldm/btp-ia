@@ -380,13 +380,17 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          {d.appointments.length > 0 && (
+          {(d.appointments.length > 0 || can(ctx, "tasks.write")) && (
             <Card title="Rendez-vous">
               {d.appointments.map((a) => (
                 <div key={a.id} className="text-sm">
                   {dateTimeFr(a.startsAt)} · {a.title}
                 </div>
               ))}
+              {d.appointments.length === 0 && <p className="text-sm text-muted">Aucun rendez-vous.</p>}
+              {can(ctx, "tasks.write") && (
+                <Link href={`/planning/calendar?site=${s.id}#nouveau`} className="mt-2 inline-block text-sm text-accent hover:underline">Planifier un rendez-vous</Link>
+              )}
             </Card>
           )}
 

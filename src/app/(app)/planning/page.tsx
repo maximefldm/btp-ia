@@ -48,6 +48,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
             <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">←</Link>
             <Link href={`/planning${mine ? "?mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Cette semaine</Link>
             <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">→</Link>
+            <Link href="/planning/calendar" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Calendrier</Link>
             <Link href="/planning/gantt" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Vue Gantt</Link>
             {can(ctx, "team.read") && (
               <Link href={`/planning?w=${from}${onlyMine ? "" : "&mine=1"}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">{onlyMine ? "Toute l'équipe" : "Mes tâches"}</Link>

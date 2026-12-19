@@ -83,6 +83,7 @@ async function monitorCompany(companyId: string) {
       const key = `site_late:${s.id}`;
       track(key, "site_late");
       await upsertAlert(tx, companyId, { key, type: "site_late", severity: 1, title: `Chantier « ${s.name} » en retard`, body: `Fin prévue le ${s.endDate}, avancement ${s.progress} %`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Analyse le retard du chantier « ${s.name} » et propose un nouveau planning.` } });
+      await emitOnce(companyId, "site.late", "site", s.id, { name: s.name, endDate: s.endDate, progress: s.progress }, String(s.endDate));
     }
     const noTeam = await tx
       .select({ id: sites.id, name: sites.name, startDate: sites.startDate })
@@ -159,6 +160,24 @@ async function monitorCompany(companyId: string) {
       const key = `time_open:${t.id}`;
       track(key, "time_open");
       await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Pointage de ${t.first} ${t.last} ouvert depuis plus de 14 h`, body: "Oubli probable : corrigez les heures avant validation.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
+    }
+
+    // Dépenses inhabituelles (7 derniers jours) : plus de 3 fois la médiane de leur catégorie sur 6 mois (au moins 5 dépenses comparables).
+    const unusual = await tx.execute(sql`
+      with ref as (
+        select category, percentile_cont(0.5) within group (order by amount_ht_cents) as median, count(*) as n
+        from expenses where company_id = ${companyId} and spent_on >= current_date - 180 and spent_on < current_date - 7
+        group by category
+      )
+      select e.id, e.label, e.amount_ht_cents, e.site_id, e.category, ref.median
+      from expenses e join ref on ref.category = e.category
+      where e.company_id = ${companyId} and e.spent_on >= current_date - 7 and ref.n >= 5 and e.amount_ht_cents > 3 * ref.median and e.amount_ht_cents >= 20000`);
+    for (const e of unusual.rows as { id: string; label: string; amount_ht_cents: number; site_id: string | null; category: string; median: number }[]) {
+      // Alerte ponctuelle : créée une fois, jamais rouverte après traitement.
+      await tx
+        .insert(alerts)
+        .values({ companyId, key: `expense_unusual:${e.id}`, type: "expense_unusual", severity: 2, title: `Dépense inhabituelle : ${e.label}`, body: `${(e.amount_ht_cents / 100).toFixed(2)} € HT, soit plus de 3 fois la dépense habituelle de cette catégorie (${(Number(e.median) / 100).toFixed(2)} €). Vérifiez le montant et le chantier.`, siteId: e.site_id, entityType: "expense", entityId: e.id })
+        .onConflictDoNothing();
     }
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.

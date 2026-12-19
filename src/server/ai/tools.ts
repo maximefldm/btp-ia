@@ -22,10 +22,12 @@ import * as onboardingSvc from "../services/onboarding";
 import * as prospectsSvc from "../services/prospects";
 import * as simSvc from "../services/simulations";
 import * as supplierPricesSvc from "../services/supplier-prices";
+import * as apptSvc from "../services/appointments";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
+import { TRIGGER_KEYS } from "@/lib/automation-triggers";
 
 /**
  * Registre unique des outils métier utilisés par le chatbot, les agents et les automatisations.
@@ -552,6 +554,55 @@ export const TOOLS: ToolDef[] = [
     summarize: (i) => `Enregistrer une absence du ${i.startDate} au ${i.endDate}`,
   }),
   tool({
+    name: "list_appointments",
+    description: "Liste les rendez-vous d'une période (heure de Paris), éventuellement d'un chantier ou d'un intervenant.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.read",
+    input: z.object({ from: zDate, to: zDate, siteId: zId.optional(), workerId: zId.optional() }),
+    run: async (ctx, i) =>
+      (await apptSvc.listAppointments(ctx, i)).map(({ a, siteName, clientName }) => ({ id: a.id, title: a.title, day: apptSvc.parisParts(a.startsAt).day, start: apptSvc.parisParts(a.startsAt).time, end: apptSvc.parisParts(a.endsAt).time, siteId: a.siteId, siteName, clientName, location: a.location, workerIds: a.workerIds })),
+  }),
+  tool({
+    name: "propose_slots",
+    description: "Propose des créneaux libres (jours ouvrés, 8 h-18 h, heure de Paris) pour un rendez-vous, en tenant compte des rendez-vous et absences des intervenants indiqués. Ne réserve rien.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.read",
+    input: z.object({ durationMinutes: z.number().int().min(15).max(600), workerIds: z.array(zId).max(10).optional(), fromDay: zDate.optional(), days: z.number().int().min(1).max(30).optional() }),
+    run: (ctx, i) => apptSvc.proposeSlots(ctx, i),
+  }),
+  tool({
+    name: "create_appointment",
+    description: "Crée un rendez-vous (jour, heures de début et de fin à l'heure de Paris, chantier ou client, intervenants). Renvoie les conflits éventuels (chevauchement, absence).",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ title: z.string(), day: zDate, start: z.string().describe("HH:MM"), end: z.string().describe("HH:MM"), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional() }),
+    run: (ctx, i) => apptSvc.createAppointment(ctx, i),
+    summarize: (i) => `Créer le rendez-vous « ${i.title} » le ${i.day} de ${i.start} à ${i.end}`,
+  }),
+  tool({
+    name: "update_appointment",
+    description: "Modifie un rendez-vous (déplacer, changer les intervenants, le lieu…). Seuls les champs fournis changent.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ id: zId, title: z.string().optional(), day: zDate.optional(), start: z.string().optional(), end: z.string().optional(), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional() }),
+    run: (ctx, { id, ...rest }) => apptSvc.updateAppointment(ctx, id, rest),
+    summarize: (i) => `Modifier le rendez-vous${i.day ? ` (nouvelle date ${i.day}${i.start ? ` à ${i.start}` : ""})` : ""}`,
+  }),
+  tool({
+    name: "cancel_appointment",
+    description: "Annule (supprime) un rendez-vous.",
+    agent: "planning",
+    kind: "sensitive",
+    permission: "tasks.write",
+    input: z.object({ id: zId }),
+    run: (ctx, i) => apptSvc.deleteAppointment(ctx, i.id),
+    summarize: () => "Annuler un rendez-vous",
+  }),
+  tool({
     name: "create_task",
     description: "Crée une tâche (dans un chantier ou générale), avec affectations, dates et dépendances. Elle apparaît dans le planning et l'espace des intervenants.",
     agent: "planning",
@@ -929,7 +980,7 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "create_automation",
     description:
-      "Crée une automatisation à partir d'une consigne (ex. quand un devis est accepté, créer le chantier et prévenir le chef). Déclencheurs : client.created, site.created, quote.sent, quote.accepted, quote.refused, invoice.created, invoice.issued, invoice.overdue, invoice.paid, payment.received, task.done, task.blocked, absence.created, stock.low, delivery.delayed, document.created, message.created, appointment.created, site.rescheduled. Les étapes 'action' appellent un outil ; les valeurs {{payload.xxx}} sont remplacées par les données de l'événement.",
+      `Crée une automatisation à partir d'une consigne (ex. quand un devis est accepté, créer le chantier et prévenir le chef). Déclencheurs : ${TRIGGER_KEYS.join(", ")}. Les étapes 'action' appellent un outil ; les valeurs {{payload.xxx}} sont remplacées par les données de l'événement.`,
     agent: "admin",
     kind: "sensitive",
     permission: "automations.write",

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { auditLogs, companies, dailyBriefs, memberships, scheduledJobs } from "../db/schema";
+import { auditLogs, companies, dailyBriefs, memberships, purchaseOrders, scheduledJobs } from "../db/schema";
+import { listAppointments, parisParts } from "./appointments";
 import { loadCtx } from "../permissions";
 import { notify } from "../events/processor";
 import { overview } from "./dashboard";
@@ -21,7 +22,16 @@ export async function generateBrief(companyId: string, day: string) {
       .from(auditLogs)
       .where(and(eq(auditLogs.companyId, companyId), sql`${auditLogs.actor} in ('ai','system')`, gte(auditLogs.createdAt, new Date(Date.now() - 86400000)))),
   );
+  const appts = (await listAppointments({ ...ctx, actor: "system", agent: "monitoring" }, { from: day, to: day })).map(({ a, siteName }) => `${parisParts(a.startsAt).time} ${a.title}${siteName ? ` (${siteName})` : ""}`);
+  const deliveries = await withSystem((tx) =>
+    tx
+      .select({ number: purchaseOrders.number })
+      .from(purchaseOrders)
+      .where(and(eq(purchaseOrders.companyId, companyId), sql`${purchaseOrders.status} in ('ordered','partially_delivered') and ${purchaseOrders.expectedDate} = ${day}::date`)),
+  );
   const content = {
+    appointments: appts,
+    deliveriesToday: deliveries.map((d) => d.number),
     activeSites: o.activeSites.length,
     lateSites: o.lateSites.map((s) => s.name),
     todayTasks: o.todayTasks.length,
@@ -38,6 +48,8 @@ export async function generateBrief(companyId: string, day: string) {
   const lines = [
     `${content.activeSites} chantier(s) actif(s)${content.lateSites.length ? `, ${content.lateSites.length} en retard` : ""}.`,
     `${content.todayTasks} tâche(s) à traiter aujourd'hui${content.blockedTasks.length ? `, dont ${content.blockedTasks.length} bloquée(s)` : ""}.`,
+    content.appointments.length ? `Rendez-vous : ${content.appointments.join(" ; ")}.` : "",
+    content.deliveriesToday.length ? `Livraisons attendues : ${content.deliveriesToday.join(", ")}.` : "",
     content.absentToday.length ? `Absents : ${content.absentToday.join(", ")}.` : "",
     content.unpaidInvoices ? `${content.unpaidInvoices} facture(s) en retard de paiement (${(content.unpaidTotalCents / 100).toFixed(2)} €).` : "",
     content.urgentAlerts.length ? `Urgences : ${content.urgentAlerts.slice(0, 5).join(" ; ")}.` : "",
