@@ -42,7 +42,7 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | Développé | Voir T-050 |
 | T-037 | Admin SaaS : entreprises et usage, abonnements, suspension, formules et plafonds, tickets, accès support accordé par le patron | Plateforme | services/platform.ts, services/support.ts, app/admin, (app)/settings/support, drizzle/0004 | T-017 | Développé | Vérifié : 404 pour un non-admin, demande d'accès → acceptation → vue support journalisée, ticket et réponse notifiée, suspension → page dédiée → réactivation, plafond de 3 utilisateurs bloque la 3e invitation |
 | T-038 | Agent commercial / prospection (API officielles) | IA | — | T-034 | À concevoir | — |
-| T-039 | Éditeur de permissions fin et journal d'audit consultable | Administration | — | T-005 | À développer | — |
+| T-039 | Éditeur de permissions fin et journal d'audit consultable | Administration | services/permissions-admin.ts, (app)/settings/permissions, (app)/settings/audit | T-005 | Développé | Vérifié : rôle modifié et persistant, exception individuelle, entrées au journal, filtre support BTP Pro. Corrigé : formulaire qui gardait les choix du rôle précédent |
 | T-040 | Limite de débit partagée, CSP, verrouillage de compte | Sécurité | lib/rate-limit.ts, proxy.ts, services/accounts.ts, drizzle/0006 | — | Développé | Vérifié : en-tête CSP avec nonce, 12 pages sans violation, compteur d'échecs incrémenté, limite par email+IP et par IP |
 | T-041 | Campagne de tests complète + Strix | Tests | — | tout | À développer | — |
 | T-042 | Mentions légales entreprise (décennale, RCS, IBAN…) et validation zod des paramètres | Administration | services/accounts.ts, (app)/settings | T-017 | Développé | — |

@@ -40,3 +40,10 @@ L'admin SaaS (plateforme) est hors entreprise : accès support consenti et limit
 La 2FA peut être désactivée en développement avec `BTP_ALLOW_NO_MFA=1`. Ne jamais l'activer en production.
 
 L'IA utilise le contexte de l'utilisateur qui lui parle : elle ne peut rien faire que l'utilisateur ne puisse faire.
+
+## Édition (Paramètres → Permissions)
+- Niveau 2 : chaque rôle (sauf patron) se règle permission par permission : par défaut, non, toute l'entreprise, ses chantiers, ses données.
+- Niveau 7 : exceptions pour une personne, prioritaires sur son rôle.
+- Garde-fous : rôle patron intouchable ; seul le patron accorde « Gérer les permissions » et modifie le rôle administrateur ; un administrateur ne peut pas accorder un droit qu'il n'a pas, ni une portée plus large que la sienne ; personne ne modifie ses propres droits.
+- Chaque changement est inscrit au journal (`permissions.role_changed`, `permissions.member_changed`), consultable dans Paramètres → Journal (permission `audit.read`), avec les actions du support BTP Pro.
+
