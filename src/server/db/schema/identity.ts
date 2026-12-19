@@ -68,6 +68,20 @@ export interface CompanySettings {
   dailyBriefHour?: number;
   onboarding?: { completed?: boolean; answers?: Record<string, unknown> };
   laborHourlyCostCents?: number;
+  /** Mentions légales imprimées sur les devis et factures. */
+  legal?: CompanyLegal;
+}
+
+export interface CompanyLegal {
+  legalForm?: string | null; // SARL, SAS, EI…
+  capital?: string | null;
+  rcs?: string | null; // ex. « RCS Lyon 123 456 789 » ou RM
+  insurer?: string | null; // assurance décennale : assureur
+  insurancePolicy?: string | null;
+  insuranceCoverage?: string | null; // couverture géographique
+  iban?: string | null;
+  latePenaltyRate?: string | null; // ex. « 3 fois le taux d'intérêt légal »
+  vatExempt?: boolean; // franchise en base (art. 293 B du CGI)
 }
 
 /** Adhésion d'un utilisateur à une entreprise, avec un rôle. */

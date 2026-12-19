@@ -14,6 +14,7 @@ import * as finance from "../services/finance";
 import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
+import * as docsSvc from "../services/documents";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
@@ -193,6 +194,27 @@ export const TOOLS: ToolDef[] = [
     permission: "sites.read",
     input: z.object({ siteId: zId, days: z.number().int() }),
     run: (ctx, i) => dashboard.simulateShift(ctx, i.siteId, i.days),
+  }),
+  tool({
+    name: "list_documents",
+    description: "Recherche des documents, photos et plans (par chantier, type ou texte). Renvoie aussi le lien /documents/<id> à donner à l'utilisateur.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ siteId: zId.optional(), kind: z.enum(docsSvc.DOCUMENT_KINDS).optional(), q: z.string().max(100).optional() }),
+    run: async (ctx, i) => (await docsSvc.listDocuments(ctx, { ...i, limit: 50 })).map((d) => ({ ...d, url: `/documents/${d.id}` })),
+  }),
+  tool({
+    name: "get_billing_pdf_link",
+    description: "Lien du PDF d'un devis ou d'une facture (avec mentions légales), à donner à l'utilisateur.",
+    agent: "documents",
+    kind: "read",
+    input: z.object({ type: z.enum(["quote", "invoice"]), id: zId }),
+    run: async (ctx, i) => {
+      if (i.type === "quote") await billing.getQuote(ctx, i.id);
+      else await billing.getInvoice(ctx, i.id);
+      return { url: `/api/${i.type === "quote" ? "quotes" : "invoices"}/${i.id}/pdf` };
+    },
   }),
   tool({
     name: "list_alerts",
@@ -510,7 +532,7 @@ export const TOOLS: ToolDef[] = [
     kind: "sensitive",
     permission: "invoices.issue",
     input: z.object({ invoiceId: zId }),
-    run: (ctx, i) => billing.issueInvoice(ctx, i.invoiceId),
+    run: (ctx, i) => flows.issueInvoiceWithPdf(ctx, i.invoiceId),
     summarize: () => "Émettre une facture (numéro définitif)",
   }),
   tool({

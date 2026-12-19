@@ -7,7 +7,8 @@ import { sendEmail } from "../integrations/email";
 import { notify } from "../events/processor";
 import { createSite } from "./sites";
 import { createTask } from "./tasks";
-import { markReminderSent } from "./billing";
+import { issueInvoice, markReminderSent } from "./billing";
+import { archiveInvoicePdf } from "./pdf";
 import { mutate, read } from "./_base";
 
 /**
@@ -82,4 +83,11 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
   if (result.sent) await markReminderSent(ctx, invoiceId);
   else await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "reminder_draft", title: `Relance ${n} prête pour la facture ${inv.number}`, body: `${result.reason}.\n\n${text}`, link: `/invoices/${inv.id}` }));
   return { reminder: n, sent: result.sent, detail: result.sent ? "Relance envoyée" : result.reason, text };
+}
+
+/** Émission + archivage de l'exemplaire PDF. Un échec d'archivage n'annule pas l'émission (il est rejouable). */
+export async function issueInvoiceWithPdf(ctx: Ctx, id: string) {
+  const inv = await issueInvoice(ctx, id);
+  await archiveInvoicePdf(ctx, id).catch((e) => console.error("[pdf] archivage facture", id, e));
+  return inv;
 }

@@ -1,0 +1,64 @@
+"use server";
+import { redirect } from "next/navigation";
+import { requireCtx } from "@/server/auth/session";
+import * as docs from "@/server/services/documents";
+import { str, type ActionState } from "@/lib/forms";
+import { AppError } from "@/server/lib/errors";
+import { run } from "./run";
+
+const MAX_FILES = 20;
+
+export async function uploadDocumentsAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  return run(async () => {
+    if (!files.length) throw new AppError("Choisissez au moins un fichier", "invalid");
+    if (files.length > MAX_FILES) throw new AppError(`${MAX_FILES} fichiers maximum par envoi`, "limit");
+    const meta = { siteId: str(fd, "siteId"), folderId: str(fd, "folderId"), visibility: str(fd, "visibility") ?? undefined, description: str(fd, "description") };
+    for (const f of files) {
+      if (f.size > docs.MAX_UPLOAD_BYTES) throw new AppError(`« ${f.name} » dépasse 25 Mo`, "limit");
+      await docs.uploadDocument(ctx, meta, { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+    }
+    return files.length > 1 ? `${files.length} fichiers ajoutés` : "Fichier ajouté";
+  });
+}
+
+export async function createFolderAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await docs.createFolder(ctx, { siteId: str(fd, "siteId"), name: str(fd, "name") ?? "" });
+    return "Dossier créé";
+  });
+}
+
+export async function updateDocumentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await docs.updateDocument(ctx, {
+      id: str(fd, "id"),
+      name: str(fd, "name") ?? undefined,
+      folderId: fd.has("folderId") ? str(fd, "folderId") : undefined,
+      visibility: str(fd, "visibility") ?? undefined,
+      description: fd.has("description") ? str(fd, "description") : undefined,
+    });
+  });
+}
+
+export async function deleteDocumentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let back = "/documents";
+  const res = await run(async () => {
+    const r = await docs.deleteDocument(ctx, str(fd, "id") ?? "");
+    if (r.siteId) back = `/sites/${r.siteId}`;
+  });
+  if (res?.error) return res;
+  redirect(back);
+}
+
+export async function commentDocumentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await docs.addDocumentComment(ctx, { documentId: str(fd, "documentId"), body: str(fd, "body") ?? "" });
+    return "Commentaire ajouté";
+  });
+}

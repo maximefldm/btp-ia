@@ -154,15 +154,46 @@ export async function acceptInvitation(token: string, userId: string) {
   return { companyId: inv.companyId, role: inv.role as Role };
 }
 
-export async function updateCompanySettings(ctx: Ctx, patch: Partial<CompanySettings> & { name?: string; siret?: string | null; address?: string | null; phone?: string | null; email?: string | null; vatNumber?: string | null }) {
+const opt = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
+export const companySettingsInput = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  siret: z.string().trim().regex(/^\d{14}$/, "SIRET : 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
+  vatNumber: opt(20),
+  address: opt(300),
+  phone: opt(40),
+  email: opt(200),
+  defaultVatRate: z.number().min(0).max(100).optional(),
+  paymentTermsDays: z.number().int().min(0).max(120).optional(),
+  dailyBriefHour: z.number().int().min(0).max(23).optional(),
+  laborHourlyCostCents: z.number().int().min(0).max(100_000).optional(),
+  quotePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
+  invoicePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
+  autonomy: z.record(z.string().max(40), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
+  disabledModules: z.array(z.string().max(40)).max(30).optional(),
+  legal: z
+    .object({
+      legalForm: opt(40),
+      capital: opt(40),
+      rcs: opt(120),
+      insurer: opt(200),
+      insurancePolicy: opt(80),
+      insuranceCoverage: opt(200),
+      iban: z.string().trim().toUpperCase().regex(/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}$/, "IBAN invalide").nullish().or(z.literal("")).transform((v) => v || null),
+      latePenaltyRate: opt(200),
+      vatExempt: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export async function updateCompanySettings(ctx: Ctx, input: z.input<typeof companySettingsInput>) {
   requirePerm(ctx, "admin.settings");
-  const { name, siret, address, phone, email, vatNumber, ...settings } = patch;
+  const { name, siret, address, phone, email, vatNumber, ...settings } = parse(companySettingsInput, input);
   const [c] = await db
     .update(companies)
     .set({ ...(name ? { name } : {}), siret, address, phone, email, vatNumber, settings: { ...ctx.settings, ...settings } })
     .where(eq(companies.id, ctx.companyId))
     .returning();
-  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: Object.keys(patch) } }));
+  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: Object.keys(input) } }));
   return c;
 }
 

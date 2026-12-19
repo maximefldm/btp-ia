@@ -15,6 +15,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@node-rs/argon2": "^2.2.2",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -23,6 +25,7 @@
     "next": "16.5.3",
     "openai": "^7.79.0",
     "otplib": "^13.6.0",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "19.3.1",

@@ -1,0 +1,274 @@
+import "server-only";
+import { randomUUID, createHash } from "node:crypto";
+import { z } from "zod";
+import { and, asc, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
+import type { Tx } from "../db";
+import { documentComments, documents, folders, sites, users } from "../db/schema";
+import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
+import { record } from "../events/record";
+import { AppError, forbidden, notFound } from "../lib/errors";
+import { storage } from "../lib/storage";
+import { mutate, parse, read, zId, zOptText, zText } from "./_base";
+
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf"] as const;
+export const VISIBILITIES = ["internal", "shared", "client"] as const;
+
+/** Type réel déterminé par les premiers octets : le type annoncé par le navigateur n'est pas fiable. */
+function sniff(b: Uint8Array): { mime: string; ext: string } | null {
+  const hex = Buffer.from(b.subarray(0, 12)).toString("hex");
+  const ascii = Buffer.from(b.subarray(0, 12)).toString("latin1");
+  if (ascii.startsWith("%PDF")) return { mime: "application/pdf", ext: "pdf" };
+  if (hex.startsWith("ffd8ff")) return { mime: "image/jpeg", ext: "jpg" };
+  if (hex.startsWith("89504e470d0a1a0a")) return { mime: "image/png", ext: "png" };
+  if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return { mime: "image/webp", ext: "webp" };
+  if (ascii.slice(4, 8) === "ftyp" && /hei[cfx]|mif1|msf1/.test(ascii.slice(8, 12))) return { mime: "image/heic", ext: "heic" };
+  if (ascii.startsWith("AC10")) return { mime: "image/vnd.dwg", ext: "dwg" };
+  if (hex.startsWith("504b0304")) return { mime: "application/zip", ext: "zip" }; // docx, xlsx, odt… (conteneur zip)
+  return null;
+}
+
+const OFFICE: Record<string, string> = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+};
+
+export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+
+/** Clients et sous-traitants ne voient que les documents explicitement partagés. */
+function visibilityScope(ctx: Ctx) {
+  if (ctx.role === "client") return eq(documents.visibility, "client");
+  if (ctx.role === "subcontractor") return inArray(documents.visibility, ["shared", "client"]);
+  return undefined;
+}
+
+async function docScope(tx: Tx, ctx: Ctx, perm: "documents.read" | "documents.write" | "documents.delete") {
+  const ids = await accessibleSiteIds(tx, ctx, perm);
+  // Documents sans chantier (niveau entreprise) : réservés aux personnes à périmètre complet.
+  return and(isNull(documents.deletedAt), siteFilter(documents.siteId, ids), visibilityScope(ctx));
+}
+
+export async function listFolders(ctx: Ctx, siteId: string) {
+  requirePerm(ctx, "documents.read");
+  return read(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "documents.read", siteId);
+    return tx.select().from(folders).where(eq(folders.siteId, siteId)).orderBy(asc(folders.name));
+  });
+}
+
+export async function createFolder(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "documents.write");
+  const d = parse(z.object({ siteId: zId, name: zText(120) }), input);
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "documents.write", d.siteId);
+    const [f] = await tx.insert(folders).values({ companyId: ctx.companyId, siteId: d.siteId, name: d.name }).returning();
+    await record(tx, ctx, { type: "folder.created", entityType: "folder", entityId: f.id, payload: { siteId: d.siteId, name: d.name } });
+    return f;
+  });
+}
+
+export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?: string; kind?: string; q?: string; limit?: number } = {}) {
+  requirePerm(ctx, "documents.read");
+  return read(ctx, async (tx) => {
+    if (opts.siteId) await assertSiteAccess(tx, ctx, "documents.read", opts.siteId);
+    const q = opts.q?.trim();
+    return tx
+      .select({
+        id: documents.id,
+        name: documents.name,
+        kind: documents.kind,
+        mimeType: documents.mimeType,
+        sizeBytes: documents.sizeBytes,
+        siteId: documents.siteId,
+        siteName: sites.name,
+        folderId: documents.folderId,
+        visibility: documents.visibility,
+        description: documents.description,
+        createdAt: documents.createdAt,
+        uploadedByName: users.name,
+      })
+      .from(documents)
+      .leftJoin(sites, eq(sites.id, documents.siteId))
+      .leftJoin(users, eq(users.id, documents.uploadedBy))
+      .where(
+        and(
+          await docScope(tx, ctx, "documents.read"),
+          opts.siteId ? eq(documents.siteId, opts.siteId) : undefined,
+          opts.folderId ? eq(documents.folderId, opts.folderId) : undefined,
+          opts.kind ? eq(documents.kind, opts.kind) : undefined,
+          q ? or(ilike(documents.name, `%${q}%`), ilike(documents.description, `%${q}%`), ilike(documents.textContent, `%${q}%`)) : undefined,
+        ),
+      )
+      .orderBy(desc(documents.createdAt))
+      .limit(Math.min(opts.limit ?? 200, 500));
+  });
+}
+
+export const uploadMeta = z.object({
+  siteId: zId.nullish().transform((v) => v ?? null),
+  folderId: zId.nullish().transform((v) => v ?? null),
+  kind: z.enum(DOCUMENT_KINDS).optional(),
+  visibility: z.enum(VISIBILITIES).default("internal"),
+  description: zOptText(2000),
+});
+
+interface FileInput {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** Écrit le fichier puis la ligne en base. Utilisé par l'upload et par la génération de PDF. */
+export async function storeDocument(
+  tx: Tx,
+  ctx: Ctx,
+  meta: z.output<typeof uploadMeta>,
+  file: FileInput,
+  extra: { textContent?: string | null } = {},
+) {
+  if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
+  if (file.bytes.length > MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux (25 Mo maximum)", "limit");
+  const type = sniff(file.bytes);
+  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, documents Office)", "invalid");
+
+  let mime = type.mime;
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (mime === "application/zip") {
+    if (!OFFICE[ext]) throw new AppError("Archive non acceptée : seuls les documents Office sont pris en charge", "invalid");
+    mime = OFFICE[ext];
+  }
+  const name = file.name.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 200) || `document.${type.ext}`;
+
+  if (meta.folderId) {
+    const [f] = await tx.select().from(folders).where(eq(folders.id, meta.folderId));
+    if (!f || f.siteId !== meta.siteId) throw new AppError("Dossier invalide pour ce chantier", "invalid");
+  }
+
+  const id = randomUUID();
+  const key = `${ctx.companyId}/${id}`;
+  await storage().put(key, file.bytes, mime);
+  const kind = meta.kind ?? (mime.startsWith("image/") && mime !== "image/vnd.dwg" ? "photo" : mime === "image/vnd.dwg" ? "plan" : "file");
+  const [doc] = await tx
+    .insert(documents)
+    .values({
+      id,
+      companyId: ctx.companyId,
+      siteId: meta.siteId,
+      folderId: meta.folderId,
+      kind,
+      name,
+      mimeType: mime,
+      sizeBytes: file.bytes.length,
+      storageKey: key,
+      description: meta.description,
+      visibility: meta.visibility,
+      textContent: extra.textContent ?? null,
+      uploadedBy: ctx.userId,
+    })
+    .returning();
+  await record(tx, ctx, {
+    type: "document.added",
+    entityType: "document",
+    entityId: doc.id,
+    payload: { siteId: doc.siteId, name: doc.name, kind: doc.kind, sha256: createHash("sha256").update(file.bytes).digest("hex") },
+  });
+  return doc;
+}
+
+export async function uploadDocument(ctx: Ctx, metaInput: unknown, file: FileInput) {
+  requirePerm(ctx, "documents.write");
+  const meta = parse(uploadMeta, metaInput);
+  if (ctx.role === "client" || ctx.role === "subcontractor") meta.visibility = ctx.role === "client" ? "client" : "shared";
+  return mutate(ctx, async (tx) => {
+    if (meta.siteId) await assertSiteAccess(tx, ctx, "documents.write", meta.siteId);
+    else if ((await accessibleSiteIds(tx, ctx, "documents.write")) !== null) throw forbidden("Un document doit être rattaché à un de vos chantiers");
+    return storeDocument(tx, ctx, meta, file);
+  });
+}
+
+async function loadDoc(tx: Tx, ctx: Ctx, id: string, perm: "documents.read" | "documents.write" | "documents.delete") {
+  const [doc] = await tx.select().from(documents).where(and(eq(documents.id, id), await docScope(tx, ctx, perm)));
+  if (!doc) throw notFound("Document");
+  return doc;
+}
+
+export async function getDocument(ctx: Ctx, id: string) {
+  requirePerm(ctx, "documents.read");
+  return read(ctx, async (tx) => {
+    const doc = await loadDoc(tx, ctx, id, "documents.read");
+    const comments = await tx
+      .select({ id: documentComments.id, body: documentComments.body, createdAt: documentComments.createdAt, author: users.name })
+      .from(documentComments)
+      .leftJoin(users, eq(users.id, documentComments.userId))
+      .where(eq(documentComments.documentId, id))
+      .orderBy(asc(documentComments.createdAt));
+    return { doc, comments };
+  });
+}
+
+/** Contenu binaire, après contrôle d'accès. */
+export async function readDocumentFile(ctx: Ctx, id: string) {
+  requirePerm(ctx, "documents.read");
+  const doc = await read(ctx, (tx) => loadDoc(tx, ctx, id, "documents.read"));
+  return { doc, bytes: await storage().get(doc.storageKey) };
+}
+
+export async function updateDocument(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "documents.write");
+  const d = parse(
+    z.object({
+      id: zId,
+      name: zText(200).optional(),
+      folderId: zId.nullish(),
+      visibility: z.enum(VISIBILITIES).optional(),
+      description: zOptText(2000).optional(),
+    }),
+    input,
+  );
+  return mutate(ctx, async (tx) => {
+    const doc = await loadDoc(tx, ctx, d.id, "documents.write");
+    if (d.visibility && (ctx.role === "client" || ctx.role === "subcontractor")) throw forbidden("Vous ne pouvez pas changer la visibilité");
+    if (d.folderId) {
+      const [f] = await tx.select().from(folders).where(eq(folders.id, d.folderId));
+      if (!f || f.siteId !== doc.siteId) throw new AppError("Dossier invalide pour ce chantier", "invalid");
+    }
+    const [out] = await tx
+      .update(documents)
+      .set({
+        name: d.name ?? doc.name,
+        folderId: d.folderId === undefined ? doc.folderId : d.folderId,
+        visibility: d.visibility ?? doc.visibility,
+        description: d.description === undefined ? doc.description : d.description,
+        updatedAt: new Date(),
+      })
+      .where(eq(documents.id, d.id))
+      .returning();
+    await record(tx, ctx, { type: "document.updated", entityType: "document", entityId: d.id, payload: { siteId: doc.siteId } });
+    return out;
+  });
+}
+
+/** Suppression logique : le fichier reste récupérable (purge différée). Les PDF de factures émises ne se suppriment pas. */
+export async function deleteDocument(ctx: Ctx, id: string) {
+  requirePerm(ctx, "documents.delete");
+  return mutate(ctx, async (tx) => {
+    const doc = await loadDoc(tx, ctx, id, "documents.delete");
+    if (doc.kind === "invoice_pdf") throw new AppError("Le PDF d'une facture émise doit être conservé", "conflict");
+    await tx.update(documents).set({ deletedAt: new Date() }).where(eq(documents.id, id));
+    await record(tx, ctx, { type: "document.deleted", entityType: "document", entityId: id, payload: { siteId: doc.siteId, name: doc.name } });
+    return { ok: true, siteId: doc.siteId };
+  });
+}
+
+export async function addDocumentComment(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "documents.read");
+  const d = parse(z.object({ documentId: zId, body: zText(4000) }), input);
+  return mutate(ctx, async (tx) => {
+    const doc = await loadDoc(tx, ctx, d.documentId, "documents.read");
+    const [c] = await tx.insert(documentComments).values({ companyId: ctx.companyId, documentId: d.documentId, userId: ctx.userId, body: d.body }).returning();
+    await record(tx, ctx, { type: "document.commented", entityType: "document", entityId: d.documentId, payload: { siteId: doc.siteId, name: doc.name } });
+    return c;
+  });
+}

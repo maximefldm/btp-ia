@@ -8,7 +8,7 @@ import { companies, memberships, users } from "@/server/db/schema";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
-import { inviteAction, saveAutonomyAction, saveSettingsAction } from "@/app/_actions/admin";
+import { inviteAction, saveAutonomyAction, saveLegalAction, saveSettingsAction } from "@/app/_actions/admin";
 
 export const metadata = { title: "Paramètres" };
 
@@ -30,6 +30,7 @@ export default async function SettingsPage() {
     : [];
   const sites = can(ctx, "admin.users") ? await listSites(ctx, {}) : [];
   const a = ctx.settings.autonomy ?? {};
+  const legal = ctx.settings.legal ?? {};
   return (
     <>
       <PageHeader title="Paramètres" actions={<Link href="/settings/security" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Sécurité du compte</Link>} />
@@ -46,6 +47,24 @@ export default async function SettingsPage() {
               <Field label="TVA par défaut (%)" name="defaultVatRate" defaultValue={String(ctx.settings.defaultVatRate ?? 20)} />
               <Field label="Délai de paiement (jours)" name="paymentTermsDays" defaultValue={String(ctx.settings.paymentTermsDays ?? 30)} />
               <Field label="Heure du brief quotidien" name="dailyBriefHour" type="number" min={0} max={23} defaultValue={String(ctx.settings.dailyBriefHour ?? 7)} />
+            </ActionForm>
+          </Card>
+        )}
+        {can(ctx, "admin.settings") && (
+          <Card title="Mentions légales des devis et factures">
+            <p className="mb-3 text-xs text-muted">Imprimées sur chaque PDF. L&apos;assurance décennale est obligatoire sur les devis et factures de travaux.</p>
+            <ActionForm action={saveLegalAction} className="grid gap-3 sm:grid-cols-2">
+              <Field label="Forme juridique" name="legalForm" placeholder="SARL, SAS, EI…" defaultValue={legal.legalForm ?? ""} maxLength={40} />
+              <Field label="Capital" name="capital" placeholder="10 000 €" defaultValue={legal.capital ?? ""} maxLength={40} />
+              <Field label="RCS ou RM" name="rcs" placeholder="RCS Lyon 123 456 789" defaultValue={legal.rcs ?? ""} maxLength={120} className="sm:col-span-2" />
+              <Field label="Assureur décennale" name="insurer" defaultValue={legal.insurer ?? ""} maxLength={200} />
+              <Field label="N° de contrat" name="insurancePolicy" defaultValue={legal.insurancePolicy ?? ""} maxLength={80} />
+              <Field label="Couverture géographique" name="insuranceCoverage" placeholder="France métropolitaine" defaultValue={legal.insuranceCoverage ?? ""} maxLength={200} className="sm:col-span-2" />
+              <Field label="IBAN" name="iban" defaultValue={legal.iban ?? ""} maxLength={40} className="sm:col-span-2" />
+              <Field label="Pénalités de retard" name="latePenaltyRate" placeholder="3 fois le taux d'intérêt légal" defaultValue={legal.latePenaltyRate ?? ""} maxLength={200} className="sm:col-span-2" />
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" name="vatExempt" value="1" defaultChecked={!!legal.vatExempt} /> TVA non applicable (franchise en base, art. 293 B du CGI)
+              </label>
             </ActionForm>
           </Card>
         )}

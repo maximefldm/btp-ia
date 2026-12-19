@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["@node-rs/argon2", "pg"],
+  // Upload de documents et photos par server action (25 Mo par fichier, contrôlé dans le service).
+  experimental: { serverActions: { bodySizeLimit: "26mb" } },
   turbopack: {
     rules: {
       "*.css": {
@@ -15,9 +17,17 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Les documents (PDF) s'affichent dans l'application : même origine autorisée, tout le reste refusé.
+        source: "/((?!api/documents/).*)",
+        headers: [{ key: "X-Frame-Options", value: "DENY" }],
+      },
+      {
+        source: "/api/documents/:id",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
+      },
+      {
         source: "/:path*",
         headers: [
-          { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self)" },

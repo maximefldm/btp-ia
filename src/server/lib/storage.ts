@@ -1,0 +1,76 @@
+import "server-only";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { AppError } from "./errors";
+
+/**
+ * Stockage objet : disque local (dev) ou S3 compatible (prod).
+ * Les clés sont générées côté serveur (`<companyId>/<uuid>`), jamais à partir d'un nom fourni par l'utilisateur.
+ */
+export interface Storage {
+  put(key: string, body: Uint8Array, contentType: string): Promise<void>;
+  get(key: string): Promise<Uint8Array>;
+  remove(key: string): Promise<void>;
+}
+
+const KEY_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+function checkKey(key: string) {
+  if (!KEY_RE.test(key)) throw new AppError("Clé de stockage invalide", "invalid");
+}
+
+function localStorage(): Storage {
+  const root = path.resolve(process.env.STORAGE_LOCAL_DIR || "./uploads");
+  const file = (key: string) => {
+    checkKey(key);
+    return path.join(root, key);
+  };
+  return {
+    async put(key, body) {
+      const f = file(key);
+      await mkdir(path.dirname(f), { recursive: true });
+      await writeFile(f, body);
+    },
+    async get(key) {
+      return new Uint8Array(await readFile(file(key)));
+    },
+    async remove(key) {
+      await rm(file(key), { force: true });
+    },
+  };
+}
+
+function s3Storage(): Storage {
+  const bucket = process.env.S3_BUCKET;
+  if (!bucket || !process.env.S3_ACCESS_KEY || !process.env.S3_SECRET_KEY) {
+    throw new AppError("Stockage S3 non configuré (S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY)", "invalid");
+  }
+  const client = new S3Client({
+    region: process.env.S3_REGION || "auto",
+    endpoint: process.env.S3_ENDPOINT || undefined,
+    forcePathStyle: !!process.env.S3_ENDPOINT,
+    credentials: { accessKeyId: process.env.S3_ACCESS_KEY, secretAccessKey: process.env.S3_SECRET_KEY },
+  });
+  return {
+    async put(key, body, contentType) {
+      checkKey(key);
+      await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }));
+    },
+    async get(key) {
+      checkKey(key);
+      const r = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      if (!r.Body) throw new AppError("Fichier introuvable", "not_found");
+      return r.Body.transformToByteArray();
+    },
+    async remove(key) {
+      checkKey(key);
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+  };
+}
+
+let instance: Storage | null = null;
+export function storage(): Storage {
+  instance ??= process.env.STORAGE_DRIVER === "s3" ? s3Storage() : localStorage();
+  return instance;
+}

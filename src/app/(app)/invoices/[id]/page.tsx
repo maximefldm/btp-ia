@@ -19,6 +19,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       <PageHeader
         title={`${INVOICE_KIND[i.kind]} ${i.number ?? "(brouillon)"}`}
         subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>{i.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{i.siteId && <Link className="hover:underline" href={`/sites/${i.siteId}`}>· {siteName}</Link>}{quote && <Link className="hover:underline" href={`/quotes/${quote.id}`}>· devis {quote.number}</Link>}</span>}
+        actions={<a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Détail">

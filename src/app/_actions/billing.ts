@@ -1,4 +1,5 @@
 "use server";
+import { issueInvoiceWithPdf } from "@/server/services/flows";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as billing from "@/server/services/billing";
@@ -50,7 +51,7 @@ export async function invoiceFromQuoteAction(_: ActionState, fd: FormData): Prom
 
 export async function issueInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  return run(async () => `Facture ${(await billing.issueInvoice(ctx, str(fd, "id") ?? "")).number} émise`);
+  return run(async () => `Facture ${(await issueInvoiceWithPdf(ctx, str(fd, "id") ?? "")).number} émise`);
 }
 
 export async function paymentAction(_: ActionState, fd: FormData): Promise<ActionState> {

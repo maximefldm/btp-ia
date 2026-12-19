@@ -38,6 +38,25 @@ export async function saveSettingsAction(_: ActionState, fd: FormData): Promise<
   });
 }
 
+export async function saveLegalAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await updateCompanySettings(ctx, {
+      legal: {
+        legalForm: str(fd, "legalForm"),
+        capital: str(fd, "capital"),
+        rcs: str(fd, "rcs"),
+        insurer: str(fd, "insurer"),
+        insurancePolicy: str(fd, "insurancePolicy"),
+        insuranceCoverage: str(fd, "insuranceCoverage"),
+        iban: str(fd, "iban"),
+        latePenaltyRate: str(fd, "latePenaltyRate"),
+        vatExempt: str(fd, "vatExempt") === "1",
+      },
+    });
+  });
+}
+
 export async function saveAutonomyAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   requirePerm(ctx, "ai.configure");

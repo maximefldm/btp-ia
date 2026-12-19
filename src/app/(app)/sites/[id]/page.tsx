@@ -4,6 +4,8 @@ import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
 import { listWorkers } from "@/server/services/workers";
+import { listDocuments, listFolders } from "@/server/services/documents";
+import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
@@ -33,6 +35,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];
   const profit = can(ctx, "finance.read") ? await siteProfitability(ctx, id).catch(() => null) : null;
   const mapsUrl = s.latitude != null ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}` : s.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.address, s.postalCode, s.city].filter(Boolean).join(" "))}` : null;
+  const canDocs = can(ctx, "documents.read");
+  const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
 
   return (
@@ -188,6 +192,33 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
                 </div>
               ))}
+            </Card>
+          )}
+
+          {canDocs && (
+            <Card title={`Documents et photos (${docs.length})`}>
+              {folders.length > 0 && docs.length > 0 && (
+                <p className="mb-3 flex flex-wrap gap-1.5 text-xs text-muted">
+                  {folders
+                    .map((f) => ({ f, n: docs.filter((x) => x.folderId === f.id).length }))
+                    .filter((x) => x.n > 0)
+                    .map(({ f, n }) => (
+                      <span key={f.id} className="rounded-full border border-line px-2 py-0.5">
+                        {f.name} · {n}
+                      </span>
+                    ))}
+                </p>
+              )}
+              <DocumentList docs={docs} />
+              {can(ctx, "documents.write") && (
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-sm font-medium">Ajouter des fichiers ou des photos</summary>
+                  <div className="mt-3 space-y-4">
+                    <UploadForm siteId={id} folders={folders} canShare={ctx.role !== "client" && ctx.role !== "subcontractor"} />
+                    <NewFolderForm siteId={id} />
+                  </div>
+                </details>
+              )}
             </Card>
           )}
 
