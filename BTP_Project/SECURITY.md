@@ -25,3 +25,12 @@
 - Fichiers orphelins si la transaction échoue après l'écriture du fichier : purge à prévoir.
 - Antivirus sur les fichiers déposés (ClamAV ou service) à brancher.
 - Campagne de tests d'intrusion finale avec Strix sur notre propre instance (voir TESTS.md).
+
+## Administration SaaS
+
+- Espace `/admin` réservé aux comptes `is_platform_admin` (attribués par `npm run platform:admin -- email`), 2FA obligatoire. Les autres comptes reçoivent une 404.
+- L'admin voit l'usage (membres, chantiers, stockage, jetons IA) et les contacts des patrons, jamais les données métier par défaut.
+- Accès support : demandé par l'admin avec un motif et une durée (1 à 72 h), accordé ou refusé par le patron, révocable à tout moment, en lecture seule. IBAN masqué même pendant l'accès.
+- Chaque action admin (suspension, abonnement, réponse, demande, consultation) est inscrite au journal d'audit de l'entreprise avec l'acteur `platform_admin` et l'IP.
+- Entreprise suspendue : plus d'accès pour ses membres (page `/suspended`), agents, automatisations et brief arrêtés ; données conservées.
+- Plafonds de formule appliqués côté serveur : invitations (clients du portail non comptés), envoi de fichiers, assistant et agents IA.

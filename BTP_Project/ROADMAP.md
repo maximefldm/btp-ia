@@ -16,6 +16,6 @@ Agents spécialisés et orchestrateur, onboarding intelligent.
 ## Prochains lots, dans l'ordre
 6. Onboarding conversationnel et agents spécialisés + orchestrateur.
 7. Application mobile Capacitor et hors ligne.
-8. Admin SaaS, abonnements.
+8. Admin SaaS, abonnements. Fait (hors paiement en ligne, T-048).
 9. Agent commercial / prospection (API officielles).
 10. Campagne de tests et de sécurité (Strix).

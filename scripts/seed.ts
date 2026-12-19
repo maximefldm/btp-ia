@@ -2,7 +2,8 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { users } from "../src/server/db/schema";
+import { companies, plans, subscriptions, users } from "../src/server/db/schema";
+import { hashPassword } from "../src/server/auth/password";
 import { signup } from "../src/server/services/accounts";
 import { loadCtx } from "../src/server/permissions";
 import { createClient } from "../src/server/services/clients";
@@ -17,7 +18,27 @@ import { ensureSiteChannel, postMessage } from "../src/server/services/messaging
 
 const d = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
+/** Formules de base et compte d'administration plateforme de développement (idempotent). */
+async function seedPlatform() {
+  await db
+    .insert(plans)
+    .values([
+      { code: "essentiel", name: "Essentiel", priceMonthlyCents: 4900, maxUsers: 3, maxStorageMb: 5_000, maxAiTokensMonthly: 2_000_000 },
+      { code: "pro", name: "Pro", priceMonthlyCents: 12900, maxUsers: 20, maxStorageMb: 50_000, maxAiTokensMonthly: 10_000_000 },
+      { code: "entreprise", name: "Entreprise", priceMonthlyCents: 34900 },
+    ])
+    .onConflictDoNothing({ target: plans.code });
+  if (process.env.NODE_ENV === "production") return;
+  const adminEmail = "admin@btp-pro.fr";
+  const [a] = await db.select({ id: users.id }).from(users).where(eq(users.email, adminEmail));
+  if (!a) {
+    await db.insert(users).values({ email: adminEmail, name: "Équipe BTP Pro", passwordHash: await hashPassword("admin-btp-pro"), isPlatformAdmin: true });
+    console.log("Admin plateforme créé : admin@btp-pro.fr / admin-btp-pro");
+  }
+}
+
 async function main() {
+  await seedPlatform();
   const email = "demo@btp-pro.fr";
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {
@@ -26,6 +47,11 @@ async function main() {
   }
   const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
   const ctx = await loadCtx(user.id, company.id);
+  const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, "pro"));
+  if (pro) {
+    await db.update(companies).set({ planId: pro.id }).where(eq(companies.id, company.id));
+    await db.insert(subscriptions).values({ companyId: company.id, planId: pro.id, status: "trialing", currentPeriodEnd: new Date(Date.now() + 30 * 86400000) });
+  }
 
   const paul = await createWorker(ctx, { firstName: "Paul", lastName: "Martin", jobTitle: "Carreleur", trade: "carrelage", skills: ["carrelage", "faïence"], hourlyCostCents: 3200 });
   const karim = await createWorker(ctx, { firstName: "Karim", lastName: "Benali", jobTitle: "Plombier", trade: "plomberie", skills: ["plomberie", "sanitaire"], hourlyCostCents: 3400 });

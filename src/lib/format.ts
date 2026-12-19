@@ -53,3 +53,26 @@ export const PO_STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
   delivered: { label: "Livrée", tone: "green" },
   cancelled: { label: "Annulée", tone: "gray" },
 };
+
+export const bytesFr = (n: number) =>
+  n < 1024 * 1024 ? `${Math.round(n / 1024)} Ko` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} Mo` : `${(n / 1024 ** 3).toFixed(2).replace(".", ",")} Go`;
+export const intFr = (n: number) => new Intl.NumberFormat("fr-FR").format(n);
+export const SUB_STATUS: Record<string, { label: string; tone: Tone }> = {
+  trialing: { label: "Essai", tone: "blue" },
+  active: { label: "Active", tone: "green" },
+  past_due: { label: "Impayé", tone: "amber" },
+  cancelled: { label: "Résiliée", tone: "gray" },
+};
+export const TICKET_STATUS: Record<string, { label: string; tone: Tone }> = {
+  open: { label: "Ouvert", tone: "amber" },
+  answered: { label: "Répondu", tone: "blue" },
+  closed: { label: "Fermé", tone: "gray" },
+};
+/** État d'une demande d'accès support. */
+export function grantState(g: { approvedAt: Date | null; refusedAt: Date | null; revokedAt: Date | null; expiresAt: Date | null }): { label: string; tone: Tone; active: boolean; pending: boolean } {
+  if (g.refusedAt) return { label: "Refusé", tone: "gray", active: false, pending: false };
+  if (g.revokedAt) return { label: "Révoqué", tone: "gray", active: false, pending: false };
+  if (!g.approvedAt) return { label: "En attente", tone: "amber", active: false, pending: true };
+  if (g.expiresAt && g.expiresAt > new Date()) return { label: "En cours", tone: "green", active: true, pending: false };
+  return { label: "Expiré", tone: "gray", active: false, pending: false };
+}

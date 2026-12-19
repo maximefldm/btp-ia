@@ -33,7 +33,12 @@ export default async function SettingsPage() {
   const legal = ctx.settings.legal ?? {};
   return (
     <>
-      <PageHeader title="Paramètres" actions={<Link href="/settings/security" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Sécurité du compte</Link>} />
+      <PageHeader title="Paramètres" actions={
+          <div className="flex gap-2">
+            {can(ctx, "admin.settings") && <Link href="/settings/support" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Support</Link>}
+            <Link href="/settings/security" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Sécurité du compte</Link>
+          </div>
+        } />
       <div className="grid gap-4 lg:grid-cols-2">
         {can(ctx, "admin.settings") && (
           <Card title="Entreprise">

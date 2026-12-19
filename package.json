@@ -11,7 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts",
-    "worker": "node --conditions=react-server --import tsx scripts/worker.ts"
+    "worker": "node --conditions=react-server --import tsx scripts/worker.ts",
+    "platform:admin": "node --conditions=react-server --import tsx scripts/platform-admin.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

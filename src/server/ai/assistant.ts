@@ -1,4 +1,5 @@
 import "server-only";
+import { assertQuota } from "../services/support";
 import { z } from "zod";
 import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
 import { aiConversations, aiMemories, aiMessages, aiUsage } from "../db/schema";
@@ -87,6 +88,7 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   if (!message) throw new AppError("Message vide");
   const provider = getProvider();
   if (!provider) throw new AppError("Aucun fournisseur IA configuré (ANTHROPIC_API_KEY ou passerelle compatible). L'assistant est indisponible.", "invalid");
+  await assertQuota(ctx.companyId, "ai");
 
   let conversationId = input.conversationId ?? null;
   let history: LLMHistoryItem[] = [];

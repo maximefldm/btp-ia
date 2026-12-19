@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, ts, updatedAt } from "./_common";
 
 /** Formules commerciales (administration SaaS). Tables hors RLS, accès plateforme uniquement. */
@@ -27,26 +27,55 @@ export const subscriptions = pgTable("subscriptions", {
   updatedAt: updatedAt(),
 });
 
-export const supportTickets = pgTable("support_tickets", {
-  id: id(),
-  companyId: uuid("company_id"),
-  userId: uuid("user_id"),
-  subject: text("subject").notNull(),
-  body: text("body").notNull(),
-  status: text("status").notNull().default("open"),
-  priority: integer("priority").notNull().default(2),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    id: id(),
+    companyId: uuid("company_id"),
+    userId: uuid("user_id"),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status").notNull().default("open"), // open | answered | closed
+    priority: integer("priority").notNull().default(2),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("support_tickets_company_idx").on(t.companyId, t.createdAt)],
+);
 
-/** Accès exceptionnel d'un admin plateforme aux données d'une entreprise : autorisé, limité, journalisé. */
-export const supportAccessGrants = pgTable("support_access_grants", {
-  id: id(),
-  companyId: uuid("company_id").notNull(),
-  adminUserId: uuid("admin_user_id").notNull(),
-  grantedByUserId: uuid("granted_by_user_id").notNull(), // patron de l'entreprise
-  reason: text("reason").notNull(),
-  expiresAt: ts("expires_at").notNull(),
-  revokedAt: ts("revoked_at"),
-  createdAt: createdAt(),
-});
+/** Échanges sur un ticket : client (entreprise) ou équipe BTP Pro. */
+export const supportTicketMessages = pgTable(
+  "support_ticket_messages",
+  {
+    id: id(),
+    ticketId: uuid("ticket_id").notNull().references(() => supportTickets.id, { onDelete: "cascade" }),
+    authorUserId: uuid("author_user_id").notNull(),
+    fromPlatform: boolean("from_platform").notNull().default(false),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("support_ticket_messages_ticket_idx").on(t.ticketId, t.createdAt)],
+);
+
+/**
+ * Accès exceptionnel d'un admin plateforme aux données d'une entreprise : demandé par l'admin,
+ * accordé par le patron, limité dans le temps, révocable, chaque consultation journalisée.
+ */
+export const supportAccessGrants = pgTable(
+  "support_access_grants",
+  {
+    id: id(),
+    companyId: uuid("company_id").notNull(),
+    adminUserId: uuid("admin_user_id").notNull(),
+    ticketId: uuid("ticket_id"),
+    grantedByUserId: uuid("granted_by_user_id"), // patron de l'entreprise, à l'acceptation
+    reason: text("reason").notNull(),
+    durationHours: integer("duration_hours").notNull().default(24),
+    approvedAt: ts("approved_at"),
+    refusedAt: ts("refused_at"),
+    expiresAt: ts("expires_at"),
+    revokedAt: ts("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("support_access_company_idx").on(t.companyId, t.createdAt)],
+);

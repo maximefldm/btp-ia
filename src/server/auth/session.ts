@@ -1,12 +1,13 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "../db";
 import { memberships, sessions, users } from "../db/schema";
 import { randomToken, sha256 } from "../lib/crypto";
 import { loadCtx, type Ctx } from "../permissions";
+import { AppError } from "../lib/errors";
 import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
 
 const COOKIE = "btp_session";
@@ -66,11 +67,14 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
   let companyId = s.s.companyId;
   if (!companyId) {
     const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, s.u.id), eq(memberships.status, "active"))).limit(1);
-    if (!m) redirect("/onboarding");
+    if (!m) redirect(s.u.isPlatformAdmin ? "/admin" : "/onboarding");
     companyId = m.companyId;
     await updateSession({ companyId });
   }
-  const ctx = await loadCtx(s.u.id, companyId);
+  const ctx = await loadCtx(s.u.id, companyId).catch((e) => {
+    if (e instanceof AppError && e.code === "suspended") redirect("/suspended");
+    throw e;
+  });
   // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
   if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && process.env.BTP_ALLOW_NO_MFA !== "1") {
     redirect("/settings/security?setup2fa=1");
@@ -96,3 +100,21 @@ export async function getCtx(): Promise<Ctx | null> {
     return null;
   }
 }
+
+export interface PlatformAdmin {
+  userId: string;
+  name: string;
+  ip: string | null;
+}
+
+/**
+ * Administration SaaS : réservée aux comptes marqués admin plateforme, 2FA obligatoire.
+ * Les autres utilisateurs reçoivent une 404 (l'espace n'est pas signalé).
+ */
+export const requirePlatformAdmin = cache(async (): Promise<PlatformAdmin> => {
+  const s = await requireUser();
+  if (!s.u.isPlatformAdmin) notFound();
+  if (!s.u.totpEnabled && process.env.BTP_ALLOW_NO_MFA !== "1") redirect("/settings/security?setup2fa=1");
+  const h = await headers();
+  return { userId: s.u.id, name: s.u.name, ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null };
+});

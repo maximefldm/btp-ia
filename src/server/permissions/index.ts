@@ -49,7 +49,7 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
     .where(and(eq(memberships.userId, userId), eq(memberships.companyId, companyId), eq(memberships.status, "active")))
     .limit(1);
   if (!row) throw new AppError("Accès à cette entreprise refusé", "forbidden");
-  if (row.c.status !== "active") throw new AppError("Ce compte entreprise est suspendu", "forbidden");
+  if (row.c.status !== "active") throw new AppError("Ce compte entreprise est suspendu", "suspended");
 
   const role = row.m.role as Role;
   const disabled = new Set(row.c.settings.disabledModules ?? []);

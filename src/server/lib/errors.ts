@@ -2,7 +2,7 @@
 export class AppError extends Error {
   constructor(
     message: string,
-    public code: "not_found" | "forbidden" | "invalid" | "conflict" | "unauthenticated" | "limit" = "invalid",
+    public code: "not_found" | "forbidden" | "invalid" | "conflict" | "unauthenticated" | "limit" | "suspended" = "invalid",
   ) {
     super(message);
   }

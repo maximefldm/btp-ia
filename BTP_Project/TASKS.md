@@ -40,7 +40,7 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-034 | Agents spécialisés + orchestrateur | IA | ai/agents.ts, ai/orchestrator.ts, drizzle/0003_agents.sql, (app)/agents | T-020 | Développé | Chaîne testée avec un faux modèle ; non testé avec un vrai modèle |
 | T-035 | Onboarding conversationnel avec import | IA | services/onboarding.ts, (app)/setup | T-020 | Développé | Import CSV Windows-1252 testé, doublons ignorés, fiche de démarrage chantier testée |
 | T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | À concevoir | — |
-| T-037 | Admin SaaS et abonnements | Plateforme | — | T-017 | À développer | — |
+| T-037 | Admin SaaS : entreprises et usage, abonnements, suspension, formules et plafonds, tickets, accès support accordé par le patron | Plateforme | services/platform.ts, services/support.ts, app/admin, (app)/settings/support, drizzle/0004 | T-017 | Développé | Vérifié : 404 pour un non-admin, demande d'accès → acceptation → vue support journalisée, ticket et réponse notifiée, suspension → page dédiée → réactivation, plafond de 3 utilisateurs bloque la 3e invitation |
 | T-038 | Agent commercial / prospection (API officielles) | IA | — | T-034 | À concevoir | — |
 | T-039 | Éditeur de permissions fin et journal d'audit consultable | Administration | — | T-005 | À développer | — |
 | T-040 | Limite de débit partagée, CSP, verrouillage de compte | Sécurité | — | — | À développer | — |
@@ -51,3 +51,4 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-045 | Temps réel messagerie (WebSocket) et notifications push | Messagerie | — | T-031 | À concevoir | — |
 | T-046 | Correction : un formulaire partiel de paramètres effaçait SIRET/adresse | Administration | services/accounts.ts | T-042 | Développé | Vérifié : le SIRET reste après enregistrement des mentions légales |
 | T-047 | Réponses vocales et analyse de documents à l'onboarding | IA | — | T-035 | À concevoir | — |
+| T-048 | Facturation automatique des abonnements (prestataire de paiement) | Plateforme | — | T-037 | À concevoir | Le statut d'abonnement est saisi à la main par l'admin |

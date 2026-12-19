@@ -50,6 +50,8 @@ export const companies = pgTable("companies", {
   trades: jsonb("trades").$type<string[]>().notNull().default([]),
   planId: uuid("plan_id"),
   status: text("status").notNull().default("active"), // active | suspended
+  suspendedAt: ts("suspended_at"),
+  suspendedReason: text("suspended_reason"),
   /** Paramètres : modules activés, niveaux d'autonomie IA, préférences, onboarding. */
   settings: jsonb("settings").$type<CompanySettings>().notNull().default({}),
   createdAt: createdAt(),

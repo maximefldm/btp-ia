@@ -1,4 +1,5 @@
 import "server-only";
+import { assertQuota } from "../services/support";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { withSystem } from "../db";
@@ -83,6 +84,7 @@ export async function runChain(
   if (!provider) return null;
   const limit = baseCtx.settings.agents?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
   if ((await runsToday(baseCtx.companyId)) + o.steps.length > limit) return null;
+  if (!(await assertQuota(baseCtx.companyId, "ai").then(() => true, () => false))) return null;
   const chainId = randomUUID();
   const previous: { agent: string; output: string }[] = [];
   const runIds: string[] = [];

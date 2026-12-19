@@ -1,4 +1,5 @@
 import "server-only";
+import { assertQuota } from "./support";
 import { z } from "zod";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
@@ -117,6 +118,7 @@ export async function inviteMember(ctx: Ctx, input: z.input<typeof inviteInput>)
     const [c] = await withTenant(ctx.companyId, (tx) => tx.select({ id: clients.id }).from(clients).where(and(eq(clients.id, data.clientId!), isNull(clients.deletedAt))));
     if (!c) throw new AppError("Client introuvable", "not_found");
   }
+  if (data.role !== "client") await assertQuota(ctx.companyId, "users");
   const token = randomToken();
   const [inv] = await db
     .insert(invitations)

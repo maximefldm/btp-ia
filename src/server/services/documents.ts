@@ -1,4 +1,5 @@
 import "server-only";
+import { assertQuota } from "./support";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
@@ -130,6 +131,7 @@ export async function storeDocument(
 ) {
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
   if (file.bytes.length > MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux (25 Mo maximum)", "limit");
+  await assertQuota(ctx.companyId, "storage", file.bytes.length);
   const type = sniff(file.bytes);
   if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, documents Office)", "invalid");
 
