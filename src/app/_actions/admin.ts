@@ -2,7 +2,8 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { updateAutomation } from "@/server/services/automations";
-import { inviteMember, updateCompanySettings } from "@/server/services/accounts";
+import { DASHBOARD_WIDGETS, inviteMember, saveDashboardLayout, updateCompanySettings } from "@/server/services/accounts";
+import { CORE_MODULES, MODULES } from "@/server/permissions/catalog";
 import { mutate } from "@/server/services/_base";
 import { aiMemories, notifications } from "@/server/db/schema";
 import { requirePerm } from "@/server/permissions";
@@ -94,5 +95,26 @@ export async function saveAgentsSettingsAction(_: ActionState, fd: FormData): Pr
   requirePerm(ctx, "ai.configure");
   return run(async () => {
     await updateCompanySettings(ctx, { agents: { enabled: str(fd, "enabled") === "1", dailyLimit: Math.min(500, Math.max(0, num(fd, "dailyLimit") ?? 20)) } });
+  });
+}
+
+/** Modules désactivés pour l'entreprise : masqués et refusés côté serveur, sans perte de données. */
+export async function saveModulesAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  requirePerm(ctx, "admin.settings");
+  return run(async () => {
+    const enabled = new Set(list(fd, "modules"));
+    const disabledModules = MODULES.filter((m) => !CORE_MODULES.includes(m.key) && !enabled.has(m.key)).map((m) => m.key);
+    await updateCompanySettings(ctx, { disabledModules });
+    return disabledModules.length ? `${disabledModules.length} module(s) masqué(s)` : "Tous les modules sont actifs";
+  });
+}
+
+export async function saveDashboardLayoutAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const shown = new Set(list(fd, "widgets"));
+    await saveDashboardLayout(ctx, DASHBOARD_WIDGETS.filter((w) => !shown.has(w.key)).map((w) => w.key));
+    return "Tableau de bord enregistré";
   });
 }

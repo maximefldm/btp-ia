@@ -100,6 +100,8 @@ export const memberships = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
+    // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[] }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -5,6 +5,12 @@ import { overview } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { can } from "@/server/permissions";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
+import { ActionForm } from "@/components/action-form";
+import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
+import { listAppointments, parisParts } from "@/server/services/appointments";
+import { periodSummary } from "@/server/services/finance";
+import { grantOf } from "@/server/permissions";
+import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
 import { SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
 
@@ -13,7 +19,18 @@ export const metadata = { title: "Centre de contrôle" };
 export default async function Dashboard() {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  const [o, setup] = await Promise.all([overview(ctx), can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null)]);
+  const prefs = await myPreferences(ctx);
+  const hidden = new Set(prefs.dashboardHidden ?? []);
+  const show = (k: string) => !hidden.has(k);
+  const today = parisParts(new Date()).day;
+  const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  const monthStart = `${today.slice(0, 8)}01`;
+  const [o, setup, appts, month] = await Promise.all([
+    overview(ctx),
+    can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null),
+    show("appointments") && can(ctx, "tasks.read") ? listAppointments(ctx, { from: today, to: in7 }) : Promise.resolve([]),
+    show("finance") && grantOf(ctx, "finance.read")?.scope === "all" ? periodSummary(ctx, monthStart, today).catch(() => null) : Promise.resolve(null),
+  ]);
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (
     <>
@@ -28,7 +45,7 @@ export default async function Dashboard() {
         </Link>
       )}
 
-      {o.pendingActions.length > 0 && (
+      {show("decisions") && o.pendingActions.length > 0 && (
         <Card title={`Décisions à prendre (${o.pendingActions.length})`} className="mb-4 border-[#f3e1bf]">
           <div className="divide-y divide-line">
             {o.pendingActions.map((p) => (
@@ -38,15 +55,15 @@ export default async function Dashboard() {
         </Card>
       )}
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {show("stats") && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Chantiers actifs" value={o.activeSites.length} hint={o.lateSites.length ? `${o.lateSites.length} en retard` : "aucun retard"} tone={o.lateSites.length ? "danger" : undefined} />
         <Stat label="Tâches du jour" value={o.todayTasks.length} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
         <Stat label="Alertes urgentes" value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
         <Stat label="Impayés en retard" value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} hint={`${o.unpaidInvoices.length} facture(s)`} />
-      </div>
+      </div>}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Alertes" className="lg:col-span-2">
+        {show("alerts") && <Card title="Alertes" className="lg:col-span-2">
           {o.alerts.length ? (
             <ul className="divide-y divide-line">
               {o.alerts.map((a) => (
@@ -68,16 +85,16 @@ export default async function Dashboard() {
           ) : (
             <Empty>Aucune alerte ouverte.</Empty>
           )}
-        </Card>
+        </Card>}
 
-        <Card title="Équipes aujourd'hui">
+        {show("teams") && <Card title="Équipes aujourd'hui">
           <div className="mb-2 text-xs font-medium text-muted">Absents</div>
           {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="text-sm">{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
           <div className="mb-2 mt-4 text-xs font-medium text-muted">Disponibles (sans chantier)</div>
           {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="text-sm">{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
-        </Card>
+        </Card>}
 
-        <Card title="Chantiers en cours" className="lg:col-span-2" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
+        {show("sites") && <Card title="Chantiers en cours" className="lg:col-span-2" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
           {o.activeSites.length ? (
             <ul className="divide-y divide-line">
               {o.activeSites.slice(0, 10).map((s) => (
@@ -100,9 +117,9 @@ export default async function Dashboard() {
           ) : (
             <Empty>Aucun chantier actif.</Empty>
           )}
-        </Card>
+        </Card>}
 
-        <Card title="Tâches du jour" actions={<Link href="/planning" className="text-xs text-muted hover:text-ink">Planning</Link>}>
+        {show("tasks") && <Card title="Tâches du jour" actions={<Link href="/planning" className="text-xs text-muted hover:text-ink">Planning</Link>}>
           {o.todayTasks.length ? (
             <ul className="space-y-2">
               {o.todayTasks.slice(0, 12).map((t) => (
@@ -118,9 +135,45 @@ export default async function Dashboard() {
           ) : (
             <Empty>Rien de prévu aujourd&apos;hui.</Empty>
           )}
-        </Card>
+        </Card>}
 
-        {o.quotesToFollow.length > 0 && (
+        {show("appointments") && appts.length > 0 && (
+          <Card title="Prochains rendez-vous" actions={<Link href="/planning/calendar" className="text-xs text-muted hover:text-ink">Calendrier</Link>}>
+            <ul className="space-y-1.5 text-sm">
+              {appts.slice(0, 8).map(({ a, siteName }) => (
+                <li key={a.id}>
+                  <span className="text-muted">{dateFr(parisParts(a.startsAt).day, { weekday: "short", day: "2-digit", month: "2-digit" })} {parisParts(a.startsAt).time}</span> · {a.title}
+                  {siteName && <span className="text-xs text-muted"> · {siteName}</span>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {show("orders") && o.pendingOrders.length > 0 && (
+          <Card title="Commandes et livraisons" actions={<Link href="/purchases" className="text-xs text-muted hover:text-ink">Commandes</Link>}>
+            <ul className="space-y-1 text-sm">
+              {o.pendingOrders.slice(0, 8).map((po) => (
+                <li key={po.id}>
+                  <Link href={`/purchases/${po.id}`} className="hover:underline">{po.number}</Link>
+                  <span className="text-xs text-muted"> · {po.status === "requested" ? "à valider" : po.status === "approved" ? "à passer" : `livraison ${po.expectedDate ? `le ${dateFr(po.expectedDate)}` : "sans date"}`}</span>
+                  {po.expectedDate && po.expectedDate < o.date && ["ordered", "partially_delivered"].includes(po.status) && <Badge tone="red">En retard</Badge>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {show("finance") && month && (
+          <Card title="Rentabilité du mois" actions={<Link href="/finance" className="text-xs text-muted hover:text-ink">Finances</Link>}>
+            <dl className="grid grid-cols-2 gap-2 text-sm">
+              <dt className="text-muted">Facturé HT</dt><dd className="text-right tabular-nums">{euros(month.invoicedHtCents)}</dd>
+              <dt className="text-muted">Encaissé</dt><dd className="text-right tabular-nums">{euros(month.collectedCents)}</dd>
+              <dt className="text-muted">Dépenses + MO</dt><dd className="text-right tabular-nums">{euros(month.expensesHtCents + month.laborCostCents)}</dd>
+              <dt className="font-medium">Marge sur facturé</dt><dd className={`text-right font-medium tabular-nums ${month.grossMarginOnInvoicedCents < 0 ? "text-danger" : ""}`}>{euros(month.grossMarginOnInvoicedCents)}</dd>
+            </dl>
+          </Card>
+        )}
+
+        {show("quotes") && o.quotesToFollow.length > 0 && (
           <Card title="Devis à relancer">
             {o.quotesToFollow.map((q) => (
               <Link key={q.id} href={`/quotes/${q.id}`} className="block py-1 text-sm hover:underline">
@@ -129,7 +182,7 @@ export default async function Dashboard() {
             ))}
           </Card>
         )}
-        {o.unpaidInvoices.length > 0 && (
+        {show("invoices") && o.unpaidInvoices.length > 0 && (
           <Card title="Factures impayées">
             {o.unpaidInvoices.map((i) => (
               <Link key={i.id} href={`/invoices/${i.id}`} className="block py-1 text-sm hover:underline">
@@ -138,7 +191,7 @@ export default async function Dashboard() {
             ))}
           </Card>
         )}
-        {o.aiActivity.length > 0 && (
+        {show("agents") && o.aiActivity.length > 0 && (
           <Card title="Activité des agents IA">
             <ul className="space-y-1 text-xs">
               {o.aiActivity.map((a) => (
@@ -151,7 +204,7 @@ export default async function Dashboard() {
             </ul>
           </Card>
         )}
-        {o.activeAutomations.length > 0 && (
+        {show("automations") && o.activeAutomations.length > 0 && (
           <Card title="Automatisations actives">
             {o.activeAutomations.map((a) => (
               <div key={a.id} className="py-0.5 text-sm">{a.name}</div>
@@ -159,6 +212,17 @@ export default async function Dashboard() {
           </Card>
         )}
       </div>
+
+      <details className="mt-6 text-sm">
+        <summary className="cursor-pointer text-muted">Personnaliser ce tableau de bord</summary>
+        <ActionForm action={saveDashboardLayoutAction} className="mt-3 grid gap-2 sm:grid-cols-3">
+          {DASHBOARD_WIDGETS.map((w) => (
+            <label key={w.key} className="flex items-center gap-2">
+              <input type="checkbox" name="widgets" value={w.key} defaultChecked={show(w.key)} /> {w.label}
+            </label>
+          ))}
+        </ActionForm>
+      </details>
     </>
   );
 }

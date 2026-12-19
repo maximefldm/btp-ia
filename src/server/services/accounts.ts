@@ -12,7 +12,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
-import { parse } from "./_base";
+import { mutate, parse, read } from "./_base";
 
 const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
@@ -238,3 +238,34 @@ export async function updateCompanySettings(ctx: Ctx, input: z.input<typeof comp
   return c;
 }
 
+
+/** Blocs du centre de contrôle que chacun peut masquer pour lui-même. */
+export const DASHBOARD_WIDGETS = [
+  { key: "decisions", label: "Décisions à prendre" },
+  { key: "stats", label: "Indicateurs" },
+  { key: "alerts", label: "Alertes" },
+  { key: "teams", label: "Équipes aujourd'hui" },
+  { key: "sites", label: "Chantiers en cours" },
+  { key: "tasks", label: "Tâches du jour" },
+  { key: "appointments", label: "Prochains rendez-vous" },
+  { key: "orders", label: "Commandes et livraisons" },
+  { key: "finance", label: "Rentabilité du mois" },
+  { key: "quotes", label: "Devis à relancer" },
+  { key: "invoices", label: "Factures impayées" },
+  { key: "agents", label: "Activité des agents IA" },
+  { key: "automations", label: "Automatisations actives" },
+] as const;
+
+export async function myPreferences(ctx: Ctx) {
+  const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
+  return m?.p ?? {};
+}
+
+export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
+  const keys = new Set<string>(DASHBOARD_WIDGETS.map((w) => w.key));
+  const clean = [...new Set(hidden.filter((h) => keys.has(h)))];
+  return mutate(ctx, async (tx) => {
+    const [m] = await tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId));
+    await tx.update(memberships).set({ preferences: { ...(m?.p ?? {}), dashboardHidden: clean }, updatedAt: new Date() }).where(eq(memberships.id, ctx.membershipId));
+  });
+}

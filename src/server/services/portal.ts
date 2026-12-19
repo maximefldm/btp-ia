@@ -12,6 +12,7 @@ import { read } from "./_base";
 /** Vue du portail : uniquement ce qui concerne la ou les fiches client reliées au compte. Aucun coût ni marge. */
 export async function portalOverview(ctx: Ctx) {
   if (ctx.role !== "client") throw forbidden("Espace réservé aux clients");
+  if (ctx.disabledModules.has("portal")) throw forbidden("Le portail client n'est pas activé par l'entreprise");
   return read(ctx, async (tx) => {
     const mine = await tx.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.portalMembershipId, ctx.membershipId), isNull(clients.deletedAt)));
     const ids = mine.map((c) => c.id);
@@ -47,7 +48,7 @@ export async function portalDocuments(ctx: Ctx) {
  * l'adresse IP, le navigateur et l'empreinte SHA-256 du PDF présenté (preuve de ce qui a été accepté).
  */
 export async function clientDecideQuote(ctx: Ctx, quoteId: string, d: { decision: "accepted" | "refused"; signerName?: string; reason?: string; consent?: boolean; ip?: string | null; userAgent?: string | null }) {
-  if (ctx.role !== "client") throw forbidden();
+  if (ctx.role !== "client" || ctx.disabledModules.has("portal")) throw forbidden();
   if (d.decision === "accepted") {
     if (!d.consent) throw new AppError("Cochez la case « Bon pour accord » pour accepter", "invalid");
     const name = (d.signerName ?? "").trim();

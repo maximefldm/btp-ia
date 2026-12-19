@@ -23,6 +23,8 @@ export const MODULES = [
   { key: "sales", label: "Prospection" },
 ] as const;
 export type ModuleKey = (typeof MODULES)[number]["key"];
+/** Socle toujours actif : ne peut pas être masqué par une entreprise. */
+export const CORE_MODULES: string[] = ["dashboard", "clients", "planning", "admin"];
 
 export const PERMISSIONS = {
   "clients.read": { module: "clients", label: "Voir les clients" },

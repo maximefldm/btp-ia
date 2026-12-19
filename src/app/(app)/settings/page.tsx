@@ -2,13 +2,13 @@ import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { ROLE_LABELS, type Role } from "@/server/permissions/catalog";
+import { CORE_MODULES, MODULES, ROLE_LABELS, type Role } from "@/server/permissions/catalog";
 import { db } from "@/server/db";
 import { companies, memberships, users } from "@/server/db/schema";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
-import { inviteAction, saveAutonomyAction, saveLegalAction, saveSettingsAction } from "@/app/_actions/admin";
+import { inviteAction, saveAutonomyAction, saveLegalAction, saveModulesAction, saveSettingsAction } from "@/app/_actions/admin";
 
 export const metadata = { title: "Paramètres" };
 
@@ -76,6 +76,23 @@ export default async function SettingsPage() {
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
                 <input type="checkbox" name="vatExempt" value="1" defaultChecked={!!legal.vatExempt} /> TVA non applicable (franchise en base, art. 293 B du CGI)
               </label>
+            </ActionForm>
+          </Card>
+        )}
+        {can(ctx, "admin.settings") && (
+          <Card title="Modules utilisés">
+            <p className="mb-3 text-xs text-muted">Masquez ce dont votre entreprise ne se sert pas : le module disparaît des menus et de l&apos;assistant pour tout le monde. Les données sont conservées et réapparaissent si vous le réactivez.</p>
+            <ActionForm action={saveModulesAction} className="grid gap-2 sm:grid-cols-2">
+              {MODULES.filter((m) => !CORE_MODULES.includes(m.key)).map((m) => {
+                const byPlan = ctx.disabledModules.has(m.key) && !(ctx.settings.disabledModules ?? []).includes(m.key);
+                return (
+                  <label key={m.key} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="modules" value={m.key} defaultChecked={!(ctx.settings.disabledModules ?? []).includes(m.key)} disabled={byPlan} />
+                    {m.label}
+                    {byPlan && <span className="text-xs text-muted">(non inclus dans votre formule)</span>}
+                  </label>
+                );
+              })}
             </ActionForm>
           </Card>
         )}
