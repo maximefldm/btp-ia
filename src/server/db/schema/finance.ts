@@ -1,0 +1,211 @@
+import { date, doublePrecision, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
+import { clients, sites } from "./core";
+
+/** Base de prix BTP : prestations, ouvrages, matériaux, main-d'œuvre. */
+export const priceItems = pgTable(
+  "price_items",
+  {
+    id: id(),
+    companyId: companyId(),
+    kind: text("kind").notNull().default("service"), // service | work | material | labor
+    code: text("code"),
+    label: text("label").notNull(),
+    description: text("description"),
+    unit: text("unit").notNull().default("u"), // u, m², ml, h, forfait...
+    purchasePriceCents: integer("purchase_price_cents"),
+    salePriceCents: integer("sale_price_cents").notNull(),
+    vatRate: doublePrecision("vat_rate").notNull().default(20),
+    estimatedMinutes: integer("estimated_minutes"),
+    supplierId: uuid("supplier_id"),
+    category: text("category"),
+    // confirmed : prix vérifié | estimate : estimation
+    priceStatus: text("price_status").notNull().default("confirmed"),
+    active: integer("active").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("price_items_company_idx").on(t.companyId, t.label)],
+);
+
+export const priceHistory = pgTable("price_history", {
+  id: id(),
+  companyId: companyId(),
+  priceItemId: uuid("price_item_id").notNull().references(() => priceItems.id, { onDelete: "cascade" }),
+  purchasePriceCents: integer("purchase_price_cents"),
+  salePriceCents: integer("sale_price_cents").notNull(),
+  changedBy: uuid("changed_by"),
+  createdAt: createdAt(),
+});
+
+/** Séquences de numérotation côté serveur (devis, factures, avoirs), verrouillées en transaction. */
+export const numberSequences = pgTable(
+  "number_sequences",
+  {
+    id: id(),
+    companyId: companyId(),
+    kind: text("kind").notNull(), // quote | invoice | credit_note | site | purchase_order
+    year: integer("year").notNull(),
+    lastValue: integer("last_value").notNull().default(0),
+  },
+  (t) => [uniqueIndex("number_sequences_uq").on(t.companyId, t.kind, t.year)],
+);
+
+export const quotes = pgTable(
+  "quotes",
+  {
+    id: id(),
+    companyId: companyId(),
+    number: text("number").notNull(),
+    clientId: uuid("client_id").notNull().references(() => clients.id),
+    siteId: uuid("site_id").references(() => sites.id),
+    parentQuoteId: uuid("parent_quote_id"), // avenant
+    title: text("title").notNull(),
+    status: text("status").notNull().default("draft"), // draft | sent | accepted | refused | expired
+    issueDate: date("issue_date"),
+    validUntil: date("valid_until"),
+    notes: text("notes"),
+    totalHtCents: integer("total_ht_cents").notNull().default(0),
+    totalVatCents: integer("total_vat_cents").notNull().default(0),
+    totalTtcCents: integer("total_ttc_cents").notNull().default(0),
+    estimatedCostCents: integer("estimated_cost_cents").notNull().default(0),
+    sentAt: ts("sent_at"),
+    acceptedAt: ts("accepted_at"),
+    refusedAt: ts("refused_at"),
+    refusalReason: text("refusal_reason"),
+    createdBy: uuid("created_by"),
+    version: version(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [uniqueIndex("quotes_number_uq").on(t.companyId, t.number), index("quotes_client_idx").on(t.clientId), index("quotes_site_idx").on(t.siteId)],
+);
+
+export const quoteLines = pgTable("quote_lines", {
+  id: id(),
+  companyId: companyId(),
+  quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+  priceItemId: uuid("price_item_id"),
+  position: integer("position").notNull().default(0),
+  section: text("section"),
+  label: text("label").notNull(),
+  unit: text("unit").notNull().default("u"),
+  quantity: doublePrecision("quantity").notNull().default(1),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  unitCostCents: integer("unit_cost_cents"),
+  vatRate: doublePrecision("vat_rate").notNull().default(20),
+  // confirmed | estimate | missing : transparence sur l'origine du prix
+  priceStatus: text("price_status").notNull().default("confirmed"),
+});
+
+/**
+ * Factures. Une fois émises (status != draft), elles sont immuables :
+ * un trigger SQL bloque toute modification des montants et lignes. Correction = avoir.
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: id(),
+    companyId: companyId(),
+    number: text("number"), // attribué à l'émission uniquement
+    kind: text("kind").notNull().default("invoice"), // invoice | deposit | final | credit_note
+    clientId: uuid("client_id").notNull().references(() => clients.id),
+    siteId: uuid("site_id").references(() => sites.id),
+    quoteId: uuid("quote_id"),
+    creditedInvoiceId: uuid("credited_invoice_id"),
+    title: text("title").notNull(),
+    status: text("status").notNull().default("draft"), // draft | issued | partially_paid | paid | cancelled
+    issueDate: date("issue_date"),
+    dueDate: date("due_date"),
+    totalHtCents: integer("total_ht_cents").notNull().default(0),
+    totalVatCents: integer("total_vat_cents").notNull().default(0),
+    totalTtcCents: integer("total_ttc_cents").notNull().default(0),
+    paidCents: integer("paid_cents").notNull().default(0),
+    notes: text("notes"),
+    issuedAt: ts("issued_at"),
+    remindersSent: integer("reminders_sent").notNull().default(0),
+    lastReminderAt: ts("last_reminder_at"),
+    createdBy: uuid("created_by"),
+    version: version(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("invoices_number_uq").on(t.companyId, t.number), index("invoices_client_idx").on(t.clientId), index("invoices_site_idx").on(t.siteId)],
+);
+
+export const invoiceLines = pgTable("invoice_lines", {
+  id: id(),
+  companyId: companyId(),
+  invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  label: text("label").notNull(),
+  unit: text("unit").notNull().default("u"),
+  quantity: doublePrecision("quantity").notNull().default(1),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  vatRate: doublePrecision("vat_rate").notNull().default(20),
+});
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
+    amountCents: integer("amount_cents").notNull(),
+    paidOn: date("paid_on").notNull(),
+    method: text("method"), // virement, chèque, CB, espèces
+    reference: text("reference"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payments_invoice_idx").on(t.invoiceId)],
+);
+
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id),
+    supplierId: uuid("supplier_id"),
+    purchaseOrderId: uuid("purchase_order_id"),
+    category: text("category").notNull().default("material"), // material | subcontracting | equipment | fuel | other
+    label: text("label").notNull(),
+    amountHtCents: integer("amount_ht_cents").notNull(),
+    vatCents: integer("vat_cents").notNull().default(0),
+    spentOn: date("spent_on").notNull(),
+    documentId: uuid("document_id"),
+    notes: text("notes"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("expenses_site_idx").on(t.siteId), index("expenses_company_idx").on(t.companyId, t.spentOn)],
+);
+
+/** Échéancier financier lié à un chantier (acomptes, situations). */
+export const paymentSchedules = pgTable("payment_schedules", {
+  id: id(),
+  companyId: companyId(),
+  siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
+  quoteId: uuid("quote_id"),
+  label: text("label").notNull(),
+  percent: doublePrecision("percent"),
+  amountCents: integer("amount_cents"),
+  dueDate: date("due_date"),
+  invoiceId: uuid("invoice_id"),
+  createdAt: createdAt(),
+});
+
+export type QuoteLineInput = {
+  label: string;
+  unit?: string;
+  quantity: number;
+  unitPriceCents: number;
+  unitCostCents?: number | null;
+  vatRate?: number;
+  section?: string | null;
+  priceItemId?: string | null;
+  priceStatus?: "confirmed" | "estimate" | "missing";
+};

@@ -1,0 +1,225 @@
+import "server-only";
+import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { withSystem, type Tx } from "../db";
+import { alerts, domainEvents, memberships, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
+import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
+
+type Event = typeof domainEvents.$inferSelect;
+
+let running = false;
+let again = false;
+
+/** Déclenche le traitement des événements en attente (non bloquant, sérialisé dans le processus). */
+export function kickEventProcessor() {
+  if (running) {
+    again = true;
+    return;
+  }
+  running = true;
+  setImmediate(async () => {
+    try {
+      do {
+        again = false;
+        await processPendingEvents();
+      } while (again);
+    } catch (e) {
+      console.error("[events] processor error", e);
+    } finally {
+      running = false;
+    }
+  });
+}
+
+/**
+ * Traite un lot d'événements. FOR UPDATE SKIP LOCKED : plusieurs workers possibles sans double traitement.
+ * Chaque événement est traité dans sa propre transaction ; en cas d'échec il est retenté (5 essais max).
+ */
+export async function processPendingEvents(limit = 50) {
+  const batch = await withSystem((tx) =>
+    tx
+      .select({ id: domainEvents.id })
+      .from(domainEvents)
+      .where(and(isNull(domainEvents.processedAt), lt(domainEvents.attempts, 5)))
+      .orderBy(asc(domainEvents.createdAt))
+      .limit(limit),
+  );
+  for (const { id } of batch) {
+    try {
+      await withSystem(async (tx) => {
+        const [ev] = await tx.select().from(domainEvents).where(and(eq(domainEvents.id, id), isNull(domainEvents.processedAt))).for("update", { skipLocked: true });
+        if (!ev) return;
+        await builtInReactions(tx, ev);
+        await tx.update(domainEvents).set({ processedAt: new Date(), attempts: ev.attempts + 1 }).where(eq(domainEvents.id, id));
+      });
+      // Les automatisations ont leur propre idempotence (automation_runs unique par événement).
+      const [ev] = await withSystem((tx) => tx.select().from(domainEvents).where(eq(domainEvents.id, id)));
+      if (ev) await runAutomationsForEvent(ev);
+    } catch (e) {
+      await withSystem((tx) =>
+        tx
+          .update(domainEvents)
+          .set({ attempts: sql`${domainEvents.attempts} + 1`, lastError: String(e instanceof Error ? e.message : e).slice(0, 1000) })
+          .where(eq(domainEvents.id, id)),
+      );
+    }
+  }
+  await resumeWaitingRuns();
+  return batch.length;
+}
+
+// ---------- Réactions intégrées (notifications, alertes, résolution automatique) ----------
+
+async function usersByRoles(tx: Tx, companyId: string, roles: string[]) {
+  const rows = await tx
+    .select({ userId: memberships.userId })
+    .from(memberships)
+    .where(and(eq(memberships.companyId, companyId), eq(memberships.status, "active"), inArray(memberships.role, roles as ("owner" | "admin")[])));
+  return rows.map((r) => r.userId);
+}
+
+async function usersOfWorkers(tx: Tx, workerIds: string[]) {
+  if (!workerIds.length) return [];
+  const rows = await tx
+    .select({ userId: memberships.userId })
+    .from(workers)
+    .innerJoin(memberships, eq(memberships.id, workers.membershipId))
+    .where(inArray(workers.id, workerIds));
+  return rows.map((r) => r.userId);
+}
+
+async function siteManagerUsers(tx: Tx, siteIds: string[]) {
+  if (!siteIds.length) return [];
+  const mgr = await tx.select({ id: sites.managerEmployeeId }).from(sites).where(inArray(sites.id, siteIds));
+  return usersOfWorkers(tx, mgr.map((m) => m.id).filter(Boolean) as string[]);
+}
+
+export async function notify(tx: Tx, companyId: string, userIds: string[], n: { type: string; title: string; body?: string; link?: string; priority?: number }, exceptUserId?: string | null) {
+  const unique = [...new Set(userIds)].filter((u) => u && u !== exceptUserId);
+  if (!unique.length) return;
+  await tx.insert(notifications).values(unique.map((userId) => ({ companyId, userId, type: n.type, title: n.title.slice(0, 200), body: n.body?.slice(0, 2000), link: n.link, priority: n.priority ?? 2 })));
+}
+
+/** Alerte vivante dédupliquée par clé : réapparition = incrément, pas de doublon. */
+export async function upsertAlert(
+  tx: Tx,
+  companyId: string,
+  a: { key: string; type: string; severity: number; title: string; body?: string; siteId?: string | null; entityType?: string; entityId?: string; suggestion?: { text: string; tool?: string; input?: Record<string, unknown> } },
+) {
+  await tx
+    .insert(alerts)
+    .values({ companyId, ...a })
+    .onConflictDoUpdate({
+      target: [alerts.companyId, alerts.key],
+      set: {
+        title: a.title,
+        body: a.body,
+        severity: a.severity,
+        suggestion: a.suggestion,
+        lastSeenAt: new Date(),
+        occurrences: sql`${alerts.occurrences} + 1`,
+        // Une alerte ignorée reste ignorée ; une alerte résolue se rouvre si le problème revient.
+        status: sql`case when ${alerts.status} = 'dismissed' then 'dismissed' else 'open' end`,
+        resolvedAt: null,
+      },
+    });
+}
+
+export async function resolveAlerts(tx: Tx, companyId: string, keys: string[]) {
+  if (!keys.length) return;
+  await tx.update(alerts).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(alerts.companyId, companyId), inArray(alerts.key, keys), eq(alerts.status, "open")));
+}
+
+async function builtInReactions(tx: Tx, ev: Event) {
+  const p = ev.payload as Record<string, unknown>;
+  const c = ev.companyId;
+  const actor = ev.actorUserId;
+  switch (ev.type) {
+    case "task.created": {
+      const ids = (p.assigneeIds as string[]) ?? [];
+      await notify(tx, c, await usersOfWorkers(tx, ids), { type: "task", title: `Nouvelle tâche : ${p.title}`, link: p.siteId ? `/sites/${p.siteId}` : "/planning" }, actor);
+      break;
+    }
+    case "task.blocked": {
+      const siteIds = p.siteId ? [p.siteId as string] : [];
+      const users = [...(await usersByRoles(tx, c, ["owner", "admin"])), ...(await siteManagerUsers(tx, siteIds))];
+      await notify(tx, c, users, { type: "task_blocked", title: `Tâche bloquée : ${p.title}`, body: String(p.blockedReason ?? ""), link: p.siteId ? `/sites/${p.siteId}` : "/planning", priority: 1 }, actor);
+      await upsertAlert(tx, c, {
+        key: `task_blocked:${ev.entityId}`,
+        type: "task_blocked",
+        severity: 1,
+        title: `Tâche bloquée : ${p.title}`,
+        body: String(p.blockedReason ?? ""),
+        siteId: (p.siteId as string) ?? null,
+        entityType: "task",
+        entityId: ev.entityId ?? undefined,
+        suggestion: { text: "Demander à l'assistant d'analyser le blocage et de proposer une solution (commande, réorganisation)." },
+      });
+      break;
+    }
+    case "task.done":
+    case "task.validated":
+    case "task.in_progress":
+      await resolveAlerts(tx, c, [`task_blocked:${ev.entityId}`]);
+      break;
+    case "site.workers_assigned": {
+      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: `Du ${p.startDate ?? "?"} au ${p.endDate ?? "?"}`, link: `/sites/${ev.entityId}` }, actor);
+      break;
+    }
+    case "absence.created": {
+      const siteIds = (p.siteIds as string[]) ?? [];
+      const taskIds = (p.taskIds as string[]) ?? [];
+      if (siteIds.length || taskIds.length) {
+        const names = siteIds.length ? await tx.select({ id: sites.id, name: sites.name }).from(sites).where(inArray(sites.id, siteIds)) : [];
+        await upsertAlert(tx, c, {
+          key: `absence_impact:${ev.entityId}`,
+          type: "absence_impact",
+          severity: 1,
+          title: `${p.workerName} absent du ${p.startDate} au ${p.endDate}`,
+          body: `${names.length} chantier(s) concerné(s) : ${names.map((n) => n.name).join(", ")}. ${taskIds.length} tâche(s) à réaffecter.`,
+          siteId: siteIds[0] ?? null,
+          entityType: "absence",
+          entityId: ev.entityId ?? undefined,
+          suggestion: { text: `Réorganise les équipes pour couvrir l'absence de ${p.workerName} du ${p.startDate} au ${p.endDate}.` },
+        });
+      }
+      break;
+    }
+    case "absence.deleted":
+      await resolveAlerts(tx, c, [`absence_impact:${ev.entityId}`]);
+      break;
+    case "quote.accepted":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_accepted", title: `Devis ${p.number} accepté`, link: `/quotes/${ev.entityId}`, priority: 1 }, actor);
+      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`]);
+      break;
+    case "quote.refused":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} refusé`, body: String(p.reason ?? ""), link: `/quotes/${ev.entityId}` }, actor);
+      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`]);
+      break;
+    case "invoice.paid":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} payée`, link: `/invoices/${ev.entityId}` }, actor);
+      await resolveAlerts(tx, c, [`invoice_overdue:${ev.entityId}`]);
+      break;
+    case "site.blocker_reported":
+    case "site.incident_reported": {
+      const users = [...(await usersByRoles(tx, c, ["owner", "admin"])), ...(await siteManagerUsers(tx, [ev.entityId!]))];
+      await notify(tx, c, users, { type: "incident", title: `${ev.type === "site.blocker_reported" ? "Blocage" : "Incident"} : ${p.title}`, link: `/sites/${ev.entityId}`, priority: Number(p.severity ?? 2) }, actor);
+      if (ev.type === "site.blocker_reported") {
+        await upsertAlert(tx, c, { key: `site_blocker:${p.eventId}`, type: "site_blocker", severity: 1, title: `Blocage : ${p.title}`, siteId: ev.entityId, entityType: "site_event", entityId: p.eventId as string, suggestion: { text: "Analyser le blocage : stocks, fournisseurs, impact planning." } });
+      }
+      break;
+    }
+    case "site.event_resolved":
+      await resolveAlerts(tx, c, [`site_blocker:${p.eventId}`]);
+      break;
+    case "site.rescheduled": {
+      const team = await tx.select({ id: siteAssignments.workerId }).from(siteAssignments).where(eq(siteAssignments.siteId, ev.entityId!));
+      await notify(tx, c, await usersOfWorkers(tx, team.map((t) => t.id)), { type: "planning", title: "Dates de chantier modifiées", body: `Nouvelles dates : ${(p.startDate as string) ?? (p.to as { startDate?: string })?.startDate ?? "?"}`, link: `/sites/${ev.entityId}` }, actor);
+      break;
+    }
+    case "task.rescheduled": {
+      const a = await tx.select({ id: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, ev.entityId!));
+      await notify(tx, c, await usersOfWorkers(tx, a.map((x) => x.id)), { type: "planning", title: "Échéance de tâche modifiée", link: "/planning" }, actor);
+      break;
+    }
+  }
+}

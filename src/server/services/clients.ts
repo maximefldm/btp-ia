@@ -1,0 +1,113 @@
+import "server-only";
+import { z } from "zod";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { clients, invoices, quotes, sites } from "../db/schema";
+import { accessibleSiteIds, requirePerm, type Ctx } from "../permissions";
+import { record } from "../events/record";
+import { notFound } from "../lib/errors";
+import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
+
+export const clientInput = z.object({
+  kind: z.enum(["individual", "company"]).default("individual"),
+  status: z.enum(["prospect", "client"]).default("client"),
+  name: zText(200),
+  contactName: zOptText(200),
+  email: zEmail,
+  phone: zOptText(40),
+  address: zOptText(300),
+  city: zOptText(120),
+  postalCode: zOptText(12),
+  notes: zOptText(5000),
+  source: zOptText(120),
+});
+export type ClientInput = z.input<typeof clientInput>;
+
+/** Restreint aux clients des chantiers accessibles pour les rôles à périmètre limité. */
+async function clientScope(tx: Parameters<Parameters<typeof read>[1]>[0], ctx: Ctx) {
+  const siteIds = await accessibleSiteIds(tx, ctx, "clients.read");
+  if (siteIds === null) return undefined;
+  if (!siteIds.length) return inArray(clients.id, []);
+  const rows = await tx.select({ id: sites.clientId }).from(sites).where(inArray(sites.id, siteIds));
+  return inArray(clients.id, rows.map((r) => r.id).filter(Boolean) as string[]);
+}
+
+export async function listClients(ctx: Ctx, opts: { q?: string; status?: string; limit?: number } = {}) {
+  requirePerm(ctx, "clients.read");
+  return read(ctx, async (tx) => {
+    const scope = await clientScope(tx, ctx);
+    const q = opts.q?.trim();
+    return tx
+      .select()
+      .from(clients)
+      .where(
+        and(
+          isNull(clients.deletedAt),
+          scope,
+          opts.status ? eq(clients.status, opts.status) : undefined,
+          q ? or(ilike(clients.name, `%${q}%`), ilike(clients.email, `%${q}%`), ilike(clients.phone, `%${q}%`), ilike(clients.city, `%${q}%`)) : undefined,
+        ),
+      )
+      .orderBy(desc(clients.updatedAt))
+      .limit(Math.min(opts.limit ?? 200, 500));
+  });
+}
+
+/** Fiche client avec navigation : chantiers, devis, factures. */
+export async function getClient(ctx: Ctx, id: string) {
+  requirePerm(ctx, "clients.read");
+  return read(ctx, async (tx) => {
+    const scope = await clientScope(tx, ctx);
+    const [client] = await tx.select().from(clients).where(and(eq(clients.id, id), scope));
+    if (!client) throw notFound("Client");
+    const [clientSites, clientQuotes, clientInvoices] = await Promise.all([
+      tx.select().from(sites).where(and(eq(sites.clientId, id), isNull(sites.deletedAt))).orderBy(desc(sites.createdAt)),
+      tx.select().from(quotes).where(and(eq(quotes.clientId, id), isNull(quotes.deletedAt))).orderBy(desc(quotes.createdAt)),
+      tx.select().from(invoices).where(eq(invoices.clientId, id)).orderBy(desc(invoices.createdAt)),
+    ]);
+    return { client, sites: clientSites, quotes: clientQuotes, invoices: clientInvoices };
+  });
+}
+
+export async function createClient(ctx: Ctx, input: ClientInput) {
+  requirePerm(ctx, "clients.write");
+  const data = parse(clientInput, input);
+  return mutate(ctx, async (tx) => {
+    const [c] = await tx.insert(clients).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+    await record(tx, ctx, { type: "client.created", entityType: "client", entityId: c.id, payload: { name: c.name } });
+    return c;
+  });
+}
+
+export async function updateClient(ctx: Ctx, id: string, input: Partial<ClientInput>) {
+  requirePerm(ctx, "clients.write");
+  const data = parse(clientInput.partial(), input);
+  return mutate(ctx, async (tx) => {
+    const [c] = await tx.update(clients).set({ ...data, version: sql`${clients.version} + 1` }).where(eq(clients.id, parse(zId, id))).returning();
+    if (!c) throw notFound("Client");
+    await record(tx, ctx, { type: "client.updated", entityType: "client", entityId: c.id, payload: { changes: Object.keys(data) } });
+    return c;
+  });
+}
+
+export async function archiveClient(ctx: Ctx, id: string) {
+  requirePerm(ctx, "clients.delete");
+  return mutate(ctx, async (tx) => {
+    const [c] = await tx.update(clients).set({ status: "archived", deletedAt: new Date() }).where(eq(clients.id, id)).returning();
+    if (!c) throw notFound("Client");
+    await record(tx, ctx, { type: "client.archived", entityType: "client", entityId: id });
+    return c;
+  });
+}
+
+/** Recherche floue pour l'IA : évite les doublons avant création. */
+export async function findClients(ctx: Ctx, name: string) {
+  const all = await listClients(ctx, { q: name, limit: 10 });
+  if (all.length) return all;
+  // Repli : chaque mot significatif (ex. "Monsieur Bernard" → "Bernard")
+  const words = name.split(/\s+/).filter((w) => w.length > 2 && !/^(monsieur|madame|mme|mr|m\.|société|ste)$/i.test(w));
+  for (const w of words) {
+    const r = await listClients(ctx, { q: w, limit: 10 });
+    if (r.length) return r;
+  }
+  return [];
+}

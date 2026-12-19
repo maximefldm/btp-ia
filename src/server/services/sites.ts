@@ -1,0 +1,386 @@
+import "server-only";
+import { z } from "zod";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+  absences,
+  alerts,
+  appointments,
+  auditLogs,
+  channels,
+  clients,
+  documents,
+  expenses,
+  folders,
+  invoices,
+  purchaseOrders,
+  quotes,
+  siteAssignments,
+  siteEvents,
+  sites,
+  stockItems,
+  taskAssignees,
+  tasks,
+  timeEntries,
+  workers,
+  SITE_STATUSES,
+} from "../db/schema";
+import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
+import { record } from "../events/record";
+import { AppError, notFound } from "../lib/errors";
+import { geocode, unambiguous } from "../lib/geocode";
+import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText } from "./_base";
+import type { Tx } from "../db";
+
+export const DEFAULT_SITE_FOLDERS = ["Plans", "Photos", "Devis", "Factures", "Contrats", "Comptes rendus", "Documents administratifs"];
+
+export const siteInput = z.object({
+  clientId: zId.nullish(),
+  name: zText(200),
+  description: zOptText(5000),
+  workType: zOptText(120),
+  status: z.enum(SITE_STATUSES).default("planned"),
+  address: zOptText(300),
+  city: zOptText(120),
+  postalCode: zOptText(12),
+  latitude: z.number().min(-90).max(90).nullish(),
+  longitude: z.number().min(-180).max(180).nullish(),
+  startDate: zDate.nullish(),
+  endDate: zDate.nullish(),
+  progress: z.number().int().min(0).max(100).optional(),
+  budgetCents: z.number().int().min(0).nullish(),
+  managerEmployeeId: zId.nullish(),
+  accessInfo: zOptText(2000),
+  instructions: zOptText(5000),
+  quoteId: zId.nullish(),
+});
+export type SiteInput = z.input<typeof siteInput>;
+
+function checkDates(d: { startDate?: string | null; endDate?: string | null }) {
+  if (d.startDate && d.endDate && d.endDate < d.startDate) throw new AppError("La date de fin précède la date de début");
+}
+
+export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; includeArchived?: boolean } = {}) {
+  requirePerm(ctx, "sites.read");
+  return read(ctx, async (tx) => {
+    const ids = await accessibleSiteIds(tx, ctx, "sites.read");
+    const q = opts.q?.trim();
+    const rows = await tx
+      .select({ site: sites, clientName: clients.name })
+      .from(sites)
+      .leftJoin(clients, eq(clients.id, sites.clientId))
+      .where(
+        and(
+          isNull(sites.deletedAt),
+          siteFilter(sites.id, ids),
+          opts.status ? eq(sites.status, opts.status) : opts.includeArchived ? undefined : sql`${sites.status} <> 'archived'`,
+          opts.clientId ? eq(sites.clientId, opts.clientId) : undefined,
+          q ? or(ilike(sites.name, `%${q}%`), ilike(sites.reference, `%${q}%`), ilike(sites.address, `%${q}%`), ilike(sites.city, `%${q}%`), ilike(clients.name, `%${q}%`)) : undefined,
+        ),
+      )
+      .orderBy(asc(sites.startDate), desc(sites.createdAt))
+      .limit(500);
+    return rows.map((r) => ({ ...redact(ctx, r.site, { "field.site.budget": ["budgetCents"] }), clientName: r.clientName }));
+  });
+}
+
+/** Vue centrale du chantier : toutes les informations reliées en un seul appel. */
+export async function getSite360(ctx: Ctx, id: string) {
+  requirePerm(ctx, "sites.read");
+  return read(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.read", id);
+    const [site] = await tx.select().from(sites).where(and(eq(sites.id, id), isNull(sites.deletedAt)));
+    if (!site) throw notFound("Chantier");
+    const showMoney = can(ctx, "field.site.budget");
+    const [client] = site.clientId ? await tx.select().from(clients).where(eq(clients.id, site.clientId)) : [null];
+    const team = await tx
+      .select({ a: siteAssignments, w: workers })
+      .from(siteAssignments)
+      .innerJoin(workers, eq(workers.id, siteAssignments.workerId))
+      .where(eq(siteAssignments.siteId, id));
+    const siteTasks = await tx.select().from(tasks).where(and(eq(tasks.siteId, id), isNull(tasks.deletedAt))).orderBy(asc(tasks.sortOrder), asc(tasks.dueDate));
+    const assignees = siteTasks.length
+      ? await tx.select().from(taskAssignees).where(inArray(taskAssignees.taskId, siteTasks.map((t) => t.id)))
+      : [];
+    const canQuotes = can(ctx, "quotes.read");
+    const canInvoices = can(ctx, "invoices.read");
+    const canExpenses = can(ctx, "expenses.read");
+    const [siteQuotes, siteInvoices, siteExpenses, siteDocs, events, siteAppointments, orders, equipment, siteAlerts, siteChannels, history, hours] =
+      await Promise.all([
+        canQuotes ? tx.select().from(quotes).where(and(eq(quotes.siteId, id), isNull(quotes.deletedAt))).orderBy(desc(quotes.createdAt)) : [],
+        canInvoices ? tx.select().from(invoices).where(eq(invoices.siteId, id)).orderBy(desc(invoices.createdAt)) : [],
+        canExpenses ? tx.select().from(expenses).where(eq(expenses.siteId, id)).orderBy(desc(expenses.spentOn)) : [],
+        can(ctx, "documents.read")
+          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt))).orderBy(desc(documents.createdAt)).limit(100)
+          : [],
+        tx.select().from(siteEvents).where(eq(siteEvents.siteId, id)).orderBy(desc(siteEvents.createdAt)).limit(100),
+        tx.select().from(appointments).where(eq(appointments.siteId, id)).orderBy(asc(appointments.startsAt)),
+        can(ctx, "stock.read") ? tx.select().from(purchaseOrders).where(eq(purchaseOrders.siteId, id)).orderBy(desc(purchaseOrders.createdAt)) : [],
+        can(ctx, "stock.read") ? tx.select().from(stockItems).where(eq(stockItems.currentSiteId, id)) : [],
+        tx.select().from(alerts).where(and(eq(alerts.siteId, id), eq(alerts.status, "open"))).orderBy(asc(alerts.severity)),
+        can(ctx, "messaging.read") ? tx.select().from(channels).where(eq(channels.siteId, id)) : [],
+        tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.companyId, ctx.companyId))).orderBy(desc(auditLogs.createdAt)).limit(50),
+        tx
+          .select({
+            minutes: sql<number>`coalesce(sum(extract(epoch from (coalesce(${timeEntries.endedAt}, now()) - ${timeEntries.startedAt})) / 60 - ${timeEntries.breakMinutes}), 0)::float`,
+            costCents: sql<number>`coalesce(sum((extract(epoch from (coalesce(${timeEntries.endedAt}, now()) - ${timeEntries.startedAt})) / 3600 - ${timeEntries.breakMinutes} / 60.0) * coalesce(${timeEntries.hourlyCostCents}, 0)), 0)::float`,
+          })
+          .from(timeEntries)
+          .where(eq(timeEntries.siteId, id)),
+      ]);
+
+    return {
+      site: showMoney ? site : { ...site, budgetCents: null },
+      client,
+      team: team.map((t) => ({ ...t.a, worker: redact(ctx, t.w, { "field.worker.cost": ["hourlyCostCents"] }) })),
+      tasks: siteTasks.map((t) => ({ ...t, assigneeIds: assignees.filter((a) => a.taskId === t.id).map((a) => a.workerId) })),
+      quotes: siteQuotes,
+      invoices: siteInvoices,
+      expenses: siteExpenses,
+      documents: siteDocs,
+      events,
+      appointments: siteAppointments,
+      purchaseOrders: orders,
+      equipment,
+      alerts: siteAlerts,
+      channels: siteChannels,
+      history,
+      hours: { minutes: Math.round(hours[0]?.minutes ?? 0), costCents: showMoney ? Math.round(hours[0]?.costCents ?? 0) : null },
+    };
+  });
+}
+
+async function resolveGeo<T extends { address?: string | null; city?: string | null; postalCode?: string | null; latitude?: number | null; longitude?: number | null }>(
+  data: T,
+): Promise<{ data: T; geoWarning?: string }> {
+  if (!data.address || (data.latitude != null && data.longitude != null)) return { data };
+  const full = [data.address, data.postalCode, data.city].filter(Boolean).join(" ");
+  const results = await geocode(full);
+  const best = unambiguous(results);
+  if (!best) {
+    return {
+      data,
+      geoWarning: results.length ? `Adresse ambiguë (${results.map((r) => r.label).join(" | ")}), non géolocalisée.` : "Adresse non géolocalisée (service indisponible ou adresse introuvable).",
+    };
+  }
+  return { data: { ...data, latitude: best.latitude, longitude: best.longitude, city: data.city ?? best.city ?? null, postalCode: data.postalCode ?? best.postalCode ?? null } };
+}
+
+export async function createSite(ctx: Ctx, input: SiteInput) {
+  const g = requirePerm(ctx, "sites.write");
+  if (g.scope !== "all") throw new AppError("Seuls les rôles disposant d'un accès global peuvent créer un chantier", "forbidden");
+  const parsed = parse(siteInput, input);
+  checkDates(parsed);
+  const { data, geoWarning } = await resolveGeo(parsed);
+  const site = await mutate(ctx, async (tx) => {
+    if (data.clientId) {
+      const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
+      if (!c) throw notFound("Client");
+    }
+    const reference = await nextNumber(tx, ctx.companyId, "site", "CH");
+    const [s] = await tx.insert(sites).values({ ...data, companyId: ctx.companyId, reference, createdBy: ctx.userId }).returning();
+    // Dossier documentaire et canal de chantier créés automatiquement (interconnexion).
+    await tx.insert(folders).values(DEFAULT_SITE_FOLDERS.map((name) => ({ companyId: ctx.companyId, siteId: s.id, name, system: true })));
+    await tx.insert(channels).values({ companyId: ctx.companyId, kind: "site", name: s.name, siteId: s.id, createdBy: ctx.userId });
+    await record(tx, ctx, { type: "site.created", entityType: "site", entityId: s.id, payload: { name: s.name, reference, clientId: s.clientId, startDate: s.startDate } });
+    return s;
+  });
+  return { ...site, geoWarning };
+}
+
+export async function updateSite(ctx: Ctx, id: string, input: Partial<SiteInput> & { expectedVersion?: number }) {
+  requirePerm(ctx, "sites.write");
+  const { expectedVersion, ...rest } = input;
+  const parsed = parse(siteInput.partial(), rest);
+  if (!can(ctx, "field.site.budget")) delete parsed.budgetCents;
+  const { data, geoWarning } = parsed.address !== undefined ? await resolveGeo(parsed) : { data: parsed, geoWarning: undefined };
+  const site = await mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.write", id);
+    const [before] = await tx.select().from(sites).where(eq(sites.id, id)).for("update");
+    if (!before) throw notFound("Chantier");
+    if (expectedVersion !== undefined && expectedVersion !== before.version) {
+      throw new AppError("Le chantier a été modifié entre-temps. Rechargez avant d'enregistrer.", "conflict");
+    }
+    checkDates({ startDate: data.startDate ?? before.startDate, endDate: data.endDate ?? before.endDate });
+    const [s] = await tx.update(sites).set({ ...data, version: before.version + 1 }).where(eq(sites.id, id)).returning();
+    const datesChanged = (data.startDate !== undefined && data.startDate !== before.startDate) || (data.endDate !== undefined && data.endDate !== before.endDate);
+    await record(tx, ctx, {
+      type: datesChanged ? "site.rescheduled" : data.status && data.status !== before.status ? "site.status_changed" : "site.updated",
+      entityType: "site",
+      entityId: id,
+      payload: { changes: Object.keys(data), from: { status: before.status, startDate: before.startDate, endDate: before.endDate }, to: { status: s.status, startDate: s.startDate, endDate: s.endDate } },
+    });
+    return s;
+  });
+  return { ...site, geoWarning };
+}
+
+/**
+ * Décale un chantier et répercute le décalage sur ses tâches et rendez-vous (une date, tous les modules).
+ */
+export async function shiftSite(ctx: Ctx, id: string, days: number) {
+  requirePerm(ctx, "sites.write");
+  if (!Number.isInteger(days) || Math.abs(days) > 3650) throw new AppError("Décalage invalide");
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.write", id);
+    const interval = sql.raw(`interval '${days} days'`);
+    const [s] = await tx
+      .update(sites)
+      .set({
+        startDate: sql`${sites.startDate} + ${interval}`,
+        endDate: sql`${sites.endDate} + ${interval}`,
+        version: sql`${sites.version} + 1`,
+      })
+      .where(eq(sites.id, id))
+      .returning();
+    if (!s) throw notFound("Chantier");
+    const moved = await tx
+      .update(tasks)
+      .set({ startDate: sql`${tasks.startDate} + ${interval}`, dueDate: sql`${tasks.dueDate} + ${interval}` })
+      .where(and(eq(tasks.siteId, id), sql`${tasks.status} not in ('done','validated','cancelled')`))
+      .returning({ id: tasks.id });
+    await tx
+      .update(appointments)
+      .set({ startsAt: sql`${appointments.startsAt} + ${interval}`, endsAt: sql`${appointments.endsAt} + ${interval}` })
+      .where(and(eq(appointments.siteId, id), sql`${appointments.startsAt} > now()`));
+    await tx
+      .update(siteAssignments)
+      .set({ startDate: sql`${siteAssignments.startDate} + ${interval}`, endDate: sql`${siteAssignments.endDate} + ${interval}` })
+      .where(eq(siteAssignments.siteId, id));
+    await record(tx, ctx, { type: "site.rescheduled", entityType: "site", entityId: id, payload: { days, tasksMoved: moved.length, startDate: s.startDate, endDate: s.endDate } });
+    return { site: s, tasksMoved: moved.length };
+  });
+}
+
+export async function archiveSite(ctx: Ctx, id: string) {
+  requirePerm(ctx, "sites.delete");
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.delete", id);
+    const [s] = await tx.update(sites).set({ status: "archived" }).where(eq(sites.id, id)).returning();
+    if (!s) throw notFound("Chantier");
+    await record(tx, ctx, { type: "site.archived", entityType: "site", entityId: id });
+    return s;
+  });
+}
+
+/** Suppression logique (restaurable). Refusée si des factures sont émises. */
+export async function deleteSite(ctx: Ctx, id: string) {
+  requirePerm(ctx, "sites.delete");
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.delete", id);
+    const issued = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.siteId, id), sql`${invoices.status} <> 'draft'`)).limit(1);
+    if (issued.length) throw new AppError("Ce chantier a des factures émises : archivez-le plutôt que de le supprimer", "conflict");
+    const [s] = await tx.update(sites).set({ deletedAt: new Date() }).where(eq(sites.id, id)).returning();
+    if (!s) throw notFound("Chantier");
+    await record(tx, ctx, { type: "site.deleted", entityType: "site", entityId: id, payload: { name: s.name } });
+    return s;
+  });
+}
+
+export async function restoreSite(ctx: Ctx, id: string) {
+  requirePerm(ctx, "sites.delete");
+  return mutate(ctx, async (tx) => {
+    const [s] = await tx.update(sites).set({ deletedAt: null }).where(eq(sites.id, id)).returning();
+    if (!s) throw notFound("Chantier");
+    await record(tx, ctx, { type: "site.restored", entityType: "site", entityId: id });
+    return s;
+  });
+}
+
+export const assignInput = z.object({
+  workerIds: z.array(zId).min(1).max(100),
+  role: zOptText(80),
+  startDate: zDate.nullish(),
+  endDate: zDate.nullish(),
+});
+
+/** Affecte des intervenants et signale les conflits (absences, autres chantiers sur la même période). */
+export async function assignWorkers(ctx: Ctx, siteId: string, input: z.input<typeof assignInput>) {
+  requirePerm(ctx, "sites.write");
+  const data = parse(assignInput, input);
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.write", siteId);
+    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
+    if (!site) throw notFound("Chantier");
+    const found = await tx.select().from(workers).where(and(inArray(workers.id, data.workerIds), isNull(workers.deletedAt)));
+    if (found.length !== data.workerIds.length) throw notFound("Intervenant");
+    const start = data.startDate ?? site.startDate;
+    const end = data.endDate ?? site.endDate ?? start;
+    await tx
+      .insert(siteAssignments)
+      .values(data.workerIds.map((workerId) => ({ companyId: ctx.companyId, siteId, workerId, role: data.role, startDate: start, endDate: end })))
+      .onConflictDoUpdate({ target: [siteAssignments.siteId, siteAssignments.workerId], set: { role: data.role, startDate: start, endDate: end } });
+    const conflicts = start ? await findConflicts(tx, data.workerIds, start, end ?? start, siteId) : [];
+    await record(tx, ctx, { type: "site.workers_assigned", entityType: "site", entityId: siteId, payload: { workerIds: data.workerIds, startDate: start, endDate: end } });
+    return { assigned: found.map((w) => `${w.firstName} ${w.lastName}`.trim()), conflicts };
+  });
+}
+
+export async function unassignWorker(ctx: Ctx, siteId: string, workerId: string) {
+  requirePerm(ctx, "sites.write");
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.write", siteId);
+    await tx.delete(siteAssignments).where(and(eq(siteAssignments.siteId, siteId), eq(siteAssignments.workerId, workerId)));
+    await record(tx, ctx, { type: "site.worker_unassigned", entityType: "site", entityId: siteId, payload: { workerId } });
+    return { ok: true };
+  });
+}
+
+/** Conflits d'affectation : absences et chevauchement avec d'autres chantiers. */
+export async function findConflicts(tx: Tx, workerIds: string[], start: string, end: string, excludeSiteId?: string) {
+  const out: { workerId: string; kind: "absence" | "other_site"; detail: string }[] = [];
+  const abs = await tx
+    .select()
+    .from(absences)
+    .where(and(inArray(absences.workerId, workerIds), sql`${absences.startDate} <= ${end}`, sql`${absences.endDate} >= ${start}`, sql`${absences.status} <> 'rejected'`));
+  abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `Absent du ${a.startDate} au ${a.endDate}` }));
+  const other = await tx
+    .select({ a: siteAssignments, name: sites.name })
+    .from(siteAssignments)
+    .innerJoin(sites, eq(sites.id, siteAssignments.siteId))
+    .where(
+      and(
+        inArray(siteAssignments.workerId, workerIds),
+        excludeSiteId ? sql`${siteAssignments.siteId} <> ${excludeSiteId}` : undefined,
+        sql`${sites.status} in ('planned','in_progress','delayed')`,
+        isNull(sites.deletedAt),
+        sql`coalesce(${siteAssignments.startDate}, ${sites.startDate}) <= ${end}`,
+        sql`coalesce(${siteAssignments.endDate}, ${sites.endDate}, ${siteAssignments.startDate}, ${sites.startDate}) >= ${start}`,
+      ),
+    );
+  other.forEach((o) => out.push({ workerId: o.a.workerId, kind: "other_site", detail: `Déjà affecté au chantier « ${o.name} »` }));
+  return out;
+}
+
+export const siteEventInput = z.object({
+  kind: z.enum(["incident", "blocker", "change_request", "report", "note"]),
+  title: zText(200),
+  body: zOptText(10000),
+  severity: z.number().int().min(1).max(3).default(2),
+  source: z.object({ type: z.string().max(40), id: z.string().max(80).optional(), excerpt: z.string().max(500).optional() }).nullish(),
+});
+
+/** Incident, blocage, demande de modification ou compte rendu, avec la source de l'information. */
+export async function addSiteEvent(ctx: Ctx, siteId: string, input: z.input<typeof siteEventInput>) {
+  requirePerm(ctx, "sites.read");
+  const data = parse(siteEventInput, input);
+  return mutate(ctx, async (tx) => {
+    await assertSiteAccess(tx, ctx, "sites.read", siteId);
+    const [e] = await tx
+      .insert(siteEvents)
+      .values({ ...data, source: data.source ?? { type: ctx.actor === "ai" ? "ai" : "manual" }, companyId: ctx.companyId, siteId, createdBy: ctx.userId })
+      .returning();
+    await record(tx, ctx, { type: `site.${data.kind}_reported`, entityType: "site", entityId: siteId, payload: { eventId: e.id, title: e.title, severity: e.severity } });
+    return e;
+  });
+}
+
+export async function resolveSiteEvent(ctx: Ctx, eventId: string) {
+  requirePerm(ctx, "sites.write");
+  return mutate(ctx, async (tx) => {
+    const [e] = await tx.update(siteEvents).set({ status: "resolved", resolvedAt: new Date() }).where(eq(siteEvents.id, eventId)).returning();
+    if (!e) throw notFound("Événement");
+    await assertSiteAccess(tx, ctx, "sites.write", e.siteId);
+    await record(tx, ctx, { type: "site.event_resolved", entityType: "site", entityId: e.siteId, payload: { eventId } });
+    return e;
+  });
+}

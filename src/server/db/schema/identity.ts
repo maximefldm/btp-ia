@@ -1,0 +1,166 @@
+import { boolean, index, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { companyId, createdAt, id, ts, updatedAt } from "./_common";
+
+export const roleEnum = pgEnum("role", ["owner", "admin", "site_manager", "worker", "subcontractor", "client"]);
+
+/** Compte personnel unique, partagé entre entreprises (multi-entreprises). Table hors RLS. */
+export const users = pgTable("users", {
+  id: id(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  passwordHash: text("password_hash").notNull(),
+  // Secret TOTP chiffré (AES-256-GCM) avec APP_SECRET.
+  totpSecretEnc: text("totp_secret_enc"),
+  totpEnabled: boolean("totp_enabled").notNull().default(false),
+  isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+  lastCompanyId: uuid("last_company_id"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Sessions côté serveur : seul le hash SHA-256 du jeton est stocké. Table hors RLS. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    companyId: uuid("company_id"),
+    // false tant que le second facteur n'est pas validé
+    mfaPassed: boolean("mfa_passed").notNull().default(false),
+    userAgent: text("user_agent"),
+    ip: text("ip"),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** Entreprise cliente (tenant). Table hors RLS : accès filtré par les adhésions. */
+export const companies = pgTable("companies", {
+  id: id(),
+  name: text("name").notNull(),
+  legalName: text("legal_name"),
+  siret: text("siret"),
+  vatNumber: text("vat_number"),
+  address: text("address"),
+  phone: text("phone"),
+  email: text("email"),
+  trades: jsonb("trades").$type<string[]>().notNull().default([]),
+  planId: uuid("plan_id"),
+  status: text("status").notNull().default("active"), // active | suspended
+  /** Paramètres : modules activés, niveaux d'autonomie IA, préférences, onboarding. */
+  settings: jsonb("settings").$type<CompanySettings>().notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export type AutonomyLevel = 1 | 2 | 3;
+export interface CompanySettings {
+  disabledModules?: string[];
+  /** Autonomie IA par catégorie d'action (ex. "sites.write": 2). Défaut : 2 (validation). */
+  autonomy?: Record<string, AutonomyLevel>;
+  defaultVatRate?: number; // en pourcentage, ex. 20
+  quotePrefix?: string;
+  invoicePrefix?: string;
+  paymentTermsDays?: number;
+  dailyBriefHour?: number;
+  onboarding?: { completed?: boolean; answers?: Record<string, unknown> };
+  laborHourlyCostCents?: number;
+}
+
+/** Adhésion d'un utilisateur à une entreprise, avec un rôle. */
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: roleEnum("role").notNull(),
+    status: text("status").notNull().default("active"), // active | disabled
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("memberships_company_user_uq").on(t.companyId, t.userId)],
+);
+
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: id(),
+    companyId: companyId(),
+    email: text("email").notNull(),
+    role: roleEnum("role").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").notNull(),
+    // Pour sous-traitants / clients : chantiers partagés dès l'invitation
+    siteIds: jsonb("site_ids").$type<string[]>().notNull().default([]),
+    acceptedAt: ts("accepted_at"),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invitations_company_idx").on(t.companyId)],
+);
+
+/** Niveau 2 (rôle) : personnalisation de la matrice par entreprise. */
+export const rolePermissions = pgTable(
+  "role_permissions",
+  {
+    id: id(),
+    companyId: companyId(),
+    role: roleEnum("role").notNull(),
+    permission: text("permission").notNull(),
+    allowed: boolean("allowed").notNull(),
+    scope: text("scope").notNull().default("all"), // all | assigned
+  },
+  (t) => [uniqueIndex("role_permissions_uq").on(t.companyId, t.role, t.permission)],
+);
+
+/** Niveau 7 (exception individuelle). */
+export const memberPermissionOverrides = pgTable(
+  "member_permission_overrides",
+  {
+    id: id(),
+    companyId: companyId(),
+    membershipId: uuid("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    allowed: boolean("allowed").notNull(),
+    scope: text("scope").notNull().default("all"),
+  },
+  (t) => [uniqueIndex("member_overrides_uq").on(t.membershipId, t.permission)],
+);
+
+/** Niveau 5 (ressource) : partage explicite d'une ressource à un membre. */
+export const resourceShares = pgTable(
+  "resource_shares",
+  {
+    id: id(),
+    companyId: companyId(),
+    resourceType: text("resource_type").notNull(), // document | channel | quote | invoice ...
+    resourceId: uuid("resource_id").notNull(),
+    membershipId: uuid("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+    access: text("access").notNull().default("read"), // read | write
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("resource_shares_uq").on(t.resourceType, t.resourceId, t.membershipId)],
+);
+
+/** Journal d'audit (humains, IA, système). Append-only. */
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: id(),
+    companyId: uuid("company_id"),
+    userId: uuid("user_id"),
+    actor: text("actor").notNull(), // user | ai | system | platform_admin
+    agent: text("agent"),
+    action: text("action").notNull(),
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_company_idx").on(t.companyId, t.createdAt)],
+);

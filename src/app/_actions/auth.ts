@@ -1,0 +1,117 @@
+"use server";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { createSession, destroySession, getSession, requireUser, updateSession } from "@/server/auth/session";
+import { acceptInvitation, authenticate, changePassword, companiesOf, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
+import { AppError } from "@/server/lib/errors";
+import { rateLimit } from "@/server/lib/rate-limit";
+import { str, type ActionState } from "@/lib/forms";
+import { db } from "@/server/db";
+import { users } from "@/server/db/schema";
+import { eq } from "drizzle-orm";
+import { run } from "./run";
+
+const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") ? n : "/");
+
+export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const email = str(fd, "email") ?? "";
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
+  if (!rateLimit(`login:${ip}:${email}`, 8, 15 * 60_000)) return { error: "Trop de tentatives. Réessayez dans 15 minutes." };
+  const u = await authenticate(email, str(fd, "password") ?? "");
+  if (!u) return { error: "Email ou mot de passe incorrect" };
+  const list = await companiesOf(u.id);
+  const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
+  await createSession(u.id, companyId, !u.totpEnabled);
+  const next = safeNext(str(fd, "next"));
+  redirect(u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next);
+}
+
+export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  if (!rateLimit(`totp:${s.u.id}`, 6, 15 * 60_000)) return { error: "Trop de tentatives. Réessayez plus tard." };
+  if (!(await verifyTotp(s.u.id, str(fd, "code") ?? ""))) return { error: "Code invalide" };
+  await updateSession({ mfaPassed: true });
+  redirect(safeNext(str(fd, "next")));
+}
+
+export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
+  if (!rateLimit(`signup:${ip}`, 5, 60 * 60_000)) return { error: "Trop d'inscriptions depuis cette adresse." };
+  try {
+    const { user, company } = await signup({ name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "" });
+    await createSession(user.id, company.id, true);
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+  redirect("/settings/security?setup2fa=1");
+}
+
+export async function logoutAction() {
+  await destroySession();
+  redirect("/login");
+}
+
+export async function switchCompanyAction(fd: FormData) {
+  const s = await requireUser();
+  const id = str(fd, "companyId");
+  const list = await companiesOf(s.u.id);
+  if (!id || !list.some((c) => c.id === id)) return;
+  await updateSession({ companyId: id });
+  await db.update(users).set({ lastCompanyId: id }).where(eq(users.id, s.u.id));
+  redirect("/");
+}
+
+export async function startTotpAction(): Promise<{ secret: string; uri: string }> {
+  const s = await requireUser();
+  if (s.u.totpEnabled) throw new AppError("La double authentification est déjà active");
+  return startTotpSetup(s.u.id, s.u.email);
+}
+
+export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  if (!(await verifyTotp(s.u.id, str(fd, "code") ?? "", true))) return { error: "Code invalide, réessayez" };
+  await updateSession({ mfaPassed: true });
+  redirect("/");
+}
+
+export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  return run(async () => {
+    await changePassword(s.u.id, str(fd, "current") ?? "", str(fd, "next") ?? "");
+    return "Mot de passe modifié";
+  });
+}
+
+export async function acceptInviteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  let companyId: string;
+  try {
+    ({ companyId } = await acceptInvitation(str(fd, "token") ?? "", s.u.id));
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+  await updateSession({ companyId });
+  redirect("/");
+}
+
+/** Invité sans compte : création du compte personnel puis rattachement à l'entreprise. */
+export async function registerInvitedAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const { getInvitation } = await import("@/server/services/accounts");
+  const { hashPassword } = await import("@/server/auth/password");
+  const token = str(fd, "token") ?? "";
+  const inv = await getInvitation(token);
+  if (!inv) return { error: "Invitation invalide ou expirée" };
+  const pwd = str(fd, "password") ?? "";
+  if (pwd.length < 10) return { error: "Mot de passe : 10 caractères minimum" };
+  const name = str(fd, "name");
+  if (!name) return { error: "Indiquez votre nom" };
+  const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, inv.inv.email));
+  if (exists) return { error: "Un compte existe déjà pour cet email : connectez-vous pour accepter l'invitation" };
+  const [u] = await db.insert(users).values({ email: inv.inv.email, name, passwordHash: await hashPassword(pwd) }).returning();
+  const { companyId } = await acceptInvitation(token, u.id);
+  await createSession(u.id, companyId, true);
+  redirect("/");
+}

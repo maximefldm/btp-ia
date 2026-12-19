@@ -1,0 +1,153 @@
+import "server-only";
+import { z } from "zod";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { generateSecret, generateURI, verify } from "otplib";
+import { db, withTenant } from "../db";
+import { automations, companies, invitations, memberships, resourceShares, users, workers, type CompanySettings } from "../db/schema";
+import { hashPassword, verifyPassword } from "../auth/password";
+import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
+import { AppError } from "../lib/errors";
+import { requirePerm, type Ctx } from "../permissions";
+import type { Role } from "../permissions/catalog";
+import { record } from "../events/record";
+import { DEFAULT_AUTOMATIONS } from "./automations";
+import { parse } from "./_base";
+
+const password = z.string().min(10, "10 caractères minimum").max(200);
+export const signupInput = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password,
+  companyName: z.string().trim().min(2).max(200),
+});
+
+/** Création d'un compte patron + entreprise. Aucune donnée obligatoire au-delà : l'onboarding complète plus tard. */
+export async function signup(input: z.input<typeof signupInput>) {
+  const data = parse(signupInput, input);
+  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, data.email));
+  if (existing) throw new AppError("Un compte existe déjà avec cet email", "conflict");
+  const passwordHash = await hashPassword(data.password);
+  return db.transaction(async (tx) => {
+    const [u] = await tx.insert(users).values({ email: data.email, name: data.name, passwordHash }).returning();
+    const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA" };
+    const [c] = await tx.insert(companies).values({ name: data.companyName, settings }).returning();
+    await tx.insert(memberships).values({ companyId: c.id, userId: u.id, role: "owner" });
+    await tx.update(users).set({ lastCompanyId: c.id }).where(eq(users.id, u.id));
+    return { user: u, company: c };
+  }).then(async (r) => {
+    // Automatisations par défaut (désactivables) et fiche intervenant du patron.
+    await withTenant(r.company.id, async (tx) => {
+      await tx.insert(automations).values(DEFAULT_AUTOMATIONS.map((a) => ({ ...a, conditions: a.conditions ?? [], companyId: r.company.id, system: true, createdBy: r.user.id })) as (typeof automations.$inferInsert)[]);
+      const [m] = await tx.select().from(memberships).where(and(eq(memberships.userId, r.user.id), eq(memberships.companyId, r.company.id)));
+      await tx.insert(workers).values({ companyId: r.company.id, membershipId: m.id, firstName: data.name.split(" ")[0], lastName: data.name.split(" ").slice(1).join(" "), jobTitle: "Gérant", email: data.email });
+    });
+    return r;
+  });
+}
+
+/** Vérification des identifiants ; temps constant approximatif même si l'email est inconnu. */
+export async function authenticate(email: string, pwd: string) {
+  const [u] = await db.select().from(users).where(eq(users.email, email.trim().toLowerCase()));
+  const ok = await verifyPassword(u?.passwordHash ?? "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$ZmFrZWhhc2hmYWtlaGFzaGZha2VoYXNo", pwd);
+  if (!u || !ok) return null;
+  return u;
+}
+
+export async function companiesOf(userId: string) {
+  return db
+    .select({ id: companies.id, name: companies.name, role: memberships.role })
+    .from(memberships)
+    .innerJoin(companies, eq(companies.id, memberships.companyId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.status, "active"), eq(companies.status, "active")));
+}
+
+// ---------- 2FA (TOTP) ----------
+
+export async function startTotpSetup(userId: string, email: string) {
+  const secret = generateSecret();
+  await db.update(users).set({ totpSecretEnc: encrypt(secret), totpEnabled: false }).where(eq(users.id, userId));
+  return { secret, uri: generateURI({ issuer: "BTP Pro", label: email, secret }) };
+}
+
+export async function verifyTotp(userId: string, token: string, enable = false) {
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u?.totpSecretEnc) return false;
+  const res = await verify({ secret: decrypt(u.totpSecretEnc), token: token.replace(/\s/g, "") });
+  if (res.valid && enable) await db.update(users).set({ totpEnabled: true }).where(eq(users.id, userId));
+  return res.valid;
+}
+
+export async function changePassword(userId: string, current: string, next: string) {
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u || !(await verifyPassword(u.passwordHash, current))) throw new AppError("Mot de passe actuel incorrect", "forbidden");
+  await db.update(users).set({ passwordHash: await hashPassword(parse(password, next)) }).where(eq(users.id, userId));
+}
+
+// ---------- Invitations (multi-entreprises) ----------
+
+export const inviteInput = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  role: z.enum(["admin", "site_manager", "worker", "subcontractor", "client"]),
+  siteIds: z.array(z.uuid()).max(100).default([]),
+  workerId: z.uuid().nullish(),
+});
+
+export async function inviteMember(ctx: Ctx, input: z.input<typeof inviteInput>) {
+  requirePerm(ctx, "admin.users");
+  const data = parse(inviteInput, input);
+  if (data.role === "admin" && ctx.role !== "owner") throw new AppError("Seul le patron peut inviter un administrateur", "forbidden");
+  const token = randomToken();
+  const [inv] = await db
+    .insert(invitations)
+    .values({ companyId: ctx.companyId, email: data.email, role: data.role, tokenHash: sha256(token), invitedBy: ctx.userId, siteIds: data.siteIds, expiresAt: new Date(Date.now() + 7 * 86400000) })
+    .returning();
+  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "member.invited", entityType: "invitation", entityId: inv.id, payload: { email: data.email, role: data.role, workerId: data.workerId } }));
+  // Le lien est renvoyé à l'interface : aucun email n'est envoyé tant qu'aucun fournisseur n'est configuré.
+  return { invitation: inv, link: `${process.env.APP_URL ?? ""}/invite/${token}` };
+}
+
+export async function getInvitation(token: string) {
+  const [inv] = await db
+    .select({ inv: invitations, companyName: companies.name })
+    .from(invitations)
+    .innerJoin(companies, eq(companies.id, invitations.companyId))
+    .where(and(eq(invitations.tokenHash, sha256(token)), isNull(invitations.acceptedAt), gt(invitations.expiresAt, new Date())));
+  return inv ?? null;
+}
+
+/** Acceptation : rattache le compte existant (ou nouveau) à l'entreprise, sans recréer de compte. */
+export async function acceptInvitation(token: string, userId: string) {
+  const found = await getInvitation(token);
+  if (!found) throw new AppError("Invitation invalide ou expirée", "not_found");
+  const { inv } = found;
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u || u.email !== inv.email) throw new AppError("Cette invitation est destinée à une autre adresse email", "forbidden");
+  const [m] = await db
+    .insert(memberships)
+    .values({ companyId: inv.companyId, userId, role: inv.role })
+    .onConflictDoUpdate({ target: [memberships.companyId, memberships.userId], set: { role: inv.role, status: "active" } })
+    .returning();
+  await db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
+  await withTenant(inv.companyId, async (tx) => {
+    if (["worker", "subcontractor", "site_manager"].includes(inv.role)) {
+      const [w] = await tx.select().from(workers).where(and(eq(workers.email, u.email), isNull(workers.membershipId))).limit(1);
+      if (w) await tx.update(workers).set({ membershipId: m.id }).where(eq(workers.id, w.id));
+      else await tx.insert(workers).values({ companyId: inv.companyId, membershipId: m.id, kind: inv.role === "subcontractor" ? "subcontractor" : "employee", firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), email: u.email });
+    }
+    if (inv.siteIds.length) await tx.insert(resourceShares).values(inv.siteIds.map((id) => ({ companyId: inv.companyId, resourceType: "site", resourceId: id, membershipId: m.id }))).onConflictDoNothing();
+  });
+  return { companyId: inv.companyId, role: inv.role as Role };
+}
+
+export async function updateCompanySettings(ctx: Ctx, patch: Partial<CompanySettings> & { name?: string; siret?: string | null; address?: string | null; phone?: string | null; email?: string | null; vatNumber?: string | null }) {
+  requirePerm(ctx, "admin.settings");
+  const { name, siret, address, phone, email, vatNumber, ...settings } = patch;
+  const [c] = await db
+    .update(companies)
+    .set({ ...(name ? { name } : {}), siret, address, phone, email, vatNumber, settings: { ...ctx.settings, ...settings } })
+    .where(eq(companies.id, ctx.companyId))
+    .returning();
+  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: Object.keys(patch) } }));
+  return c;
+}
+

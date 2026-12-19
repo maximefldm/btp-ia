@@ -1,0 +1,209 @@
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
+import { sites } from "./core";
+
+// ---------- Fournisseurs, matériel, stocks, commandes ----------
+
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    contactName: text("contact_name"),
+    email: text("email"),
+    phone: text("phone"),
+    address: text("address"),
+    website: text("website"),
+    preferred: boolean("preferred").notNull().default(false),
+    deliveryDays: integer("delivery_days"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("suppliers_company_idx").on(t.companyId)],
+);
+
+/** Articles de stock (consommables) et équipements réutilisables (QR code). */
+export const stockItems = pgTable(
+  "stock_items",
+  {
+    id: id(),
+    companyId: companyId(),
+    kind: text("kind").notNull().default("consumable"), // consumable | equipment
+    name: text("name").notNull(),
+    sku: text("sku"),
+    unit: text("unit").notNull().default("u"),
+    quantity: doublePrecision("quantity").notNull().default(0),
+    minQuantity: doublePrecision("min_quantity"),
+    location: text("location"),
+    supplierId: uuid("supplier_id"),
+    unitCostCents: integer("unit_cost_cents"),
+    priceItemId: uuid("price_item_id"),
+    // Équipement : chantier/intervenant actuel, code QR
+    qrCode: text("qr_code"),
+    currentSiteId: uuid("current_site_id"),
+    condition: text("condition"),
+    version: version(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("stock_items_company_idx").on(t.companyId), uniqueIndex("stock_items_qr_uq").on(t.companyId, t.qrCode)],
+);
+
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: id(),
+    companyId: companyId(),
+    stockItemId: uuid("stock_item_id").notNull().references(() => stockItems.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id"),
+    delta: doublePrecision("delta").notNull(),
+    reason: text("reason").notNull(), // in | out | adjustment | delivery | transfer
+    note: text("note"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("stock_movements_item_idx").on(t.stockItemId, t.createdAt)],
+);
+
+export const purchaseOrders = pgTable(
+  "purchase_orders",
+  {
+    id: id(),
+    companyId: companyId(),
+    number: text("number").notNull(),
+    supplierId: uuid("supplier_id").notNull().references(() => suppliers.id),
+    siteId: uuid("site_id").references(() => sites.id),
+    // draft | requested | approved | ordered | partially_delivered | delivered | cancelled
+    status: text("status").notNull().default("draft"),
+    expectedDate: date("expected_date"),
+    deliveredAt: ts("delivered_at"),
+    totalHtCents: integer("total_ht_cents").notNull().default(0),
+    notes: text("notes"),
+    requestedBy: uuid("requested_by"),
+    approvedBy: uuid("approved_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("purchase_orders_number_uq").on(t.companyId, t.number), index("purchase_orders_site_idx").on(t.siteId)],
+);
+
+export const purchaseOrderLines = pgTable("purchase_order_lines", {
+  id: id(),
+  companyId: companyId(),
+  purchaseOrderId: uuid("purchase_order_id").notNull().references(() => purchaseOrders.id, { onDelete: "cascade" }),
+  stockItemId: uuid("stock_item_id"),
+  label: text("label").notNull(),
+  unit: text("unit").notNull().default("u"),
+  quantity: doublePrecision("quantity").notNull(),
+  receivedQuantity: doublePrecision("received_quantity").notNull().default(0),
+  unitPriceCents: integer("unit_price_cents").notNull().default(0),
+});
+
+// ---------- Documents et photos ----------
+
+export const folders = pgTable(
+  "folders",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    system: boolean("system").notNull().default(false), // dossiers créés automatiquement
+    createdAt: createdAt(),
+  },
+  (t) => [index("folders_site_idx").on(t.siteId)],
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    folderId: uuid("folder_id"),
+    kind: text("kind").notNull().default("file"), // file | photo | plan | contract | report | quote_pdf | invoice_pdf
+    name: text("name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull(),
+    // Version annotée d'une photo (l'originale est conservée sauf choix contraire)
+    annotatedFromId: uuid("annotated_from_id"),
+    annotations: jsonb("annotations").$type<unknown[]>(),
+    description: text("description"),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    // Contenu textuel (compte rendu, OCR) pour la recherche et l'IA
+    textContent: text("text_content"),
+    visibility: text("visibility").notNull().default("internal"), // internal | shared | client
+    uploadedBy: uuid("uploaded_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt)],
+);
+
+export const documentComments = pgTable("document_comments", {
+  id: id(),
+  companyId: companyId(),
+  documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: createdAt(),
+});
+
+// ---------- Messagerie ----------
+
+export const channels = pgTable(
+  "channels",
+  {
+    id: id(),
+    companyId: companyId(),
+    // direct | group | site | internal | subcontractors | client
+    kind: text("kind").notNull(),
+    name: text("name"),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by"),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("channels_company_idx").on(t.companyId), index("channels_site_idx").on(t.siteId)],
+);
+
+export const channelMembers = pgTable(
+  "channel_members",
+  {
+    id: id(),
+    companyId: companyId(),
+    channelId: uuid("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+    membershipId: uuid("membership_id").notNull(),
+    lastReadAt: ts("last_read_at"),
+    muted: boolean("muted").notNull().default(false),
+  },
+  (t) => [uniqueIndex("channel_members_uq").on(t.channelId, t.membershipId)],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    companyId: companyId(),
+    channelId: uuid("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+    authorMembershipId: uuid("author_membership_id"),
+    authorKind: text("author_kind").notNull().default("user"), // user | ai | system
+    body: text("body").notNull().default(""),
+    attachments: jsonb("attachments").$type<{ documentId: string; name: string; mimeType: string }[]>().notNull().default([]),
+    // Analyse IA (événement détecté, action proposée)
+    aiAnalysis: jsonb("ai_analysis").$type<Record<string, unknown>>(),
+    clientMutationId: text("client_mutation_id"), // idempotence envoi hors ligne
+    editedAt: ts("edited_at"),
+    createdAt: createdAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("messages_channel_idx").on(t.channelId, t.createdAt), uniqueIndex("messages_cmid_uq").on(t.companyId, t.clientMutationId)],
+);

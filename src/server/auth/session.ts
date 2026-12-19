@@ -1,0 +1,87 @@
+import "server-only";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { and, eq, gt } from "drizzle-orm";
+import { cache } from "react";
+import { db } from "../db";
+import { memberships, sessions, users } from "../db/schema";
+import { randomToken, sha256 } from "../lib/crypto";
+import { loadCtx, type Ctx } from "../permissions";
+import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
+
+const COOKIE = "btp_session";
+const TTL_MS = 1000 * 60 * 60 * 24 * 14;
+
+export async function createSession(userId: string, companyId: string | null, mfaPassed: boolean) {
+  const token = randomToken();
+  const h = await headers();
+  await db.insert(sessions).values({
+    userId,
+    companyId,
+    tokenHash: sha256(token),
+    mfaPassed,
+    userAgent: h.get("user-agent")?.slice(0, 300),
+    ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+    expiresAt: new Date(Date.now() + TTL_MS),
+  });
+  (await cookies()).set(COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: TTL_MS / 1000,
+  });
+}
+
+export async function destroySession() {
+  const jar = await cookies();
+  const token = jar.get(COOKIE)?.value;
+  if (token) await db.delete(sessions).where(eq(sessions.tokenHash, sha256(token)));
+  jar.delete(COOKIE);
+}
+
+export const getSession = cache(async () => {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return null;
+  const [row] = await db
+    .select({ s: sessions, u: users })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date())))
+    .limit(1);
+  return row ?? null;
+});
+
+export async function updateSession(patch: Partial<{ companyId: string; mfaPassed: boolean }>) {
+  const s = await getSession();
+  if (!s) return;
+  await db.update(sessions).set(patch).where(eq(sessions.id, s.s.id));
+}
+
+/** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
+export const requireCtx = cache(async (): Promise<Ctx> => {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  let companyId = s.s.companyId;
+  if (!companyId) {
+    const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, s.u.id), eq(memberships.status, "active"))).limit(1);
+    if (!m) redirect("/onboarding");
+    companyId = m.companyId;
+    await updateSession({ companyId });
+  }
+  const ctx = await loadCtx(s.u.id, companyId);
+  // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
+  if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && process.env.BTP_ALLOW_NO_MFA !== "1") {
+    redirect("/settings/security?setup2fa=1");
+  }
+  return ctx;
+});
+
+/** Variante sans exigence de 2FA (page de configuration 2FA elle-même). */
+export async function requireUser() {
+  const s = await getSession();
+  if (!s) redirect("/login");
+  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  return s;
+}

@@ -1,0 +1,627 @@
+import "server-only";
+import { z } from "zod";
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Ctx } from "../permissions";
+import { can } from "../permissions";
+import type { Permission } from "../permissions/catalog";
+import { PERMISSIONS } from "../permissions/catalog";
+import * as clientsSvc from "../services/clients";
+import * as sitesSvc from "../services/sites";
+import * as workersSvc from "../services/workers";
+import * as tasksSvc from "../services/tasks";
+import * as billing from "../services/billing";
+import * as finance from "../services/finance";
+import * as dashboard from "../services/dashboard";
+import * as automationsSvc from "../services/automations";
+import * as flows from "../services/flows";
+import { read, mutate, zDate, zId } from "../services/_base";
+import { aiMemories, alerts } from "../db/schema";
+import { record } from "../events/record";
+
+/**
+ * Registre unique des outils métier utilisés par le chatbot, les agents et les automatisations.
+ * Chaque outil appelle les MÊMES services que l'interface : mêmes validations, permissions, événements.
+ * kind : read (exécution libre), write (selon autonomie), sensitive (confirmation obligatoire).
+ */
+export interface ToolDef<S extends z.ZodType = z.ZodType> {
+  name: string;
+  description: string;
+  agent: AgentKey;
+  kind: "read" | "write" | "sensitive";
+  permission?: Permission;
+  input: S;
+  run: (ctx: Ctx, input: z.infer<S>) => Promise<unknown>;
+  summarize?: (input: z.infer<S>) => string;
+}
+
+export type AgentKey = "admin" | "sales" | "finance" | "sites" | "planning" | "purchasing" | "hr" | "documents" | "customer" | "monitoring";
+
+const tool = <S extends z.ZodType>(d: ToolDef<S>) => d as unknown as ToolDef;
+const lineSchema = z.object({
+  label: z.string().describe("Désignation de la prestation"),
+  unit: z.string().optional().describe("u, m², ml, h, forfait..."),
+  quantity: z.number(),
+  unitPriceCents: z.number().int().describe("Prix unitaire HT en centimes"),
+  unitCostCents: z.number().int().nullish().describe("Coût unitaire estimé en centimes"),
+  vatRate: z.number().optional().describe("Taux de TVA en %, ex. 20, 10, 5.5"),
+  section: z.string().nullish(),
+  priceItemId: z.string().nullish().describe("Identifiant de la base de prix si le prix en vient"),
+  priceStatus: z.enum(["confirmed", "estimate", "missing"]).describe("confirmed = issu de la base de prix ; estimate = estimation de l'IA ; missing = à compléter"),
+});
+
+export const TOOLS: ToolDef[] = [
+  // ----- Lecture / contexte -----
+  tool({
+    name: "dashboard_overview",
+    description: "Vue d'ensemble de l'entreprise : chantiers en cours et en retard, tâches du jour, alertes, factures impayées, devis à relancer.",
+    agent: "monitoring",
+    kind: "read",
+    input: z.object({}),
+    run: (ctx) => dashboard.overview(ctx),
+  }),
+  tool({
+    name: "search_clients",
+    description: "Recherche des clients ou prospects par nom, email, téléphone ou ville. Toujours l'utiliser avant de créer un client pour éviter les doublons.",
+    agent: "customer",
+    kind: "read",
+    permission: "clients.read",
+    input: z.object({ query: z.string() }),
+    run: (ctx, i) => clientsSvc.findClients(ctx, i.query),
+  }),
+  tool({
+    name: "get_client",
+    description: "Fiche complète d'un client : chantiers, devis, factures.",
+    agent: "customer",
+    kind: "read",
+    permission: "clients.read",
+    input: z.object({ clientId: zId }),
+    run: (ctx, i) => clientsSvc.getClient(ctx, i.clientId),
+  }),
+  tool({
+    name: "search_sites",
+    description: "Recherche des chantiers par nom, référence, adresse, ville ou nom du client.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ query: z.string().optional(), status: z.string().optional() }),
+    run: (ctx, i) => sitesSvc.listSites(ctx, { q: i.query, status: i.status }),
+  }),
+  tool({
+    name: "get_site",
+    description: "Vue centrale d'un chantier : client, équipe, tâches, devis, factures, dépenses, documents, incidents, alertes, heures.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => sitesSvc.getSite360(ctx, i.siteId),
+  }),
+  tool({
+    name: "list_workers",
+    description: "Liste des salariés et sous-traitants (filtrable par nom ou métier).",
+    agent: "hr",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ query: z.string().optional(), kind: z.enum(["employee", "subcontractor"]).optional() }),
+    run: (ctx, i) => workersSvc.listWorkers(ctx, { q: i.query, kind: i.kind, activeOnly: true }),
+  }),
+  tool({
+    name: "check_availability",
+    description: "Disponibilités des intervenants sur une période (libre, absent, déjà affecté), filtrable par compétence.",
+    agent: "planning",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ startDate: zDate, endDate: zDate, skill: z.string().optional() }),
+    run: (ctx, i) => workersSvc.availability(ctx, i.startDate, i.endDate, i.skill),
+  }),
+  tool({
+    name: "list_tasks",
+    description: "Tâches filtrées par chantier, intervenant, période ou statut (todo, in_progress, blocked, done, validated).",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.read",
+    input: z.object({ siteId: zId.optional(), workerId: zId.optional(), from: zDate.optional(), to: zDate.optional(), status: z.array(z.string()).optional(), mine: z.boolean().optional() }),
+    run: (ctx, i) => tasksSvc.listTasks(ctx, i),
+  }),
+  tool({
+    name: "search_prices",
+    description: "Recherche dans la base de prix de l'entreprise (prestations, matériaux, main-d'œuvre). À utiliser avant tout devis.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ query: z.string() }),
+    run: (ctx, i) => billing.searchPrices(ctx, i.query, 40),
+  }),
+  tool({
+    name: "list_quotes",
+    description: "Liste des devis (filtre statut : draft, sent, accepted, refused).",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ status: z.string().optional(), clientId: zId.optional(), siteId: zId.optional() }),
+    run: (ctx, i) => billing.listQuotes(ctx, i),
+  }),
+  tool({
+    name: "get_quote",
+    description: "Détail d'un devis avec ses lignes et factures liées.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ quoteId: zId }),
+    run: (ctx, i) => billing.getQuote(ctx, i.quoteId),
+  }),
+  tool({
+    name: "list_invoices",
+    description: "Liste des factures (statut, client, chantier, ou impayées en retard avec overdue=true).",
+    agent: "finance",
+    kind: "read",
+    permission: "invoices.read",
+    input: z.object({ status: z.string().optional(), clientId: zId.optional(), siteId: zId.optional(), overdue: z.boolean().optional() }),
+    run: (ctx, i) => billing.listInvoices(ctx, i),
+  }),
+  tool({
+    name: "site_profitability",
+    description: "Rentabilité d'un chantier : marge prévue vs réelle, dépenses, main-d'œuvre, données manquantes.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => finance.siteProfitability(ctx, i.siteId),
+  }),
+  tool({
+    name: "period_summary",
+    description: "Bilan financier réel d'une période : facturé, encaissé, dépenses, main-d'œuvre, marge. Pour « combien ai-je gagné ».",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: z.object({ from: zDate, to: zDate }),
+    run: (ctx, i) => finance.periodSummary(ctx, i.from, i.to),
+  }),
+  tool({
+    name: "cash_forecast",
+    description: "Prévision de trésorerie sur N jours.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: z.object({ days: z.number().int().min(7).max(365).default(60) }),
+    run: (ctx, i) => finance.cashForecast(ctx, i.days),
+  }),
+  tool({
+    name: "simulate_site_shift",
+    description: "SIMULATION sans modification : conséquences d'un décalage de chantier (conflits d'équipe, tâches, échéances).",
+    agent: "planning",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId, days: z.number().int() }),
+    run: (ctx, i) => dashboard.simulateShift(ctx, i.siteId, i.days),
+  }),
+  tool({
+    name: "list_alerts",
+    description: "Alertes proactives ouvertes, triées par urgence.",
+    agent: "monitoring",
+    kind: "read",
+    input: z.object({}),
+    run: (ctx) => read(ctx, (tx) => tx.select().from(alerts).where(eq(alerts.status, "open")).orderBy(alerts.severity, desc(alerts.lastSeenAt)).limit(50)),
+  }),
+  tool({
+    name: "list_automations",
+    description: "Automatisations configurées.",
+    agent: "admin",
+    kind: "read",
+    permission: "automations.read",
+    input: z.object({}),
+    run: (ctx) => automationsSvc.listAutomations(ctx),
+  }),
+
+  // ----- Écriture -----
+  tool({
+    name: "create_client",
+    description: "Crée un client ou prospect. Vérifier d'abord avec search_clients qu'il n'existe pas.",
+    agent: "customer",
+    kind: "write",
+    permission: "clients.write",
+    input: z.object({
+      name: z.string(),
+      kind: z.enum(["individual", "company"]).optional(),
+      status: z.enum(["prospect", "client"]).optional(),
+      contactName: z.string().nullish(),
+      email: z.string().nullish(),
+      phone: z.string().nullish(),
+      address: z.string().nullish(),
+      city: z.string().nullish(),
+      postalCode: z.string().nullish(),
+      notes: z.string().nullish(),
+    }),
+    run: (ctx, i) => clientsSvc.createClient(ctx, i),
+    summarize: (i) => `Créer le client « ${i.name} »`,
+  }),
+  tool({
+    name: "update_client",
+    description: "Modifie les informations d'un client.",
+    agent: "customer",
+    kind: "write",
+    permission: "clients.write",
+    input: z.object({ clientId: zId, name: z.string().optional(), email: z.string().nullish(), phone: z.string().nullish(), address: z.string().nullish(), city: z.string().nullish(), postalCode: z.string().nullish(), notes: z.string().nullish(), status: z.enum(["prospect", "client"]).optional() }),
+    run: (ctx, { clientId, ...rest }) => clientsSvc.updateClient(ctx, clientId, rest),
+    summarize: () => "Modifier un client",
+  }),
+  tool({
+    name: "create_site",
+    description: "Crée un chantier relié au client (dossiers documentaires et canal de messagerie créés automatiquement, adresse géolocalisée).",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({
+      clientId: zId.nullish(),
+      name: z.string(),
+      description: z.string().nullish(),
+      workType: z.string().nullish().describe("Type de travaux : rénovation salle de bains, maçonnerie..."),
+      address: z.string().nullish(),
+      city: z.string().nullish(),
+      postalCode: z.string().nullish(),
+      startDate: zDate.nullish(),
+      endDate: zDate.nullish(),
+      budgetCents: z.number().int().nullish(),
+      managerEmployeeId: zId.nullish(),
+      instructions: z.string().nullish(),
+      quoteId: zId.nullish(),
+    }),
+    run: (ctx, i) => sitesSvc.createSite(ctx, i),
+    summarize: (i) => `Créer le chantier « ${i.name} »`,
+  }),
+  tool({
+    name: "update_site",
+    description: "Modifie un chantier (statut, dates, adresse, avancement, consignes...).",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({
+      siteId: zId,
+      name: z.string().optional(),
+      status: z.enum(["draft", "planned", "in_progress", "paused", "delayed", "completed", "archived"]).optional(),
+      description: z.string().nullish(),
+      address: z.string().nullish(),
+      city: z.string().nullish(),
+      postalCode: z.string().nullish(),
+      startDate: zDate.nullish(),
+      endDate: zDate.nullish(),
+      progress: z.number().int().min(0).max(100).optional(),
+      instructions: z.string().nullish(),
+      accessInfo: z.string().nullish(),
+      managerEmployeeId: zId.nullish(),
+    }),
+    run: (ctx, { siteId, ...rest }) => sitesSvc.updateSite(ctx, siteId, rest),
+    summarize: () => "Modifier un chantier",
+  }),
+  tool({
+    name: "shift_site",
+    description: "Décale un chantier de N jours et répercute sur ses tâches, rendez-vous et affectations.",
+    agent: "planning",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId, days: z.number().int() }),
+    run: (ctx, i) => sitesSvc.shiftSite(ctx, i.siteId, i.days),
+    summarize: (i) => `Décaler un chantier de ${i.days} jour(s)`,
+  }),
+  tool({
+    name: "archive_site",
+    description: "Archive un chantier terminé.",
+    agent: "sites",
+    kind: "sensitive",
+    permission: "sites.delete",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => sitesSvc.archiveSite(ctx, i.siteId),
+    summarize: () => "Archiver un chantier",
+  }),
+  tool({
+    name: "delete_site",
+    description: "Supprime un chantier (restaurable). Action destructrice : confirmation obligatoire.",
+    agent: "sites",
+    kind: "sensitive",
+    permission: "sites.delete",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => sitesSvc.deleteSite(ctx, i.siteId),
+    summarize: () => "Supprimer un chantier",
+  }),
+  tool({
+    name: "assign_workers",
+    description: "Affecte des intervenants à un chantier sur une période ; renvoie les conflits (absences, autres chantiers).",
+    agent: "planning",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId, workerIds: z.array(zId), role: z.string().nullish(), startDate: zDate.nullish(), endDate: zDate.nullish() }),
+    run: (ctx, { siteId, ...rest }) => sitesSvc.assignWorkers(ctx, siteId, rest),
+    summarize: (i) => `Affecter ${i.workerIds.length} intervenant(s) à un chantier`,
+  }),
+  tool({
+    name: "unassign_worker",
+    description: "Retire un intervenant d'un chantier.",
+    agent: "planning",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId, workerId: zId }),
+    run: (ctx, i) => sitesSvc.unassignWorker(ctx, i.siteId, i.workerId),
+    summarize: () => "Retirer un intervenant d'un chantier",
+  }),
+  tool({
+    name: "report_site_event",
+    description: "Enregistre un incident, un blocage, une demande de modification client ou un compte rendu sur un chantier, avec la source de l'information.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.read",
+    input: z.object({
+      siteId: zId,
+      kind: z.enum(["incident", "blocker", "change_request", "report", "note"]),
+      title: z.string(),
+      body: z.string().nullish(),
+      severity: z.number().int().min(1).max(3).optional(),
+      source: z.object({ type: z.string(), id: z.string().optional(), excerpt: z.string().optional() }).nullish(),
+    }),
+    run: (ctx, { siteId, ...rest }) => sitesSvc.addSiteEvent(ctx, siteId, rest),
+    summarize: (i) => `Enregistrer « ${i.title} » sur le chantier`,
+  }),
+  tool({
+    name: "create_worker",
+    description: "Ajoute un salarié ou un sous-traitant.",
+    agent: "hr",
+    kind: "write",
+    permission: "team.write",
+    input: z.object({
+      kind: z.enum(["employee", "subcontractor"]).optional(),
+      firstName: z.string(),
+      lastName: z.string().optional(),
+      companyName: z.string().nullish(),
+      jobTitle: z.string().nullish(),
+      trade: z.string().nullish(),
+      skills: z.array(z.string()).optional(),
+      email: z.string().nullish(),
+      phone: z.string().nullish(),
+      hourlyCostCents: z.number().int().nullish(),
+    }),
+    run: (ctx, i) => workersSvc.createWorker(ctx, i),
+    summarize: (i) => `Ajouter ${i.firstName} ${i.lastName ?? ""}`.trim(),
+  }),
+  tool({
+    name: "record_absence",
+    description: "Enregistre une absence (absence, leave, sick, training) et renvoie les chantiers et tâches impactés.",
+    agent: "hr",
+    kind: "write",
+    permission: "absences.write",
+    input: z.object({ workerId: zId, type: z.enum(["absence", "leave", "sick", "training"]).optional(), startDate: zDate, endDate: zDate, reason: z.string().nullish() }),
+    run: (ctx, i) => workersSvc.createAbsence(ctx, i),
+    summarize: (i) => `Enregistrer une absence du ${i.startDate} au ${i.endDate}`,
+  }),
+  tool({
+    name: "create_task",
+    description: "Crée une tâche (dans un chantier ou générale), avec affectations, dates et dépendances. Elle apparaît dans le planning et l'espace des intervenants.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({
+      siteId: zId.nullish(),
+      parentId: zId.nullish(),
+      title: z.string(),
+      description: z.string().nullish(),
+      priority: z.number().int().min(1).max(3).optional(),
+      startDate: zDate.nullish(),
+      dueDate: zDate.nullish(),
+      estimatedHours: z.number().nullish(),
+      requiresValidation: z.boolean().optional(),
+      assigneeIds: z.array(zId).optional(),
+      dependsOnIds: z.array(zId).optional(),
+    }),
+    run: (ctx, i) => tasksSvc.createTask(ctx, i),
+    summarize: (i) => `Créer la tâche « ${i.title} »`,
+  }),
+  tool({
+    name: "update_task",
+    description: "Modifie une tâche (titre, dates, affectations, priorité, dépendances).",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({
+      taskId: zId,
+      title: z.string().optional(),
+      description: z.string().nullish(),
+      priority: z.number().int().min(1).max(3).optional(),
+      startDate: zDate.nullish(),
+      dueDate: zDate.nullish(),
+      estimatedHours: z.number().nullish(),
+      assigneeIds: z.array(zId).optional(),
+      dependsOnIds: z.array(zId).optional(),
+    }),
+    run: (ctx, { taskId, ...rest }) => tasksSvc.updateTask(ctx, taskId, rest),
+    summarize: () => "Modifier une tâche",
+  }),
+  tool({
+    name: "set_task_status",
+    description: "Change le statut d'une tâche : in_progress, blocked (avec raison), done, validated, cancelled.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ taskId: zId, status: z.enum(["todo", "in_progress", "blocked", "done", "validated", "cancelled"]), blockedReason: z.string().nullish() }),
+    run: (ctx, { taskId, ...rest }) => tasksSvc.setTaskStatus(ctx, taskId, rest),
+    summarize: (i) => `Passer une tâche en « ${i.status} »`,
+  }),
+  tool({
+    name: "delete_task",
+    description: "Supprime une tâche.",
+    agent: "planning",
+    kind: "sensitive",
+    permission: "tasks.write",
+    input: z.object({ taskId: zId }),
+    run: (ctx, i) => tasksSvc.deleteTask(ctx, i.taskId),
+    summarize: () => "Supprimer une tâche",
+  }),
+  tool({
+    name: "create_quote",
+    description:
+      "Crée un véritable devis dans le module Devis, rattaché au client et au chantier. Utiliser les prix de search_prices (priceStatus=confirmed) ; marquer les estimations (estimate) et les prix inconnus (missing). Ne jamais présenter une estimation comme un prix vérifié.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), lines: z.array(lineSchema) }),
+    run: (ctx, i) => billing.createQuote(ctx, i),
+    summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne(s))`,
+  }),
+  tool({
+    name: "update_quote",
+    description: "Modifie un devis non accepté (titre, notes, lignes complètes).",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ quoteId: zId, title: z.string().optional(), notes: z.string().nullish(), siteId: zId.nullish(), lines: z.array(lineSchema).optional() }),
+    run: (ctx, { quoteId, ...rest }) => billing.updateQuote(ctx, quoteId, rest),
+    summarize: () => "Modifier un devis",
+  }),
+  tool({
+    name: "set_quote_status",
+    description: "Marque un devis comme envoyé, accepté, refusé (avec raison) ou expiré. L'acceptation déclenche les automatisations (création du chantier...).",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "quotes.send",
+    input: z.object({ quoteId: zId, status: z.enum(["sent", "accepted", "refused", "expired"]), reason: z.string().optional() }),
+    run: (ctx, i) => billing.setQuoteStatus(ctx, i.quoteId, i.status, i.reason),
+    summarize: (i) => `Passer un devis en « ${i.status} »`,
+  }),
+  tool({
+    name: "create_invoice_from_quote",
+    description: "Prépare une facture (brouillon) depuis un devis accepté : acompte en %, facture totale ou finale (déduit les acomptes).",
+    agent: "finance",
+    kind: "write",
+    permission: "invoices.write",
+    input: z.object({ quoteId: zId, kind: z.enum(["deposit", "final", "invoice"]), percent: z.number().optional() }),
+    run: (ctx, i) => billing.invoiceFromQuote(ctx, i.quoteId, { kind: i.kind, percent: i.percent }),
+    summarize: (i) => `Préparer une facture (${i.kind}) depuis un devis`,
+  }),
+  tool({
+    name: "create_invoice",
+    description: "Prépare une facture brouillon libre.",
+    agent: "finance",
+    kind: "write",
+    permission: "invoices.write",
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), lines: z.array(lineSchema) }),
+    run: (ctx, i) => billing.createInvoice(ctx, i),
+    summarize: (i) => `Préparer la facture « ${i.title} »`,
+  }),
+  tool({
+    name: "issue_invoice",
+    description: "Émet une facture brouillon : numéro définitif, document figé. Opération financière : confirmation obligatoire.",
+    agent: "finance",
+    kind: "sensitive",
+    permission: "invoices.issue",
+    input: z.object({ invoiceId: zId }),
+    run: (ctx, i) => billing.issueInvoice(ctx, i.invoiceId),
+    summarize: () => "Émettre une facture (numéro définitif)",
+  }),
+  tool({
+    name: "create_credit_note",
+    description: "Crée un avoir (total ou partiel) sur une facture émise.",
+    agent: "finance",
+    kind: "sensitive",
+    permission: "invoices.issue",
+    input: z.object({ invoiceId: zId, amountHtCents: z.number().int().optional(), reason: z.string() }),
+    run: (ctx, i) => billing.createCreditNote(ctx, i.invoiceId, i),
+    summarize: (i) => `Créer un avoir : ${i.reason}`,
+  }),
+  tool({
+    name: "record_payment",
+    description: "Enregistre un paiement reçu sur une facture.",
+    agent: "finance",
+    kind: "sensitive",
+    permission: "payments.write",
+    input: z.object({ invoiceId: zId, amountCents: z.number().int(), paidOn: zDate.optional(), method: z.string().nullish(), reference: z.string().nullish() }),
+    run: (ctx, { invoiceId, ...rest }) => billing.recordPayment(ctx, invoiceId, rest),
+    summarize: (i) => `Enregistrer un paiement de ${(i.amountCents / 100).toFixed(2)} €`,
+  }),
+  tool({
+    name: "create_expense",
+    description: "Enregistre une dépense (matériaux, sous-traitance, location, carburant...) ; met à jour le budget et la rentabilité du chantier.",
+    agent: "finance",
+    kind: "write",
+    permission: "expenses.write",
+    input: z.object({
+      siteId: zId.nullish(),
+      category: z.enum(["material", "subcontracting", "equipment", "fuel", "labor", "other"]).optional(),
+      label: z.string(),
+      amountHtCents: z.number().int(),
+      vatCents: z.number().int().optional(),
+      spentOn: zDate.optional(),
+      notes: z.string().nullish(),
+    }),
+    run: (ctx, i) => finance.createExpense(ctx, i),
+    summarize: (i) => `Enregistrer la dépense « ${i.label} » (${(i.amountHtCents / 100).toFixed(2)} € HT)`,
+  }),
+  tool({
+    name: "remember",
+    description:
+      "Mémorise une information durable : préférence du patron, règle de l'entreprise, habitude observée, info propre à un chantier. Ne pas transformer une décision ponctuelle en règle sans confirmation explicite.",
+    agent: "admin",
+    kind: "write",
+    permission: "ai.use",
+    input: z.object({ scope: z.enum(["site", "owner_preference", "company_rule", "observed_habit"]), key: z.string(), content: z.string(), siteId: zId.nullish(), confidence: z.number().int().min(0).max(100).optional() }),
+    run: (ctx, i) =>
+      mutate(ctx, async (tx) => {
+        const [m] = await tx
+          .insert(aiMemories)
+          .values({ companyId: ctx.companyId, scope: i.scope, key: i.key.slice(0, 120), content: i.content.slice(0, 2000), siteId: i.siteId ?? null, userId: i.scope === "owner_preference" ? ctx.userId : null, confidence: i.confidence ?? 70, createdBy: ctx.userId, source: { type: "chat" } })
+          .returning();
+        await record(tx, ctx, { type: "ai.memory_saved", entityType: "ai_memory", entityId: m.id, payload: { key: m.key, scope: m.scope } });
+        return m;
+      }),
+    summarize: (i) => `Mémoriser : ${i.key}`,
+  }),
+  tool({
+    name: "create_automation",
+    description:
+      "Crée une automatisation à partir d'une consigne (ex. quand un devis est accepté, créer le chantier et prévenir le chef). Déclencheurs : client.created, site.created, quote.sent, quote.accepted, quote.refused, invoice.created, invoice.issued, invoice.overdue, invoice.paid, payment.received, task.done, task.blocked, absence.created, stock.low, delivery.delayed, document.created, message.created, appointment.created, site.rescheduled. Les étapes 'action' appellent un outil ; les valeurs {{payload.xxx}} sont remplacées par les données de l'événement.",
+    agent: "admin",
+    kind: "sensitive",
+    permission: "automations.write",
+    input: automationsSvc.automationInput,
+    run: (ctx, i) => automationsSvc.createAutomation(ctx, i),
+    summarize: (i) => `Créer l'automatisation « ${(i as { name: string }).name} »`,
+  }),
+  tool({
+    name: "create_site_from_quote",
+    description: "Crée le chantier correspondant à un devis accepté (client, adresse, budget, tâches par section) et relie le devis.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ quoteId: zId }),
+    run: (ctx, i) => flows.createSiteFromQuote(ctx, i.quoteId),
+    summarize: () => "Créer le chantier depuis le devis accepté",
+  }),
+  tool({
+    name: "send_invoice_reminder",
+    description: "Prépare (et envoie si un fournisseur email est configuré) la relance d'une facture impayée. Arrêt automatique si payée.",
+    agent: "finance",
+    kind: "write",
+    permission: "invoices.read",
+    input: z.object({ invoiceId: zId }),
+    run: (ctx, i) => flows.sendInvoiceReminder(ctx, i.invoiceId),
+    summarize: () => "Relancer une facture impayée",
+  }),
+  tool({
+    name: "resolve_alert",
+    description: "Marque une alerte comme résolue ou ignorée.",
+    agent: "monitoring",
+    kind: "write",
+    input: z.object({ alertId: zId, status: z.enum(["resolved", "dismissed", "acknowledged"]) }),
+    run: (ctx, i) =>
+      mutate(ctx, async (tx) => {
+        const [a] = await tx.update(alerts).set({ status: i.status, resolvedAt: i.status === "acknowledged" ? null : new Date() }).where(and(eq(alerts.id, i.alertId), sql`true`)).returning();
+        await record(tx, ctx, { type: "alert." + i.status, entityType: "alert", entityId: i.alertId, audit: true });
+        return a;
+      }),
+    summarize: () => "Mettre à jour une alerte",
+  }),
+];
+
+export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
+
+/** Outils visibles pour un utilisateur : jamais plus que ses permissions. */
+export function toolsFor(ctx: Ctx) {
+  return TOOLS.filter((t) => !t.permission || can(ctx, t.permission));
+}
+
+export const permissionLabel = (p?: Permission) => (p ? PERMISSIONS[p].label : "");
