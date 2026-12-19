@@ -8,6 +8,26 @@ import { Card, Field, PageHeader, Select, Stat, Table, Td } from "@/components/u
 import { dateFr, euros } from "@/lib/format";
 import { createExpenseAction } from "@/app/_actions/billing";
 
+/** Raccourcis de période : rapports du jour, de la semaine, du mois. */
+function financePresets(now: Date) {
+  const d = (x: Date) => x.toLocaleDateString("sv-SE");
+  const today = new Date(now);
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const lastMonday = new Date(monday);
+  lastMonday.setDate(monday.getDate() - 7);
+  const lastSunday = new Date(monday);
+  lastSunday.setDate(monday.getDate() - 1);
+  const firstPrev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const lastPrev = new Date(now.getFullYear(), now.getMonth(), 0);
+  return [
+    { label: "Aujourd'hui", from: d(today), to: d(today) },
+    { label: "Cette semaine", from: d(monday), to: d(today) },
+    { label: "Semaine dernière", from: d(lastMonday), to: d(lastSunday) },
+    { label: "Mois dernier", from: d(firstPrev), to: d(lastPrev) },
+  ];
+}
+
 export const metadata = { title: "Finances" };
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
@@ -16,6 +36,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const now = new Date();
   const from = sp.from ?? new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("sv-SE");
   const to = sp.to ?? now.toLocaleDateString("sv-SE");
+  const presets = financePresets(now);
   const [sum, forecast, sites, expenses] = await Promise.all([periodSummary(ctx, from, to), cashForecast(ctx, 60), listSites(ctx, {}), can(ctx, "expenses.read") ? listExpenses(ctx, { from, to }) : Promise.resolve([])]);
   const profits = await Promise.all(sites.slice(0, 30).map((s) => siteProfitability(ctx, s.id).catch(() => null)));
   return (
@@ -25,6 +46,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <Field label="Du" name="from" type="date" defaultValue={from} />
         <Field label="Au" name="to" type="date" defaultValue={to} />
         <button className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Calculer</button>
+        {presets.map((pr) => (
+          <Link key={pr.label} href={`/finance?from=${pr.from}&to=${pr.to}`} className="rounded-lg px-2 py-2 text-sm text-muted hover:text-ink">{pr.label}</Link>
+        ))}
         {grantOf(ctx, "finance.read")?.scope === "all" && (
           <a href={`/api/export/fec?from=${from}&to=${to}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" title="Fichier des écritures comptables pour votre expert-comptable">
             Export comptable (FEC)

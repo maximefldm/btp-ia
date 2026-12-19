@@ -6,7 +6,7 @@ import "dotenv/config";
 import { processPendingEvents } from "../src/server/events/processor";
 import { runMonitor } from "../src/server/automations/monitor";
 import { runDueBriefs } from "../src/server/services/brief";
-import { orchestrateAlerts } from "../src/server/ai/orchestrator";
+import { analyzeMessages, orchestrateAlerts } from "../src/server/ai/orchestrator";
 import { lt } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
@@ -38,6 +38,7 @@ void loop("monitor", EVERY.monitor, runMonitor);
 void loop("briefs", EVERY.briefs, () => runDueBriefs());
 // Agents spécialisés sur les alertes ouvertes (sans clé IA configurée : ne fait rien).
 void loop("agents", EVERY.agents, orchestrateAlerts);
+void loop("messages", 60_000, analyzeMessages);
 // Copies email des notifications (préférences, plages horaires).
 void loop("emails", EVERY.emails, () => deliverPendingEmails());
 void loop("push", EVERY.push, () => deliverPendingPush());

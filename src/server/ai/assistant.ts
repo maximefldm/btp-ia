@@ -142,7 +142,7 @@ export type ToolLogEntry = { id: string; name: string; input: unknown; result?: 
 export async function runLoop(
   ctx: Ctx,
   provider: LLMProvider,
-  o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number },
+  o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number; requireApproval?: boolean },
 ) {
   const session = provider.start({ system: o.system, tools: o.tools, history: o.history });
   const allowed = new Set(o.tools.map((t) => t.name));
@@ -171,7 +171,7 @@ export async function runLoop(
     for (const call of turn.toolCalls) {
       // Un agent ne peut appeler que les outils de son périmètre, même si le modèle en invente un autre.
       const res: ExecResult = allowed.has(call.name)
-        ? await executeTool(ctx, call.name, call.input, { mode: o.mode, conversationId: o.conversationId })
+        ? await executeTool(ctx, call.name, call.input, { mode: o.mode, conversationId: o.conversationId, requireApproval: o.requireApproval })
         : { status: "error", tool: call.name, error: "Outil hors du périmètre de cet agent" };
       actions.push(res);
       toolLog.push({

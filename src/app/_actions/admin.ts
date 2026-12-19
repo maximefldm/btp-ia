@@ -10,6 +10,7 @@ import { requirePerm } from "@/server/permissions";
 import { record } from "@/server/events/record";
 import { list, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
+import { setJob } from "@/server/services/jobs";
 
 export async function toggleAutomationAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
@@ -116,5 +117,13 @@ export async function saveDashboardLayoutAction(_: ActionState, fd: FormData): P
     const shown = new Set(list(fd, "widgets"));
     await saveDashboardLayout(ctx, DASHBOARD_WIDGETS.filter((w) => !shown.has(w.key)).map((w) => w.key));
     return "Tableau de bord enregistré";
+  });
+}
+
+export async function saveJobAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await setJob(ctx, str(fd, "kind") ?? "", str(fd, "enabled") === "1", num(fd, "hour"));
+    return "Tâche programmée enregistrée";
   });
 }

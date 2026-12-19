@@ -3,6 +3,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { auditLogs, companies, dailyBriefs, memberships, purchaseOrders, scheduledJobs } from "../db/schema";
 import { listAppointments, parisParts } from "./appointments";
+import { periodSummary } from "./finance";
 import { loadCtx } from "../permissions";
 import { notify } from "../events/processor";
 import { overview } from "./dashboard";
@@ -29,7 +30,23 @@ export async function generateBrief(companyId: string, day: string) {
       .from(purchaseOrders)
       .where(and(eq(purchaseOrders.companyId, companyId), sql`${purchaseOrders.status} in ('ordered','partially_delivered') and ${purchaseOrders.expectedDate} = ${day}::date`)),
   );
+  // Rapports financiers : chaque lundi la semaine écoulée, chaque 1er du mois le mois écoulé (données réelles uniquement).
+  const sys = { ...ctx, actor: "system" as const, agent: "monitoring" };
+  const dayMs = Date.parse(`${day}T12:00:00Z`);
+  const isoD = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const reports: string[] = [];
+  const fmt = (n: number) => `${(n / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  const report = async (label: string, from: string, to: string) => {
+    const r = await periodSummary(sys, from, to).catch(() => null);
+    if (r) reports.push(`${label} : facturé ${fmt(r.invoicedHtCents)} HT, encaissé ${fmt(r.collectedCents)}, dépenses et main-d'œuvre ${fmt(r.expensesHtCents + r.laborCostCents)}, marge sur facturé ${fmt(r.grossMarginOnInvoicedCents)}${r.missing.length ? ` (données manquantes : ${r.missing.join(", ")})` : ""}.`);
+  };
+  if (new Date(dayMs).getUTCDay() === 1) await report("Semaine écoulée", isoD(dayMs - 7 * 86_400_000), isoD(dayMs - 86_400_000));
+  if (day.endsWith("-01")) {
+    const prev = new Date(dayMs - 86_400_000);
+    await report("Mois écoulé", `${isoD(prev.getTime()).slice(0, 8)}01`, isoD(prev.getTime()));
+  }
   const content = {
+    financeReports: reports,
     appointments: appts,
     deliveriesToday: deliveries.map((d) => d.number),
     activeSites: o.activeSites.length,
@@ -54,6 +71,7 @@ export async function generateBrief(companyId: string, day: string) {
     content.unpaidInvoices ? `${content.unpaidInvoices} facture(s) en retard de paiement (${(content.unpaidTotalCents / 100).toFixed(2)} €).` : "",
     content.urgentAlerts.length ? `Urgences : ${content.urgentAlerts.slice(0, 5).join(" ; ")}.` : "",
     content.pendingDecisions ? `${content.pendingDecisions} décision(s) attendent votre validation.` : "",
+    ...content.financeReports,
   ].filter(Boolean);
   const summary = lines.join("\n");
   await withSystem(async (tx) => {
@@ -74,7 +92,7 @@ export async function runDueBriefs(now = new Date()) {
       tx
         .insert(scheduledJobs)
         .values({ companyId: c.id, kind: "daily_brief", lastRunAt: now })
-        .onConflictDoUpdate({ target: [scheduledJobs.companyId, scheduledJobs.kind], set: { lastRunAt: now }, setWhere: sql`${scheduledJobs.lastRunAt} is null or ${scheduledJobs.lastRunAt}::date < ${day}::date and ${scheduledJobs.enabled}` })
+        .onConflictDoUpdate({ target: [scheduledJobs.companyId, scheduledJobs.kind], set: { lastRunAt: now }, setWhere: sql`(${scheduledJobs.lastRunAt} is null or ${scheduledJobs.lastRunAt}::date < ${day}::date) and ${scheduledJobs.enabled}` })
         .returning(),
     );
     if (lock) await generateBrief(c.id, day).catch((e) => console.error("[brief]", c.id, e));

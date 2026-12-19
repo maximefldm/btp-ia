@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { alerts, companies, domainEvents, expenses, invoices, purchaseOrders, quotes, siteAssignments, sites, stockItems, timeEntries, workers } from "../db/schema";
+import { alerts, companies, domainEvents, expenses, scheduledJobs, invoices, purchaseOrders, quotes, siteAssignments, sites, stockItems, timeEntries, workers } from "../db/schema";
 import { resolveAlerts, upsertAlert } from "../events/processor";
 
 /**
@@ -11,9 +11,13 @@ import { resolveAlerts, upsertAlert } from "../events/processor";
  */
 export async function runMonitor() {
   const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
+  // Surveillance suspendue par l'entreprise (Agents → Tâches programmées).
+  const off = new Set((await withSystem((tx) => tx.select({ c: scheduledJobs.companyId }).from(scheduledJobs).where(and(eq(scheduledJobs.kind, "monitor"), eq(scheduledJobs.enabled, false))))).map((r) => r.c));
   for (const c of list) {
+    if (off.has(c.id)) continue;
     try {
       await monitorCompany(c.id);
+      await withSystem((tx) => tx.insert(scheduledJobs).values({ companyId: c.id, kind: "monitor", lastRunAt: new Date() }).onConflictDoUpdate({ target: [scheduledJobs.companyId, scheduledJobs.kind], set: { lastRunAt: new Date() } }));
     } catch (e) {
       console.error("[monitor]", c.id, e);
     }
