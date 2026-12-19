@@ -2,13 +2,14 @@ import "server-only";
 import { assertQuota } from "./support";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
-import type { Tx } from "../db";
-import { documentComments, documents, folders, sites, users } from "../db/schema";
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { withSystem, type Tx } from "../db";
+import { auditLogs, documentComments, documents, folders, sites, users } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
+import { scanBytes } from "../lib/antivirus";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -143,6 +144,13 @@ export async function storeDocument(
   }
   const name = file.name.replace(/[\\/\u0000-\u001f]/g, "_").slice(0, 200) || `document.${type.ext}`;
 
+  const scan = await scanBytes(file.bytes);
+  if (scan.status === "infected") {
+    // Journalisé hors transaction : l'erreur annule la transaction en cours.
+    await withSystem((s) => s.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "system", action: "document.virus_blocked", entityType: "document", data: { name, signature: scan.signature, siteId: meta.siteId } }));
+    throw new AppError(`Fichier refusé : menace détectée (${scan.signature})`, "invalid");
+  }
+
   if (meta.folderId) {
     const [f] = await tx.select().from(folders).where(eq(folders.id, meta.folderId));
     if (!f || f.siteId !== meta.siteId) throw new AppError("Dossier invalide pour ce chantier", "invalid");
@@ -273,4 +281,39 @@ export async function addDocumentComment(ctx: Ctx, input: unknown) {
     await record(tx, ctx, { type: "document.commented", entityType: "document", entityId: d.documentId, payload: { siteId: doc.siteId, name: doc.name } });
     return c;
   });
+}
+
+/**
+ * Purge planifiée (worker) :
+ * - documents supprimés depuis plus de DOCUMENT_RETENTION_DAYS jours (30 par défaut) : fichier et fiche effacés ;
+ * - fichiers orphelins de plus de 24 h (dépôt interrompu, transaction annulée) : fichier effacé.
+ * Les PDF de factures émises ne sont jamais supprimés (ils ne peuvent pas être mis à la corbeille).
+ */
+export async function purgeDocuments(limit = 2000) {
+  const days = Math.max(1, Number(process.env.DOCUMENT_RETENTION_DAYS) || 30);
+  const cutoff = new Date(Date.now() - days * 86_400_000);
+  const expired = await withSystem((tx) =>
+    tx.select({ id: documents.id, key: documents.storageKey }).from(documents).where(and(lt(documents.deletedAt, cutoff), ne(documents.kind, "invoice_pdf"))).limit(limit),
+  );
+  for (const d of expired) {
+    await storage().remove(d.key);
+    await withSystem((tx) => tx.delete(documents).where(eq(documents.id, d.id)));
+  }
+
+  let orphans = 0;
+  const batch: string[] = [];
+  const flush = async () => {
+    const known = new Set((await withSystem((tx) => tx.select({ key: documents.storageKey }).from(documents).where(inArray(documents.storageKey, batch)))).map((r) => r.key));
+    for (const key of batch) if (!known.has(key)) {
+      await storage().remove(key);
+      orphans++;
+    }
+    batch.length = 0;
+  };
+  for await (const key of storage().listOlderThan(new Date(Date.now() - 86_400_000))) {
+    batch.push(key);
+    if (batch.length >= 500) await flush();
+  }
+  if (batch.length) await flush();
+  return { expired: expired.length, orphans };
 }

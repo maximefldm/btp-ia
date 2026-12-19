@@ -1,7 +1,7 @@
 import "server-only";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { AppError } from "./errors";
 
 /**
@@ -12,6 +12,8 @@ export interface Storage {
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
   remove(key: string): Promise<void>;
+  /** Clés déposées avant `before` (purge des fichiers orphelins). */
+  listOlderThan(before: Date): AsyncIterable<string>;
 }
 
 const KEY_RE = /^[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
@@ -36,6 +38,18 @@ function localStorage(): Storage {
     },
     async remove(key) {
       await rm(file(key), { force: true });
+    },
+    async *listOlderThan(before) {
+      const dirs = await readdir(root).catch(() => [] as string[]);
+      for (const dir of dirs) {
+        const entries = await readdir(path.join(root, dir)).catch(() => [] as string[]);
+        for (const name of entries) {
+          const key = `${dir}/${name}`;
+          if (!KEY_RE.test(key)) continue;
+          const s = await stat(path.join(root, key)).catch(() => null);
+          if (s?.isFile() && s.mtime < before) yield key;
+        }
+      }
     },
   };
 }
@@ -65,6 +79,14 @@ function s3Storage(): Storage {
     async remove(key) {
       checkKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+    async *listOlderThan(before) {
+      let token: string | undefined;
+      do {
+        const r = await client.send(new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token, MaxKeys: 1000 }));
+        for (const o of r.Contents ?? []) if (o.Key && KEY_RE.test(o.Key) && o.LastModified && o.LastModified < before) yield o.Key;
+        token = r.IsTruncated ? r.NextContinuationToken : undefined;
+      } while (token);
     },
   };
 }

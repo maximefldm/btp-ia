@@ -13,7 +13,9 @@
     "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts",
     "worker": "node --conditions=react-server --import tsx scripts/worker.ts",
     "platform:admin": "node --conditions=react-server --import tsx scripts/platform-admin.ts",
-    "mobile:sync": "cap sync"
+    "mobile:sync": "cap sync",
+    "db:backup": "bash ops/backup.sh",
+    "db:restore": "bash ops/restore.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

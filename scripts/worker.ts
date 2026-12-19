@@ -12,9 +12,10 @@ import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
 import { purgeStaleProspects } from "../src/server/services/prospects";
+import { purgeDocuments } from "../src/server/services/documents";
 import { deliverPendingEmails } from "../src/server/services/notification-prefs";
 
-const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000, emails: 60_000 };
+const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000, emails: 60_000, documents: 24 * 60 * 60_000 };
 let stopping = false;
 
 async function loop(name: string, ms: number, fn: () => Promise<unknown>) {
@@ -43,4 +44,9 @@ void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await purgeStaleProspects();
+});
+// Corbeille des documents (30 jours) et fichiers orphelins, une fois par jour.
+void loop("documents", EVERY.documents, async () => {
+  const r = await purgeDocuments();
+  if (r.expired || r.orphans) console.log(`[documents] ${r.expired} document(s) purgé(s), ${r.orphans} fichier(s) orphelin(s) supprimé(s)`);
 });
