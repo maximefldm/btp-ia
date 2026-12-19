@@ -18,6 +18,8 @@ import * as docsSvc from "../services/documents";
 import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
 import * as stockSvc from "../services/stock";
+import * as onboardingSvc from "../services/onboarding";
+import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
@@ -272,6 +274,18 @@ export const TOOLS: ToolDef[] = [
     permission: "ai.use",
     input: z.object({ agent: z.enum(["admin", "sales", "finance", "sites", "planning", "purchasing", "hr", "documents", "customer", "monitoring"]), mission: z.string().trim().min(10).max(2000), siteId: zId.nullish() }),
     run: async (ctx, i) => (await import("./orchestrator")).delegate(ctx, i.agent, i.mission, i.siteId),
+  }),
+  tool({
+    name: "onboarding_status",
+    description: "État de la configuration de l'entreprise (étapes faites ou manquantes, métiers). À consulter avant de poser des questions d'onboarding pour ne jamais redemander une information déjà connue.",
+    agent: "admin",
+    kind: "read",
+    permission: "admin.settings",
+    input: z.object({}),
+    run: async (ctx) => {
+      const s = await onboardingSvc.onboardingStatus(ctx);
+      return { ...s, steps: s.steps.map(({ key, label, done, detail }) => ({ key, label, done, detail })), siteSetupQuestions: onboardingSvc.SITE_SETUP_QUESTIONS.map((q) => q.label) };
+    },
   }),
   tool({
     name: "list_alerts",
@@ -664,6 +678,31 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ id: zId }),
     run: (ctx, i) => stockSvc.sendPurchaseOrder(ctx, i.id),
     summarize: () => "Envoyer la commande au fournisseur",
+  }),
+  tool({
+    name: "save_company_profile",
+    description: "Enregistre les informations de l'entreprise recueillies pendant l'onboarding : identité (siret, adresse, téléphone, email, n° TVA), métiers (trades), mentions légales (legal : forme, capital, RCS, assurance décennale, IBAN…), délai de paiement, TVA par défaut. Seuls les champs fournis sont modifiés.",
+    agent: "admin",
+    kind: "write",
+    permission: "admin.settings",
+    input: companySettingsInput.pick({ name: true, siret: true, vatNumber: true, trades: true, address: true, phone: true, email: true, defaultVatRate: true, paymentTermsDays: true, legal: true }),
+    run: async (ctx, i) => {
+      // Les mentions légales fournies complètent celles déjà enregistrées.
+      const input = i.legal ? { ...i, legal: { ...(ctx.settings.legal ?? {}), ...Object.fromEntries(Object.entries(i.legal).filter(([, v]) => v != null)) } } : i;
+      const c = await updateCompanySettings(ctx, input);
+      return { saved: Object.keys(i), company: c.name };
+    },
+    summarize: (i) => `Enregistrer le profil de l'entreprise (${Object.keys(i).join(", ")})`,
+  }),
+  tool({
+    name: "save_site_setup",
+    description: "Enregistre les réponses aux questions de démarrage d'un chantier (nature, organisation, people, skills, constraints, access, instructions, equipment, documents, teamInfo). Les accès et consignes sont aussi affichés aux équipes.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId, answers: z.record(z.enum(["nature", "organisation", "people", "skills", "constraints", "access", "instructions", "equipment", "documents", "teamInfo"]), z.string().max(2000)) }),
+    run: (ctx, i) => onboardingSvc.saveSiteSetup(ctx, i),
+    summarize: (i) => `Compléter la fiche de démarrage du chantier (${Object.keys(i.answers).length} point(s))`,
   }),
   tool({
     name: "issue_invoice",

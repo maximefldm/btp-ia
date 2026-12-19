@@ -11,7 +11,9 @@ type Msg = { role: "user" | "assistant"; content: string; actions?: Action[] };
 const LABEL: Record<string, string> = { executed: "Fait", pending_approval: "À valider", proposed: "Proposé", error: "Échec" };
 
 /** Chatbot accessible depuis toutes les pages ; garde le contexte de la page ouverte. */
-export function ChatPanel({ inline = false }: { inline?: boolean }) {
+const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
+
+export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }: { inline?: boolean; intro?: string; starters?: string[] }) {
   const [open, setOpen] = useState(inline);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -67,8 +69,8 @@ export function ChatPanel({ inline = false }: { inline?: boolean }) {
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {!msgs.length && (
           <div className="space-y-2 text-sm text-muted">
-            <p>Donnez une consigne en français, je l&apos;exécute dans les bons modules.</p>
-            {["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"].map((s) => (
+            <p>{intro ?? "Donnez une consigne en français, je l'exécute dans les bons modules."}</p>
+            {starters.map((s) => (
               <button key={s} onClick={() => setInput(s)} className="press block w-full rounded-lg border border-line px-3 py-2 text-left text-ink-2 hover:bg-soft">
                 {s}
               </button>

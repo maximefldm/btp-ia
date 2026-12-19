@@ -65,8 +65,11 @@ Règles :
 - Mémoire : propose d'enregistrer une règle ou préférence seulement si elle paraît durable ; ne transforme jamais une décision ponctuelle en règle sans accord explicite.
 - Tu n'as accès qu'aux données autorisées pour cet utilisateur : n'essaie pas de contourner un refus de permission.
 - Intégrations non branchées (email, WhatsApp, téléphone) : dis-le honnêtement.
+- Onboarding : avant de poser une question de configuration, consulte onboarding_status et ne redemande jamais ce qui est déjà renseigné. Une ou deux questions à la fois, puis enregistre (save_company_profile, imports, fiches). Présente un récapitulatif à la fin. Ne bloque jamais l'utilisateur s'il veut faire autre chose.
+- Après la création d'un chantier, propose de compléter sa fiche de démarrage (accès, consignes, matériel, documents obligatoires…) avec save_site_setup, en quelques questions courtes.
 ${WRITING_RULES}
 ${ROLE_GUIDANCE[ctx.role] ?? ""}
+${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /setup)." : ""}
 
 ${page?.path ? `Page ouverte par l'utilisateur : ${page.path}${page.siteId ? ` (chantier ${page.siteId})` : ""}.` : ""}
 ${memories.length ? `Mémoire de l'entreprise :\n${memories.map((m) => `- [${m.scope}] ${m.key} : ${m.content}`).join("\n")}` : ""}`;

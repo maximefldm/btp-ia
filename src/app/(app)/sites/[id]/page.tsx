@@ -8,6 +8,8 @@ import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
 import { openSiteChannelAction } from "@/app/_actions/messaging";
+import { saveSiteSetupAction } from "@/app/_actions/onboarding";
+import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
@@ -195,6 +197,20 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
                 </div>
               ))}
+            </Card>
+          )}
+
+          {canWrite && (
+            <Card title={`Fiche de démarrage (${SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length}/${SITE_SETUP_QUESTIONS.length})`}>
+              <details open={SITE_SETUP_QUESTIONS.every((q) => !s.setup[q.key])}>
+                <summary className="cursor-pointer text-sm text-muted">Ce que l&apos;équipe doit savoir pour bien démarrer. Vous pouvez aussi répondre à l&apos;assistant.</summary>
+                <ActionForm action={saveSiteSetupAction} className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <input type="hidden" name="siteId" value={id} />
+                  {SITE_SETUP_QUESTIONS.map((q) => (
+                    <TextArea key={q.key} label={q.label} name={q.key} rows={2} maxLength={2000} placeholder={q.hint} defaultValue={typeof s.setup[q.key] === "string" ? (s.setup[q.key] as string) : ""} />
+                  ))}
+                </ActionForm>
+              </details>
             </Card>
           )}
 

@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { overview } from "@/server/services/dashboard";
+import { onboardingStatus } from "@/server/services/onboarding";
+import { can } from "@/server/permissions";
 import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { PendingAction } from "@/components/pending-actions";
 import { SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
@@ -11,11 +13,20 @@ export const metadata = { title: "Centre de contrôle" };
 export default async function Dashboard() {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  const o = await overview(ctx);
+  const [o, setup] = await Promise.all([overview(ctx), can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null)]);
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (
     <>
       <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })} />
+
+      {setup && setup.done < setup.total && (
+        <Link href="/setup" className="mb-4 flex items-center gap-3 rounded-[var(--radius-card)] border border-line bg-paper px-4 py-3 text-sm hover:bg-soft">
+          <span className="flex-1">
+            <span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes. L&apos;assistant peut s&apos;en charger avec vous.
+          </span>
+          <span className="text-accent">Continuer</span>
+        </Link>
+      )}
 
       {o.pendingActions.length > 0 && (
         <Card title={`Décisions à prendre (${o.pendingActions.length})`} className="mb-4 border-[#f3e1bf]">

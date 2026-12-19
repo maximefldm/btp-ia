@@ -11,6 +11,8 @@ Documents et photos, PDF devis/factures avec mentions légales, pointage, messag
 
 Portail client.
 
+Agents spécialisés et orchestrateur, onboarding intelligent.
+
 ## Prochains lots, dans l'ordre
 6. Onboarding conversationnel et agents spécialisés + orchestrateur.
 7. Application mobile Capacitor et hors ligne.

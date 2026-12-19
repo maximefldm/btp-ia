@@ -37,8 +37,8 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-031 | Messagerie de chantier | Messagerie | services/messaging.ts, (app)/messages | T-010 | Développé | Ouverture du canal et envoi testés |
 | T-032 | Stocks et achats (circuit de validation) | Stocks | services/stock.ts, (app)/stock, (app)/purchases | T-010 | Développé | Réception de commande testée, alerte stock bas levée |
 | T-033 | Portail client (invitation, espace, acceptation de devis en ligne) | Portail | services/portal.ts, (app)/portal, drizzle/0002_portal.sql | T-013, T-028 | Développé | Parcours testé : invitation → compte client → acceptation signée ; pages internes refusées |
-| T-034 | Agents spécialisés + orchestrateur | IA | — | T-020 | À concevoir | — |
-| T-035 | Onboarding conversationnel avec import | IA | — | T-020 | À concevoir | — |
+| T-034 | Agents spécialisés + orchestrateur | IA | ai/agents.ts, ai/orchestrator.ts, drizzle/0003_agents.sql, (app)/agents | T-020 | Développé | Chaîne testée avec un faux modèle ; non testé avec un vrai modèle |
+| T-035 | Onboarding conversationnel avec import | IA | services/onboarding.ts, (app)/setup | T-020 | Développé | Import CSV Windows-1252 testé, doublons ignorés, fiche de démarrage chantier testée |
 | T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | À concevoir | — |
 | T-037 | Admin SaaS et abonnements | Plateforme | — | T-017 | À développer | — |
 | T-038 | Agent commercial / prospection (API officielles) | IA | — | T-034 | À concevoir | — |
@@ -49,3 +49,5 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-043 | Outils IA documents, pointage, messagerie, stock (14 outils) | IA | ai/tools.ts | T-028..T-032 | Développé | Typecheck OK, non testés avec clé |
 | T-044 | Antivirus et purge des fichiers orphelins | Sécurité | — | T-028 | À développer | — |
 | T-045 | Temps réel messagerie (WebSocket) et notifications push | Messagerie | — | T-031 | À concevoir | — |
+| T-046 | Correction : un formulaire partiel de paramètres effaçait SIRET/adresse | Administration | services/accounts.ts | T-042 | Développé | Vérifié : le SIRET reste après enregistrement des mentions légales |
+| T-047 | Réponses vocales et analyse de documents à l'onboarding | IA | — | T-035 | À concevoir | — |

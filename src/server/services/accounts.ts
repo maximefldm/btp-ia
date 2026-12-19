@@ -166,6 +166,7 @@ export const companySettingsInput = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   siret: z.string().trim().regex(/^\d{14}$/, "SIRET : 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
   vatNumber: opt(20),
+  trades: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   address: opt(300),
   phone: opt(40),
   email: opt(200),
@@ -177,6 +178,7 @@ export const companySettingsInput = z.object({
   invoicePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
   autonomy: z.record(z.string().max(40), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
   disabledModules: z.array(z.string().max(40)).max(30).optional(),
+  onboarding: z.object({ completed: z.boolean().optional(), answers: z.record(z.string(), z.unknown()).optional() }).optional(),
   agents: z.object({ enabled: z.boolean(), dailyLimit: z.number().int().min(0).max(500) }).optional(),
   legal: z
     .object({
@@ -195,10 +197,22 @@ export const companySettingsInput = z.object({
 
 export async function updateCompanySettings(ctx: Ctx, input: z.input<typeof companySettingsInput>) {
   requirePerm(ctx, "admin.settings");
-  const { name, siret, address, phone, email, vatNumber, ...settings } = parse(companySettingsInput, input);
+  const { name, siret, address, phone, email, vatNumber, trades, ...parsed } = parse(companySettingsInput, input);
+  // Seules les clés fournies sont modifiées (un formulaire partiel n'efface pas le reste).
+  const has = (k: keyof typeof input) => k in input;
+  const settings = Object.fromEntries(Object.entries(parsed).filter(([k]) => has(k as keyof typeof input)));
   const [c] = await db
     .update(companies)
-    .set({ ...(name ? { name } : {}), siret, address, phone, email, vatNumber, settings: { ...ctx.settings, ...settings } })
+    .set({
+      ...(name ? { name } : {}),
+      ...(has("siret") ? { siret } : {}),
+      ...(has("address") ? { address } : {}),
+      ...(has("phone") ? { phone } : {}),
+      ...(has("email") ? { email } : {}),
+      ...(has("vatNumber") ? { vatNumber } : {}),
+      ...(trades ? { trades } : {}),
+      settings: { ...ctx.settings, ...settings },
+    })
     .where(eq(companies.id, ctx.companyId))
     .returning();
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: Object.keys(input) } }));

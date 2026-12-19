@@ -3,7 +3,7 @@
 ## Principe
 Le chatbot est un centre de commande : chaque action passe par un outil (`src/server/ai/tools.ts`), qui appelle un service métier. Aucun accès direct à la base.
 
-## Outils (62)
+## Outils (66)
 Lecture (18) : tableau de bord, recherche clients/chantiers, disponibilités, tâches, prix, devis, factures, rentabilité, synthèse, trésorerie, simulation de décalage, alertes, automatisations.
 Écriture (≈24) : créer/modifier clients, chantiers, tâches, devis, factures, salariés, absences, dépenses, paiements, affectations, décalages, événements chantier, automatisations, mémoire.
 Modules ajoutés au lot 2 : documents (recherche, lien PDF), pointage (lecture, saisie, validation), messagerie (message à l'équipe), stock et achats (lecture, mouvements, commandes).
@@ -27,8 +27,19 @@ Consommation enregistrée dans `ai_usage`.
 ## Mémoire et brief
 `remember` enregistre des faits d'entreprise injectés dans le prompt. Le brief quotidien est généré à l'heure configurée.
 
-## Agents spécialisés (à développer)
-Le cahier prévoit 10 agents + un orchestrateur (planning, finance, commercial, achats, RH, qualité…). Aujourd'hui, un seul assistant utilise tous les outils permis ; les agents seront des profils (prompt + sous-ensemble d'outils) au-dessus du même exécuteur.
+## Agents spécialisés et orchestrateur
+Code : `src/server/ai/agents.ts` (missions, limites), `src/server/ai/orchestrator.ts`.
+
+- 10 agents : administratif, commercial, financier, chantiers, planning, achats, RH, documents, relation client, surveillance. Chacun ne voit que ses outils d'écriture + les lectures communes ; un outil hors périmètre est refusé même si le modèle l'appelle.
+- Ils agissent avec les permissions de l'utilisateur représenté : le patron pour les missions sur alerte, l'utilisateur lui-même pour une mission déléguée depuis le chat (`delegate_to_agent`).
+- Mode arrière-plan : leurs écritures passent par l'autonomie du module (défaut 2 = validation) ; les actions sensibles demandent toujours confirmation.
+- Orchestrateur : enchaînements par type d'alerte (ex. retard de chantier : planning → chantiers → achats), chaque agent reçoit les conclusions des précédents ; une seule chaîne active par chantier (index unique partiel sur `agent_runs`) ; une alerte n'est traitée qu'une fois ; limite d'exécutions par 24 h réglable.
+- Compte rendu envoyé en notification, historique et actions à valider sur la page Agents.
+- Sans clé IA explicite, les agents d'arrière-plan ne tournent pas.
+- Vérifié avec un faux modèle compatible OpenAI : chaîne planning → achats, décalage mis en attente de validation, outil hors périmètre refusé.
+
+## Assistants individuels
+Le prompt système adapte les priorités au rôle (patron, administrateur, chef de chantier, ouvrier, sous-traitant). Les permissions restent appliquées par les outils.
 
 ## Rédaction
 Les textes générés suivent les règles humanizer (pas de formules creuses, phrases directes) intégrées au prompt système.
