@@ -9,7 +9,7 @@
 | Géolocalisation du pointage : consentement, information des salariés, pas de suivi continu | Développé côté produit (position demandée au clic, facultative) ; information CSE/salariés à rédiger |
 | Facturation électronique (Factur-X, réforme 2026-2027) | À développer |
 | RGPD : registre des traitements, DPA avec les fournisseurs (IA, email, hébergeur) | À concevoir |
-| RGPD : export et suppression des données d'un utilisateur | À développer |
+| RGPD : export et suppression des données d'un utilisateur | Développé : export personnel (JSON), export complet de l'entreprise par le patron, suppression du compte par anonymisation (refusée au seul patron), pièces comptables conservées |
 | Durées de conservation (factures 10 ans, logs) | À concevoir |
 | Consentement et transparence sur l'usage de l'IA | À concevoir |
 | CGU / CGV SaaS, mentions légales | À concevoir |

@@ -133,3 +133,15 @@ export async function createCompanyAction(_: ActionState, fd: FormData): Promise
   await updateSession({ companyId: id });
   redirect("/");
 }
+
+export async function deleteAccountAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  if (!(await rateLimit(`delete-account:${s.u.id}`, 5, 60 * 60_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
+  const res = await run(async () => {
+    const { deleteMyAccount } = await import("@/server/services/gdpr");
+    await deleteMyAccount(s.u.id, str(fd, "password") ?? "", str(fd, "confirm") ?? "");
+  });
+  if (res?.error) return res;
+  await destroySession();
+  redirect("/login");
+}
