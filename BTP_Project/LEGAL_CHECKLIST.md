@@ -16,3 +16,4 @@
 | Prospection : email aux particuliers seulement avec consentement, intérêt légitime pour les professionnels, identité de l'expéditeur et lien d'opposition dans chaque email, opposition définitive (empreinte gardée après effacement), purge à 3 ans, pas de scraping | Développé |
 | Acceptation de devis en ligne : preuve (nom, date, IP, empreinte du PDF) | Développé ; signature électronique simple au sens eIDAS, à compléter par un prestataire qualifié si besoin |
 | Accès support à un compte client : consentement et durée limitée | Développé (demande, accord du patron, révocation, journal) |
+| Dictée vocale | La reconnaissance vocale du navigateur peut envoyer l’audio à l’éditeur du navigateur (Google pour Chrome, Apple pour Safari). À mentionner dans la politique de confidentialité ; la dictée reste facultative (bouton micro) |

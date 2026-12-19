@@ -23,8 +23,21 @@ export const subscriptions = pgTable("subscriptions", {
   planId: uuid("plan_id").notNull(),
   status: text("status").notNull().default("trialing"), // trialing | active | past_due | cancelled
   currentPeriodEnd: ts("current_period_end"),
+  // Paiement en ligne (Stripe) : identifiants côté prestataire, jamais de données de carte ici.
+  providerCustomerId: text("provider_customer_id"),
+  providerSubscriptionId: text("provider_subscription_id"),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+});
+
+/** Événements reçus du prestataire de paiement : traitement unique (idempotence) et trace. */
+export const billingEvents = pgTable("billing_events", {
+  id: id(),
+  providerEventId: text("provider_event_id").notNull().unique(),
+  type: text("type").notNull(),
+  companyId: uuid("company_id"),
+  createdAt: createdAt(),
 });
 
 export const supportTickets = pgTable(
