@@ -39,6 +39,12 @@ export interface ToolDef<S extends z.ZodType = z.ZodType> {
 
 export type AgentKey = "admin" | "sales" | "finance" | "sites" | "planning" | "purchasing" | "hr" | "documents" | "customer" | "monitoring";
 
+async function postToSite(ctx: Ctx, siteId: string, audience: "site" | "subcontractors" | "client", body: string) {
+  const c = await msgSvc.ensureSiteChannel(ctx, siteId, audience);
+  const m = await msgSvc.postMessage(ctx, { channelId: c.id, body });
+  return { messageId: m.id, url: `/messages/${c.id}` };
+}
+
 const tool = <S extends z.ZodType>(d: ToolDef<S>) => d as unknown as ToolDef;
 const lineSchema = z.object({
   label: z.string().describe("Désignation de la prestation"),
@@ -561,17 +567,23 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "send_site_message",
-    description: "Publie un message dans la conversation d'un chantier (équipe interne, sous-traitants ou client). Le message part au nom de l'utilisateur, signalé comme rédigé par l'assistant.",
+    description: "Publie un message dans la conversation interne d'un chantier (équipe ou sous-traitants). Le message part au nom de l'utilisateur, signalé comme rédigé par l'assistant.",
     agent: "sites",
     kind: "write",
     permission: "messaging.write",
-    input: z.object({ siteId: zId, audience: z.enum(["site", "subcontractors", "client"]).default("site"), body: z.string().trim().min(1).max(4000) }),
-    run: async (ctx, i) => {
-      const c = await msgSvc.ensureSiteChannel(ctx, i.siteId, i.audience);
-      const m = await msgSvc.postMessage(ctx, { channelId: c.id, body: i.body });
-      return { messageId: m.id, url: `/messages/${c.id}` };
-    },
-    summarize: (i) => `Écrire au ${i.audience === "client" ? "client" : i.audience === "subcontractors" ? "sous-traitants" : "équipe"} du chantier : « ${i.body.slice(0, 80)} »`,
+    input: z.object({ siteId: zId, audience: z.enum(["site", "subcontractors"]).default("site"), body: z.string().trim().min(1).max(4000) }),
+    run: (ctx, i) => postToSite(ctx, i.siteId, i.audience, i.body),
+    summarize: (i) => `Écrire ${i.audience === "subcontractors" ? "aux sous-traitants" : "à l'équipe"} du chantier : « ${i.body.slice(0, 80)} »`,
+  }),
+  tool({
+    name: "send_client_message",
+    description: "Écrit au client dans la conversation client du chantier. Communication externe : confirmation obligatoire.",
+    agent: "customer",
+    kind: "sensitive",
+    permission: "messaging.write",
+    input: z.object({ siteId: zId, body: z.string().trim().min(1).max(4000) }),
+    run: (ctx, i) => postToSite(ctx, i.siteId, "client", i.body),
+    summarize: (i) => `Écrire au client : « ${i.body.slice(0, 80)} »`,
   }),
   tool({
     name: "issue_invoice",
