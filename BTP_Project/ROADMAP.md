@@ -1,0 +1,19 @@
+# Feuille de route
+
+## Réalisme de l'échéance du 1er janvier 2027
+Le cahier des charges complet représente plusieurs mois de développement. Au 1er janvier 2027, l'objectif réaliste est un socle solide et utilisable en démo : chantiers, planning, équipes, devis, factures, finances, automatisations et assistant IA. Les modules terrain, le hors ligne, le portail client et l'admin SaaS viendront ensuite.
+
+## Fait (lot 1)
+Socle multi-entreprises, permissions, services métier, événements, automatisations, IA, interface des modules 1 à 4, 6 à 8, 12, 13.
+
+## Prochains lots, dans l'ordre
+1. Documents et photos (stockage objet), PDF devis/factures avec mentions légales.
+2. Pointage et heures.
+3. Messagerie de chantier.
+4. Stocks et achats.
+5. Portail client.
+6. Onboarding conversationnel et agents spécialisés + orchestrateur.
+7. Application mobile Capacitor et hors ligne.
+8. Admin SaaS, abonnements.
+9. Agent commercial / prospection (API officielles).
+10. Campagne de tests et de sécurité (Strix).

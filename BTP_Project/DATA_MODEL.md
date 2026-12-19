@@ -1,0 +1,21 @@
+# Modèle de données
+
+Toutes les tables métier portent `company_id` et sont protégées par RLS (politique `tenant_isolation`). Montants en centimes (`integer`). Suppression logique (`deleted_at`) sur les entités principales. Verrouillage optimiste par `version` sur les chantiers.
+
+## Identité (`schema/identity.ts`)
+users, sessions (hash SHA-256 du jeton), companies (`settings` JSON : modules désactivés, autonomie, TVA, préfixes, délais de paiement, heure du brief, coût horaire), memberships (rôle par entreprise), invitations, role_permissions, member_permission_overrides, resource_shares, audit_logs (append-only par trigger).
+
+## Cœur (`schema/core.ts`)
+clients, sites (statuts, adresse géocodée, budget, avancement), workers (salarié ou sous-traitant, lien facultatif vers un compte), site_assignments, tasks, task_assignees, task_dependencies, absences, time_entries, appointments, site_events (incidents, blocages, journal).
+
+## Finance (`schema/finance.ts`)
+price_items, price_history, number_sequences, quotes, quote_lines, invoices (type facture/acompte/avoir, immuable une fois émise), invoice_lines, payments, expenses, payment_schedules.
+
+## Opérations (`schema/operations.ts`)
+suppliers, stock_items, stock_movements, purchase_orders, purchase_order_lines, folders, documents, document_comments, channels, channel_members, messages.
+
+## IA et automatisations (`schema/ai.ts`)
+domain_events (outbox), notifications, notification_preferences, alerts (dédupliquées par clé), ai_conversations, ai_messages, ai_pending_actions, ai_memories, automations, automation_runs, scheduled_jobs, daily_briefs, ai_usage.
+
+## Plateforme (`schema/platform.ts`)
+plans, subscriptions, support_tickets, support_access_grants (accès support limité dans le temps et consenti).

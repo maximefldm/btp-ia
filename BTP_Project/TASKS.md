@@ -1,0 +1,47 @@
+# Suivi des tâches
+
+Statuts : À concevoir, À développer, En développement, Développé, En test, Validé, Bloqué.
+
+| Id | Description | Module | Fichiers | Dépend de | Statut | Résultat |
+|---|---|---|---|---|---|---|
+| T-001 | Initialiser Next.js 16, TypeScript, Tailwind v4, ESLint | Socle | package.json, next.config.ts | — | Développé | Build OK |
+| T-002 | Schéma de données des 13 modules | Socle | src/server/db/schema/* | T-001 | Développé | 0000_init.sql appliquée |
+| T-003 | RLS multi-entreprises, triggers factures et audit | Socle / Sécurité | drizzle/0001_rls_and_integrity.sql, src/server/db/index.ts | T-002 | Développé | 48 tables en RLS FORCE |
+| T-004 | Authentification : argon2id, sessions, 2FA TOTP chiffrée | Sécurité | src/server/auth/*, src/server/lib/crypto.ts | T-002 | Développé | Connexion testée |
+| T-005 | Catalogue et résolution des permissions (rôles, portées, surcharges, champs) | Permissions | src/server/permissions/* | T-002 | Développé | Appliqué dans tous les services |
+| T-006 | Outbox d'événements + journal d'audit | Automatisations | src/server/events/record.ts | T-003 | Développé | 23 événements de seed enregistrés |
+| T-007 | Processeur d'événements, notifications, alertes | Automatisations | src/server/events/processor.ts | T-006 | Développé | Tous traités, alerte d'absence produite |
+| T-008 | Moteur d'automatisations (action, notify, delay, condition, validation) | Automatisations | src/server/automations/engine.ts, services/automations.ts | T-007 | Développé | Automatisation par défaut déclenchée au seed |
+| T-009 | Surveillance périodique (retards, relances, stocks, budget, doublons) | Automatisations | src/server/automations/monitor.ts | T-007 | Développé | Non exercé sur données réelles |
+| T-010 | Services clients et chantiers (géocodage, cascade, 360) | Clients/Chantiers | services/clients.ts, services/sites.ts, lib/geocode.ts | T-005 | Développé | Pages OK |
+| T-011 | Services équipes, absences, disponibilités, impact | Équipes | services/workers.ts | T-005 | Développé | Pages OK |
+| T-012 | Services tâches (dépendances, cycles, avancement) | Planning | services/tasks.ts | T-010 | Développé | — |
+| T-013 | Devis, base de prix, factures, avoirs, paiements | Facturation | services/billing.ts | T-010 | Développé | Devis de démo affiché |
+| T-014 | Finances : rentabilité, synthèse, trésorerie, dépenses | Finances | services/finance.ts | T-013 | Développé | Page OK |
+| T-015 | Tableau de bord et simulation de décalage | Centre de contrôle | services/dashboard.ts | T-010..T-014 | Développé | Page OK |
+| T-016 | Flux devis→chantier, relance facture, brief quotidien | Transverse | services/flows.ts, services/brief.ts | T-013 | Développé | — |
+| T-017 | Inscription, entreprises multiples, invitations, paramètres | Administration | services/accounts.ts | T-004 | Développé | — |
+| T-018 | Email (Resend optionnel, jamais de faux envoi) | Intégrations | src/server/integrations/email.ts | — | Développé | Non configuré ici |
+| T-019 | Registre d'outils IA (48) et exécuteur avec autonomie | IA | src/server/ai/tools.ts, executor.ts | T-010..T-016 | Développé | Typecheck OK |
+| T-020 | Assistant conversationnel, mémoire, fournisseurs Anthropic / compatible OpenAI | IA | src/server/ai/assistant.ts, providers/* | T-019 | Développé | Non testé faute de clé API |
+| T-021 | Seed de démonstration et worker | Socle | scripts/seed.ts, scripts/worker.ts | T-007 | Développé | Seed OK |
+| T-022 | Interface : thème, composants, navigation filtrée par permissions | UI | src/app/globals.css, src/components/* | T-005 | Développé | — |
+| T-023 | Pages connexion, 2FA, inscription, invitation, sécurité, onboarding | UI | src/app/(auth)/*, src/app/(account)/* | T-004, T-017 | Développé | Connexion testée |
+| T-024 | Pages chantiers, clients, planning, équipes | UI | src/app/(app)/sites, clients, planning, team | T-010..T-012 | Développé | 200, pas d'erreur |
+| T-025 | Pages devis, prix, factures, finances | UI | src/app/(app)/quotes, invoices, finance | T-013, T-014 | Développé | 200, pas d'erreur |
+| T-026 | Pages automatisations, notifications, réglages, assistant, chat flottant, actions en attente | UI | src/app/(app)/*, components/chat-panel.tsx, pending-actions.tsx | T-008, T-020 | Développé | 200, pas d'erreur |
+| T-027 | Documentation BTP_Project/ | Docs | BTP_Project/* | — | Développé | 17 fichiers |
+| T-028 | Documents et photos (upload, stockage objet, URLs signées) | Documents | — | T-003 | À développer | — |
+| T-029 | PDF devis et factures avec mentions légales | Facturation | — | T-013 | À développer | — |
+| T-030 | Pointage et validation des heures | Pointage | — | T-011 | À développer | — |
+| T-031 | Messagerie de chantier | Messagerie | — | T-010 | À développer | — |
+| T-032 | Stocks et achats (circuit de validation) | Stocks | — | T-010 | À développer | — |
+| T-033 | Portail client | Portail | — | T-013, T-028 | À développer | — |
+| T-034 | Agents spécialisés + orchestrateur | IA | — | T-020 | À concevoir | — |
+| T-035 | Onboarding conversationnel avec import | IA | — | T-020 | À concevoir | — |
+| T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | À concevoir | — |
+| T-037 | Admin SaaS et abonnements | Plateforme | — | T-017 | À développer | — |
+| T-038 | Agent commercial / prospection (API officielles) | IA | — | T-034 | À concevoir | — |
+| T-039 | Éditeur de permissions fin et journal d'audit consultable | Administration | — | T-005 | À développer | — |
+| T-040 | Limite de débit partagée, CSP, verrouillage de compte | Sécurité | — | — | À développer | — |
+| T-041 | Campagne de tests complète + Strix | Tests | — | tout | À développer | — |
