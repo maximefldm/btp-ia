@@ -213,3 +213,44 @@ export async function deleteTask(ctx: Ctx, id: string) {
     return { ok: true, title: t.title };
   });
 }
+
+/**
+ * Glisser-déposer du planning : décale la tâche de N jours (durée conservée) et/ou la passe d'un intervenant à un autre.
+ * Renvoie un avertissement si le nouvel intervenant est absent sur la nouvelle période.
+ */
+export async function moveTask(ctx: Ctx, id: string, input: { shiftDays: number; fromWorkerId?: string | null; toWorkerId?: string | null }) {
+  requirePerm(ctx, "tasks.write");
+  const d = parse(z.object({ shiftDays: z.number().int().min(-366).max(366), fromWorkerId: zId.nullish(), toWorkerId: zId.nullish() }), input);
+  const current = await read(ctx, async (tx) => {
+    const [t] = await tx.select().from(tasks).where(eq(tasks.id, id));
+    if (!t) throw notFound("Tâche");
+    const a = await tx.select({ workerId: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, id));
+    return { t, assignees: a.map((x) => x.workerId) };
+  });
+  const shift = (s: string | null) => (s ? new Date(Date.parse(`${s}T12:00:00Z`) + d.shiftDays * 86_400_000).toISOString().slice(0, 10) : s);
+  const patch: Partial<TaskInput> & { expectedVersion: number } = { expectedVersion: current.t.version };
+  if (d.shiftDays) {
+    patch.startDate = shift(current.t.startDate);
+    patch.dueDate = shift(current.t.dueDate);
+  }
+  const from = d.fromWorkerId ?? null;
+  const to = d.toWorkerId ?? null;
+  if (from !== to) {
+    const next = new Set(current.assignees);
+    if (from) next.delete(from);
+    if (to) next.add(to);
+    patch.assigneeIds = [...next];
+  }
+  if (Object.keys(patch).length === 1) return { task: current.t, warning: null as string | null };
+  const task = await updateTask(ctx, id, patch);
+  let warning: string | null = null;
+  if (to && (task.startDate || task.dueDate)) {
+    const s = task.startDate ?? task.dueDate!;
+    const e = task.dueDate ?? task.startDate!;
+    const abs = await read(ctx, (tx) =>
+      tx.execute(sql`select 1 from absences where worker_id = ${to} and status <> 'rejected' and start_date <= ${e} and end_date >= ${s} limit 1`),
+    );
+    if (abs.rows.length) warning = "Attention : l'intervenant est absent sur une partie de la période.";
+  }
+  return { task, warning };
+}

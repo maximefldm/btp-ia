@@ -176,3 +176,12 @@ export async function deleteAbsenceAction(_: ActionState, fd: FormData): Promise
   const ctx = await requireCtx();
   return run(async () => void (await workers.deleteAbsence(ctx, str(fd, "id") ?? "")));
 }
+
+/** Glisser-déposer du planning. */
+export async function moveTaskAction(input: { taskId: string; shiftDays: number; fromWorkerId: string | null; toWorkerId: string | null }): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await tasks.moveTask(ctx, input.taskId, { shiftDays: input.shiftDays, fromWorkerId: input.fromWorkerId, toWorkerId: input.toWorkerId });
+    return r.warning ?? "Tâche déplacée";
+  });
+}

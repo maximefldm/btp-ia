@@ -8,7 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
 import { TASK_STATUS, dateFr } from "@/lib/format";
 import { createTaskAction } from "@/app/_actions/core";
-import clsx from "clsx";
+import { PlanningGrid } from "@/components/planning-grid";
 
 export const metadata = { title: "Planning" };
 
@@ -48,6 +48,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
             <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">←</Link>
             <Link href={`/planning${mine ? "?mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Cette semaine</Link>
             <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">→</Link>
+            <Link href="/planning/gantt" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Vue Gantt</Link>
             {can(ctx, "team.read") && (
               <Link href={`/planning?w=${from}${onlyMine ? "" : "&mine=1"}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">{onlyMine ? "Toute l'équipe" : "Mes tâches"}</Link>
             )}
@@ -55,40 +56,15 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
         }
       />
       <Card className="mb-4 overflow-x-auto p-0">
-        <table className="w-full min-w-[900px] table-fixed text-xs">
-          <thead>
-            <tr className="border-b border-line text-left text-muted">
-              <th className="w-40 p-2 font-medium">Intervenant</th>
-              {days.map((d) => (
-                <th key={d} className={clsx("p-2 font-medium", d === iso(new Date()) && "text-accent")}>
-                  {dateFr(d, { weekday: "short", day: "2-digit", month: "2-digit" })}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {rows.map((r) => (
-              <tr key={r.id || "none"}>
-                <td className="p-2 align-top text-sm font-medium">{r.id ? <Link href={`/team/${r.id}`} className="hover:underline">{r.name}</Link> : r.name}</td>
-                {days.map((d) => {
-                  const abs = absences.find((a) => a.a.workerId === r.id && a.a.startDate <= d && a.a.endDate >= d && a.a.status !== "rejected");
-                  const list = tasks.filter((t) => covers(t, d) && (onlyMine ? true : r.id ? t.assignees.some((a) => a.id === r.id) : t.assignees.length === 0));
-                  return (
-                    <td key={d} className={clsx("space-y-1 p-1.5 align-top", abs && "bg-[#fdf5e8]")}>
-                      {abs && <div className="rounded bg-[#f3e1bf] px-1.5 py-0.5 text-[11px] text-warn">Absent</div>}
-                      {list.map((t) => (
-                        <Link key={t.id} href={t.siteId ? `/sites/${t.siteId}` : "#"} className={clsx("block rounded-md border px-1.5 py-1 leading-tight hover:bg-soft", t.status === "blocked" ? "border-[#f6d2d2]" : "border-line")}>
-                          <div className="truncate font-medium">{t.title}</div>
-                          <div className="truncate text-muted">{t.siteName ?? "—"}</div>
-                        </Link>
-                      ))}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <PlanningGrid
+          rows={rows}
+          days={days}
+          today={iso(new Date())}
+          onlyMine={onlyMine}
+          canMove={can(ctx, "tasks.write")}
+          tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.siteId, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
+          absences={absences.filter((a) => a.a.status !== "rejected").map((a) => ({ workerId: a.a.workerId, startDate: a.a.startDate, endDate: a.a.endDate }))}
+        />
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
