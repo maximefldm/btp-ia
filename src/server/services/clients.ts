@@ -17,6 +17,8 @@ export const clientInput = z.object({
   address: zOptText(300),
   city: zOptText(120),
   postalCode: zOptText(12),
+  siret: z.string().trim().transform((s) => s.replace(/\s/g, "")).pipe(z.string().regex(/^\d{9}(\d{5})?$/, "SIREN (9 chiffres) ou SIRET (14 chiffres)")).nullish().or(z.literal("").transform(() => null)),
+  vatNumber: z.string().trim().transform((s) => s.replace(/\s/g, "").toUpperCase()).pipe(z.string().regex(/^[A-Z]{2}[A-Z0-9]{2,13}$/, "Numéro de TVA intracommunautaire invalide")).nullish().or(z.literal("").transform(() => null)),
   notes: zOptText(5000),
   source: zOptText(120),
 });

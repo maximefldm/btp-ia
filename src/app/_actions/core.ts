@@ -19,6 +19,8 @@ const clientFields = (fd: FormData) => ({
   address: str(fd, "address"),
   city: str(fd, "city"),
   postalCode: str(fd, "postalCode"),
+  siret: str(fd, "siret"),
+  vatNumber: str(fd, "vatNumber"),
   notes: str(fd, "notes"),
 });
 

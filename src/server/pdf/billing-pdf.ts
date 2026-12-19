@@ -1,5 +1,9 @@
 import "server-only";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import fontkit from "@pdf-lib/fontkit";
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { buildFacturXml, facturxSupported, makeFacturX } from "./facturx";
 import type { CompanyLegal } from "../db/schema";
 import { dateFr, euros } from "@/lib/format";
 
@@ -14,7 +18,7 @@ export interface BillingPdfInput {
   quoteNumber?: string | null;
   notes?: string | null;
   company: { name: string; address: string | null; phone: string | null; email: string | null; siret: string | null; vatNumber: string | null; legal: CompanyLegal };
-  client: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null };
+  client: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null };
   siteName?: string | null;
   lines: { section?: string | null; label: string; unit: string; quantity: number; unitPriceCents: number; vatRate: number }[];
   totals: { totalHtCents: number; totalVatCents: number; totalTtcCents: number; vatBreakdown: { rate: number; baseCents: number }[] };
@@ -67,13 +71,22 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return out;
 }
 
-export async function renderBillingPdf(d: BillingPdfInput): Promise<Uint8Array> {
+const fonts = new Map<string, Uint8Array>();
+function fontFile(name: string) {
+  let f = fonts.get(name);
+  if (!f) fonts.set(name, (f = new Uint8Array(readFileSync(path.join(process.cwd(), "assets/pdf", name)))));
+  return f;
+}
+
+export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(clean(`${TITLES[d.type]} ${d.number ?? ""} - ${d.company.name}`));
   pdf.setAuthor(clean(d.company.name));
   pdf.setCreator("BTP Pro");
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  // Polices intégrées (sous-ensemble) : exigé par PDF/A, donc par Factur-X.
+  pdf.registerFontkit(fontkit);
+  const font = await pdf.embedFont(fontFile("LiberationSans-Regular.ttf"), { subset: true });
+  const bold = await pdf.embedFont(fontFile("LiberationSans-Bold.ttf"), { subset: true });
 
   let page: PDFPage = pdf.addPage([A4.w, A4.h]);
   let y = A4.h - M;
@@ -247,6 +260,9 @@ export async function renderBillingPdf(d: BillingPdfInput): Promise<Uint8Array> 
     wrap(legalLine, font, 7, A4.w - 2 * M - 40).forEach((w, j) => text(w, M, M + 12 - j * 9, { size: 7, color: MUTED }));
     text(`${i + 1} / ${pages.length}`, A4.w - M, M + 12, { size: 7, color: MUTED, right: true });
   });
+
+  // Factures émises : Factur-X EN 16931 (XML joint, PDF/A-3B).
+  if (facturxSupported(d)) await makeFacturX(pdf, buildFacturXml(d), { title: clean(`${TITLES[d.type]} ${d.number} - ${d.company.name}`), author: clean(d.company.name), date: issuedAt ?? new Date() });
 
   return pdf.save();
 }

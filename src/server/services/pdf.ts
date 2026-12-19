@@ -13,7 +13,7 @@ async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
   return { name: c.legalName || c.name, address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
 }
 
-const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null }) => ({
+const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
   kind: c.kind,
   name: c.name,
   contactName: c.contactName,
@@ -21,6 +21,8 @@ const clientInfo = (c: { kind: string; name: string; contactName: string | null;
   postalCode: c.postalCode,
   city: c.city,
   email: c.email,
+  siret: c.siret,
+  vatNumber: c.vatNumber,
 });
 
 /** PDF d'un devis (contrôle d'accès par getQuote). */
@@ -68,7 +70,7 @@ export async function invoicePdf(ctx: Ctx, id: string) {
     paidCents: inv.paidCents || undefined,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
     draft: inv.status === "draft",
-  });
+  }, inv.issuedAt ?? undefined);
   const label = inv.kind === "credit_note" ? "Avoir" : "Facture";
   return { bytes, filename: `${label} ${inv.number ?? "brouillon"}.pdf` };
 }

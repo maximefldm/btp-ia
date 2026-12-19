@@ -16,6 +16,8 @@ export const clients = pgTable(
     address: text("address"),
     city: text("city"),
     postalCode: text("postal_code"),
+    siret: text("siret"),
+    vatNumber: text("vat_number"),
     notes: text("notes"),
     source: text("source"),
     // Compte portail client lié (rôle client)
