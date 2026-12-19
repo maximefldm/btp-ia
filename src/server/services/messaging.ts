@@ -1,0 +1,219 @@
+import "server-only";
+import { z } from "zod";
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import type { Tx } from "../db";
+import { channelMembers, channels, documents, memberships, messages, sites, users } from "../db/schema";
+import { accessibleSiteIds, can, requirePerm, type Ctx } from "../permissions";
+import { record } from "../events/record";
+import { AppError, forbidden, notFound } from "../lib/errors";
+import { mutate, parse, read, zId, zOptText } from "./_base";
+
+/**
+ * Canaux :
+ * - site : équipe interne du chantier ; subcontractors : équipe + sous-traitants ; client : équipe + client.
+ * - internal : toute l'entreprise (hors clients et sous-traitants).
+ * - direct / group : membres explicites.
+ */
+export const SITE_CHANNEL_KINDS = ["site", "subcontractors", "client"] as const;
+type SiteKind = (typeof SITE_CHANNEL_KINDS)[number];
+
+const isStaff = (ctx: Ctx) => ctx.role !== "client" && ctx.role !== "subcontractor";
+const siteKindsFor = (ctx: Ctx): SiteKind[] => (ctx.role === "client" ? ["client"] : ctx.role === "subcontractor" ? ["subcontractors"] : ["site", "subcontractors", "client"]);
+
+async function visibleChannelFilter(tx: Tx, ctx: Ctx) {
+  const siteIds = await accessibleSiteIds(tx, ctx, "messaging.read");
+  const mine = tx.select({ id: channelMembers.channelId }).from(channelMembers).where(eq(channelMembers.membershipId, ctx.membershipId));
+  return and(
+    eq(channels.archived, false),
+    or(
+      and(inArray(channels.kind, siteKindsFor(ctx)), siteIds === null ? sql`${channels.siteId} is not null` : siteIds.length ? inArray(channels.siteId, siteIds) : sql`false`),
+      isStaff(ctx) ? eq(channels.kind, "internal") : undefined,
+      and(inArray(channels.kind, ["direct", "group"]), inArray(channels.id, mine)),
+    ),
+  );
+}
+
+async function loadChannel(tx: Tx, ctx: Ctx, id: string) {
+  const [c] = await tx.select().from(channels).where(and(eq(channels.id, id), await visibleChannelFilter(tx, ctx)));
+  if (!c) throw notFound("Conversation");
+  return c;
+}
+
+export async function listChannels(ctx: Ctx) {
+  requirePerm(ctx, "messaging.read");
+  return read(ctx, async (tx) => {
+    const lastAt = sql<Date | null>`(select max(m.created_at) from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null)`;
+    const rows = await tx
+      .select({
+        channel: channels,
+        siteName: sites.name,
+        lastAt,
+        lastBody: sql<string | null>`(select m.body from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null order by m.created_at desc limit 1)`,
+        unread: sql<number>`(select count(*)::int from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null
+          and (m.author_membership_id is null or m.author_membership_id <> ${ctx.membershipId})
+          and m.created_at > coalesce((select cm.last_read_at from ${channelMembers} cm where cm.channel_id = ${channels.id} and cm.membership_id = ${ctx.membershipId}), 'epoch'::timestamptz))`,
+      })
+      .from(channels)
+      .leftJoin(sites, eq(sites.id, channels.siteId))
+      .where(await visibleChannelFilter(tx, ctx))
+      .orderBy(sql`${lastAt} desc nulls last`, desc(channels.createdAt))
+      .limit(300);
+    // Nom affiché d'une conversation directe : l'autre personne.
+    const directIds = rows.filter((r) => r.channel.kind === "direct").map((r) => r.channel.id);
+    const others = directIds.length
+      ? await tx
+          .select({ channelId: channelMembers.channelId, name: users.name })
+          .from(channelMembers)
+          .innerJoin(memberships, eq(memberships.id, channelMembers.membershipId))
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(and(inArray(channelMembers.channelId, directIds), ne(channelMembers.membershipId, ctx.membershipId)))
+      : [];
+    return rows.map((r) => ({ ...r, title: channelTitle(r.channel, r.siteName, others.find((o) => o.channelId === r.channel.id)?.name) }));
+  });
+}
+
+export function channelTitle(c: { kind: string; name: string | null }, siteName?: string | null, other?: string | null) {
+  if (c.kind === "direct") return other ?? "Conversation";
+  if (c.kind === "site") return `${siteName ?? c.name} · équipe`;
+  if (c.kind === "subcontractors") return `${siteName ?? c.name} · sous-traitants`;
+  if (c.kind === "client") return `${siteName ?? c.name} · client`;
+  if (c.kind === "internal") return c.name ?? "Toute l'entreprise";
+  return c.name ?? "Groupe";
+}
+
+export async function unreadTotal(ctx: Ctx) {
+  if (!can(ctx, "messaging.read")) return 0;
+  const rows = await listChannels(ctx);
+  return rows.reduce((n, r) => n + r.unread, 0);
+}
+
+/** Messages d'une conversation (les plus récents d'abord en base, renvoyés dans l'ordre chronologique) et marquage comme lus. */
+export async function getConversation(ctx: Ctx, channelId: string, opts: { before?: Date; limit?: number } = {}) {
+  requirePerm(ctx, "messaging.read");
+  return mutate(ctx, async (tx) => {
+    const channel = await loadChannel(tx, ctx, channelId);
+    const rows = await tx
+      .select({ message: messages, authorName: users.name })
+      .from(messages)
+      .leftJoin(memberships, eq(memberships.id, messages.authorMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(messages.channelId, channelId), isNull(messages.deletedAt), opts.before ? lt(messages.createdAt, opts.before) : undefined))
+      .orderBy(desc(messages.createdAt))
+      .limit(Math.min(opts.limit ?? 80, 200));
+    await tx
+      .insert(channelMembers)
+      .values({ companyId: ctx.companyId, channelId, membershipId: ctx.membershipId, lastReadAt: new Date() })
+      .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
+    const siteName = channel.siteId ? (await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, channel.siteId)))[0]?.name : null;
+    return { channel, siteName, messages: rows.reverse() };
+  });
+}
+
+export const messageInput = z.object({
+  channelId: zId,
+  body: z.string().trim().max(8000).default(""),
+  documentIds: z.array(zId).max(10).default([]),
+  clientMutationId: z.string().max(80).nullish(),
+});
+
+export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>) {
+  requirePerm(ctx, "messaging.write");
+  const d = parse(messageInput, input);
+  if (!d.body && !d.documentIds.length) throw new AppError("Message vide", "invalid");
+  return mutate(ctx, async (tx) => {
+    const channel = await loadChannel(tx, ctx, d.channelId);
+    if (d.clientMutationId) {
+      const [dup] = await tx.select().from(messages).where(eq(messages.clientMutationId, d.clientMutationId));
+      if (dup) return dup; // renvoi hors ligne : idempotent
+    }
+    // Pièces jointes : documents existants du même chantier, visibles par l'auteur.
+    let attachments: { documentId: string; name: string; mimeType: string }[] = [];
+    if (d.documentIds.length) {
+      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt)));
+      if (docs.length !== d.documentIds.length || docs.some((x) => x.siteId !== channel.siteId)) throw forbidden("Pièce jointe invalide pour cette conversation");
+      attachments = docs.map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType }));
+    }
+    const [m] = await tx
+      .insert(messages)
+      .values({ companyId: ctx.companyId, channelId: channel.id, authorMembershipId: ctx.membershipId, authorKind: ctx.actor === "ai" ? "ai" : "user", body: d.body, attachments, clientMutationId: d.clientMutationId ?? null })
+      .returning();
+    await tx
+      .insert(channelMembers)
+      .values({ companyId: ctx.companyId, channelId: channel.id, membershipId: ctx.membershipId, lastReadAt: new Date() })
+      .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
+    await tx.update(channels).set({ updatedAt: new Date() }).where(eq(channels.id, channel.id));
+    await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, siteId: channel.siteId, preview: d.body.slice(0, 140) }, audit: false });
+    return m;
+  });
+}
+
+/** Un auteur peut retirer son message ; le contenu est effacé, la trace reste. */
+export async function deleteMessage(ctx: Ctx, id: string) {
+  return mutate(ctx, async (tx) => {
+    const [m] = await tx.select().from(messages).where(eq(messages.id, id));
+    if (!m || m.deletedAt) throw notFound("Message");
+    if (m.authorMembershipId !== ctx.membershipId && ctx.role !== "owner" && ctx.role !== "admin") throw forbidden("Vous ne pouvez retirer que vos messages");
+    await loadChannel(tx, ctx, m.channelId);
+    await tx.update(messages).set({ deletedAt: new Date(), body: "", attachments: [] }).where(eq(messages.id, id));
+    await record(tx, ctx, { type: "message.deleted", entityType: "message", entityId: id, payload: { channelId: m.channelId } });
+    return { ok: true, channelId: m.channelId };
+  });
+}
+
+/** Ouvre (ou crée) le canal d'un chantier pour un public donné. */
+export async function ensureSiteChannel(ctx: Ctx, siteId: string, kind: SiteKind) {
+  requirePerm(ctx, "messaging.read");
+  if (!siteKindsFor(ctx).includes(kind)) throw forbidden();
+  return mutate(ctx, async (tx) => {
+    const ids = await accessibleSiteIds(tx, ctx, "messaging.read");
+    if (ids && !ids.includes(siteId)) throw forbidden("Ce chantier ne vous est pas accessible");
+    const [existing] = await tx.select().from(channels).where(and(eq(channels.siteId, siteId), eq(channels.kind, kind)));
+    if (existing) return existing;
+    const [site] = await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, siteId));
+    if (!site) throw notFound("Chantier");
+    const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind, name: site.name, siteId, createdBy: ctx.userId }).returning();
+    await record(tx, ctx, { type: "channel.created", entityType: "channel", entityId: c.id, payload: { kind, siteId } });
+    return c;
+  });
+}
+
+/** Conversation directe (réutilisée si elle existe) ou groupe, entre personnes de l'entreprise. */
+export async function createConversation(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "messaging.channels");
+  if (!isStaff(ctx)) throw forbidden();
+  const d = parse(z.object({ membershipIds: z.array(zId).min(1).max(50), name: zOptText(120) }), input);
+  const others = [...new Set(d.membershipIds.filter((id) => id !== ctx.membershipId))];
+  if (!others.length) throw new AppError("Choisissez au moins une personne", "invalid");
+  return mutate(ctx, async (tx) => {
+    const valid = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.id, others)));
+    if (valid.length !== others.length) throw new AppError("Personne inconnue dans l'entreprise", "invalid");
+    const kind = others.length === 1 && !d.name ? "direct" : "group";
+    if (kind === "direct") {
+      const [found] = await tx.execute<{ id: string }>(sql`
+        select c.id from ${channels} c
+        where c.kind = 'direct' and c.company_id = ${ctx.companyId}
+          and (select count(*) from ${channelMembers} m where m.channel_id = c.id) = 2
+          and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${ctx.membershipId})
+          and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${others[0]})
+        limit 1`).then((r) => r.rows);
+      if (found) return { id: found.id };
+    }
+    const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind, name: d.name, createdBy: ctx.userId }).returning();
+    await tx.insert(channelMembers).values([ctx.membershipId, ...others].map((membershipId) => ({ companyId: ctx.companyId, channelId: c.id, membershipId })));
+    await record(tx, ctx, { type: "channel.created", entityType: "channel", entityId: c.id, payload: { kind, members: others.length + 1 } });
+    return { id: c.id };
+  });
+}
+
+/** Personnes joignables pour une nouvelle conversation. */
+export async function listColleagues(ctx: Ctx) {
+  requirePerm(ctx, "messaging.channels");
+  return read(ctx, (tx) =>
+    tx
+      .select({ membershipId: memberships.id, name: users.name, role: memberships.role })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, ["owner", "admin", "site_manager", "worker"])))
+      .orderBy(users.name),
+  );
+}

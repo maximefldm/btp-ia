@@ -4,6 +4,7 @@ import { can } from "@/server/permissions";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
+import { unreadTotal } from "@/server/services/messaging";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
 import { ChatPanel } from "@/components/chat-panel";
@@ -11,9 +12,10 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread]] = await Promise.all([
+  const [companies, [unread], unreadMessages] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
+    unreadTotal(ctx).catch(() => 0),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
   const items: NavItem[] = [
@@ -23,6 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "clients.read") && { href: "/clients", label: "Clients", icon: "users" },
     can(ctx, "tasks.read") && { href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { href: "/team", label: "Équipes", icon: "team" },
+    can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
     can(ctx, "time.read") && { href: "/time", label: "Pointage", icon: "clock" },
     can(ctx, "documents.read") && { href: "/documents", label: "Documents", icon: "folder" },
     can(ctx, "quotes.read") && { href: "/quotes", label: "Devis", icon: "file" },

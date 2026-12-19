@@ -16,6 +16,7 @@ import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
 import * as docsSvc from "../services/documents";
 import * as timeSvc from "../services/time";
+import * as msgSvc from "../services/messaging";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
@@ -557,6 +558,20 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ ids: z.array(zId).min(1).max(200), status: z.enum(["validated", "rejected"]) }),
     run: (ctx, i) => timeSvc.reviewTime(ctx, i),
     summarize: (i) => `${i.status === "validated" ? "Valider" : "Refuser"} ${i.ids.length} pointage(s)`,
+  }),
+  tool({
+    name: "send_site_message",
+    description: "Publie un message dans la conversation d'un chantier (équipe interne, sous-traitants ou client). Le message part au nom de l'utilisateur, signalé comme rédigé par l'assistant.",
+    agent: "sites",
+    kind: "write",
+    permission: "messaging.write",
+    input: z.object({ siteId: zId, audience: z.enum(["site", "subcontractors", "client"]).default("site"), body: z.string().trim().min(1).max(4000) }),
+    run: async (ctx, i) => {
+      const c = await msgSvc.ensureSiteChannel(ctx, i.siteId, i.audience);
+      const m = await msgSvc.postMessage(ctx, { channelId: c.id, body: i.body });
+      return { messageId: m.id, url: `/messages/${c.id}` };
+    },
+    summarize: (i) => `Écrire au ${i.audience === "client" ? "client" : i.audience === "subcontractors" ? "sous-traitants" : "équipe"} du chantier : « ${i.body.slice(0, 80)} »`,
   }),
   tool({
     name: "issue_invoice",

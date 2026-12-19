@@ -6,6 +6,7 @@ import { siteProfitability } from "@/server/services/finance";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
+import { openSiteChannelAction } from "@/app/_actions/messaging";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
@@ -192,6 +193,19 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
                 </div>
               ))}
+            </Card>
+          )}
+
+          {can(ctx, "messaging.read") && (
+            <Card title="Conversations du chantier">
+              <div className="flex flex-wrap gap-2">
+                {(ctx.role === "client" ? [["client", "Échanger avec l'entreprise"]] : ctx.role === "subcontractor" ? [["subcontractors", "Échanger avec l'équipe"]] : [["site", "Équipe"], ["subcontractors", "Sous-traitants"], ["client", "Client"]]).map(([kind, label]) => (
+                  <ActionForm key={kind} action={openSiteChannelAction} submit={label} variant="secondary">
+                    <input type="hidden" name="siteId" value={id} />
+                    <input type="hidden" name="kind" value={kind} />
+                  </ActionForm>
+                ))}
+              </div>
             </Card>
           )}
 
