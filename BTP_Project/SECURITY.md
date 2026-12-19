@@ -23,7 +23,7 @@
 - Limite de tentatives de connexion par compte et verrouillage.
 - Rotation de `APP_SECRET` (rechiffrement des secrets TOTP).
 - Fichiers orphelins si la transaction échoue après l'écriture du fichier : purge à prévoir.
-- Antivirus sur les fichiers déposés (ClamAV ou service) à brancher.
+- Antivirus : chaque dépôt est analysé par ClamAV (INSTREAM) avant stockage ; fichier infecté refusé et journalisé ; `CLAMAV_REQUIRED=1` en production refuse les dépôts si l’analyse est impossible.
 - Campagne de tests d'intrusion finale avec Strix sur notre propre instance (voir TESTS.md).
 
 ## Administration SaaS
