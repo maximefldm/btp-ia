@@ -231,3 +231,24 @@ export const supplierPrices = pgTable(
   },
   (t) => [index("supplier_prices_item_idx").on(t.companyId, t.priceItemId, t.supplierId), index("supplier_prices_supplier_idx").on(t.companyId, t.supplierId)],
 );
+
+/** Lignes de relevé bancaire importées, à rapprocher des paiements clients et des dépenses. */
+export const bankLines = pgTable(
+  "bank_lines",
+  {
+    id: id(),
+    companyId: companyId(),
+    bookedOn: date("booked_on").notNull(),
+    label: text("label").notNull(),
+    amountCents: integer("amount_cents").notNull(), // crédit > 0, débit < 0
+    importHash: text("import_hash").notNull(),
+    status: text("status").notNull().default("unmatched"), // unmatched | matched | ignored
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    expenseId: uuid("expense_id").references(() => expenses.id, { onDelete: "set null" }),
+    matchedBy: uuid("matched_by"),
+    importedBy: uuid("imported_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("bank_lines_hash_uq").on(t.companyId, t.importHash), index("bank_lines_status_idx").on(t.companyId, t.status, t.bookedOn)],
+);

@@ -440,19 +440,22 @@ export const paymentInput = z.object({
 export async function recordPayment(ctx: Ctx, invoiceId: string, input: z.input<typeof paymentInput>) {
   requirePerm(ctx, "payments.write");
   const data = parse(paymentInput, input);
-  return mutate(ctx, async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
-    if (!inv) throw notFound("Facture");
-    if (!["issued", "partially_paid"].includes(inv.status)) throw new AppError("Cette facture n'attend pas de paiement", "conflict");
-    const remaining = inv.totalTtcCents - inv.paidCents;
-    if (data.amountCents > remaining) throw new AppError(`Le paiement dépasse le reste dû (${(remaining / 100).toFixed(2)} €)`);
-    const [p] = await tx.insert(payments).values({ ...data, paidOn: data.paidOn ?? today(), companyId: ctx.companyId, invoiceId, createdBy: ctx.userId }).returning();
-    const paid = inv.paidCents + data.amountCents;
-    const status = paid >= inv.totalTtcCents ? "paid" : "partially_paid";
-    await tx.update(invoices).set({ paidCents: paid, status }).where(eq(invoices.id, invoiceId));
-    await record(tx, ctx, { type: status === "paid" ? "invoice.paid" : "payment.received", entityType: "invoice", entityId: invoiceId, payload: { amountCents: data.amountCents, number: inv.number, clientId: inv.clientId, siteId: inv.siteId } });
-    return { payment: p, status, remainingCents: inv.totalTtcCents - paid };
-  });
+  return mutate(ctx, (tx) => recordPaymentTx(tx, ctx, invoiceId, data));
+}
+
+/** Enregistrement d'un paiement dans une transaction existante (rapprochement bancaire). */
+export async function recordPaymentTx(tx: Tx, ctx: Ctx, invoiceId: string, data: z.infer<typeof paymentInput>) {
+  const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+  if (!inv) throw notFound("Facture");
+  if (!["issued", "partially_paid"].includes(inv.status)) throw new AppError("Cette facture n'attend pas de paiement", "conflict");
+  const remaining = inv.totalTtcCents - inv.paidCents;
+  if (data.amountCents > remaining) throw new AppError(`Le paiement dépasse le reste dû (${(remaining / 100).toFixed(2)} €)`);
+  const [p] = await tx.insert(payments).values({ ...data, paidOn: data.paidOn ?? today(), companyId: ctx.companyId, invoiceId, createdBy: ctx.userId }).returning();
+  const paid = inv.paidCents + data.amountCents;
+  const status = paid >= inv.totalTtcCents ? "paid" : "partially_paid";
+  await tx.update(invoices).set({ paidCents: paid, status }).where(eq(invoices.id, invoiceId));
+  await record(tx, ctx, { type: status === "paid" ? "invoice.paid" : "payment.received", entityType: "invoice", entityId: invoiceId, payload: { amountCents: data.amountCents, number: inv.number, clientId: inv.clientId, siteId: inv.siteId } });
+  return { payment: p, status, remainingCents: inv.totalTtcCents - paid };
 }
 
 export async function markReminderSent(ctx: Ctx, invoiceId: string) {

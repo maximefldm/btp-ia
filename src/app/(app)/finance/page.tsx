@@ -30,6 +30,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             Export comptable (FEC)
           </a>
         )}
+        {grantOf(ctx, "finance.read")?.scope === "all" && can(ctx, "payments.write") && (
+          <Link href="/finance/bank" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">
+            Rapprochement bancaire
+          </Link>
+        )}
       </form>
       <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Facturé HT" value={euros(sum.invoicedHtCents)} hint={`${sum.invoicesCount} facture(s)`} />
