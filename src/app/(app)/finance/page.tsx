@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
-import { can } from "@/server/permissions";
+import { can, grantOf } from "@/server/permissions";
 import { cashForecast, listExpenses, periodSummary, siteProfitability } from "@/server/services/finance";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
@@ -25,6 +25,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <Field label="Du" name="from" type="date" defaultValue={from} />
         <Field label="Au" name="to" type="date" defaultValue={to} />
         <button className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Calculer</button>
+        {grantOf(ctx, "finance.read")?.scope === "all" && (
+          <a href={`/api/export/fec?from=${from}&to=${to}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" title="Fichier des écritures comptables pour votre expert-comptable">
+            Export comptable (FEC)
+          </a>
+        )}
       </form>
       <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Facturé HT" value={euros(sum.invoicedHtCents)} hint={`${sum.invoicesCount} facture(s)`} />

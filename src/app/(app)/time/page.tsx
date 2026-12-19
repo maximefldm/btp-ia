@@ -57,6 +57,11 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
             <Link href={week(1)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine suivante">
               →
             </Link>
+            {grantOf(ctx, "time.validate")?.scope === "all" && (
+              <a href={`/api/export/payroll?month=${format(monday, "yyyy-MM")}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" title="Heures validées du mois, normales et supplémentaires">
+                Export paie ({format(monday, "MM/yyyy")})
+              </a>
+            )}
           </div>
         }
       />
