@@ -63,10 +63,12 @@ export async function switchCompanyAction(fd: FormData) {
   redirect("/");
 }
 
-export async function startTotpAction(): Promise<{ secret: string; uri: string }> {
+export async function startTotpAction(): Promise<{ secret: string; qr: string } | { error: string }> {
   const s = await requireUser();
-  if (s.u.totpEnabled) throw new AppError("La double authentification est déjà active");
-  return startTotpSetup(s.u.id, s.u.email);
+  if (s.u.totpEnabled) return { error: "La double authentification est déjà active" };
+  const { secret, uri } = await startTotpSetup(s.u.id, s.u.email);
+  const QRCode = await import("qrcode");
+  return { secret, qr: await QRCode.toDataURL(uri, { margin: 1, width: 220 }) };
 }
 
 export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -113,5 +115,19 @@ export async function registerInvitedAction(_: ActionState, fd: FormData): Promi
   const [u] = await db.insert(users).values({ email: inv.inv.email, name, passwordHash: await hashPassword(pwd) }).returning();
   const { companyId } = await acceptInvitation(token, u.id);
   await createSession(u.id, companyId, true);
+  redirect("/");
+}
+
+export async function createCompanyAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  const { createCompanyForUser } = await import("@/server/services/accounts");
+  let id: string;
+  try {
+    id = (await createCompanyForUser(s.u.id, str(fd, "companyName") ?? "")).id;
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+  await updateSession({ companyId: id });
   redirect("/");
 }

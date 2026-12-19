@@ -1,0 +1,48 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { listClients } from "@/server/services/clients";
+import { Badge, Card, Empty, LinkButton, PageHeader, Table, Td } from "@/components/ui";
+
+export const metadata = { title: "Clients" };
+
+export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+  const ctx = await requireCtx();
+  const { q, status } = await searchParams;
+  const rows = await listClients(ctx, { q, status });
+  return (
+    <>
+      <PageHeader title="Clients et prospects" subtitle={`${rows.length} fiche(s)`} actions={can(ctx, "clients.write") ? <LinkButton href="/clients/new" variant="primary">Nouveau client</LinkButton> : null} />
+      <Card>
+        <form className="mb-4 flex flex-wrap gap-2">
+          <input name="q" defaultValue={q} placeholder="Nom, email, téléphone, ville" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+          <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Type">
+            <option value="">Tous</option>
+            <option value="client">Clients</option>
+            <option value="prospect">Prospects</option>
+          </select>
+          <button className="press rounded-lg border border-line px-3 py-2 text-sm">Filtrer</button>
+        </form>
+        {rows.length ? (
+          <Table head={["Nom", "Contact", "Téléphone", "Ville", ""]}>
+            {rows.map((c) => (
+              <tr key={c.id} className="hover:bg-soft">
+                <Td>
+                  <Link href={`/clients/${c.id}`} className="font-medium hover:underline">
+                    {c.name}
+                  </Link>
+                </Td>
+                <Td>{c.contactName ?? c.email ?? "—"}</Td>
+                <Td>{c.phone ?? "—"}</Td>
+                <Td>{c.city ?? "—"}</Td>
+                <Td>{c.status === "prospect" && <Badge tone="amber">Prospect</Badge>}</Td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <Empty>Aucun client.</Empty>
+        )}
+      </Card>
+    </>
+  );
+}

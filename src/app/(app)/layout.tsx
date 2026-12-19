@@ -1,0 +1,72 @@
+import { and, count, eq, isNull } from "drizzle-orm";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { ROLE_LABELS } from "@/server/permissions/catalog";
+import { companiesOf } from "@/server/services/accounts";
+import { read } from "@/server/services/_base";
+import { notifications } from "@/server/db/schema";
+import { Nav, type NavItem } from "@/components/nav";
+import { ChatPanel } from "@/components/chat-panel";
+import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const ctx = await requireCtx();
+  const [companies, [unread]] = await Promise.all([
+    companiesOf(ctx.userId),
+    read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
+  ]);
+  // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
+  const items: NavItem[] = [
+    { href: "/", label: "Centre de contrôle", icon: "home" },
+    can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
+    can(ctx, "sites.read") && { href: "/sites", label: "Chantiers", icon: "hardhat" },
+    can(ctx, "clients.read") && { href: "/clients", label: "Clients", icon: "users" },
+    can(ctx, "tasks.read") && { href: "/planning", label: "Planning", icon: "calendar" },
+    can(ctx, "team.read") && { href: "/team", label: "Équipes", icon: "team" },
+    can(ctx, "quotes.read") && { href: "/quotes", label: "Devis", icon: "file" },
+    can(ctx, "invoices.read") && { href: "/invoices", label: "Factures", icon: "receipt" },
+    can(ctx, "finance.read") && { href: "/finance", label: "Finances", icon: "chart" },
+    can(ctx, "automations.read") && { href: "/automations", label: "Automatisations", icon: "bolt" },
+    { href: "/notifications", label: "Notifications", icon: "bell", badge: unread.n || undefined },
+    { href: "/settings", label: "Paramètres", icon: "settings" },
+  ].filter(Boolean) as NavItem[];
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-paper px-3 py-4 md:flex">
+        <div className="mb-4 px-2">
+          <div className="text-sm font-semibold">{ctx.companyName}</div>
+          <div className="text-xs text-muted">
+            {ctx.userName} · {ROLE_LABELS[ctx.role]}
+          </div>
+        </div>
+        <Nav items={items} />
+        <div className="mt-auto space-y-2 px-2 pt-4">
+          {companies.length > 1 && (
+            <form action={switchCompanyAction} className="flex gap-1">
+              <select name="companyId" defaultValue={ctx.companyId} className="w-full rounded-md border border-line bg-paper px-2 py-1 text-xs" aria-label="Changer d'entreprise">
+                {companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button className="rounded-md border border-line px-2 text-xs">OK</button>
+            </form>
+          )}
+          <form action={logoutAction}>
+            <button className="text-xs text-muted hover:text-ink">Se déconnecter</button>
+          </form>
+        </div>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="glass sticky top-0 z-20 flex items-center justify-between border-b border-line px-4 py-2.5 md:hidden">
+          <span className="text-sm font-semibold">{ctx.companyName}</span>
+          <Nav items={items} mobile />
+        </header>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">{children}</main>
+      </div>
+      {can(ctx, "ai.use") && <ChatPanel />}
+    </div>
+  );
+}

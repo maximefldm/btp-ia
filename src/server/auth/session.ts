@@ -85,3 +85,14 @@ export async function requireUser() {
   if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
   return s;
 }
+
+/** Pour les Route Handlers : contexte ou null, sans redirection. */
+export async function getCtx(): Promise<Ctx | null> {
+  const s = await getSession();
+  if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || !s.s.companyId) return null;
+  try {
+    return await loadCtx(s.u.id, s.s.companyId);
+  } catch {
+    return null;
+  }
+}

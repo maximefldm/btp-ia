@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { getQuote, searchPrices } from "@/server/services/billing";
+import { ActionForm } from "@/components/action-form";
+import { QuoteEditor } from "@/components/quote-editor";
+import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { INVOICE_KIND, INVOICE_STATUS, QUOTE_STATUS, dateFr, euros } from "@/lib/format";
+import { invoiceFromQuoteAction, quoteStatusAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+
+export const metadata = { title: "Devis" };
+
+export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireCtx();
+  const { id } = await params;
+  const { quote: q, client, siteName, lines, invoices, totals } = await getQuote(ctx, id);
+  const editable = can(ctx, "quotes.write") && q.status !== "accepted";
+  const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
+  return (
+    <>
+      <PageHeader
+        title={`Devis ${q.number}`}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>{q.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
+      />
+      {flagged > 0 && <p className="mb-4 rounded-lg border border-[#f3e1bf] bg-[#fdf5e8] px-3 py-2 text-sm text-warn">{flagged} ligne(s) avec un prix estimé ou manquant : à vérifier avant envoi.</p>}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2" title="Lignes">
+          {editable ? (
+            <ActionForm action={updateQuoteLinesAction} submit="Enregistrer les lignes" className="space-y-3">
+              <input type="hidden" name="id" value={q.id} />
+              <QuoteEditor initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
+              <TextArea label="Notes" name="notes" defaultValue={q.notes ?? ""} />
+            </ActionForm>
+          ) : (
+            <>
+              <Table head={["Désignation", "Qté", "PU HT", "TVA", "Total HT"]}>
+                {lines.map((l) => (
+                  <tr key={l.id}>
+                    <Td>{l.label}</Td>
+                    <Td>{l.quantity} {l.unit}</Td>
+                    <Td className="tabular-nums">{euros(l.unitPriceCents)}</Td>
+                    <Td>{l.vatRate} %</Td>
+                    <Td className="tabular-nums">{euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
+                  </tr>
+                ))}
+              </Table>
+              <div className="mt-3 text-right text-sm tabular-nums">
+                <div>Total HT {euros(totals.totalHtCents)}</div>
+                {totals.vatBreakdown.map((v) => <div key={v.rate} className="text-muted">TVA {v.rate} % sur {euros(v.baseCents)}</div>)}
+                <div className="font-semibold">TTC {euros(totals.totalTtcCents)}</div>
+              </div>
+            </>
+          )}
+        </Card>
+        <div className="space-y-4">
+          {can(ctx, "field.site.budget") && (
+            <Card title="Marge estimée">
+              <div className="text-2xl font-semibold tabular-nums">{euros(q.totalHtCents - q.estimatedCostCents)}</div>
+              <div className="text-xs text-muted">Coût estimé {euros(q.estimatedCostCents)} · {q.totalHtCents ? Math.round(((q.totalHtCents - q.estimatedCostCents) / q.totalHtCents) * 100) : 0} %</div>
+            </Card>
+          )}
+          {can(ctx, "quotes.send") && q.status !== "accepted" && (
+            <Card title="Suivi">
+              <div className="space-y-2">
+                {["draft", "refused", "expired"].includes(q.status) && (
+                  <ActionForm action={quoteStatusAction} submit="Marquer comme envoyé" variant="secondary">
+                    <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="sent" />
+                    <p className="text-xs text-muted">L&apos;envoi par email sera disponible une fois un fournisseur email configuré.</p>
+                  </ActionForm>
+                )}
+                {["draft", "sent"].includes(q.status) && (
+                  <ActionForm action={quoteStatusAction} submit="Accepté par le client">
+                    <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="accepted" />
+                    <p className="text-xs text-muted">Déclenche les automatisations (création du chantier si besoin).</p>
+                  </ActionForm>
+                )}
+                {q.status === "sent" && (
+                  <ActionForm action={quoteStatusAction} submit="Refusé" variant="danger">
+                    <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="refused" />
+                    <Field label="Raison du refus" name="reason" />
+                  </ActionForm>
+                )}
+              </div>
+            </Card>
+          )}
+          {q.status === "accepted" && can(ctx, "invoices.write") && (
+            <Card title="Facturer">
+              <ActionForm action={invoiceFromQuoteAction} submit="Préparer la facture" className="space-y-2">
+                <input type="hidden" name="quoteId" value={q.id} />
+                <Select label="Type" name="kind" options={[{ value: "deposit", label: "Acompte" }, { value: "final", label: "Facture finale (déduit les acomptes)" }, { value: "invoice", label: "Facture totale" }]} />
+                <Field label="Acompte (%)" name="percent" type="number" min={1} max={100} defaultValue={30} />
+              </ActionForm>
+            </Card>
+          )}
+          {invoices.length > 0 && (
+            <Card title="Factures liées">
+              {invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
+                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>{INVOICE_KIND[i.kind]} {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)}
+                </Link>
+              ))}
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,64 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { getClient } from "@/server/services/clients";
+import { ActionForm } from "@/components/action-form";
+import { ClientFields } from "@/components/client-fields";
+import { Badge, Card, Empty, LinkButton, PageHeader } from "@/components/ui";
+import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
+import { updateClientAction } from "@/app/_actions/core";
+
+export const metadata = { title: "Client" };
+
+export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireCtx();
+  const { id } = await params;
+  const { client: c, sites, quotes, invoices } = await getClient(ctx, id);
+  const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status)).reduce((s, i) => s + i.totalTtcCents - i.paidCents, 0);
+  return (
+    <>
+      <PageHeader
+        title={c.name}
+        subtitle={[c.contactName, c.phone, c.email, [c.postalCode, c.city].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}
+        actions={can(ctx, "sites.write") ? <LinkButton href={`/sites/new?clientId=${c.id}`}>Nouveau chantier</LinkButton> : null}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <Card title={`Chantiers (${sites.length})`}>
+            {sites.length ? sites.map((s) => (
+              <Link key={s.id} href={`/sites/${s.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
+                <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label}</Badge> {s.name} <span className="text-xs text-muted">{dateFr(s.startDate)}</span>
+              </Link>
+            )) : <Empty>Aucun chantier.</Empty>}
+          </Card>
+          {can(ctx, "quotes.read") && (
+            <Card title={`Devis (${quotes.length})`}>
+              {quotes.length ? quotes.map((q) => (
+                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
+                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge> {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+                </Link>
+              )) : <Empty>Aucun devis.</Empty>}
+            </Card>
+          )}
+          {can(ctx, "invoices.read") && (
+            <Card title={`Factures (${invoices.length})`} actions={due ? <span className="text-xs text-danger">Reste dû {euros(due)}</span> : null}>
+              {invoices.length ? invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
+                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge> {i.number ?? "Brouillon"} · {euros(i.totalTtcCents)} TTC
+                </Link>
+              )) : <Empty>Aucune facture.</Empty>}
+            </Card>
+          )}
+        </div>
+        {can(ctx, "clients.write") && (
+          <Card title="Fiche">
+            <ActionForm action={updateClientAction}>
+              <input type="hidden" name="id" value={c.id} />
+              <ClientFields c={c} />
+            </ActionForm>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

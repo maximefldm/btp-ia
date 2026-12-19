@@ -1,0 +1,343 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { getSite360 } from "@/server/services/sites";
+import { siteProfitability } from "@/server/services/finance";
+import { listWorkers } from "@/server/services/workers";
+import { ActionForm } from "@/components/action-form";
+import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
+import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { SITE_STATUSES } from "@/server/db/schema";
+import {
+  addSiteEventAction,
+  assignWorkersAction,
+  createTaskAction,
+  deleteSiteAction,
+  resolveSiteEventAction,
+  setTaskStatusAction,
+  shiftSiteAction,
+  unassignWorkerAction,
+  updateSiteAction,
+} from "@/app/_actions/core";
+
+export const metadata = { title: "Chantier" };
+
+const EVENT_KIND: Record<string, string> = { incident: "Incident", blocker: "Blocage", change_request: "Demande client", report: "Compte rendu", note: "Note" };
+
+export default async function SitePage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireCtx();
+  const { id } = await params;
+  const d = await getSite360(ctx, id);
+  const s = d.site;
+  const canWrite = can(ctx, "sites.write");
+  const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];
+  const profit = can(ctx, "finance.read") ? await siteProfitability(ctx, id).catch(() => null) : null;
+  const mapsUrl = s.latitude != null ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}` : s.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.address, s.postalCode, s.city].filter(Boolean).join(" "))}` : null;
+  const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
+
+  return (
+    <>
+      <PageHeader
+        title={s.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label}</Badge>
+            <span>{s.reference}</span>
+            {d.client && (
+              <Link href={`/clients/${d.client.id}`} className="hover:underline">
+                · {d.client.name}
+              </Link>
+            )}
+            <span>
+              · {dateFr(s.startDate)} → {dateFr(s.endDate)}
+            </span>
+          </span>
+        }
+      />
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Avancement" value={`${s.progress} %`} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
+        <Stat label="Heures pointées" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
+        {profit ? (
+          <>
+            <Stat label="Marge prévue" value={euros(profit.planned.marginCents)} hint={profit.planned.marginRate != null ? `${Math.round(profit.planned.marginRate * 100)} %` : "pas de devis accepté"} />
+            <Stat label="Marge réelle" value={euros(profit.actual.marginCents)} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : undefined} />
+          </>
+        ) : (
+          <Stat label="Équipe" value={d.team.length} />
+        )}
+      </div>
+      {profit?.missing.length ? <p className="-mt-2 mb-4 text-xs text-warn">Données manquantes : {profit.missing.join(" ; ")}</p> : null}
+
+      {d.alerts.length > 0 && (
+        <Card title="Alertes du chantier" className="mb-4 border-[#f6d2d2]">
+          {d.alerts.map((a) => (
+            <div key={a.id} className="py-1 text-sm">
+              <span className="font-medium">{a.title}</span> {a.body && <span className="text-muted">— {a.body}</span>}
+            </div>
+          ))}
+        </Card>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          <Card title={`Tâches (${d.tasks.length})`}>
+            {d.tasks.length ? (
+              <ul className="divide-y divide-line">
+                {d.tasks.map((t) => (
+                  <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm">{t.title}</div>
+                      <div className="text-xs text-muted">
+                        {dateFr(t.startDate)} → {dateFr(t.dueDate)} · {t.assigneeIds.map((aid) => d.team.find((m) => m.workerId === aid)?.worker.firstName ?? workers.find((w) => w.id === aid)?.firstName).filter(Boolean).join(", ") || "non affectée"}
+                        {t.blockedReason && <span className="text-danger"> · {t.blockedReason}</span>}
+                      </div>
+                    </div>
+                    {can(ctx, "tasks.write") && !["validated", "cancelled"].includes(t.status) && (
+                      <ActionForm action={setTaskStatusAction} hideSubmit className="flex gap-1">
+                        <input type="hidden" name="taskId" value={t.id} />
+                        {t.status !== "in_progress" && t.status !== "done" && (
+                          <button name="status" value="in_progress" className="press rounded-md border border-line px-2 py-1 text-xs">
+                            Démarrer
+                          </button>
+                        )}
+                        {t.status !== "done" && (
+                          <button name="status" value="done" className="press rounded-md border border-line px-2 py-1 text-xs">
+                            Terminer
+                          </button>
+                        )}
+                        {t.status === "done" && can(ctx, "tasks.validate") && (
+                          <button name="status" value="validated" className="press rounded-md bg-ink px-2 py-1 text-xs text-white">
+                            Valider
+                          </button>
+                        )}
+                      </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>Aucune tâche.</Empty>
+            )}
+            {can(ctx, "tasks.write") && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-accent">Ajouter une tâche</summary>
+                <ActionForm action={createTaskAction} submit="Créer la tâche" className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <input type="hidden" name="siteId" value={s.id} />
+                  <Field label="Titre" name="title" required className="sm:col-span-2" />
+                  <Field label="Début" name="startDate" type="date" />
+                  <Field label="Échéance" name="dueDate" type="date" />
+                  <Field label="Heures estimées" name="estimatedHours" inputMode="decimal" />
+                  <Select label="Priorité" name="priority" defaultValue="2" options={[{ value: "1", label: "Haute" }, { value: "2", label: "Normale" }, { value: "3", label: "Basse" }]} />
+                  {workerOpts.length > 0 && <Select label="Affecter à" name="assigneeIds" multiple options={workerOpts} className="sm:col-span-2" />}
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
+          <Card title="Journal : incidents, blocages, comptes rendus">
+            {d.events.length ? (
+              <ul className="divide-y divide-line">
+                {d.events.map((e) => (
+                  <li key={e.id} className="py-2">
+                    <div className="flex items-center gap-2">
+                      <Badge tone={e.kind === "blocker" || e.kind === "incident" ? (e.status === "open" ? "red" : "gray") : "blue"}>{EVENT_KIND[e.kind] ?? e.kind}</Badge>
+                      <span className="text-sm font-medium">{e.title}</span>
+                      <span className="ml-auto text-xs text-muted">{dateTimeFr(e.createdAt)}</span>
+                    </div>
+                    {e.body && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-2">{e.body}</p>}
+                    {e.source?.type && e.source.type !== "manual" && <p className="text-xs text-muted">Source : {e.source.type}{e.source.excerpt ? ` « ${e.source.excerpt} »` : ""}</p>}
+                    {e.status === "open" && ["incident", "blocker"].includes(e.kind) && canWrite && (
+                      <ActionForm action={resolveSiteEventAction} submit="Marquer résolu" variant="secondary">
+                        <input type="hidden" name="eventId" value={e.id} />
+                      </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>Rien de signalé.</Empty>
+            )}
+            <details className="mt-3">
+              <summary className="cursor-pointer text-sm text-accent">Signaler / ajouter</summary>
+              <ActionForm action={addSiteEventAction} submit="Ajouter" className="mt-3 grid gap-3 sm:grid-cols-2">
+                <input type="hidden" name="siteId" value={s.id} />
+                <Select label="Type" name="kind" options={Object.entries(EVENT_KIND).map(([value, label]) => ({ value, label }))} />
+                <Select label="Gravité" name="severity" defaultValue="2" options={[{ value: "1", label: "Urgent" }, { value: "2", label: "Important" }, { value: "3", label: "Mineur" }]} />
+                <Field label="Titre" name="title" required className="sm:col-span-2" />
+                <TextArea label="Détails" name="body" className="sm:col-span-2" />
+              </ActionForm>
+            </details>
+          </Card>
+
+          {(d.quotes.length > 0 || d.invoices.length > 0 || d.expenses.length > 0) && (
+            <Card title="Devis, factures et dépenses">
+              {d.quotes.map((q) => (
+                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
+                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge> Devis {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+                </Link>
+              ))}
+              {d.invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
+                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge> Facture {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)} TTC
+                </Link>
+              ))}
+              {d.expenses.map((e) => (
+                <div key={e.id} className="flex items-center gap-2 py-1 text-sm">
+                  <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
+                </div>
+              ))}
+            </Card>
+          )}
+
+          {d.history.length > 0 && (
+            <Card title="Historique">
+              <ul className="space-y-1 text-xs">
+                {d.history.map((h) => (
+                  <li key={h.id} className="flex gap-2">
+                    <span className="text-muted">{dateTimeFr(h.createdAt)}</span>
+                    <span>{h.action}</span>
+                    {h.actor !== "user" && <Badge tone="blue">{h.actor === "ai" ? `IA${h.agent ? ` · ${h.agent}` : ""}` : "système"}</Badge>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <Card title="Informations">
+            <dl className="space-y-2 text-sm">
+              <div>
+                <dt className="text-xs text-muted">Adresse</dt>
+                <dd>
+                  {[s.address, s.postalCode, s.city].filter(Boolean).join(", ") || "—"}
+                  {mapsUrl && (
+                    <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="ml-2 text-xs text-accent">
+                      Itinéraire
+                    </a>
+                  )}
+                  {s.address && s.latitude == null && <div className="text-xs text-warn">Adresse non géolocalisée (à vérifier)</div>}
+                </dd>
+              </div>
+              {d.client && (
+                <div>
+                  <dt className="text-xs text-muted">Client</dt>
+                  <dd>
+                    {d.client.name}
+                    {d.client.phone && <a href={`tel:${d.client.phone}`} className="block text-accent">{d.client.phone}</a>}
+                  </dd>
+                </div>
+              )}
+              {s.workType && (
+                <div>
+                  <dt className="text-xs text-muted">Travaux</dt>
+                  <dd>{s.workType}</dd>
+                </div>
+              )}
+              {s.instructions && (
+                <div>
+                  <dt className="text-xs text-muted">Consignes</dt>
+                  <dd className="whitespace-pre-wrap">{s.instructions}</dd>
+                </div>
+              )}
+            </dl>
+            {canWrite && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-accent">Modifier</summary>
+                <ActionForm action={updateSiteAction} className="mt-3 space-y-3">
+                  <input type="hidden" name="id" value={s.id} />
+                  <input type="hidden" name="version" value={s.version} />
+                  <Field label="Nom" name="name" defaultValue={s.name} required />
+                  <Select label="Statut" name="status" defaultValue={s.status} options={SITE_STATUSES.map((k) => ({ value: k, label: SITE_STATUS[k].label }))} />
+                  <Field label="Avancement (%)" name="progress" type="number" min={0} max={100} defaultValue={s.progress} />
+                  <Field label="Adresse" name="address" defaultValue={s.address ?? ""} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Code postal" name="postalCode" defaultValue={s.postalCode ?? ""} />
+                    <Field label="Ville" name="city" defaultValue={s.city ?? ""} />
+                    <Field label="Début" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
+                    <Field label="Fin" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
+                  </div>
+                  {can(ctx, "field.site.budget") && <Field label="Budget (€ HT)" name="budget" defaultValue={s.budgetCents != null ? String(s.budgetCents / 100) : ""} />}
+                  <TextArea label="Consignes" name="instructions" defaultValue={s.instructions ?? ""} />
+                  <TextArea label="Accès au chantier" name="accessInfo" defaultValue={s.accessInfo ?? ""} />
+                </ActionForm>
+              </details>
+            )}
+            {canWrite && (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm text-accent">Décaler le chantier</summary>
+                <ActionForm action={shiftSiteAction} submit="Décaler" className="mt-2">
+                  <input type="hidden" name="id" value={s.id} />
+                  <Field label="Nombre de jours (négatif pour avancer)" name="days" type="number" required />
+                  <p className="mt-1 text-xs text-muted">Tâches ouvertes, rendez-vous à venir et affectations suivent automatiquement.</p>
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
+          <Card title={`Équipe (${d.team.length})`}>
+            {d.team.length ? (
+              <ul className="space-y-1.5">
+                {d.team.map((m) => (
+                  <li key={m.id} className="flex items-center gap-2 text-sm">
+                    <Link href={`/team/${m.workerId}`} className="flex-1 hover:underline">
+                      {m.worker.firstName} {m.worker.lastName}
+                      <span className="text-xs text-muted"> {m.role ?? m.worker.trade ?? ""}</span>
+                    </Link>
+                    {canWrite && (
+                      <ActionForm action={unassignWorkerAction} hideSubmit>
+                        <input type="hidden" name="siteId" value={s.id} />
+                        <input type="hidden" name="workerId" value={m.workerId} />
+                        <button className="text-xs text-muted hover:text-danger" aria-label="Retirer">
+                          Retirer
+                        </button>
+                      </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>Personne n&apos;est affecté.</Empty>
+            )}
+            {canWrite && workerOpts.length > 0 && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-accent">Affecter</summary>
+                <ActionForm action={assignWorkersAction} submit="Affecter" className="mt-2 space-y-2">
+                  <input type="hidden" name="siteId" value={s.id} />
+                  <Select label="Intervenants" name="workerIds" multiple options={workerOpts} />
+                  <Field label="Rôle" name="role" placeholder="chef, ouvrier…" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Du" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
+                    <Field label="Au" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
+                  </div>
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
+          {d.appointments.length > 0 && (
+            <Card title="Rendez-vous">
+              {d.appointments.map((a) => (
+                <div key={a.id} className="text-sm">
+                  {dateTimeFr(a.startsAt)} · {a.title}
+                </div>
+              ))}
+            </Card>
+          )}
+
+          {can(ctx, "sites.delete") && (
+            <Card title="Zone sensible">
+              <ActionForm action={deleteSiteAction} submit="Supprimer le chantier" variant="danger">
+                <input type="hidden" name="id" value={s.id} />
+                <p className="text-xs text-muted">Suppression restaurable. Refusée si des factures ont été émises.</p>
+                <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme la suppression</label>
+              </ActionForm>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

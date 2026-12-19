@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { listSites } from "@/server/services/sites";
+import { Badge, Card, Empty, LinkButton, PageHeader, Table, Td } from "@/components/ui";
+import { SITE_STATUS, dateFr, euros } from "@/lib/format";
+
+export const metadata = { title: "Chantiers" };
+
+export default async function SitesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+  const ctx = await requireCtx();
+  const { q, status } = await searchParams;
+  const rows = await listSites(ctx, { q, status });
+  return (
+    <>
+      <PageHeader title="Chantiers" subtitle={`${rows.length} chantier(s)`} actions={can(ctx, "sites.write") && ctx.grants.get("sites.write")?.scope === "all" ? <LinkButton href="/sites/new" variant="primary">Nouveau chantier</LinkButton> : null} />
+      <Card>
+        <form className="mb-4 flex flex-wrap gap-2">
+          <input name="q" defaultValue={q} placeholder="Rechercher (nom, client, ville, référence)" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+          <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Statut">
+            <option value="">Tous les statuts actifs</option>
+            {Object.entries(SITE_STATUS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+          <button className="press rounded-lg border border-line px-3 py-2 text-sm">Filtrer</button>
+        </form>
+        {rows.length ? (
+          <Table head={["Chantier", "Client", "Ville", "Dates", "Avancement", "Budget", "Statut"]}>
+            {rows.map((s) => (
+              <tr key={s.id} className="hover:bg-soft">
+                <Td>
+                  <Link href={`/sites/${s.id}`} className="font-medium hover:underline">
+                    {s.name}
+                  </Link>
+                  <div className="text-xs text-muted">{s.reference}</div>
+                </Td>
+                <Td>{s.clientName ?? "—"}</Td>
+                <Td>{s.city ?? "—"}</Td>
+                <Td className="whitespace-nowrap text-xs">
+                  {dateFr(s.startDate)} → {dateFr(s.endDate)}
+                </Td>
+                <Td>{s.progress} %</Td>
+                <Td>{euros(s.budgetCents)}</Td>
+                <Td>
+                  <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        ) : (
+          <Empty>Aucun chantier. Créez-en un ou demandez à l&apos;assistant.</Empty>
+        )}
+      </Card>
+    </>
+  );
+}

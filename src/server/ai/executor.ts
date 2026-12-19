@@ -27,8 +27,8 @@ export function autonomyFor(ctx: Ctx, toolName: string, mode: ExecMode): 1 | 2 |
   if (t.kind === "sensitive") return 2;
   const a = ctx.settings.autonomy ?? {};
   if (mode === "chat") return a.chat ?? 3;
-  const module = t.permission ? PERMISSIONS[t.permission].module : "ai";
-  return a[module] ?? 2;
+  const mod = t.permission ? PERMISSIONS[t.permission].module : "ai";
+  return a[mod] ?? 2;
 }
 
 /** Exécution contrôlée d'un outil : validation, permissions identiques à l'utilisateur représenté, autonomie, audit. */

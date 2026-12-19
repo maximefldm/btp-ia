@@ -1,0 +1,151 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { overview } from "@/server/services/dashboard";
+import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
+import { PendingAction } from "@/components/pending-actions";
+import { SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+
+export const metadata = { title: "Centre de contrôle" };
+
+export default async function Dashboard() {
+  const ctx = await requireCtx();
+  const o = await overview(ctx);
+  const urgent = o.alerts.filter((a) => a.severity === 1);
+  return (
+    <>
+      <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })} />
+
+      {o.pendingActions.length > 0 && (
+        <Card title={`Décisions à prendre (${o.pendingActions.length})`} className="mb-4 border-[#f3e1bf]">
+          <div className="divide-y divide-line">
+            {o.pendingActions.map((p) => (
+              <PendingAction key={p.id} id={p.id} summary={p.summary} agent={p.agent} />
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Chantiers actifs" value={o.activeSites.length} hint={o.lateSites.length ? `${o.lateSites.length} en retard` : "aucun retard"} tone={o.lateSites.length ? "danger" : undefined} />
+        <Stat label="Tâches du jour" value={o.todayTasks.length} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
+        <Stat label="Alertes urgentes" value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
+        <Stat label="Impayés en retard" value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} hint={`${o.unpaidInvoices.length} facture(s)`} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="Alertes" className="lg:col-span-2">
+          {o.alerts.length ? (
+            <ul className="divide-y divide-line">
+              {o.alerts.map((a) => (
+                <li key={a.id} className="flex items-start gap-3 py-2.5">
+                  <Badge tone={a.severity === 1 ? "red" : a.severity === 2 ? "amber" : "gray"}>{a.severity === 1 ? "Urgent" : a.severity === 2 ? "Important" : "Info"}</Badge>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium">{a.title}</div>
+                    {a.body && <div className="text-xs text-muted">{a.body}</div>}
+                    {a.suggestion?.text && <div className="mt-1 text-xs text-accent">Suggestion : {a.suggestion.text}</div>}
+                  </div>
+                  {a.siteId && (
+                    <Link href={`/sites/${a.siteId}`} className="text-xs text-muted hover:text-ink">
+                      Chantier →
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Aucune alerte ouverte.</Empty>
+          )}
+        </Card>
+
+        <Card title="Équipes aujourd'hui">
+          <div className="mb-2 text-xs font-medium text-muted">Absents</div>
+          {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="text-sm">{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
+          <div className="mb-2 mt-4 text-xs font-medium text-muted">Disponibles (sans chantier)</div>
+          {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="text-sm">{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
+        </Card>
+
+        <Card title="Chantiers en cours" className="lg:col-span-2" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
+          {o.activeSites.length ? (
+            <ul className="divide-y divide-line">
+              {o.activeSites.slice(0, 10).map((s) => (
+                <li key={s.id}>
+                  <Link href={`/sites/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-soft">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{s.name}</div>
+                      <div className="text-xs text-muted">
+                        {s.reference} · {s.city ?? "—"} · {dateFr(s.startDate)} → {dateFr(s.endDate)}
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-soft" aria-label={`Avancement ${s.progress} %`}>
+                      <div className="h-full bg-ink" style={{ width: `${s.progress}%` }} />
+                    </div>
+                    <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Aucun chantier actif.</Empty>
+          )}
+        </Card>
+
+        <Card title="Tâches du jour" actions={<Link href="/planning" className="text-xs text-muted hover:text-ink">Planning</Link>}>
+          {o.todayTasks.length ? (
+            <ul className="space-y-2">
+              {o.todayTasks.slice(0, 12).map((t) => (
+                <li key={t.id} className="text-sm">
+                  <div className="flex items-center gap-2">
+                    <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
+                    <span className="truncate">{t.title}</span>
+                  </div>
+                  <div className="text-xs text-muted">{t.siteName ?? "Hors chantier"} · échéance {dateFr(t.dueDate)}</div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty>Rien de prévu aujourd&apos;hui.</Empty>
+          )}
+        </Card>
+
+        {o.quotesToFollow.length > 0 && (
+          <Card title="Devis à relancer">
+            {o.quotesToFollow.map((q) => (
+              <Link key={q.id} href={`/quotes/${q.id}`} className="block py-1 text-sm hover:underline">
+                {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+              </Link>
+            ))}
+          </Card>
+        )}
+        {o.unpaidInvoices.length > 0 && (
+          <Card title="Factures impayées">
+            {o.unpaidInvoices.map((i) => (
+              <Link key={i.id} href={`/invoices/${i.id}`} className="block py-1 text-sm hover:underline">
+                {i.number} · échue le {dateFr(i.dueDate)} · {euros(i.remaining)}
+              </Link>
+            ))}
+          </Card>
+        )}
+        {o.aiActivity.length > 0 && (
+          <Card title="Activité des agents IA">
+            <ul className="space-y-1 text-xs">
+              {o.aiActivity.map((a) => (
+                <li key={a.id} className="flex gap-2">
+                  <span className="text-muted">{dateTimeFr(a.createdAt)}</span>
+                  <span>{a.action}</span>
+                  {a.agent && <span className="text-muted">({a.agent})</span>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {o.activeAutomations.length > 0 && (
+          <Card title="Automatisations actives">
+            {o.activeAutomations.map((a) => (
+              <div key={a.id} className="py-0.5 text-sm">{a.name}</div>
+            ))}
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

@@ -45,6 +45,21 @@ export async function signup(input: z.input<typeof signupInput>) {
   });
 }
 
+/** Utilisateur existant (invité ailleurs ou sans entreprise) qui crée sa propre entreprise. */
+export async function createCompanyForUser(userId: string, companyName: string) {
+  const name = parse(z.string().trim().min(2).max(200), companyName);
+  const [u] = await db.select().from(users).where(eq(users.id, userId));
+  if (!u) throw new AppError("Compte introuvable", "not_found");
+  const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA" };
+  const [c] = await db.insert(companies).values({ name, settings }).returning();
+  const [m] = await db.insert(memberships).values({ companyId: c.id, userId, role: "owner" }).returning();
+  await withTenant(c.id, async (tx) => {
+    await tx.insert(automations).values(DEFAULT_AUTOMATIONS.map((a) => ({ ...a, conditions: a.conditions ?? [], companyId: c.id, system: true, createdBy: userId })) as (typeof automations.$inferInsert)[]);
+    await tx.insert(workers).values({ companyId: c.id, membershipId: m.id, firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), jobTitle: "Gérant", email: u.email });
+  });
+  return c;
+}
+
 /** Vérification des identifiants ; temps constant approximatif même si l'email est inconnu. */
 export async function authenticate(email: string, pwd: string) {
   const [u] = await db.select().from(users).where(eq(users.email, email.trim().toLowerCase()));

@@ -1,0 +1,176 @@
+"use server";
+import { redirect } from "next/navigation";
+import { requireCtx } from "@/server/auth/session";
+import * as clients from "@/server/services/clients";
+import * as sites from "@/server/services/sites";
+import * as tasks from "@/server/services/tasks";
+import * as workers from "@/server/services/workers";
+import { cents, list, num, str, type ActionState } from "@/lib/forms";
+import { run } from "./run";
+
+// ---------- Clients ----------
+const clientFields = (fd: FormData) => ({
+  kind: (str(fd, "kind") ?? "individual") as "individual" | "company",
+  status: (str(fd, "status") ?? "client") as "prospect" | "client",
+  name: str(fd, "name") ?? "",
+  contactName: str(fd, "contactName"),
+  email: str(fd, "email"),
+  phone: str(fd, "phone"),
+  address: str(fd, "address"),
+  city: str(fd, "city"),
+  postalCode: str(fd, "postalCode"),
+  notes: str(fd, "notes"),
+});
+
+export async function createClientAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await clients.createClient(ctx, clientFields(fd))).id;
+  });
+  if (res?.error) return res;
+  redirect(`/clients/${id}`);
+}
+
+export async function updateClientAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await clients.updateClient(ctx, str(fd, "id") ?? "", clientFields(fd))));
+}
+
+// ---------- Chantiers ----------
+const siteFields = (fd: FormData) => ({
+  clientId: str(fd, "clientId"),
+  name: str(fd, "name") ?? "",
+  description: str(fd, "description"),
+  workType: str(fd, "workType"),
+  address: str(fd, "address"),
+  city: str(fd, "city"),
+  postalCode: str(fd, "postalCode"),
+  startDate: str(fd, "startDate"),
+  endDate: str(fd, "endDate"),
+  budgetCents: cents(fd, "budget"),
+  instructions: str(fd, "instructions"),
+  accessInfo: str(fd, "accessInfo"),
+});
+
+export async function createSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await sites.createSite(ctx, { ...siteFields(fd), status: "planned" })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/sites/${id}`);
+}
+
+export async function updateSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const { budgetCents, ...rest } = siteFields(fd);
+    const r = await sites.updateSite(ctx, str(fd, "id") ?? "", {
+      ...rest,
+      ...(fd.has("budget") ? { budgetCents } : {}),
+      status: (str(fd, "status") ?? undefined) as never,
+      progress: num(fd, "progress") ?? undefined,
+      expectedVersion: num(fd, "version") ?? undefined,
+    });
+    return r.geoWarning ? `Enregistré. ${r.geoWarning}` : "Enregistré";
+  });
+}
+
+export async function shiftSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await sites.shiftSite(ctx, str(fd, "id") ?? "", num(fd, "days") ?? 0);
+    return `Chantier décalé, ${r.tasksMoved} tâche(s) déplacée(s)`;
+  });
+}
+
+export async function assignWorkersAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await sites.assignWorkers(ctx, str(fd, "siteId") ?? "", { workerIds: list(fd, "workerIds"), role: str(fd, "role"), startDate: str(fd, "startDate"), endDate: str(fd, "endDate") });
+    return r.conflicts.length ? `Affecté. Attention : ${r.conflicts.map((c) => c.detail).join(" ; ")}` : "Affecté";
+  });
+}
+
+export async function unassignWorkerAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await sites.unassignWorker(ctx, str(fd, "siteId") ?? "", str(fd, "workerId") ?? "")));
+}
+
+export async function addSiteEventAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await sites.addSiteEvent(ctx, str(fd, "siteId") ?? "", { kind: (str(fd, "kind") ?? "note") as "note", title: str(fd, "title") ?? "", body: str(fd, "body"), severity: num(fd, "severity") ?? 2 })));
+}
+
+export async function resolveSiteEventAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await sites.resolveSiteEvent(ctx, str(fd, "eventId") ?? "")));
+}
+
+export async function deleteSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const res = await run(async () => void (await sites.deleteSite(ctx, str(fd, "id") ?? "")));
+  if (res?.error) return res;
+  redirect("/sites");
+}
+
+// ---------- Tâches ----------
+export async function createTaskAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await tasks.createTask(ctx, {
+      siteId: str(fd, "siteId"),
+      title: str(fd, "title") ?? "",
+      description: str(fd, "description"),
+      startDate: str(fd, "startDate"),
+      dueDate: str(fd, "dueDate"),
+      priority: num(fd, "priority") ?? 2,
+      estimatedHours: num(fd, "estimatedHours"),
+      assigneeIds: list(fd, "assigneeIds"),
+      requiresValidation: fd.get("requiresValidation") === "on",
+    });
+    return "Tâche créée";
+  });
+}
+
+export async function setTaskStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await tasks.setTaskStatus(ctx, str(fd, "taskId") ?? "", { status: (str(fd, "status") ?? "todo") as "todo", blockedReason: str(fd, "blockedReason") })));
+}
+
+// ---------- Équipes ----------
+export async function createWorkerAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await workers.createWorker(ctx, {
+      kind: (str(fd, "kind") ?? "employee") as "employee",
+      firstName: str(fd, "firstName") ?? "",
+      lastName: str(fd, "lastName") ?? "",
+      companyName: str(fd, "companyName"),
+      jobTitle: str(fd, "jobTitle"),
+      trade: str(fd, "trade"),
+      skills: (str(fd, "skills") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      email: str(fd, "email"),
+      phone: str(fd, "phone"),
+      hourlyCostCents: cents(fd, "hourlyCost"),
+    });
+    return "Intervenant ajouté";
+  });
+}
+
+export async function createAbsenceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const start = str(fd, "startDate") ?? "";
+    const r = await workers.createAbsence(ctx, { workerId: str(fd, "workerId") ?? "", type: (str(fd, "type") ?? "absence") as "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    const n = r.impacted.sites.length + r.impacted.tasks.length;
+    return n ? `Absence enregistrée. Impact : ${r.impacted.sites.map((s) => s.name).join(", ") || "—"} ; ${r.impacted.tasks.length} tâche(s). Une alerte a été créée.` : "Absence enregistrée, aucun chantier impacté";
+  });
+}
+
+export async function deleteAbsenceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await workers.deleteAbsence(ctx, str(fd, "id") ?? "")));
+}

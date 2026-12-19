@@ -1,0 +1,95 @@
+"use server";
+import { redirect } from "next/navigation";
+import { requireCtx } from "@/server/auth/session";
+import * as billing from "@/server/services/billing";
+import * as finance from "@/server/services/finance";
+import { AppError } from "@/server/lib/errors";
+import { cents, num, str, type ActionState } from "@/lib/forms";
+import { run } from "./run";
+
+type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
+function parseLines(fd: FormData): Line[] {
+  try {
+    const raw = JSON.parse(str(fd, "lines") ?? "[]");
+    if (!Array.isArray(raw)) throw new Error();
+    return raw.filter((l) => l && String(l.label ?? "").trim());
+  } catch {
+    throw new AppError("Lignes du devis illisibles");
+  }
+}
+
+export async function createQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await billing.createQuote(ctx, { clientId: str(fd, "clientId") ?? "", siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), lines: parseLines(fd) })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/quotes/${id}`);
+}
+
+export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await billing.updateQuote(ctx, str(fd, "id") ?? "", { title: str(fd, "title") ?? undefined, notes: str(fd, "notes"), lines: parseLines(fd) })));
+}
+
+export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await billing.setQuoteStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "sent") as "sent", str(fd, "reason") ?? undefined)));
+}
+
+export async function invoiceFromQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await billing.invoiceFromQuote(ctx, str(fd, "quoteId") ?? "", { kind: (str(fd, "kind") ?? "invoice") as "deposit", percent: num(fd, "percent") ?? undefined })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/invoices/${id}`);
+}
+
+export async function issueInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => `Facture ${(await billing.issueInvoice(ctx, str(fd, "id") ?? "")).number} émise`);
+}
+
+export async function paymentAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await billing.recordPayment(ctx, str(fd, "id") ?? "", { amountCents: cents(fd, "amount") ?? 0, paidOn: str(fd, "paidOn") ?? undefined, method: str(fd, "method"), reference: str(fd, "reference") });
+    return r.status === "paid" ? "Facture soldée" : "Paiement enregistré";
+  });
+}
+
+export async function creditNoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await billing.createCreditNote(ctx, str(fd, "id") ?? "", { amountHtCents: cents(fd, "amount") ?? undefined, reason: str(fd, "reason") ?? "Correction" })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/invoices/${id}`);
+}
+
+export async function deleteDraftInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const res = await run(async () => void (await billing.deleteDraftInvoice(ctx, str(fd, "id") ?? "")));
+  if (res?.error) return res;
+  redirect("/invoices");
+}
+
+export async function createExpenseAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await finance.createExpense(ctx, { siteId: str(fd, "siteId"), category: (str(fd, "category") ?? "material") as "material", label: str(fd, "label") ?? "", amountHtCents: cents(fd, "amount") ?? 0, vatCents: cents(fd, "vat") ?? 0, spentOn: str(fd, "spentOn") ?? undefined });
+    return "Dépense enregistrée";
+  });
+}
+
+export async function savePriceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await billing.upsertPriceItem(ctx, { kind: (str(fd, "kind") ?? "service") as "service", label: str(fd, "label") ?? "", unit: str(fd, "unit") ?? "u", salePriceCents: cents(fd, "salePrice") ?? 0, purchasePriceCents: cents(fd, "purchasePrice"), vatRate: num(fd, "vatRate") ?? 20, category: str(fd, "category") }, str(fd, "id") ?? undefined);
+    return "Prix enregistré";
+  });
+}
