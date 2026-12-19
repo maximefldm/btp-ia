@@ -30,3 +30,9 @@ Coque native qui charge le serveur de production (`capacitor.config.ts`) ; le ho
 - Les conflits de tâches suivent la règle serveur (dernier statut reçu) ; pas de fusion champ par champ.
 - Pas de consultation hors ligne des plans et documents (volume et confidentialité) : à concevoir si besoin (T-049).
 - La synchronisation en arrière-plan quand l'application est fermée dépend du système (Background Sync non disponible sur iOS).
+
+## Plans et documents hors ligne
+- L'instantané terrain liste les plans, documents, contrats et rapports des chantiers actifs que l'utilisateur peut lire (60 au plus, 20 Mo maximum chacun). Les photos et les factures n'y figurent pas.
+- Rien n'est téléchargé automatiquement : l'utilisateur choisit « Garder hors ligne ». Le fichier passe par la route contrôlée `/api/documents/<id>` puis il est stocké dans IndexedDB (magasin `files`, rattaché au compte). Le service worker ne met toujours aucun document en cache.
+- Ouverture sans réseau par une URL `blob:` locale. Le stockage persistant est demandé au navigateur (`navigator.storage.persist`).
+- Ménage : un fichier d'un autre compte, ou absent du dernier instantané reçu en ligne (droits retirés, chantier terminé), est effacé. Tous les fichiers sont effacés à la déconnexion (`clearPersonalData`).

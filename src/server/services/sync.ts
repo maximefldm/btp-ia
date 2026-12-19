@@ -10,7 +10,7 @@ import { listSites } from "./sites";
 import { listTasks, setTaskStatus } from "./tasks";
 import { clockIn, clockOut, currentEntry } from "./time";
 import { ensureSiteChannel, postMessage } from "./messaging";
-import { uploadDocument } from "./documents";
+import { listDocuments, uploadDocument } from "./documents";
 
 /**
  * Synchronisation du mobile hors ligne. Le téléphone garde un instantané de la journée et une file
@@ -21,18 +21,29 @@ import { uploadDocument } from "./documents";
 const addDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
 /** Données terrain mises en cache sur le téléphone : uniquement ce que l'utilisateur a le droit de voir. */
+const OFFLINE_KINDS = new Set(["plan", "file", "contract", "report"]);
+const OFFLINE_MAX_BYTES = 20_000_000;
+
 export async function fieldSnapshot(ctx: Ctx) {
-  const [sites, tasks, entry] = await Promise.all([
+  const [sites, tasks, entry, docs] = await Promise.all([
     can(ctx, "sites.read") ? listSites(ctx) : [],
     can(ctx, "tasks.read") ? listTasks(ctx, { mine: !!ctx.workerId, from: addDays(-1), to: addDays(14) }) : [],
     currentEntry(ctx),
+    can(ctx, "documents.read") ? listDocuments(ctx, { limit: 300 }) : [],
   ]);
+  const activeSites = sites.filter((s) => ["planned", "in_progress", "paused", "delayed"].includes(s.status));
+  const activeIds = new Set(activeSites.map((s) => s.id));
   return {
     at: new Date().toISOString(),
     owner: `${ctx.userId}:${ctx.companyId}`,
     day: today(),
     user: { name: ctx.userName, company: ctx.companyName, canClock: !!ctx.workerId && can(ctx, "time.write"), canMessage: can(ctx, "messaging.write"), canPhoto: can(ctx, "documents.write") },
-    sites: sites.filter((s) => ["planned", "in_progress", "paused", "delayed"].includes(s.status)).map((s) => ({ id: s.id, name: s.name, address: s.address ?? null })),
+    sites: activeSites.map((s) => ({ id: s.id, name: s.name, address: s.address ?? null })),
+    // Plans et documents consultables hors ligne (téléchargés à la demande, jamais automatiquement).
+    documents: docs
+      .filter((d) => d.siteId && activeIds.has(d.siteId) && OFFLINE_KINDS.has(d.kind) && d.sizeBytes <= OFFLINE_MAX_BYTES)
+      .slice(0, 60)
+      .map((d) => ({ id: d.id, siteId: d.siteId!, name: d.name, kind: d.kind, mimeType: d.mimeType, sizeBytes: d.sizeBytes })),
     tasks: tasks
       .filter((t) => !["validated", "cancelled"].includes(t.status))
       .slice(0, 100)

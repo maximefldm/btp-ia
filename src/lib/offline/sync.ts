@@ -6,6 +6,7 @@ export interface Snapshot {
   day: string;
   user: { name: string; company: string; canClock: boolean; canMessage: boolean; canPhoto: boolean };
   sites: { id: string; name: string; address: string | null }[];
+  documents?: { id: string; siteId: string; name: string; kind: string; mimeType: string; sizeBytes: number }[];
   tasks: { id: string; title: string; siteId: string; status: string; startDate: string | null; dueDate: string | null }[];
   openEntry: { siteId: string; siteName: string | null; startedAt: string } | null;
 }

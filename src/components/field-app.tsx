@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { TASK_STATUS } from "@/lib/format";
 import { queueAdd, queueAll, rejectedAll, rejectedRemove, type QueuedOp, type Rejected } from "@/lib/offline/store";
 import { flush, loadSnapshot, refreshSnapshot, type Snapshot } from "@/lib/offline/sync";
+import { FieldDocuments } from "./field-documents";
 
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const card = "rounded-[var(--radius-card)] border border-line bg-paper p-4";
@@ -253,6 +254,8 @@ export function FieldApp() {
           </details>
         )}
       </section>
+
+      <FieldDocuments snap={snap} online={online} />
 
       {snap.user.canPhoto && snap.sites.length > 0 && (
         <section className={card} aria-labelledby="photo-title">
