@@ -39,7 +39,7 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-033 | Portail client (invitation, espace, acceptation de devis en ligne) | Portail | services/portal.ts, (app)/portal, drizzle/0002_portal.sql | T-013, T-028 | Développé | Parcours testé : invitation → compte client → acceptation signée ; pages internes refusées |
 | T-034 | Agents spécialisés + orchestrateur | IA | ai/agents.ts, ai/orchestrator.ts, drizzle/0003_agents.sql, (app)/agents | T-020 | Développé | Chaîne testée avec un faux modèle ; non testé avec un vrai modèle |
 | T-035 | Onboarding conversationnel avec import | IA | services/onboarding.ts, (app)/setup | T-020 | Développé | Import CSV Windows-1252 testé, doublons ignorés, fiche de démarrage chantier testée |
-| T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | À concevoir | — |
+| T-036 | Application Capacitor et hors ligne | Mobile | — | T-028, T-030 | Développé | Voir T-050 |
 | T-037 | Admin SaaS : entreprises et usage, abonnements, suspension, formules et plafonds, tickets, accès support accordé par le patron | Plateforme | services/platform.ts, services/support.ts, app/admin, (app)/settings/support, drizzle/0004 | T-017 | Développé | Vérifié : 404 pour un non-admin, demande d'accès → acceptation → vue support journalisée, ticket et réponse notifiée, suspension → page dédiée → réactivation, plafond de 3 utilisateurs bloque la 3e invitation |
 | T-038 | Agent commercial / prospection (API officielles) | IA | — | T-034 | À concevoir | — |
 | T-039 | Éditeur de permissions fin et journal d'audit consultable | Administration | — | T-005 | À développer | — |
@@ -52,3 +52,5 @@ Statuts : À concevoir, À développer, En développement, Développé, En test,
 | T-046 | Correction : un formulaire partiel de paramètres effaçait SIRET/adresse | Administration | services/accounts.ts | T-042 | Développé | Vérifié : le SIRET reste après enregistrement des mentions légales |
 | T-047 | Réponses vocales et analyse de documents à l'onboarding | IA | — | T-035 | À concevoir | — |
 | T-048 | Facturation automatique des abonnements (prestataire de paiement) | Plateforme | — | T-037 | À concevoir | Le statut d'abonnement est saisi à la main par l'admin |
+| T-050 | Mode hors ligne : espace Terrain, instantané, file locale, synchronisation à exécution unique, service worker, manifeste, configuration Capacitor | Mobile | services/sync.ts, api/sync, lib/offline, components/field-app.tsx, public/sw.js, capacitor.config.ts, drizzle/0005 | T-029..T-031 | Développé | Vérifié hors ligne (Playwright) : page servie sans réseau, tâche + message + photo en file puis envoyés au retour du réseau, doublon ignoré, pointage antidaté de 3 h accepté, 100 h refusé. Applications natives non générées ici (pas de SDK Android/iOS) |
+| T-049 | Consultation hors ligne des plans et documents | Mobile | — | T-050 | À concevoir | — |

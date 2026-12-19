@@ -207,3 +207,22 @@ export const messages = pgTable(
   },
   (t) => [index("messages_channel_idx").on(t.channelId, t.createdAt), uniqueIndex("messages_cmid_uq").on(t.companyId, t.clientMutationId)],
 );
+
+/**
+ * Opérations envoyées depuis le mobile hors ligne : l'identifiant client garantit qu'une opération
+ * rejouée (réseau coupé pendant l'envoi) n'est exécutée qu'une fois. Le résultat est renvoyé à l'identique.
+ */
+export const syncMutations = pgTable(
+  "sync_mutations",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull(),
+    clientMutationId: text("client_mutation_id").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(), // applied | rejected
+    result: jsonb("result").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("sync_mutations_uq").on(t.companyId, t.clientMutationId)],
+);

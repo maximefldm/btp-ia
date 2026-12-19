@@ -1,0 +1,124 @@
+import "server-only";
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { withTenant } from "../db";
+import { syncMutations, TASK_STATUSES } from "../db/schema";
+import { AppError } from "../lib/errors";
+import { can, type Ctx } from "../permissions";
+import { parse, today, zId } from "./_base";
+import { listSites } from "./sites";
+import { listTasks, setTaskStatus } from "./tasks";
+import { clockIn, clockOut, currentEntry } from "./time";
+import { ensureSiteChannel, postMessage } from "./messaging";
+import { uploadDocument } from "./documents";
+
+/**
+ * Synchronisation du mobile hors ligne. Le téléphone garde un instantané de la journée et une file
+ * d'opérations ; chaque opération est rejouée ici via les services métier (mêmes permissions, mêmes
+ * validations) et n'est exécutée qu'une fois grâce à son identifiant client.
+ */
+
+const addDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+/** Données terrain mises en cache sur le téléphone : uniquement ce que l'utilisateur a le droit de voir. */
+export async function fieldSnapshot(ctx: Ctx) {
+  const [sites, tasks, entry] = await Promise.all([
+    can(ctx, "sites.read") ? listSites(ctx) : [],
+    can(ctx, "tasks.read") ? listTasks(ctx, { mine: !!ctx.workerId, from: addDays(-1), to: addDays(14) }) : [],
+    currentEntry(ctx),
+  ]);
+  return {
+    at: new Date().toISOString(),
+    owner: `${ctx.userId}:${ctx.companyId}`,
+    day: today(),
+    user: { name: ctx.userName, company: ctx.companyName, canClock: !!ctx.workerId && can(ctx, "time.write"), canMessage: can(ctx, "messaging.write"), canPhoto: can(ctx, "documents.write") },
+    sites: sites.filter((s) => ["planned", "in_progress", "paused", "delayed"].includes(s.status)).map((s) => ({ id: s.id, name: s.name, address: s.address ?? null })),
+    tasks: tasks
+      .filter((t) => !["validated", "cancelled"].includes(t.status))
+      .slice(0, 100)
+      .map((t) => ({ id: t.id, title: t.title, siteId: t.siteId, status: t.status, startDate: t.startDate, dueDate: t.dueDate })),
+    openEntry: entry ? { siteId: entry.entry.siteId, siteName: entry.siteName, startedAt: entry.entry.startedAt.toISOString() } : null,
+  };
+}
+
+const at = z.iso.datetime({ offset: true });
+const opSchema = z.discriminatedUnion("kind", [
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_in"), at, payload: z.object({ siteId: zId, latitude: z.number().nullish(), longitude: z.number().nullish(), note: z.string().max(500).nullish() }) }),
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_out"), at, payload: z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), note: z.string().max(500).nullish() }) }),
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("message"), at, payload: z.object({ siteId: zId, body: z.string().trim().min(1).max(4000) }) }),
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("task_status"), at, payload: z.object({ taskId: zId, status: z.enum(TASK_STATUSES), blockedReason: z.string().max(1000).nullish() }) }),
+]);
+export const syncBatch = z.object({ ops: z.array(opSchema).min(1).max(50) });
+export type SyncOp = z.infer<typeof opSchema>;
+export interface OpResult {
+  id: string;
+  status: "applied" | "rejected" | "retry";
+  message?: string;
+}
+
+/**
+ * Exécution idempotente : la ligne « processing » est posée d'abord (index unique), de sorte qu'un envoi
+ * en double, même simultané, ne passe jamais deux fois. Une erreur technique libère la ligne pour un nouvel essai.
+ */
+async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string>): Promise<OpResult> {
+  const inserted = await withTenant(ctx.companyId, (tx) =>
+    tx.insert(syncMutations).values({ companyId: ctx.companyId, userId: ctx.userId, clientMutationId: id, kind, status: "processing" }).onConflictDoNothing().returning({ id: syncMutations.id }),
+  );
+  if (!inserted.length) {
+    const [prev] = await withTenant(ctx.companyId, (tx) => tx.select().from(syncMutations).where(and(eq(syncMutations.companyId, ctx.companyId), eq(syncMutations.clientMutationId, id))));
+    if (!prev || prev.userId !== ctx.userId || prev.status === "processing") return { id, status: "retry" };
+    return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined };
+  }
+  const rowId = inserted[0].id;
+  try {
+    const message = await fn();
+    await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "applied", result: { message } }).where(eq(syncMutations.id, rowId)));
+    return { id, status: "applied", message };
+  } catch (e) {
+    if (e instanceof AppError) {
+      await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "rejected", result: { message: e.message } }).where(eq(syncMutations.id, rowId)));
+      return { id, status: "rejected", message: e.message };
+    }
+    await withTenant(ctx.companyId, (tx) => tx.delete(syncMutations).where(eq(syncMutations.id, rowId)));
+    console.error(e);
+    return { id, status: "retry" };
+  }
+}
+
+/** Rejoue la file dans l'ordre où elle a été saisie sur le téléphone. */
+export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
+  const { ops } = parse(syncBatch, input);
+  const out: OpResult[] = [];
+  for (const op of [...ops].sort((a, b) => a.at.localeCompare(b.at))) {
+    out.push(
+      await once(ctx, op.id, op.kind, async () => {
+        switch (op.kind) {
+          case "clock_in":
+            await clockIn(ctx, { ...op.payload, at: op.at });
+            return "Pointage démarré";
+          case "clock_out":
+            await clockOut(ctx, { ...op.payload, at: op.at });
+            return "Pointage terminé";
+          case "message": {
+            const ch = await ensureSiteChannel(ctx, op.payload.siteId, "site");
+            await postMessage(ctx, { channelId: ch.id, body: op.payload.body, clientMutationId: op.id });
+            return "Message envoyé";
+          }
+          case "task_status":
+            await setTaskStatus(ctx, op.payload.taskId, { status: op.payload.status, blockedReason: op.payload.blockedReason });
+            return "Tâche mise à jour";
+        }
+      }),
+    );
+  }
+  return out;
+}
+
+/** Photo prise hors ligne : envoyée à part (multipart), même garantie d'exécution unique. */
+export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }) {
+  const cmid = parse(z.string().min(8).max(80), id);
+  return once(ctx, cmid, "photo", async () => {
+    await uploadDocument(ctx, { siteId, kind: "photo", description }, file);
+    return "Photo ajoutée";
+  });
+}

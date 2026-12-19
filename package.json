@@ -12,12 +12,16 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts",
     "worker": "node --conditions=react-server --import tsx scripts/worker.ts",
-    "platform:admin": "node --conditions=react-server --import tsx scripts/platform-admin.ts"
+    "platform:admin": "node --conditions=react-server --import tsx scripts/platform-admin.ts",
+    "mobile:sync": "cap sync"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
     "@aws-sdk/client-s3": "^3.1194.0",
     "@aws-sdk/s3-request-presigner": "^3.1194.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "@node-rs/argon2": "^2.2.2",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -35,6 +39,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",

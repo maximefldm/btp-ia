@@ -1,7 +1,7 @@
 # Feuille de route
 
 ## Réalisme de l'échéance du 1er janvier 2027
-Le cahier des charges complet représente plusieurs mois de développement. Au 1er janvier 2027, l'objectif réaliste est un socle solide et utilisable en démo : chantiers, planning, équipes, devis, factures, finances, automatisations et assistant IA. Les modules terrain, le hors ligne, le portail client et l'admin SaaS viendront ensuite.
+Le cahier des charges complet représente plusieurs mois de développement. Au 1er janvier 2027, l'objectif réaliste est un socle solide et utilisable en démo : chantiers, planning, équipes, devis, factures, finances, automatisations et assistant IA. Mise à jour 19/12 : portail client, agents, onboarding, admin SaaS et hors ligne (espace Terrain) sont aussi développés.
 
 ## Fait (lot 1)
 Socle multi-entreprises, permissions, services métier, événements, automatisations, IA, interface des modules 1 à 4, 6 à 8, 12, 13.

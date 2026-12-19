@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Tx } from "../db";
 import { sites, timeEntries, workers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, grantOf, requirePerm, siteFilter, type Ctx } from "../permissions";
@@ -79,30 +79,43 @@ export async function currentEntry(ctx: Ctx) {
   });
 }
 
+/** Heure réelle d'une action faite hors ligne : 72 h maximum dans le passé, jamais dans le futur. */
+const zOfflineAt = z.iso
+  .datetime({ offset: true })
+  .nullish()
+  .transform((v) => (v ? new Date(v) : null))
+  .refine((d) => !d || (d.getTime() <= Date.now() + 120_000 && d.getTime() >= Date.now() - 72 * 3600_000), "heure hors ligne invalide (72 h maximum)");
+
 export async function clockIn(ctx: Ctx, input: unknown) {
-  const d = parse(z.object({ siteId: zId, taskId: zId.nullish(), latitude: zLat, longitude: zLng, note: zOptText(500) }), input);
+  const d = parse(z.object({ siteId: zId, taskId: zId.nullish(), latitude: zLat, longitude: zLng, note: zOptText(500), at: zOfflineAt }), input);
   if (!ctx.workerId) throw new AppError("Votre compte n'est pas relié à une fiche salarié : demandez à votre responsable", "invalid");
   return mutate(ctx, async (tx) => {
     await assertCanWriteFor(tx, ctx, ctx.workerId!, d.siteId);
     const [open] = await tx.select({ id: timeEntries.id }).from(timeEntries).where(and(eq(timeEntries.workerId, ctx.workerId!), isNull(timeEntries.endedAt)));
     if (open) throw new AppError("Vous avez déjà un pointage en cours : terminez-le d'abord", "conflict");
+    if (d.at) {
+      // Pointage hors ligne antidaté : il ne doit pas chevaucher une période déjà pointée.
+      const [overlap] = await tx.select({ id: timeEntries.id }).from(timeEntries).where(and(eq(timeEntries.workerId, ctx.workerId!), gt(timeEntries.endedAt, d.at), ne(timeEntries.status, "rejected")));
+      if (overlap) throw new AppError("Ce pointage chevauche une période déjà enregistrée", "conflict");
+    }
     const w = await workerRow(tx, ctx.workerId!);
     const [e] = await tx
       .insert(timeEntries)
-      .values({ companyId: ctx.companyId, workerId: w.id, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: new Date(), hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null, latitude: d.latitude ?? null, longitude: d.longitude ?? null, note: d.note })
+      .values({ companyId: ctx.companyId, workerId: w.id, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: d.at ?? new Date(), hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null, latitude: d.latitude ?? null, longitude: d.longitude ?? null, note: d.note })
       .returning();
-    await record(tx, ctx, { type: "time.clocked_in", entityType: "time_entry", entityId: e.id, payload: { workerId: w.id, siteId: d.siteId }, audit: false });
+    await record(tx, ctx, { type: "time.clocked_in", entityType: "time_entry", entityId: e.id, payload: { workerId: w.id, siteId: d.siteId, offline: !!d.at }, audit: false });
     return e;
   });
 }
 
 export async function clockOut(ctx: Ctx, input: unknown) {
-  const d = parse(z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), note: zOptText(500) }), input);
+  const d = parse(z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), note: zOptText(500), at: zOfflineAt }), input);
   if (!ctx.workerId) throw new AppError("Aucun pointage en cours", "invalid");
   return mutate(ctx, async (tx) => {
     const [open] = await tx.select().from(timeEntries).where(and(eq(timeEntries.workerId, ctx.workerId!), isNull(timeEntries.endedAt))).for("update");
     if (!open) throw new AppError("Aucun pointage en cours", "conflict");
-    const end = new Date();
+    const end = d.at ?? new Date();
+    if (end <= open.startedAt) throw new AppError("L'heure de fin précède le début du pointage", "invalid");
     if ((end.getTime() - open.startedAt.getTime()) / 60000 <= d.breakMinutes) throw new AppError("La pause dépasse la durée travaillée", "invalid");
     const [e] = await tx
       .update(timeEntries)
