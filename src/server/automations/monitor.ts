@@ -139,7 +139,7 @@ async function monitorCompany(companyId: string) {
     const budget = await tx.execute(sql`
       select s.id, s.name, s.budget_cents,
         coalesce((select sum(amount_ht_cents) from ${expenses} e where e.site_id = s.id), 0)
-        + coalesce((select sum(greatest(extract(epoch from (t.ended_at - t.started_at))/3600 - t.break_minutes/60.0, 0) * coalesce(t.hourly_cost_cents,0)) from ${timeEntries} t where t.site_id = s.id), 0) as spent
+        + coalesce((select sum(greatest(extract(epoch from (t.ended_at - t.started_at))/3600 - t.break_minutes/60.0, 0) * coalesce(t.hourly_cost_cents,0)) from ${timeEntries} t where t.site_id = s.id and t.status <> 'rejected'), 0) as spent
       from ${sites} s where s.company_id = ${companyId} and s.deleted_at is null and s.budget_cents > 0 and s.status in ('in_progress','delayed','planned')`);
     for (const r of budget.rows as { id: string; name: string; budget_cents: number; spent: string }[]) {
       const spent = Number(r.spent);
@@ -149,9 +149,21 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "budget", severity: spent > r.budget_cents ? 1 : 2, title: `« ${r.name} » a consommé ${Math.round((spent / r.budget_cents) * 100)} % de son budget`, siteId: r.id, entityType: "site", entityId: r.id, suggestion: { text: `Analyse la rentabilité du chantier « ${r.name} ».` } });
     }
 
+    // Pointages restés ouverts plus de 14 h : oubli probable de « Terminer ».
+    const openTime = await tx
+      .select({ id: timeEntries.id, workerId: timeEntries.workerId, siteId: timeEntries.siteId, first: workers.firstName, last: workers.lastName })
+      .from(timeEntries)
+      .innerJoin(workers, eq(workers.id, timeEntries.workerId))
+      .where(and(eq(timeEntries.companyId, companyId), isNull(timeEntries.endedAt), sql`${timeEntries.startedAt} < now() - interval '14 hours'`));
+    for (const t of openTime) {
+      const key = `time_open:${t.id}`;
+      track(key, "time_open");
+      await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Pointage de ${t.first} ${t.last} ouvert depuis plus de 14 h`, body: "Oubli probable : corrigez les heures avant validation.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
+    }
+
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget"];
+    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open"];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

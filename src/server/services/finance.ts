@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
 import { expenses, invoices, payments, quotes, sites, timeEntries } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -79,7 +79,7 @@ export async function siteProfitability(ctx: Ctx, siteId: string) {
     const [lab] = await tx
       .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int` })
       .from(timeEntries)
-      .where(eq(timeEntries.siteId, siteId));
+      .where(and(eq(timeEntries.siteId, siteId), ne(timeEntries.status, "rejected")));
     const realCost = exp.total + Math.round(lab.cost);
     const missing: string[] = [];
     if (!q.n) missing.push("Aucun devis accepté : marge prévisionnelle non calculable");
@@ -119,7 +119,7 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
     const [lab] = await tx
       .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int` })
       .from(timeEntries)
-      .where(and(sql`${timeEntries.startedAt}::date >= ${from}`, sql`${timeEntries.startedAt}::date <= ${to}`));
+      .where(and(ne(timeEntries.status, "rejected"), sql`${timeEntries.startedAt}::date >= ${from}`, sql`${timeEntries.startedAt}::date <= ${to}`));
     const [unpaid] = await tx
       .select({ total: sql<number>`coalesce(sum(${invoices.totalTtcCents} - ${invoices.paidCents}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)

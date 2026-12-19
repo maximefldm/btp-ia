@@ -15,6 +15,7 @@ import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
 import * as docsSvc from "../services/documents";
+import * as timeSvc from "../services/time";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
@@ -214,6 +215,18 @@ export const TOOLS: ToolDef[] = [
       if (i.type === "quote") await billing.getQuote(ctx, i.id);
       else await billing.getInvoice(ctx, i.id);
       return { url: `/api/${i.type === "quote" ? "quotes" : "invoices"}/${i.id}/pdf` };
+    },
+  }),
+  tool({
+    name: "list_time_entries",
+    description: "Heures pointées sur une période (par personne ou chantier), avec totaux par personne.",
+    agent: "hr",
+    kind: "read",
+    permission: "time.read",
+    input: z.object({ from: zDate, to: zDate, workerId: zId.optional(), siteId: zId.optional(), status: z.enum(["pending", "validated", "rejected"]).optional() }),
+    run: async (ctx, i) => {
+      const rows = await timeSvc.listTime(ctx, i);
+      return { totals: timeSvc.totalsByWorker(rows), entries: rows.slice(0, 200).map((r) => ({ id: r.entry.id, worker: r.workerName, site: r.siteName, startedAt: r.entry.startedAt, endedAt: r.entry.endedAt, hours: r.hours, status: r.entry.status })) };
     },
   }),
   tool({
@@ -524,6 +537,26 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createInvoice(ctx, i),
     summarize: (i) => `Préparer la facture « ${i.title} »`,
+  }),
+  tool({
+    name: "record_time",
+    description: "Enregistre des heures travaillées (date, début, fin, pause) pour soi ou, si autorisé, pour un salarié.",
+    agent: "hr",
+    kind: "write",
+    permission: "time.write",
+    input: timeSvc.timeInput,
+    run: (ctx, i) => timeSvc.recordTime(ctx, i),
+    summarize: (i) => `Pointer ${i.date} de ${i.start} à ${i.end}`,
+  }),
+  tool({
+    name: "review_time",
+    description: "Valide ou refuse des pointages terminés.",
+    agent: "hr",
+    kind: "write",
+    permission: "time.validate",
+    input: z.object({ ids: z.array(zId).min(1).max(200), status: z.enum(["validated", "rejected"]) }),
+    run: (ctx, i) => timeSvc.reviewTime(ctx, i),
+    summarize: (i) => `${i.status === "validated" ? "Valider" : "Refuser"} ${i.ids.length} pointage(s)`,
   }),
   tool({
     name: "issue_invoice",
