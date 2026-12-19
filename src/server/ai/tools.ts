@@ -17,6 +17,7 @@ import * as flows from "../services/flows";
 import * as docsSvc from "../services/documents";
 import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
+import * as stockSvc from "../services/stock";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
@@ -235,6 +236,33 @@ export const TOOLS: ToolDef[] = [
       const rows = await timeSvc.listTime(ctx, i);
       return { totals: timeSvc.totalsByWorker(rows), entries: rows.slice(0, 200).map((r) => ({ id: r.entry.id, worker: r.workerName, site: r.siteName, startedAt: r.entry.startedAt, endedAt: r.entry.endedAt, hours: r.hours, status: r.entry.status })) };
     },
+  }),
+  tool({
+    name: "list_stock",
+    description: "Articles de stock et équipements (quantités, seuils, emplacement). low=true pour les articles sous le seuil.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ q: z.string().max(100).optional(), kind: z.enum(["consumable", "equipment"]).optional(), low: z.boolean().optional() }),
+    run: async (ctx, i) => (await stockSvc.listStock(ctx, i)).slice(0, 200).map((r) => ({ id: r.item.id, name: r.item.name, kind: r.item.kind, quantity: r.item.quantity, unit: r.item.unit, minQuantity: r.item.minQuantity, low: r.low, site: r.siteName, supplier: r.supplierName, unitCostCents: r.item.unitCostCents })),
+  }),
+  tool({
+    name: "list_suppliers",
+    description: "Fournisseurs (délais, préférés).",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ q: z.string().max(100).optional() }),
+    run: (ctx, i) => stockSvc.listSuppliers(ctx, i.q),
+  }),
+  tool({
+    name: "list_purchase_orders",
+    description: "Commandes fournisseurs, filtrables par statut ou chantier.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ status: z.enum(stockSvc.PO_STATUS).optional(), siteId: zId.optional() }),
+    run: async (ctx, i) => (await stockSvc.listPurchaseOrders(ctx, i)).map((r) => ({ ...r.po, supplierName: r.supplierName, siteName: r.siteName, url: `/purchases/${r.po.id}` })),
   }),
   tool({
     name: "list_alerts",
@@ -584,6 +612,49 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ siteId: zId, body: z.string().trim().min(1).max(4000) }),
     run: (ctx, i) => postToSite(ctx, i.siteId, "client", i.body),
     summarize: (i) => `Écrire au client : « ${i.body.slice(0, 80)} »`,
+  }),
+  tool({
+    name: "move_stock",
+    description: "Entrée, sortie vers un chantier, ajustement d'inventaire, ou déplacement d'un équipement (transfer, siteId vide = retour au dépôt).",
+    agent: "purchasing",
+    kind: "write",
+    permission: "stock.write",
+    input: stockSvc.movementInput,
+    run: (ctx, i) => stockSvc.moveStock(ctx, i),
+    summarize: (i) => `Stock : ${i.reason} ${i.reason === "transfer" ? "" : i.quantity}`,
+  }),
+  tool({
+    name: "create_purchase_order",
+    description: "Crée une commande fournisseur (ou une demande à valider selon le rôle). Lignes liées au stock via stockItemId si possible.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "purchasing.request",
+    input: stockSvc.poInput,
+    run: async (ctx, i) => {
+      const po = await stockSvc.createPurchaseOrder(ctx, i);
+      return { ...po, url: `/purchases/${po.id}` };
+    },
+    summarize: (i) => `Commander ${i.lines.length} ligne(s) chez le fournisseur`,
+  }),
+  tool({
+    name: "set_purchase_order_status",
+    description: "Valide (approved), marque commandée (ordered) ou annule (cancelled) une commande fournisseur.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "purchasing.approve",
+    input: z.object({ id: zId, status: z.enum(["approved", "ordered", "cancelled"]) }),
+    run: (ctx, i) => stockSvc.setPurchaseOrderStatus(ctx, i.id, i.status),
+    summarize: (i) => `Commande : ${i.status === "approved" ? "valider" : i.status === "ordered" ? "marquer commandée" : "annuler"}`,
+  }),
+  tool({
+    name: "send_purchase_order",
+    description: "Envoie par email une commande validée au fournisseur. Communication externe : confirmation obligatoire.",
+    agent: "purchasing",
+    kind: "sensitive",
+    permission: "purchasing.order",
+    input: z.object({ id: zId }),
+    run: (ctx, i) => stockSvc.sendPurchaseOrder(ctx, i.id),
+    summarize: () => "Envoyer la commande au fournisseur",
   }),
   tool({
     name: "issue_invoice",

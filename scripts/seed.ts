@@ -11,6 +11,9 @@ import { createWorker, createAbsence } from "../src/server/services/workers";
 import { createTask } from "../src/server/services/tasks";
 import { upsertPriceItem, createQuote } from "../src/server/services/billing";
 import { createExpense } from "../src/server/services/finance";
+import { upsertSupplier, upsertStockItem, createPurchaseOrder } from "../src/server/services/stock";
+import { recordTime } from "../src/server/services/time";
+import { ensureSiteChannel, postMessage } from "../src/server/services/messaging";
 
 const d = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
@@ -64,6 +67,16 @@ async function main() {
     ],
   });
   await createAbsence(ctx, { workerId: paul.id, type: "leave", startDate: d(1), endDate: d(1), reason: "Rendez-vous personnel" });
+  // Stock, achats, pointage, messagerie
+  const pointP = await upsertSupplier(ctx, { name: "Point P Lyon 7", email: "agence@example.com", deliveryDays: 2, preferred: true });
+  const colle = await upsertStockItem(ctx, { name: "Colle carrelage C2 (sac 25 kg)", unit: "sac", minQuantity: 10, unitCostCents: 1890, supplierId: pointP.id, location: "Dépôt, allée A", quantity: 6 });
+  await upsertStockItem(ctx, { kind: "equipment", name: "Carrelette électrique 900 mm", unitCostCents: 0 });
+  await createPurchaseOrder(ctx, { supplierId: pointP.id, siteId: s2.id, expectedDate: d(3), lines: [{ stockItemId: colle.id, label: "Colle carrelage C2 25 kg", unit: "sac", quantity: 20, unitPriceCents: 1890 }] });
+  await recordTime(ctx, { workerId: paul.id, siteId: s1.id, date: d(-1), start: "08:00", end: "17:00", breakMinutes: 60, note: "Préparation des murs" });
+  await recordTime(ctx, { workerId: karim.id, siteId: s1.id, date: d(-1), start: "07:30", end: "16:30", breakMinutes: 60 });
+  const team = await ensureSiteChannel(ctx, s1.id, "site");
+  await postMessage(ctx, { channelId: team.id, body: "Livraison du placo prévue demain 8 h, quelqu'un sur place pour réceptionner ?" });
+
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
 }

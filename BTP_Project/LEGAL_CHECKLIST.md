@@ -4,7 +4,9 @@
 |---|---|
 | Numérotation de factures continue et sans trou | Développé |
 | Factures émises non modifiables, corrections par avoir | Développé |
-| Mentions obligatoires sur devis et factures (SIRET, TVA, pénalités, indemnité forfaitaire de 40 €) | À développer (avec le PDF) |
+| Mentions obligatoires sur devis et factures (SIRET, TVA, RCS, assurance décennale, pénalités, indemnité forfaitaire de 40 €, absence d'escompte, franchise de TVA) | Développé, à faire relire par un expert-comptable |
+| Conservation de l'exemplaire émis de chaque facture | Développé (PDF archivé à l'émission) |
+| Géolocalisation du pointage : consentement, information des salariés, pas de suivi continu | Développé côté produit (position demandée au clic, facultative) ; information CSE/salariés à rédiger |
 | Facturation électronique (Factur-X, réforme 2026-2027) | À développer |
 | RGPD : registre des traitements, DPA avec les fournisseurs (IA, email, hébergeur) | À concevoir |
 | RGPD : export et suppression des données d'un utilisateur | À développer |

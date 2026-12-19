@@ -8,17 +8,34 @@ Vérifiées uniquement côté serveur (`src/server/permissions/`). Résolution, 
 4. Portée : `all`, `assigned` (chantiers affectés, dirigés, ou partagés via `resource_shares`), `own`.
 5. Champs sensibles masqués par `redact()` : `field.site.budget`, `field.worker.cost`.
 
-## Les 7 niveaux
+## Les 7 niveaux de contrôle
 
-| Niveau | Rôle | Portée type |
-|---|---|---|
-| 1 | Admin SaaS (plateforme) | Hors entreprise, accès support consenti et limité dans le temps (à développer) |
-| 2 | Patron (`owner`) | Tout, 2FA obligatoire |
-| 3 | Administrateur (`admin`) | Tout sauf transfert de propriété, 2FA obligatoire |
-| 4 | Chef de chantier (`site_manager`) | Ses chantiers |
-| 5 | Ouvrier (`worker`) | Ses chantiers en lecture, ses heures |
-| 6 | Sous-traitant (`subcontractor`) | Chantiers partagés |
-| 7 | Client (`client`) | Ses chantiers, devis et factures (portail à développer) |
+1. Entreprise : statut, formule, modules désactivés.
+2. Rôle : droits par défaut, personnalisables par entreprise.
+3. Module : chaque permission appartient à un module.
+4. Chantier : portée `assigned` (chantiers affectés ou dirigés).
+5. Ressource : partages ciblés (`resource_shares`).
+6. Champ : budgets, marges, coûts horaires masqués sans `field.*`.
+7. Exception individuelle : surcharges par personne, prioritaires.
+
+## Rôles
+
+| Rôle | Portée type |
+|---|---|
+| Patron (`owner`) | Tout, 2FA obligatoire |
+| Administrateur (`admin`) | Tout, 2FA obligatoire |
+| Chef de chantier (`site_manager`) | Ses chantiers, validation des heures, demandes de commande |
+| Ouvrier (`worker`) | Ses chantiers, ses heures, sorties de stock vers ses chantiers |
+| Sous-traitant (`subcontractor`) | Chantiers partagés, documents et conversation « sous-traitants » |
+| Client (`client`) | Ses chantiers, documents « visible client », conversation « client » (portail à développer) |
+
+L'admin SaaS (plateforme) est hors entreprise : accès support consenti et limité dans le temps (à développer).
+
+## Règles propres aux modules
+- Documents : clients et sous-traitants ne voient que les documents partagés avec eux ; le PDF d'une facture émise ne se supprime pas.
+- Pointage : chacun pointe pour soi ; pointer pour un autre demande la portée `assigned` ou `all` ; on ne valide pas ses propres heures sans portée `all`.
+- Stock : créer un article, faire une entrée ou un ajustement est réservé à la portée `all`.
+- Messagerie : canaux de chantier filtrés par rôle et par chantier ; conversations directes limitées à leurs membres.
 
 La 2FA peut être désactivée en développement avec `BTP_ALLOW_NO_MFA=1`. Ne jamais l'activer en production.
 

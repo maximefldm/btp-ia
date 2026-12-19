@@ -43,3 +43,13 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", final: "Facture finale", credit_note: "Avoir" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
+
+export const PO_STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
+  draft: { label: "Brouillon", tone: "gray" },
+  requested: { label: "Demandée", tone: "amber" },
+  approved: { label: "Validée", tone: "blue" },
+  ordered: { label: "Commandée", tone: "blue" },
+  partially_delivered: { label: "Livrée en partie", tone: "amber" },
+  delivered: { label: "Livrée", tone: "green" },
+  cancelled: { label: "Annulée", tone: "gray" },
+};

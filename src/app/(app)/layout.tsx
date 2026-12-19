@@ -28,6 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
     can(ctx, "time.read") && { href: "/time", label: "Pointage", icon: "clock" },
     can(ctx, "documents.read") && { href: "/documents", label: "Documents", icon: "folder" },
+    can(ctx, "stock.read") && { href: "/stock", label: "Stock et achats", icon: "package" },
     can(ctx, "quotes.read") && { href: "/quotes", label: "Devis", icon: "file" },
     can(ctx, "invoices.read") && { href: "/invoices", label: "Factures", icon: "receipt" },
     can(ctx, "finance.read") && { href: "/finance", label: "Finances", icon: "chart" },

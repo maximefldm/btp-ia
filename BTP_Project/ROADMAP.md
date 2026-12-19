@@ -6,11 +6,10 @@ Le cahier des charges complet représente plusieurs mois de développement. Au 1
 ## Fait (lot 1)
 Socle multi-entreprises, permissions, services métier, événements, automatisations, IA, interface des modules 1 à 4, 6 à 8, 12, 13.
 
+## Fait (lot 2)
+Documents et photos, PDF devis/factures avec mentions légales, pointage, messagerie, stocks et achats.
+
 ## Prochains lots, dans l'ordre
-1. Documents et photos (stockage objet), PDF devis/factures avec mentions légales.
-2. Pointage et heures.
-3. Messagerie de chantier.
-4. Stocks et achats.
 5. Portail client.
 6. Onboarding conversationnel et agents spécialisés + orchestrateur.
 7. Application mobile Capacitor et hors ligne.

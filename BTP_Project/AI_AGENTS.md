@@ -3,10 +3,11 @@
 ## Principe
 Le chatbot est un centre de commande : chaque action passe par un outil (`src/server/ai/tools.ts`), qui appelle un service métier. Aucun accès direct à la base.
 
-## Outils (48)
+## Outils (62)
 Lecture (18) : tableau de bord, recherche clients/chantiers, disponibilités, tâches, prix, devis, factures, rentabilité, synthèse, trésorerie, simulation de décalage, alertes, automatisations.
 Écriture (≈24) : créer/modifier clients, chantiers, tâches, devis, factures, salariés, absences, dépenses, paiements, affectations, décalages, événements chantier, automatisations, mémoire.
-Sensibles : suppression de chantier, émission de facture, avoir, relance externe, archivage. Toujours confirmées.
+Modules ajoutés au lot 2 : documents (recherche, lien PDF), pointage (lecture, saisie, validation), messagerie (message à l'équipe), stock et achats (lecture, mouvements, commandes).
+Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées.
 
 ## Autonomie
 | Niveau | Comportement |
