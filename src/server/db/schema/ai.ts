@@ -33,9 +33,12 @@ export const notifications = pgTable(
     link: text("link"),
     priority: integer("priority").notNull().default(2),
     readAt: ts("read_at"),
+    /** Copie par email selon les préférences : pending → sent | skipped. */
+    emailStatus: text("email_status"),
+    emailedAt: ts("emailed_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
+  (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt), index("notifications_email_idx").on(t.emailStatus, t.createdAt)],
 );
 
 export const notificationPreferences = pgTable(

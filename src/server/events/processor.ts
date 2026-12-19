@@ -1,8 +1,9 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, domainEvents, memberships, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
+import { alerts, domainEvents, memberships, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
+import { categoryOf } from "../../lib/notification-types";
 
 type Event = typeof domainEvents.$inferSelect;
 
@@ -93,10 +94,28 @@ async function siteManagerUsers(tx: Tx, siteIds: string[]) {
   return usersOfWorkers(tx, mgr.map((m) => m.id).filter(Boolean) as string[]);
 }
 
+/**
+ * Notification selon les préférences de chacun (catégorie : application, email).
+ * Les notifications urgentes (priorité 1) restent toujours visibles dans l'application.
+ * Désactivée dans l'application mais demandée par email : la ligne sert de file d'envoi, marquée lue.
+ */
 export async function notify(tx: Tx, companyId: string, userIds: string[], n: { type: string; title: string; body?: string; link?: string; priority?: number }, exceptUserId?: string | null) {
   const unique = [...new Set(userIds)].filter((u) => u && u !== exceptUserId);
   if (!unique.length) return;
-  await tx.insert(notifications).values(unique.map((userId) => ({ companyId, userId, type: n.type, title: n.title.slice(0, 200), body: n.body?.slice(0, 2000), link: n.link, priority: n.priority ?? 2 })));
+  const priority = n.priority ?? 2;
+  const category = categoryOf(n.type);
+  const prefs = await tx
+    .select()
+    .from(notificationPreferences)
+    .where(and(eq(notificationPreferences.companyId, companyId), inArray(notificationPreferences.userId, unique), eq(notificationPreferences.type, category)));
+  const rows = unique.flatMap((userId) => {
+    const p = prefs.find((x) => x.userId === userId);
+    const inApp = priority === 1 || (p?.inApp ?? true);
+    const email = p?.email ?? false;
+    if (!inApp && !email) return [];
+    return [{ companyId, userId, type: n.type, title: n.title.slice(0, 200), body: n.body?.slice(0, 2000), link: n.link, priority, readAt: inApp ? null : new Date(), emailStatus: email ? "pending" : null }];
+  });
+  if (rows.length) await tx.insert(notifications).values(rows);
 }
 
 /** Alerte vivante dédupliquée par clé : réapparition = incrément, pas de doublon. */

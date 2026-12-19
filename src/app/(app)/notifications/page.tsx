@@ -15,7 +15,12 @@ export default async function NotificationsPage() {
   const rows = await read(ctx, (tx) => tx.select().from(notifications).where(eq(notifications.userId, ctx.userId)).orderBy(desc(notifications.createdAt)).limit(200));
   return (
     <>
-      <PageHeader title="Notifications" actions={<ActionForm action={markNotificationsReadAction} submit="Tout marquer comme lu" variant="secondary" />} />
+      <PageHeader title="Notifications" actions={
+          <div className="flex items-start gap-2">
+            <Link href="/settings/notifications" className="press mt-3 rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Préférences</Link>
+            <ActionForm action={markNotificationsReadAction} submit="Tout marquer comme lu" variant="secondary" />
+          </div>
+        } />
       <Card>
         {rows.length ? (
           <ul className="divide-y divide-line">

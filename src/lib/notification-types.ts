@@ -1,0 +1,14 @@
+/** Catégories de notifications proposées dans les préférences (un type technique → une catégorie). */
+export const NOTIFICATION_CATEGORIES = [
+  { key: "sites", label: "Chantiers, incidents et planning", types: ["incident", "site_blocker", "planning", "assignment"] },
+  { key: "tasks", label: "Tâches", types: ["task", "task_blocked"] },
+  { key: "billing", label: "Devis, factures et paiements", types: ["quote_accepted", "quote_refused", "invoice_paid", "invoice_difficulty", "reminder_draft"] },
+  { key: "ai", label: "IA : brief du jour, agents et automatisations", types: ["daily_brief", "agents.report", "automation"] },
+  { key: "support", label: "Support BTP Pro et accès à vos données", types: ["support_reply", "support_access", "support_access_request", "support_ticket"] },
+  { key: "other", label: "Autres", types: [] },
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number]["key"];
+
+export function categoryOf(type: string): NotificationCategory {
+  return NOTIFICATION_CATEGORIES.find((c) => (c.types as readonly string[]).includes(type))?.key ?? "other";
+}

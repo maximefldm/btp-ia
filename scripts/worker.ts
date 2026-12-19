@@ -12,8 +12,9 @@ import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
 import { purgeStaleProspects } from "../src/server/services/prospects";
+import { deliverPendingEmails } from "../src/server/services/notification-prefs";
 
-const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000 };
+const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000, emails: 60_000 };
 let stopping = false;
 
 async function loop(name: string, ms: number, fn: () => Promise<unknown>) {
@@ -35,6 +36,8 @@ void loop("monitor", EVERY.monitor, runMonitor);
 void loop("briefs", EVERY.briefs, () => runDueBriefs());
 // Agents spécialisés sur les alertes ouvertes (sans clé IA configurée : ne fait rien).
 void loop("agents", EVERY.agents, orchestrateAlerts);
+// Copies email des notifications (préférences, plages horaires).
+void loop("emails", EVERY.emails, () => deliverPendingEmails());
 // Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).
 void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();
