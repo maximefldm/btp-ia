@@ -23,7 +23,12 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
       <PageHeader
         title="Stock et matériel"
         subtitle={lowCount ? `${lowCount} article(s) sous le seuil` : "Consommables et équipements"}
-        actions={can(ctx, "purchasing.request") ? <LinkButton href="/purchases">Commandes</LinkButton> : undefined}
+        actions={
+          <>
+            <LinkButton href="/stock/scan">Scanner</LinkButton>
+            {can(ctx, "purchasing.request") && <LinkButton href="/purchases">Commandes</LinkButton>}
+          </>
+        }
       />
       <form className="mb-4 flex flex-wrap items-center gap-2" role="search">
         <input name="q" defaultValue={q} placeholder="Rechercher un article" aria-label="Rechercher un article" className="w-64 rounded-lg border border-line bg-paper px-3 py-2 text-sm" />

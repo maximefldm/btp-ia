@@ -104,6 +104,22 @@ export async function getStockItem(ctx: Ctx, id: string) {
   });
 }
 
+/** Retrouve un équipement par son code QR (scan sur téléphone). */
+export async function findByQr(ctx: Ctx, code: string) {
+  requirePerm(ctx, "stock.read");
+  const c = code.trim().toUpperCase().slice(0, 40);
+  if (!/^[A-Z0-9-]{3,40}$/.test(c)) return null;
+  return read(ctx, async (tx) => {
+    const [row] = await tx.select({ id: stockItems.id }).from(stockItems).where(and(eq(stockItems.qrCode, c), isNull(stockItems.deletedAt)));
+    return row?.id ?? null;
+  });
+}
+
+/** Contenu encodé dans l'étiquette QR : une adresse qui ouvre la fiche, même avec l'appareil photo du téléphone. */
+export function qrTarget(code: string) {
+  return `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/q/${encodeURIComponent(code)}`;
+}
+
 export async function upsertStockItem(ctx: Ctx, input: z.input<typeof stockItemInput> & { quantity?: number }, id?: string) {
   requirePerm(ctx, "stock.write");
   if (grantScope(ctx, "stock.write") !== "all") throw forbidden("Seul un responsable crée ou modifie les articles");

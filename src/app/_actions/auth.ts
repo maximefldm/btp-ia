@@ -11,7 +11,7 @@ import { users } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
 import { run } from "./run";
 
-const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") ? n : "/");
+const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/");
 
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const email = str(fd, "email") ?? "";

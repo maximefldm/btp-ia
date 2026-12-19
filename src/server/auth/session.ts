@@ -59,11 +59,17 @@ export async function updateSession(patch: Partial<{ companyId: string; mfaPasse
   await db.update(sessions).set(patch).where(eq(sessions.id, s.s.id));
 }
 
+/** Page de connexion qui ramène ensuite sur la page demandée (chemin interne uniquement). */
+async function backTo(page: string) {
+  const path = (await headers()).get("x-path") ?? "";
+  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") && path !== "/" && path.length < 500 ? `${page}?next=${encodeURIComponent(path)}` : page;
+}
+
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
 export const requireCtx = cache(async (): Promise<Ctx> => {
   const s = await getSession();
-  if (!s) redirect("/login");
-  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  if (!s) redirect(await backTo("/login"));
+  if (!s.s.mfaPassed && s.u.totpEnabled) redirect(await backTo("/login/2fa"));
   let companyId = s.s.companyId;
   if (!companyId) {
     const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, s.u.id), eq(memberships.status, "active"))).limit(1);
@@ -85,8 +91,8 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
 /** Variante sans exigence de 2FA (page de configuration 2FA elle-même). */
 export async function requireUser() {
   const s = await getSession();
-  if (!s) redirect("/login");
-  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  if (!s) redirect(await backTo("/login"));
+  if (!s.s.mfaPassed && s.u.totpEnabled) redirect(await backTo("/login/2fa"));
   return s;
 }
 

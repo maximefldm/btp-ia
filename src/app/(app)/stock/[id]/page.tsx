@@ -1,6 +1,7 @@
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { getStockItem, listSuppliers } from "@/server/services/stock";
+import QRCode from "qrcode";
+import { getStockItem, listSuppliers, qrTarget } from "@/server/services/stock";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader, Select, Table, Td } from "@/components/ui";
@@ -20,6 +21,7 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   const suppliers = manager ? await listSuppliers(ctx) : [];
   const siteOpts = sites.map((s) => ({ value: s.id, label: s.name }));
   const equipment = item.kind === "equipment";
+  const qr = equipment && item.qrCode ? await QRCode.toDataURL(qrTarget(item.qrCode), { margin: 1, width: 180 }) : null;
   return (
     <>
       <PageHeader
@@ -45,6 +47,19 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
           )}
         </Card>
         <div className="space-y-4">
+          {qr && (
+            <Card title="Étiquette QR">
+              <div className="flex items-center gap-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qr} alt={`QR code de ${item.name}`} width={120} height={120} className="rounded-md border border-line" />
+                <div className="space-y-2 text-sm">
+                  <p className="font-mono">{item.qrCode}</p>
+                  <a href={`/api/stock/${item.id}/label`} target="_blank" rel="noopener" className="press inline-block rounded-lg border border-line bg-paper px-3 py-2">Étiquette à imprimer</a>
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-muted">Collez l&apos;étiquette sur le matériel. Un scan avec le téléphone ouvre cette fiche.</p>
+            </Card>
+          )}
           {can(ctx, "stock.write") && (
             <Card title={equipment ? "Déplacer" : "Entrée / sortie"}>
               <ActionForm action={moveStockAction} className="space-y-2">
