@@ -16,9 +16,11 @@ const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith(
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const email = str(fd, "email") ?? "";
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
-  if (!rateLimit(`login:${ip}:${email}`, 8, 15 * 60_000)) return { error: "Trop de tentatives. Réessayez dans 15 minutes." };
-  const u = await authenticate(email, str(fd, "password") ?? "");
-  if (!u) return { error: "Email ou mot de passe incorrect" };
+  if (!(await rateLimit(`login:${ip}:${email.toLowerCase()}`, 8, 15 * 60_000)) || !(await rateLimit(`login-ip:${ip}`, 40, 15 * 60_000))) return { error: "Trop de tentatives. Réessayez dans 15 minutes." };
+  const r = await authenticate(email, str(fd, "password") ?? "");
+  if (r === "locked") return { error: "Compte verrouillé temporairement après plusieurs échecs. Réessayez dans 15 minutes." };
+  if (!r) return { error: "Email ou mot de passe incorrect" };
+  const u = r;
   const list = await companiesOf(u.id);
   const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
   await createSession(u.id, companyId, !u.totpEnabled);
@@ -29,7 +31,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
 export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
-  if (!rateLimit(`totp:${s.u.id}`, 6, 15 * 60_000)) return { error: "Trop de tentatives. Réessayez plus tard." };
+  if (!(await rateLimit(`totp:${s.u.id}`, 6, 15 * 60_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? ""))) return { error: "Code invalide" };
   await updateSession({ mfaPassed: true });
   redirect(safeNext(str(fd, "next")));
@@ -37,7 +39,7 @@ export async function totpLoginAction(_: ActionState, fd: FormData): Promise<Act
 
 export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
-  if (!rateLimit(`signup:${ip}`, 5, 60 * 60_000)) return { error: "Trop d'inscriptions depuis cette adresse." };
+  if (!(await rateLimit(`signup:${ip}`, 5, 60 * 60_000))) return { error: "Trop d'inscriptions depuis cette adresse." };
   try {
     const { user, company } = await signup({ name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "" });
     await createSession(user.id, company.id, true);

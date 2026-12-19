@@ -1,4 +1,4 @@
-import { boolean, index, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 
 export const roleEnum = pgEnum("role", ["owner", "admin", "site_manager", "worker", "subcontractor", "client"]);
@@ -14,6 +14,9 @@ export const users = pgTable("users", {
   totpSecretEnc: text("totp_secret_enc"),
   totpEnabled: boolean("totp_enabled").notNull().default(false),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
+  /** Verrouillage après échecs répétés de connexion. */
+  failedLogins: integer("failed_logins").notNull().default(0),
+  lockedUntil: ts("locked_until"),
   lastCompanyId: uuid("last_company_id"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

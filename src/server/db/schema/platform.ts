@@ -79,3 +79,10 @@ export const supportAccessGrants = pgTable(
   },
   (t) => [index("support_access_company_idx").on(t.companyId, t.createdAt)],
 );
+
+/** Limiteur de débit partagé entre instances. Clé = empreinte SHA-256 (aucune donnée personnelle en clair). */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: ts("reset_at").notNull(),
+});

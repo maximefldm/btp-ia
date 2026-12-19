@@ -34,3 +34,10 @@
 - Chaque action admin (suspension, abonnement, réponse, demande, consultation) est inscrite au journal d'audit de l'entreprise avec l'acteur `platform_admin` et l'IP.
 - Entreprise suspendue : plus d'accès pour ses membres (page `/suspended`), agents, automatisations et brief arrêtés ; données conservées.
 - Plafonds de formule appliqués côté serveur : invitations (clients du portail non comptés), envoi de fichiers, assistant et agents IA.
+
+## Protections ajoutées (T-040)
+- **CSP stricte** (`src/proxy.ts`) : nonce par requête et `strict-dynamic` pour les scripts, `frame-ancestors 'none'`, `form-action 'self'`, `object-src 'none'`, `connect-src 'self'`. `upgrade-insecure-requests` dès que `APP_URL` est en HTTPS. Les routes `/api/documents` gardent leur propre CSP (bac à sable).
+- **Limite de débit partagée** en PostgreSQL (`rate_limits`, clés hachées SHA-256) : valable avec plusieurs instances. Connexion : 8 essais / 15 min par email et IP, 40 par IP ; 2FA : 6 / 15 min ; inscription : 5 / h par IP ; IA : 30 / min ; synchronisation : 60 / min.
+- **Verrouillage de compte** : 10 échecs consécutifs bloquent le compte 15 minutes, même avec le bon mot de passe ; remise à zéro à la connexion réussie. Le hachage est toujours calculé (pas de fuite par le temps de réponse).
+- Le worker purge chaque heure les compteurs et les sessions expirés.
+

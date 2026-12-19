@@ -62,10 +62,27 @@ export async function createCompanyForUser(userId: string, companyName: string) 
 }
 
 /** Vérification des identifiants ; temps constant approximatif même si l'email est inconnu. */
+const MAX_FAILED_LOGINS = 10;
+const LOCK_MS = 15 * 60_000;
+
+/**
+ * Vérifie l'identifiant. Après 10 échecs consécutifs, le compte est verrouillé 15 minutes
+ * (même avec le bon mot de passe). Le hachage est calculé dans tous les cas : temps de réponse constant.
+ */
 export async function authenticate(email: string, pwd: string) {
   const [u] = await db.select().from(users).where(eq(users.email, email.trim().toLowerCase()));
   const ok = await verifyPassword(u?.passwordHash ?? "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$ZmFrZWhhc2hmYWtlaGFzaGZha2VoYXNo", pwd);
-  if (!u || !ok) return null;
+  if (!u) return null;
+  if (u.lockedUntil && u.lockedUntil > new Date()) return "locked" as const;
+  if (!ok) {
+    const failed = u.failedLogins + 1;
+    await db
+      .update(users)
+      .set(failed >= MAX_FAILED_LOGINS ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MS) } : { failedLogins: failed })
+      .where(eq(users.id, u.id));
+    return failed >= MAX_FAILED_LOGINS ? ("locked" as const) : null;
+  }
+  if (u.failedLogins || u.lockedUntil) await db.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, u.id));
   return u;
 }
 

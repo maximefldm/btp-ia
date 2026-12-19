@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
   const ctx = await getCtx();
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   if (ctx.role === "client") return NextResponse.json({ error: "Non disponible" }, { status: 403 });
-  if (!rateLimit(`sync-photo:${ctx.userId}`, 60, 60_000)) return NextResponse.json({ error: "Trop d'envois, réessai automatique" }, { status: 429 });
+  if (!(await rateLimit(`sync-photo:${ctx.userId}`, 60, 60_000))) return NextResponse.json({ error: "Trop d'envois, réessai automatique" }, { status: 429 });
   const fd = await req.formData().catch(() => null);
   const file = fd?.get("file");
   const id = fd?.get("id");

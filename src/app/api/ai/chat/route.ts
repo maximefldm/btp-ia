@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   const ctx = await getCtx();
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   if (!can(ctx, "ai.use")) return NextResponse.json({ error: "Assistant non autorisé pour votre rôle" }, { status: 403 });
-  if (!rateLimit(`ai:${ctx.userId}`, 30, 60_000)) return NextResponse.json({ error: "Trop de demandes, patientez une minute" }, { status: 429 });
+  if (!(await rateLimit(`ai:${ctx.userId}`, 30, 60_000))) return NextResponse.json({ error: "Trop de demandes, patientez une minute" }, { status: 429 });
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
   try {

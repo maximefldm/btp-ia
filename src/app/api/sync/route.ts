@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   const ctx = await getCtx();
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   if (ctx.role === "client") return NextResponse.json({ error: "Non disponible" }, { status: 403 });
-  if (!rateLimit(`sync:${ctx.userId}`, 60, 60_000)) return NextResponse.json({ error: "Trop d'envois, réessai automatique" }, { status: 429 });
+  if (!(await rateLimit(`sync:${ctx.userId}`, 60, 60_000))) return NextResponse.json({ error: "Trop d'envois, réessai automatique" }, { status: 429 });
   try {
     return NextResponse.json({ results: await applyOps(ctx, await req.json().catch(() => null)) }, { headers: noStore });
   } catch (e) {
