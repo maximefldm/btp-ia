@@ -9,7 +9,7 @@ import { AppError, notFound } from "../lib/errors";
 import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
 import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
-import { getProvider } from "./providers";
+import { fastRouteProvider, getProvider, type Tier } from "./providers";
 import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec } from "./providers/types";
 
 const MAX_STEPS = 14;
@@ -88,7 +88,7 @@ export interface ChatResult {
 export async function chat(ctx: Ctx, input: { conversationId?: string | null; message: string; page?: { path?: string; siteId?: string } }): Promise<ChatResult> {
   const message = input.message.trim().slice(0, 8000);
   if (!message) throw new AppError("Message vide");
-  const provider = getProvider();
+  const provider = getProvider(chatTier(message));
   if (!provider) throw new AppError("Aucun fournisseur IA configuré (ANTHROPIC_API_KEY ou passerelle compatible). L'assistant est indisponible.", "invalid");
   await assertQuota(ctx.companyId, "ai");
 
@@ -133,6 +133,37 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   return { conversationId: conversationId!, reply, actions: visible };
 }
 
+/** Raisonnement difficile : lecture de plans ou de photos, analyses, simulations, réorganisations. */
+const DEEP_HINTS = [/\[Pièce jointe/i, /\b(plans?|photos?|pdf|métrés?|cotes?|croquis|schémas?)\b/i, /analys|simul|rentabilit|réorganis|optimis|prévision|stratégi|compar|audit/i];
+
+/** Niveau de modèle d'un message de l'assistant : Sonnet par défaut, Opus quand la demande l'exige. */
+export function chatTier(message: string): Tier {
+  return DEEP_HINTS.some((r) => r.test(message)) ? "deep" : "standard";
+}
+
+/** La passerelle a demandé une écriture : la tâche doit être refaite sur Claude. */
+class NeedsClaude extends Error {}
+
+/**
+ * Exécute une tâche au niveau demandé. Niveau « fast » + AI_FAST_ROUTE configuré : premier essai sur la passerelle
+ * (OmniRoute), en lecture seule ; si elle échoue ou veut modifier des données, la tâche est refaite entièrement sur Claude.
+ * Les lectures déjà faites sont sans effet, donc refaire la tâche ne crée aucun doublon.
+ */
+export async function runTiered(ctx: Ctx, tier: Tier, o: Parameters<typeof runLoop>[2]) {
+  const route = tier === "fast" ? fastRouteProvider() : null;
+  if (route) {
+    try {
+      const res = await runLoop(ctx, route, { ...o, readOnly: true });
+      return { ...res, provider: route };
+    } catch (e) {
+      if (!(e instanceof NeedsClaude)) console.warn("[ai] passerelle indisponible, repli sur Claude :", String(e).slice(0, 200));
+    }
+  }
+  const provider = getProvider(tier);
+  if (!provider) throw new AppError("Aucun fournisseur IA configuré", "invalid");
+  return { ...(await runLoop(ctx, provider, o)), provider };
+}
+
 export type ToolLogEntry = { id: string; name: string; input: unknown; result?: unknown; status: string; summary?: string };
 
 /**
@@ -142,7 +173,7 @@ export type ToolLogEntry = { id: string; name: string; input: unknown; result?: 
 export async function runLoop(
   ctx: Ctx,
   provider: LLMProvider,
-  o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number; requireApproval?: boolean },
+  o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number; requireApproval?: boolean; readOnly?: boolean },
 ) {
   const session = provider.start({ system: o.system, tools: o.tools, history: o.history });
   const allowed = new Set(o.tools.map((t) => t.name));
@@ -167,6 +198,8 @@ export async function runLoop(
       reply = (reply ? reply + "\n\n" : "") + "J'ai atteint la limite d'actions pour une seule demande. Dites-moi si je dois continuer.";
       break;
     }
+    // Passerelle en lecture seule : toute écriture renvoie la tâche à Claude, avant d'avoir rien modifié.
+    if (o.readOnly && turn.toolCalls.some((c) => TOOL_MAP.get(c.name)?.kind !== "read")) throw new NeedsClaude();
     const results = [];
     for (const call of turn.toolCalls) {
       // Un agent ne peut appeler que les outils de son périmètre, même si le modèle en invente un autre.

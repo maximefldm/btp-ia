@@ -19,7 +19,12 @@ Sensibles : suppression de chantier, émission de facture, avoir, relance extern
 Défaut : 3 en conversation, 2 en arrière-plan, réglable par module dans Paramètres. Les outils sensibles demandent toujours validation.
 
 ## Fournisseurs
-- `AI_PROVIDER=anthropic` (défaut) : SDK officiel, modèle `claude-opus-5-5`, réflexion adaptative, bascule serveur en cas de refus, cache de prompt.
+- `AI_PROVIDER=anthropic` (défaut) : SDK officiel, réflexion adaptative, bascule serveur en cas de refus (sauf Haiku), cache de prompt. Trois niveaux de modèle (D-011, `providers/index.ts`) :
+  - `fast` → `claude-haiku-5-5`, effort bas : tri des messages de chantier, relances de factures et de devis, pointages oubliés, agents RH et surveillance ;
+  - `standard` → `claude-sonnet-5-5`, effort moyen : assistant par défaut, agents commercial, financier, chantiers, achats, documents, relation client, administratif ;
+  - `deep` → `claude-opus-5-5`, effort élevé : assistant quand le message parle de plans, photos, PDF, pièces jointes, analyses, simulations ou réorganisation ; agent planning ; analyse de dépassement de budget.
+  Réglables par `AI_MODEL_FAST`, `AI_MODEL_STANDARD`, `AI_MODEL_DEEP` (`AI_MODEL` force un modèle unique).
+- `AI_FAST_ROUTE=openai-compatible` (option) : le niveau `fast` passe d'abord par la passerelle `OPENAI_COMPAT_*` (OmniRoute), en lecture seule. Dès que le modèle veut modifier une donnée, ou si la passerelle échoue, la tâche est refaite entièrement sur Claude. Les écritures ne sont donc jamais confiées à un autre modèle.
 - `AI_PROVIDER=openai-compatible` : toute passerelle compatible (OmniRoute, auto-hébergée). Pas de rotation de quotas.
 
 Consommation enregistrée dans `ai_usage`.
