@@ -98,3 +98,38 @@ export const fmtMetric = (m: { value: number; unit: string }) =>
         : m.unit === "hours"
           ? `${m.value} h`
           : String(m.value);
+
+const ACTION_EXACT: Record<string, string> = {
+  "ai.action_proposed": "Action proposée par l'IA, en attente de validation",
+  "ai.action_executed": "Action exécutée par l'IA",
+  "ai.action_rejected": "Action de l'IA refusée",
+  "billing.subscription_synced": "Abonnement synchronisé",
+  "invoice.reminder_sent": "Relance de facture envoyée",
+  "invoice.reminders_paused": "Relances suspendues (le client a répondu)",
+  "invoice.reminders_resumed": "Relances réactivées",
+  "site.prepared_from_quote": "Chantier préparé depuis le devis",
+  "automation.run": "Automatisation exécutée",
+  "inbox.received": "Message client reçu",
+};
+const ACTION_ENTITY: Record<string, string> = {
+  ai: "IA", agent: "Agent", automation: "Automatisation", billing: "Abonnement", client: "Client", quote: "Devis", invoice: "Facture",
+  site: "Chantier", task: "Tâche", worker: "Salarié", absence: "Absence", alert: "Alerte", document: "Document", photo: "Photo",
+  expense: "Dépense", payment: "Paiement", purchase: "Commande", order: "Commande", stock: "Stock", equipment: "Matériel",
+  message: "Message", inbox: "Boîte de réception", appointment: "Rendez-vous", timesheet: "Pointage", brief: "Brief", report: "Rapport",
+  connection: "Connexion", einvoice: "Facture électronique", user: "Utilisateur", company: "Entreprise", supplier: "Fournisseur",
+};
+const ACTION_VERB: Record<string, string> = {
+  created: "créé", updated: "modifié", deleted: "supprimé", sent: "envoyé", issued: "émise", paid: "payée", accepted: "accepté",
+  refused: "refusé", rejected: "refusé", approved: "validé", completed: "terminé", blocked: "bloqué", status_changed: "changement de statut",
+  resolved: "résolue", raised: "levée", generated: "généré", synced: "synchronisé", received: "reçu", classified: "classé",
+  proposed: "proposé", executed: "exécuté", shifted: "décalé", assigned: "affecté", reminder_sent: "relance envoyée", analyzed: "analysé",
+};
+/** Traduit un code d'événement technique (« invoice.sent ») en libellé lisible. */
+export function actionLabel(code: string): string {
+  if (ACTION_EXACT[code]) return ACTION_EXACT[code];
+  const [entity, ...rest] = code.split(".");
+  const verb = rest.join("_");
+  const e = ACTION_ENTITY[entity] ?? entity;
+  const v = ACTION_VERB[verb] ?? verb.replace(/_/g, " ");
+  return v ? `${e} : ${v}` : e;
+}

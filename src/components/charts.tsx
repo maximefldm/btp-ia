@@ -5,7 +5,8 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
  * jauge de budget, flèches de tendance, histogramme mensuel. Chaque visuel porte une description textuelle.
  */
 
-export const PALETTE = { revenue: "#2563eb", collected: "#16a34a", expenses: "#ea580c", ok: "#16a34a", warn: "#d97706", danger: "#dc2626", neutral: "#9ca3af" };
+/** Teintes sobres (peu saturées), lisibles sur fond blanc. */
+export const PALETTE = { revenue: "#3f5f8a", collected: "#4c8466", expenses: "#b07246", ok: "#3f7a5a", warn: "#a87b2e", danger: "#a8443c", neutral: "#9ca3af" };
 
 export function Sparkline({ values, color = PALETTE.revenue, width = 96, height = 28, label }: { values: number[]; color?: string; width?: number; height?: number; label?: string }) {
   if (values.length < 2) return null;

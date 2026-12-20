@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withSystem } from "../db";
-import { clients, companyConnections, domainEvents, inboxMessages, memberships } from "../db/schema";
+import { clients, companyConnections, domainEvents, inboxMessages, invoices, memberships } from "../db/schema";
 import { notify } from "../events/processor";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -49,6 +49,18 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
     const who = m.fromName || m.fromAddr || "Inconnu";
     const what = { email: "Email", whatsapp: "WhatsApp", sms: "SMS", call: "Appel" }[m.channel];
     await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "inbox.received", title: `${what} de ${who}`, body: (m.subject ? `${m.subject} : ` : "") + m.body.slice(0, 300), link: `/inbox?m=${row.id}`, priority: m.channel === "call" ? 1 : 2 });
+    // Le client répond alors qu'il a des factures en retard : les relances automatiques s'arrêtent (reprise manuelle).
+    if (clientId) {
+      const paused = await tx
+        .update(invoices)
+        .set({ remindersPausedAt: new Date() })
+        .where(and(eq(invoices.clientId, clientId), inArray(invoices.status, ["issued", "partially_paid"]), sql`${invoices.dueDate} < current_date`, sql`${invoices.remindersPausedAt} is null`))
+        .returning({ id: invoices.id, number: invoices.number });
+      if (paused.length) {
+        await tx.insert(domainEvents).values(paused.map((p) => ({ companyId: conn.companyId, type: "invoice.reminders_paused", entityType: "invoice", entityId: p.id, payload: { reason: "client_replied", inboxMessageId: row.id }, actorKind: "system" })));
+        await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "invoice_difficulty", title: `${who} a répondu : relances suspendues`, body: `Facture(s) ${paused.map((p) => p.number).join(", ")}. Lisez sa réponse, puis reprenez les relances depuis la facture si besoin.`, link: `/inbox?m=${row.id}` });
+      }
+    }
     return row.id;
   });
 }

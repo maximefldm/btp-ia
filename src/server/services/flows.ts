@@ -1,6 +1,7 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
-import { clients, invoices, quoteLines, quotes, sites } from "../db/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { clients, invoices, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
+import { record } from "../events/record";
 import { requirePerm, type Ctx } from "../permissions";
 import { AppError, notFound } from "../lib/errors";
 import { sendEmail } from "../integrations/email";
@@ -44,7 +45,53 @@ export async function createSiteFromQuote(ctx: Ctx, quoteId: string) {
   const sections = [...new Set(lines.map((l) => l.section).filter(Boolean))] as string[];
   const titles = (sections.length ? sections : lines.map((l) => l.label)).slice(0, 30);
   for (const title of titles) await createTask(ctx, { siteId: site.id, title });
-  return { site, created: true, tasks: titles.length };
+
+  // Échéances financières : acompte à la commande, solde à la réception (modifiable ensuite).
+  const depositRate = Math.min(Math.max(Number(ctx.settings.depositPercent ?? 30), 0), 100);
+  const ttc = quote.totalTtcCents ?? 0;
+  const schedule = depositRate > 0 && depositRate < 100
+    ? [
+        { label: `Acompte ${depositRate} % à la commande`, percent: depositRate, amountCents: Math.round((ttc * depositRate) / 100), dueDate: new Date().toISOString().slice(0, 10) },
+        { label: `Solde ${100 - depositRate} % à la réception des travaux`, percent: 100 - depositRate, amountCents: ttc - Math.round((ttc * depositRate) / 100), dueDate: null },
+      ]
+    : [{ label: "Paiement à la réception des travaux", percent: 100, amountCents: ttc, dueDate: null }];
+
+  // Besoins matériels : lignes du devis rattachées à un article « matériau » de la base de prix.
+  const materials = await read(ctx, async (tx) => {
+    const ids = lines.map((l) => l.priceItemId).filter(Boolean) as string[];
+    const mats = ids.length ? await tx.select({ id: priceItems.id }).from(priceItems).where(and(inArray(priceItems.id, ids), eq(priceItems.kind, "material"))) : [];
+    const set = new Set(mats.map((m) => m.id));
+    return lines.filter((l) => l.priceItemId && set.has(l.priceItemId)).map((l) => `${l.label} : ${l.quantity} ${l.unit}`);
+  });
+
+  await mutate(ctx, async (tx) => {
+    await tx.insert(paymentSchedules).values(schedule.map((e) => ({ ...e, companyId: ctx.companyId, siteId: site.id, quoteId: quote.id })));
+    const leaders = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), inArray(memberships.role, ["owner", "admin"]), eq(memberships.status, "active")));
+    const body = [
+      `Chantier « ${site.name} » créé avec son dossier documentaire et ${titles.length} tâche(s).`,
+      `Échéances : ${schedule.map((e) => e.label).join(" ; ")}.`,
+      materials.length ? `Matériel à prévoir : ${materials.slice(0, 15).join(" ; ")}.` : "Aucun matériau identifié dans la base de prix : vérifiez les besoins.",
+      "Prochaine étape : affecter l'équipe et dater les tâches (l'assistant peut proposer un planning).",
+    ].join("\n");
+    await notify(tx, ctx.companyId, leaders.map((l) => l.u), { type: "automation.site_from_quote", title: `Devis ${quote.number ?? ""} accepté : chantier prêt`, body, link: `/sites/${site.id}` });
+    await record(tx, ctx, { type: "site.prepared_from_quote", entityType: "site", entityId: site.id, payload: { quoteId: quote.id, tasks: titles.length, materials: materials.length } });
+  });
+  return { site, created: true, tasks: titles.length, schedule: schedule.map((e) => e.label), materials };
+}
+
+/** Échéancier d'un chantier (créé à l'acceptation du devis). */
+export async function siteSchedule(ctx: Ctx, siteId: string) {
+  requirePerm(ctx, "invoices.read");
+  return read(ctx, (tx) => tx.select().from(paymentSchedules).where(eq(paymentSchedules.siteId, siteId)).orderBy(paymentSchedules.createdAt));
+}
+
+/** Reprise manuelle des relances après une réponse du client. */
+export async function resumeReminders(ctx: Ctx, invoiceId: string) {
+  requirePerm(ctx, "invoices.write");
+  await mutate(ctx, async (tx) => {
+    await tx.update(invoices).set({ remindersPausedAt: null }).where(eq(invoices.id, invoiceId));
+    await record(tx, ctx, { type: "invoice.reminders_resumed", entityType: "invoice", entityId: invoiceId });
+  });
 }
 
 /**
@@ -61,6 +108,7 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
   });
   const { inv, client } = data;
   if (!["issued", "partially_paid"].includes(inv.status)) return { skipped: true, reason: "Facture réglée ou non émise : relance annulée" };
+  if (inv.remindersPausedAt) return { skipped: true, reason: "Relances suspendues : le client a répondu. Reprenez-les depuis la facture si besoin." };
   if (inv.remindersSent >= 2) {
     await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "invoice_difficulty", title: `Facture ${inv.number} toujours impayée après 2 relances`, link: `/invoices/${inv.id}`, priority: 1 }));
     return { skipped: true, reason: "Deux relances déjà faites : patron prévenu" };

@@ -128,6 +128,8 @@ export const invoices = pgTable(
     notes: text("notes"),
     issuedAt: ts("issued_at"),
     remindersSent: integer("reminders_sent").notNull().default(0),
+    // Relances suspendues : le client a répondu (email, WhatsApp, SMS, appel) ; reprise manuelle.
+    remindersPausedAt: ts("reminders_paused_at"),
     lastReminderAt: ts("last_reminder_at"),
     createdBy: uuid("created_by"),
     version: version(),

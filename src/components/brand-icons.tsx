@@ -7,17 +7,17 @@ import { FileCheck2, Mail, Phone } from "lucide-react";
 export type Brand = "whatsapp" | "gmail" | "outlook" | "imap" | "twilio" | "einvoice" | "linkedin" | "stripe" | "email" | "sms" | "call";
 
 const BG: Record<Brand, string> = {
-  whatsapp: "#25D366",
-  gmail: "#EA4335",
+  whatsapp: "#1DA851",
+  gmail: "#C5221F",
   outlook: "#0F6CBD",
   imap: "#6B7280",
   email: "#6B7280",
-  twilio: "#F22F46",
-  call: "#F22F46",
-  sms: "#7C3AED",
-  einvoice: "#0E7490",
+  twilio: "#a8443c",
+  call: "#a8443c",
+  sms: "#5f5a8a",
+  einvoice: "#3e6f78",
   linkedin: "#0A66C2",
-  stripe: "#635BFF",
+  stripe: "#5851DB",
 };
 
 function Glyph({ brand, size }: { brand: Brand; size: number }) {

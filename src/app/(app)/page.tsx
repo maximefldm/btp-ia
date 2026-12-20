@@ -14,7 +14,8 @@ import { AlertTriangle, CircleDollarSign, HardHat, ListTodo, Wallet } from "luci
 import { grantOf } from "@/server/permissions";
 import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
-import { SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { SITE_STATUS, TASK_STATUS, actionLabel, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { autoActivity } from "@/server/services/automations";
 
 export const metadata = { title: "Centre de contrôle" };
 
@@ -28,12 +29,13 @@ export default async function Dashboard() {
   const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 8)}01`;
   const fullFinance = grantOf(ctx, "finance.read")?.scope === "all";
-  const [o, setup, appts, month, series] = await Promise.all([
+  const [o, setup, appts, month, series, auto] = await Promise.all([
     overview(ctx),
     can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null),
     show("appointments") && can(ctx, "tasks.read") ? listAppointments(ctx, { from: today, to: in7 }) : Promise.resolve([]),
     show("finance") && fullFinance ? periodSummary(ctx, monthStart, today).catch(() => null) : Promise.resolve(null),
     fullFinance ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null),
+    show("automations") && can(ctx, "automations.read") ? autoActivity(ctx, 7).catch(() => null) : Promise.resolve(null),
   ]);
   const inv = series?.map((m) => m.invoicedHtCents) ?? [];
   const cur = series?.at(-1);
@@ -66,8 +68,8 @@ export default async function Dashboard() {
         {series && cur && (
           <Stat label="Facturé ce mois" icon={<CircleDollarSign size={14} aria-hidden />} color={PALETTE.revenue} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
         )}
-        <Stat label="Chantiers actifs" icon={<HardHat size={14} aria-hidden />} color="#ea580c" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
-        <Stat label="Tâches du jour" icon={<ListTodo size={14} aria-hidden />} color="#4f46e5" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
+        <Stat label="Chantiers actifs" icon={<HardHat size={14} aria-hidden />} color="#9a5f3e" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
+        <Stat label="Tâches du jour" icon={<ListTodo size={14} aria-hidden />} color="#4f5b8a" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
         <Stat label="Alertes urgentes" icon={<AlertTriangle size={14} aria-hidden />} color={urgent.length ? PALETTE.danger : PALETTE.ok} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
         <Stat label="Impayés en retard" icon={<Wallet size={14} aria-hidden />} color={o.unpaidInvoices.length ? PALETTE.danger : PALETTE.ok} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
       </div>}
@@ -218,18 +220,34 @@ export default async function Dashboard() {
               {o.aiActivity.map((a) => (
                 <li key={a.id} className="flex gap-2">
                   <span className="text-muted">{dateTimeFr(a.createdAt)}</span>
-                  <span>{a.action}</span>
+                  <span>{actionLabel(a.action)}</span>
                   {a.agent && <span className="text-muted">({a.agent})</span>}
                 </li>
               ))}
             </ul>
           </Card>
         )}
-        {show("automations") && o.activeAutomations.length > 0 && (
-          <Card title="Automatisations actives">
-            {o.activeAutomations.map((a) => (
-              <div key={a.id} className="py-0.5 text-sm">{a.name}</div>
-            ))}
+        {show("automations") && auto && (
+          <Card title="Fait automatiquement (7 derniers jours)">
+            <div className="mb-3 grid grid-cols-3 gap-2 text-center">
+              <div><div className="text-lg font-semibold">{auto.runsDone}</div><div className="text-xs text-muted">automatisations</div></div>
+              <div><div className="text-lg font-semibold">{auto.alerts}</div><div className="text-xs text-muted">alertes levées</div></div>
+              <div><div className="text-lg font-semibold">{auto.agentTasks + auto.other}</div><div className="text-xs text-muted">actions des agents</div></div>
+            </div>
+            {auto.toApprove > 0 && <p className="mb-2 text-xs text-[#8a6d2f]">{auto.toApprove} en attente de votre validation</p>}
+            <ul className="space-y-1 text-xs">
+              {auto.recent.map((r) => (
+                <li key={r.id} className="flex gap-2">
+                  <span className="text-muted">{dateTimeFr(r.createdAt)}</span>
+                  <span className="flex-1">{r.name}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-muted">
+              {o.activeAutomations.length} automatisations actives
+              {auto.monitorAt ? ` · dernière surveillance ${dateTimeFr(auto.monitorAt)}` : ""} ·{" "}
+              <Link href="/automations" className="text-accent hover:underline">tout voir</Link>
+            </p>
           </Card>
         )}
       </div>

@@ -9,7 +9,7 @@ import { BrandIcon } from "@/components/brand-icons";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, Table, Td } from "@/components/ui";
 import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros } from "@/lib/format";
-import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction } from "@/app/_actions/billing";
+import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction, resumeRemindersAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Facture" };
 
@@ -58,6 +58,20 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <p className="text-xs text-muted">Un numéro définitif est attribué et la facture ne pourra plus être modifiée (correction par avoir).</p>
                 <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme l&apos;émission</label>
               </ActionForm>
+            </Card>
+          )}
+          {["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note" && (
+            <Card title="Relances automatiques" actions={i.remindersPausedAt ? <Badge tone="amber">Suspendues</Badge> : <Badge tone="green">Actives</Badge>}>
+              <p className="text-xs text-muted">
+                {i.remindersPausedAt
+                  ? `Le client a répondu le ${dateFr(i.remindersPausedAt)} : plus de relance automatique tant que vous ne les reprenez pas.`
+                  : `Relance à J+7 puis J+14 après l'échéance, arrêt dès le paiement ou si le client répond. ${i.remindersSent} relance(s) faite(s).`}
+              </p>
+              {i.remindersPausedAt && can(ctx, "invoices.write") && (
+                <ActionForm action={resumeRemindersAction} submit="Reprendre les relances" variant="secondary">
+                  <input type="hidden" name="id" value={i.id} />
+                </ActionForm>
+              )}
             </Card>
           )}
           {einv && (einv.connected || einv.submission) && (

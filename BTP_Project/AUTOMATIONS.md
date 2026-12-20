@@ -17,3 +17,11 @@ Automatisations par défaut créées à l'inscription (voir `DEFAULT_AUTOMATIONS
 
 ## Surveillance périodique (`monitor.ts`)
 Factures en retard (J+7, J+14), devis sans réponse, chantiers en retard ou sans équipe, double affectation, stock bas, livraison en retard, budget consommé à 90 %. Les alertes se résolvent seules quand la cause disparaît.
+
+## Automatisations par défaut (posées dans chaque entreprise)
+
+Devis accepté → chantier (dossier, tâches, échéancier d'acompte, liste du matériel) ; relances factures impayées (J+7, J+14, arrêtées si le client répond ou paie) ; absence → alerte planning ; chantier terminé → facture finale (à valider) ; demande de modification du client → avenant ; livraison en retard → chef de chantier ; devis refusé → suivi commercial à 30 jours.
+
+## Exécution en ligne
+
+Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minutes.

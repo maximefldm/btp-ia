@@ -207,7 +207,7 @@ export async function updateSite(ctx: Ctx, id: string, input: Partial<SiteInput>
       type: datesChanged ? "site.rescheduled" : data.status && data.status !== before.status ? "site.status_changed" : "site.updated",
       entityType: "site",
       entityId: id,
-      payload: { changes: Object.keys(data), from: { status: before.status, startDate: before.startDate, endDate: before.endDate }, to: { status: s.status, startDate: s.startDate, endDate: s.endDate } },
+      payload: { name: s.name, quoteId: s.quoteId, changes: Object.keys(data), from: { status: before.status, startDate: before.startDate, endDate: before.endDate }, to: { status: s.status, startDate: s.startDate, endDate: s.endDate } },
     });
     return s;
   });

@@ -24,6 +24,8 @@ export const AUTOMATION_TRIGGERS = [
   { key: "message.posted", label: "Nouveau message" },
   { key: "appointment.created", label: "Rendez-vous créé" },
   { key: "site.rescheduled", label: "Modification de planning (chantier décalé)" },
+  { key: "site.status_changed", label: "Statut de chantier modifié (démarré, terminé…)" },
+  { key: "inbox.received", label: "Message client reçu (email, WhatsApp, SMS, appel)" },
 ] as const;
 
 export const TRIGGER_KEYS = AUTOMATION_TRIGGERS.map((t) => t.key) as string[];

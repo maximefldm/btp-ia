@@ -94,3 +94,12 @@ export async function savePriceAction(_: ActionState, fd: FormData): Promise<Act
     return "Prix enregistré";
   });
 }
+
+export async function resumeRemindersAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const { resumeReminders } = await import("@/server/services/flows");
+    await resumeReminders(ctx, str(fd, "id") ?? "");
+    return "Relances reprises";
+  });
+}

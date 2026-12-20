@@ -55,15 +55,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-paper px-3 py-4 md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col border-r border-line bg-paper px-3 py-4 md:flex">
         <div className="mb-4 px-2">
           <div className="text-sm font-semibold">{ctx.companyName}</div>
           <div className="text-xs text-muted">
             {ctx.userName} · {ROLE_LABELS[ctx.role]}
           </div>
         </div>
-        <Nav items={items} />
-        <div className="mt-auto space-y-2 px-2 pt-4">
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
+          <Nav items={items} />
+        </div>
+        <div className="shrink-0 space-y-2 border-t border-line px-2 pt-3">
           {companies.length > 1 && (
             <form action={switchCompanyAction} className="flex gap-1">
               <select name="companyId" defaultValue={ctx.companyId} className="w-full rounded-md border border-line bg-paper px-2 py-1 text-xs" aria-label="Changer d'entreprise">

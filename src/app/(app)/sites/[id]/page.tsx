@@ -4,6 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
+import { siteSchedule } from "@/server/services/flows";
 import { Gauge, Progress, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
@@ -41,6 +42,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];
   const profit = can(ctx, "finance.read") ? await siteProfitability(ctx, id).catch(() => null) : null;
   const mapsUrl = s.latitude != null ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}` : s.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.address, s.postalCode, s.city].filter(Boolean).join(" "))}` : null;
+  const schedule = can(ctx, "invoices.read") ? await siteSchedule(ctx, id).catch(() => []) : [];
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
@@ -198,6 +200,23 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
                 </div>
               ))}
+            </Card>
+          )}
+
+          {schedule.length > 0 && (
+            <Card title="Échéancier de paiement">
+              <ul className="space-y-1.5 text-sm">
+                {schedule.map((e) => (
+                  <li key={e.id} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <Badge tone={e.invoiceId ? "green" : e.dueDate && e.dueDate < new Date().toISOString().slice(0, 10) ? "red" : "amber"}>{e.invoiceId ? "Facturée" : "À facturer"}</Badge>
+                      {e.label}
+                    </span>
+                    <span className="tabular-nums text-muted">{e.amountCents != null ? euros(e.amountCents) : ""}{e.dueDate ? ` · ${dateFr(e.dueDate)}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
             </Card>
           )}
 

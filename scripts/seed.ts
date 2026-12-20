@@ -43,6 +43,10 @@ async function seedPlatform() {
 
 async function main() {
   await seedPlatform();
+  // Nouvelles automatisations par défaut ajoutées aux entreprises existantes (idempotent).
+  const { ensureDefaultAutomations } = await import("../src/server/services/automations");
+  const { withSystem } = await import("../src/server/db");
+  for (const c of await withSystem((tx) => tx.select({ id: companies.id }).from(companies))) await ensureDefaultAutomations(c.id, null);
   const email = "demo@btp-pro.fr";
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {

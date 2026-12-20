@@ -1,0 +1,71 @@
+import "server-only";
+import { lt } from "drizzle-orm";
+import { db } from "../db";
+import { sessions } from "../db/schema";
+import { processPendingEvents } from "../events/processor";
+import { runMonitor } from "../automations/monitor";
+import { runDueBriefs } from "../services/brief";
+import { analyzeMessages, orchestrateAlerts } from "../ai/orchestrator";
+import { purgeRateLimits, rateLimit } from "../lib/rate-limit";
+import { purgeStaleProspects } from "../services/prospects";
+import { purgeDocuments } from "../services/documents";
+import { deliverPendingEmails } from "../services/notification-prefs";
+import { deliverPendingPush } from "../services/push";
+import { syncAllMailboxes } from "../services/inbox";
+import { refreshEInvoiceStatuses } from "../services/connections";
+
+/**
+ * Travail d'arrière-plan en une passe, pour les hébergements sans processus permanent (Vercel) :
+ * appelé à intervalle régulier par un planificateur (pg_cron de Supabase, Vercel Cron…) sur /api/cron/tick.
+ * Chaque tâche a sa propre fréquence, garantie par un verrou en base (plusieurs appels simultanés ne la doublent pas).
+ * Le worker (`npm run worker`) fait la même chose en continu sur un serveur classique.
+ */
+
+const MIN = 60_000;
+const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
+  { name: "events", every: 0, run: () => processPendingEvents(200) },
+  { name: "push", every: 0, run: () => deliverPendingPush() },
+  { name: "emails", every: 0, run: () => deliverPendingEmails() },
+  { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },
+  { name: "messages", every: 4 * MIN, run: analyzeMessages },
+  { name: "agents", every: 4 * MIN, run: orchestrateAlerts },
+  { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
+  { name: "monitor", every: 14 * MIN, run: runMonitor },
+  { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },
+  {
+    name: "cleanup",
+    every: 59 * MIN,
+    run: async () => {
+      await purgeRateLimits();
+      await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
+      await purgeStaleProspects();
+    },
+  },
+  { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },
+];
+
+export async function runTick() {
+  const report: Record<string, string> = {};
+  const started = Date.now();
+  for (const job of JOBS) {
+    // Garde une marge sous la durée maximale d'une fonction : le reste passera au prochain appel.
+    if (Date.now() - started > 45_000) {
+      report[job.name] = "reporté";
+      continue;
+    }
+    if (job.every && !(await rateLimit(`tick:${job.name}`, 1, job.every))) {
+      report[job.name] = "pas encore";
+      continue;
+    }
+    try {
+      await job.run();
+      report[job.name] = "ok";
+    } catch (e) {
+      console.error(`[tick:${job.name}]`, e);
+      report[job.name] = "erreur";
+    }
+  }
+  // Les événements créés par les tâches ci-dessus (alertes, relances) sont traités dans la foulée.
+  await processPendingEvents(200).catch((e) => console.error("[tick:events]", e));
+  return { ms: Date.now() - started, report };
+}

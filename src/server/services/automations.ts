@@ -77,17 +77,14 @@ export async function deleteAutomation(ctx: Ctx, id: string) {
 export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
   {
     name: "Devis accepté → chantier",
-    description: "Crée le chantier s'il n'existe pas, puis prévient le patron.",
+    description: "Crée le chantier, son dossier documentaire, les tâches par section, l'échéancier (acompte et solde) et la liste du matériel, puis prévient le patron.",
     trigger: "quote.accepted",
     conditions: [{ type: "condition", field: "payload.siteId", op: "exists", value: false, stopIfFalse: true }],
-    steps: [
-      { type: "action", tool: "create_site_from_quote", input: { quoteId: "{{event.entityId}}" } },
-      { type: "notify", roles: ["owner", "admin"], title: "Devis {{payload.number}} accepté", body: "Le chantier a été créé automatiquement." },
-    ],
+    steps: [{ type: "action", tool: "create_site_from_quote", input: { quoteId: "{{event.entityId}}" } }],
   },
   {
     name: "Relances factures impayées",
-    description: "Première relance à J+7, deuxième à J+14, arrêt au paiement.",
+    description: "Première relance à J+7, deuxième à J+14 ; arrêt au paiement ou dès que le client répond ; patron prévenu après deux relances.",
     trigger: "invoice.overdue",
     steps: [{ type: "action", tool: "send_invoice_reminder", input: { invoiceId: "{{event.entityId}}" } }],
   },
@@ -97,4 +94,109 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
     trigger: "absence.created",
     steps: [{ type: "notify", roles: ["owner", "admin", "site_manager"], title: "Absence : {{payload.workerName}}", body: "Du {{payload.startDate}} au {{payload.endDate}}. Vérifiez les chantiers impactés." }],
   },
+  {
+    name: "Chantier terminé → facture finale",
+    description: "Quand un chantier passe en « Terminé », prépare la facture de solde depuis le devis (à valider avant émission).",
+    trigger: "site.status_changed",
+    conditions: [
+      { type: "condition", field: "payload.to.status", op: "eq", value: "completed", stopIfFalse: true },
+      { type: "condition", field: "payload.quoteId", op: "exists", value: true, stopIfFalse: true },
+    ],
+    steps: [
+      { type: "action", tool: "create_invoice_from_quote", input: { quoteId: "{{payload.quoteId}}", kind: "final" }, requiresApproval: true },
+      { type: "notify", roles: ["owner", "admin"], title: "Chantier « {{payload.name}} » terminé", body: "La facture de solde est préparée. Pensez au procès-verbal de réception." },
+    ],
+  },
+  {
+    name: "Demande de modification du client → avenant",
+    description: "Prévient le patron pour chiffrer un avenant avant de faire les travaux supplémentaires.",
+    trigger: "site.change_request_reported",
+    steps: [{ type: "notify", roles: ["owner", "admin"], title: "Demande de modification : {{payload.title}}", body: "À chiffrer en avenant et faire signer avant exécution." }],
+  },
+  {
+    name: "Livraison en retard → chef de chantier",
+    description: "Prévient les responsables pour réorganiser les tâches qui dépendent de la livraison.",
+    trigger: "delivery.delayed",
+    steps: [{ type: "notify", roles: ["owner", "admin", "site_manager"], title: "Livraison en retard", body: "Vérifiez les tâches qui attendent ce matériel et relancez le fournisseur." }],
+  },
+  {
+    name: "Devis refusé → suivi commercial",
+    description: "Trace le refus et attend 30 jours avant de proposer une relance douce au client.",
+    trigger: "quote.refused",
+    steps: [
+      { type: "delay", minutes: 60 * 24 * 30 },
+      { type: "notify", roles: ["owner", "admin"], title: "Devis {{payload.number}} refusé il y a 30 jours", body: "Un nouveau contact peut être utile (autre période, autre solution)." },
+    ],
+  },
 ];
+
+/**
+ * Ajoute aux entreprises existantes les automatisations par défaut qui leur manquent (par nom)
+ * et met à jour celles fournies par BTP Pro (system) sans toucher à leur activation ni aux automatisations créées par l'entreprise.
+ */
+export async function ensureDefaultAutomations(companyId: string, createdBy: string | null) {
+  const { withSystem } = await import("../db");
+  await withSystem(async (tx) => {
+    const existing = await tx.select().from(automations).where(eq(automations.companyId, companyId));
+    for (const def of DEFAULT_AUTOMATIONS) {
+      const parsed = automationInput.parse(def);
+      const cur = existing.find((a) => a.name === parsed.name);
+      if (!cur) await tx.insert(automations).values({ ...parsed, companyId, system: true, createdBy } as typeof automations.$inferInsert);
+      else if (cur.system) await tx.update(automations).set({ description: parsed.description ?? null, trigger: parsed.trigger, conditions: parsed.conditions, steps: parsed.steps } as Partial<typeof automations.$inferInsert>).where(eq(automations.id, cur.id));
+    }
+  });
+}
+
+/** Ce que l'application a fait seule sur les 7 derniers jours (pour le patron). */
+export async function autoActivity(ctx: Ctx, days = 7) {
+  const { sql: s, and, gte } = await import("drizzle-orm");
+  const { agentRuns, alerts, scheduledJobs, domainEvents } = await import("../db/schema");
+  const since = new Date(Date.now() - days * 86_400_000);
+  return read(ctx, async (tx) => {
+    const [runs] = await tx.select({ n: s<number>`count(*)::int`, ok: s<number>`count(*) filter (where ${automationRuns.status} = 'completed')::int`, wait: s<number>`count(*) filter (where ${automationRuns.status} = 'waiting_approval')::int` }).from(automationRuns).where(gte(automationRuns.createdAt, since));
+    const [al] = await tx.select({ n: s<number>`count(*)::int`, resolved: s<number>`count(*) filter (where ${alerts.status} = 'resolved')::int` }).from(alerts).where(gte(alerts.createdAt, since));
+    const [ag] = await tx.select({ n: s<number>`count(*)::int` }).from(agentRuns).where(and(gte(agentRuns.createdAt, since), s`${agentRuns.status} = 'done'`));
+    const [rem] = await tx.select({ n: s<number>`count(*)::int` }).from(domainEvents).where(and(gte(domainEvents.createdAt, since), s`${domainEvents.type} in ('invoice.reminder_sent','invoice.reminders_paused','site.prepared_from_quote','inbox.received')`));
+    const [mon] = await tx.select({ at: scheduledJobs.lastRunAt }).from(scheduledJobs).where(eq(scheduledJobs.kind, "monitor")).limit(1);
+    const recent = await tx
+      .select({ id: automationRuns.id, status: automationRuns.status, createdAt: automationRuns.createdAt, name: automations.name, log: automationRuns.log })
+      .from(automationRuns)
+      .innerJoin(automations, eq(automations.id, automationRuns.automationId))
+      .orderBy(desc(automationRuns.createdAt))
+      .limit(6);
+    return { runs: runs.n, runsDone: runs.ok, toApprove: runs.wait, alerts: al.n, alertsResolved: al.resolved, agentTasks: ag.n, other: rem.n, monitorAt: mon?.at ?? null, recent };
+  });
+}
+
+/** Réactions et surveillances intégrées (toujours actives, codées dans l'application). */
+export const BUILT_IN = {
+  reactions: [
+    "Tâche bloquée : le patron et le chef de chantier sont prévenus immédiatement.",
+    "Tâche créée, terminée ou validée : planning, avancement du chantier et espace du salarié mis à jour.",
+    "Absence enregistrée : les chantiers concernés sont signalés et une réorganisation est proposée.",
+    "Chantier décalé : les tâches suivent et les personnes affectées sont prévenues.",
+    "Incident ou blocage signalé : alerte urgente au patron.",
+    "Devis accepté ou refusé, facture payée : notification, relances arrêtées au paiement.",
+    "Photo ou document ajouté : classé dans le bon dossier du chantier.",
+    "Message de chantier : analysé par l'agent (blocage, matériel manquant, demande du client) et action proposée.",
+    "Message client reçu (email, WhatsApp, SMS, appel) : client reconnu, patron prévenu, relances suspendues s'il a des factures en retard.",
+  ],
+  monitoring: [
+    "Factures en retard (J+7, J+14)",
+    "Devis sans réponse",
+    "Chantiers en retard ou qui démarrent sans équipe",
+    "Salarié prévu sur deux chantiers en même temps",
+    "Stock sous le seuil",
+    "Livraison en retard",
+    "Budget de chantier consommé à 90 %",
+    "Pointage oublié (ouvert depuis plus de 14 h)",
+    "Dépense inhabituelle",
+  ],
+  agents: [
+    "Chantier en retard : l'agent planning propose un nouveau planning.",
+    "Facture en retard : l'agent finance prépare la relance.",
+    "Budget dépassé : analyse de la rentabilité du chantier.",
+    "Devis à relancer : message de relance préparé.",
+    "Brief quotidien du patron à l'heure choisie, rapports hebdomadaire et mensuel.",
+  ],
+};

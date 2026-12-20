@@ -67,6 +67,8 @@ export interface CompanySettings {
   /** Autonomie IA par catégorie d'action (ex. "sites.write": 2). Défaut : 2 (validation). */
   autonomy?: Record<string, AutonomyLevel>;
   defaultVatRate?: number; // en pourcentage, ex. 20
+  /** Acompte demandé à l'acceptation d'un devis (en %), 30 par défaut. */
+  depositPercent?: number;
   quotePrefix?: string;
   invoicePrefix?: string;
   paymentTermsDays?: number;

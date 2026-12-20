@@ -127,6 +127,13 @@
       "when": 1797772465167,
       "tag": "0017_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797774803322,
+      "tag": "0018_reminders_pause",
+      "breakpoints": true
     }
   ]
 }

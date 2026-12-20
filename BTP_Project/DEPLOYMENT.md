@@ -50,3 +50,10 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Meta : redirection `APP_URL/api/integrations/oauth/whatsapp/callback`, webhook `APP_URL/api/webhooks/whatsapp` (champ messages). Statut Tech Provider et vérification d'entreprise Meta requis.
 - Twilio : les numéros attribués pointent automatiquement vers `APP_URL/api/telephony/voice` et `/api/telephony/sms`. France : dossier réglementaire (TWILIO_ADDRESS_SID / TWILIO_BUNDLE_SID).
 - La relève des boîtes mail et le suivi e-facture tournent dans le worker (`npm run worker`) ; sur la démo Vercel sans worker, bouton « Relever les emails ».
+
+## Arrière-plan (automatisations, relances, surveillance)
+
+- Point d'entrée : `GET/POST /api/cron/tick` avec `Authorization: Bearer $CRON_SECRET` (32 caractères minimum, sinon 401).
+- Chaque tâche a sa cadence (événements à chaque passage, messages et agents toutes les 4 min, surveillance 14 min, e-facture 29 min, nettoyage horaire, documents quotidien), mémorisée dans `rate_limits`.
+- Sur la démo : tâche pg_cron `btp-tick` (`*/5 * * * *`) dans Supabase, jeton lu dans Vault (`btp_cron_secret`). Suivi : `select * from cron.job_run_details order by start_time desc limit 10;` et `select status_code, content from net._http_response order by created desc limit 5;`.
+- Changer le jeton : le modifier dans Vercel (CRON_SECRET, puis redéployer) et dans Vault (`vault.update_secret`).
