@@ -42,3 +42,11 @@ Particularité Supabase : RLS est activée d'office sur toute nouvelle table. Le
 3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
 
 Limites de la démo : fichiers déposés stockés dans `/tmp` (perdus au redémarrage) tant que S3 n'est pas configuré ; pas de worker (automatisations, brief du matin, relances) ; migrations futures à appliquer sur Supabase avec le rôle propriétaire.
+
+## Branchements (Paramètres > Connexions)
+Variables listées dans `.env.example` (section « Branchements par entreprise »). Adresses à déclarer chez les fournisseurs, avec APP_URL = adresse publique :
+- Google : `APP_URL/api/integrations/oauth/gmail/callback` (scopes gmail.readonly, gmail.send ; validation Google requise pour les scopes restreints avant ouverture au public).
+- Microsoft : `APP_URL/api/integrations/oauth/outlook/callback` (Mail.Read, Mail.Send, offline_access).
+- Meta : redirection `APP_URL/api/integrations/oauth/whatsapp/callback`, webhook `APP_URL/api/webhooks/whatsapp` (champ messages). Statut Tech Provider et vérification d'entreprise Meta requis.
+- Twilio : les numéros attribués pointent automatiquement vers `APP_URL/api/telephony/voice` et `/api/telephony/sms`. France : dossier réglementaire (TWILIO_ADDRESS_SID / TWILIO_BUNDLE_SID).
+- La relève des boîtes mail et le suivi e-facture tournent dans le worker (`npm run worker`) ; sur la démo Vercel sans worker, bouton « Relever les emails ».

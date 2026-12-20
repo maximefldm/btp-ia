@@ -173,3 +173,37 @@ export async function cashForecast(ctx: Ctx, days = 60) {
     };
   });
 }
+
+/**
+ * Séries mensuelles (6 derniers mois par défaut, mois en cours inclus) pour les mini-courbes et graphiques :
+ * facturé HT, encaissé, dépenses HT. Mêmes règles que periodSummary (factures émises, paiements enregistrés).
+ */
+export async function monthlySeries(ctx: Ctx, months = 6) {
+  requirePerm(ctx, "finance.read");
+  const n = Math.min(Math.max(months, 2), 24);
+  const now = new Date();
+  const keys = Array.from({ length: n }, (_, k) => {
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - (n - 1 - k), 1));
+    return d.toISOString().slice(0, 7);
+  });
+  const from = `${keys[0]}-01`;
+  return read(ctx, async (tx) => {
+    const inv = await tx
+      .select({ m: sql<string>`to_char(${invoices.issueDate}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int` })
+      .from(invoices)
+      .where(and(sql`${invoices.status} not in ('draft','cancelled')`, gte(invoices.issueDate, from)))
+      .groupBy(sql`1`);
+    const pay = await tx
+      .select({ m: sql<string>`to_char(${payments.paidOn}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${payments.amountCents}),0)::int` })
+      .from(payments)
+      .where(gte(payments.paidOn, from))
+      .groupBy(sql`1`);
+    const exp = await tx
+      .select({ m: sql<string>`to_char(${expenses.spentOn}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` })
+      .from(expenses)
+      .where(gte(expenses.spentOn, from))
+      .groupBy(sql`1`);
+    const pick = (rows: { m: string; v: number }[], k: string) => rows.find((r) => r.m === k)?.v ?? 0;
+    return keys.map((k) => ({ month: k, invoicedHtCents: pick(inv, k), collectedCents: pick(pay, k), expensesHtCents: pick(exp, k) }));
+  });
+}

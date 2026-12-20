@@ -35,7 +35,9 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 <Td>{dateFr(i.dueDate)}</Td>
                 <Td className="tabular-nums">{euros(i.totalTtcCents)}</Td>
                 <Td className="tabular-nums">{i.status === "draft" ? "—" : euros(i.totalTtcCents - i.paidCents)}</Td>
-                <Td><Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge></Td>
+                <Td>
+                  {["issued", "partially_paid"].includes(i.status) && i.dueDate && i.dueDate < new Date().toISOString().slice(0, 10) ? <Badge tone="red">En retard</Badge> : <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>}
+                </Td>
               </tr>
             ))}
           </Table>

@@ -8,7 +8,9 @@ import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
 import { listAppointments, parisParts } from "@/server/services/appointments";
-import { periodSummary } from "@/server/services/finance";
+import { monthlySeries, periodSummary } from "@/server/services/finance";
+import { Gauge, MonthBars, PALETTE, Progress, Sparkline, Trend, siteColor } from "@/components/charts";
+import { AlertTriangle, CircleDollarSign, HardHat, ListTodo, Wallet } from "lucide-react";
 import { grantOf } from "@/server/permissions";
 import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
@@ -25,12 +27,17 @@ export default async function Dashboard() {
   const today = parisParts(new Date()).day;
   const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 8)}01`;
-  const [o, setup, appts, month] = await Promise.all([
+  const fullFinance = grantOf(ctx, "finance.read")?.scope === "all";
+  const [o, setup, appts, month, series] = await Promise.all([
     overview(ctx),
     can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null),
     show("appointments") && can(ctx, "tasks.read") ? listAppointments(ctx, { from: today, to: in7 }) : Promise.resolve([]),
-    show("finance") && grantOf(ctx, "finance.read")?.scope === "all" ? periodSummary(ctx, monthStart, today).catch(() => null) : Promise.resolve(null),
+    show("finance") && fullFinance ? periodSummary(ctx, monthStart, today).catch(() => null) : Promise.resolve(null),
+    fullFinance ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null),
   ]);
+  const inv = series?.map((m) => m.invoicedHtCents) ?? [];
+  const cur = series?.at(-1);
+  const prev = series?.at(-2);
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (
     <>
@@ -55,11 +62,14 @@ export default async function Dashboard() {
         </Card>
       )}
 
-      {show("stats") && <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Chantiers actifs" value={o.activeSites.length} hint={o.lateSites.length ? `${o.lateSites.length} en retard` : "aucun retard"} tone={o.lateSites.length ? "danger" : undefined} />
-        <Stat label="Tâches du jour" value={o.todayTasks.length} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
-        <Stat label="Alertes urgentes" value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
-        <Stat label="Impayés en retard" value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} hint={`${o.unpaidInvoices.length} facture(s)`} />
+      {show("stats") && <div className={`mb-4 grid grid-cols-2 gap-3 ${series ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+        {series && cur && (
+          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={14} aria-hidden />} color={PALETTE.revenue} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
+        )}
+        <Stat label="Chantiers actifs" icon={<HardHat size={14} aria-hidden />} color="#ea580c" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
+        <Stat label="Tâches du jour" icon={<ListTodo size={14} aria-hidden />} color="#4f46e5" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
+        <Stat label="Alertes urgentes" icon={<AlertTriangle size={14} aria-hidden />} color={urgent.length ? PALETTE.danger : PALETTE.ok} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
+        <Stat label="Impayés en retard" icon={<Wallet size={14} aria-hidden />} color={o.unpaidInvoices.length ? PALETTE.danger : PALETTE.ok} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
       </div>}
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -106,9 +116,10 @@ export default async function Dashboard() {
                         {s.reference} · {s.city ?? "—"} · {dateFr(s.startDate)} → {dateFr(s.endDate)}
                       </div>
                     </div>
-                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-soft" aria-label={`Avancement ${s.progress} %`}>
-                      <div className="h-full bg-ink" style={{ width: `${s.progress}%` }} />
-                    </div>
+                    <span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted">
+                      <Progress value={s.progress} color={siteColor(s)} />
+                      {s.progress} %
+                    </span>
                     <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
                   </Link>
                 </li>
@@ -170,6 +181,16 @@ export default async function Dashboard() {
               <dt className="text-muted">Dépenses + MO</dt><dd className="text-right tabular-nums">{euros(month.expensesHtCents + month.laborCostCents)}</dd>
               <dt className="font-medium">Marge sur facturé</dt><dd className={`text-right font-medium tabular-nums ${month.grossMarginOnInvoicedCents < 0 ? "text-danger" : ""}`}>{euros(month.grossMarginOnInvoicedCents)}</dd>
             </dl>
+            {month.invoicedHtCents > 0 && (
+              <div className="mt-3 flex justify-center">
+                <Gauge ratio={(month.expensesHtCents + month.laborCostCents) / month.invoicedHtCents} label="coûts / facturé" />
+              </div>
+            )}
+            {series && (
+              <div className="mt-3">
+                <MonthBars height={90} data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
+              </div>
+            )}
           </Card>
         )}
 

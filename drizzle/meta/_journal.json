@@ -120,6 +120,13 @@
       "when": 1797710106393,
       "tag": "0016_member_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797772465167,
+      "tag": "0017_integrations",
+      "breakpoints": true
     }
   ]
 }

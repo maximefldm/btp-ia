@@ -1,0 +1,168 @@
+import "server-only";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { withSystem } from "../db";
+import { clients, companyConnections, domainEvents, inboxMessages, memberships } from "../db/schema";
+import { notify } from "../events/processor";
+import { record } from "../events/record";
+import { AppError, notFound } from "../lib/errors";
+import { requirePerm, type Ctx } from "../permissions";
+import { findByExternalId, getConnection, getEmailConnection, patchConnection, type Connection, type Provider } from "../integrations/connections";
+import { fetchMail, sendMailVia, type MailItem } from "../integrations/mail";
+import { whatsappSend } from "../integrations/whatsapp";
+import { sendSms } from "../integrations/twilio";
+import { mutate, parse, read, zId, zText } from "./_base";
+
+/**
+ * Boîte de réception unifiée : emails (Gmail, Outlook, IMAP), WhatsApp, SMS et appels pris par l'agent vocal.
+ * Chaque message reçu est rattaché au client reconnu (email ou téléphone), notifié aux dirigeants,
+ * et publié comme événement métier pour les automatisations et les agents.
+ */
+
+export type Channel = "email" | "whatsapp" | "sms" | "call";
+export interface Inbound extends Omit<MailItem, "meta"> { channel: Channel; meta?: Record<string, unknown> }
+
+const digits = (s: string) => s.replace(/\D/g, "").replace(/^33/, "0").replace(/^0+/, "0");
+
+/** Enregistre un message entrant (contexte système : webhook ou synchro). Idempotent. Renvoie l'id ou null si déjà connu. */
+export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, m: Inbound): Promise<string | null> {
+  return withSystem(async (tx) => {
+    let clientId: string | null = null;
+    if (m.fromAddr) {
+      const isMail = m.fromAddr.includes("@");
+      const phone = isMail ? "" : digits(m.fromAddr);
+      const [c] = await tx
+        .select({ id: clients.id })
+        .from(clients)
+        .where(and(eq(clients.companyId, conn.companyId), sql`${clients.deletedAt} is null`, isMail ? sql`lower(${clients.email}) = ${m.fromAddr.toLowerCase()}` : sql`regexp_replace(regexp_replace(coalesce(${clients.phone}, ''), '\\D', '', 'g'), '^33', '0') like ${"%" + phone.slice(-9)}`))
+        .limit(1);
+      if (c && (isMail || phone.length >= 9)) clientId = c.id;
+    }
+    const [row] = await tx
+      .insert(inboxMessages)
+      .values({ companyId: conn.companyId, connectionId: conn.id, channel: m.channel, direction: "in", externalId: m.externalId, threadKey: m.threadKey, fromAddr: m.fromAddr, fromName: m.fromName, toAddr: m.toAddr, subject: m.subject?.slice(0, 500) ?? null, body: m.body, clientId, meta: m.meta ?? {}, receivedAt: m.receivedAt })
+      .onConflictDoNothing()
+      .returning({ id: inboxMessages.id });
+    if (!row) return null;
+    await tx.insert(domainEvents).values({ companyId: conn.companyId, type: "inbox.received", entityType: "inbox_message", entityId: row.id, payload: { channel: m.channel, clientId, from: m.fromAddr }, actorKind: "system" });
+    const leaders = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, conn.companyId), inArray(memberships.role, ["owner", "admin"]), eq(memberships.status, "active")));
+    const who = m.fromName || m.fromAddr || "Inconnu";
+    const what = { email: "Email", whatsapp: "WhatsApp", sms: "SMS", call: "Appel" }[m.channel];
+    await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "inbox.received", title: `${what} de ${who}`, body: (m.subject ? `${m.subject} : ` : "") + m.body.slice(0, 300), link: `/inbox?m=${row.id}`, priority: m.channel === "call" ? 1 : 2 });
+    return row.id;
+  });
+}
+
+/** Relève une boîte mail et enregistre les nouveaux messages. */
+export async function syncMailbox(conn: Connection) {
+  try {
+    const { items, cursor } = await fetchMail(conn);
+    let added = 0;
+    for (const it of items) if (await ingestInbound(conn, { ...it, channel: "email" })) added++;
+    await patchConnection(conn.id, { syncCursor: cursor, lastSyncAt: new Date(), lastError: null, status: "connected" });
+    return added;
+  } catch (e) {
+    await patchConnection(conn.id, { lastError: (e as Error).message.slice(0, 300), lastSyncAt: new Date() });
+    throw e;
+  }
+}
+
+/** Worker : relève toutes les boîtes connectées (au plus une fois toutes les 4 minutes chacune). */
+export async function syncAllMailboxes() {
+  const conns = await withSystem((tx) =>
+    tx.select().from(companyConnections).where(and(inArray(companyConnections.provider, ["gmail", "outlook", "imap"]), eq(companyConnections.status, "connected"), or(sql`${companyConnections.lastSyncAt} is null`, sql`${companyConnections.lastSyncAt} < now() - interval '4 minutes'`))).limit(50),
+  );
+  for (const c of conns) await syncMailbox(c).catch((e) => console.warn(`[inbox] ${c.provider} ${c.id}`, (e as Error).message));
+}
+
+// ---------- Lecture et actions depuis l'application ----------
+
+export async function listInbox(ctx: Ctx, f: { status?: "open" | "archived"; channel?: Channel } = {}) {
+  requirePerm(ctx, "inbox.read");
+  return read(ctx, (tx) =>
+    tx
+      .select({ m: inboxMessages, clientName: clients.name })
+      .from(inboxMessages)
+      .leftJoin(clients, eq(clients.id, inboxMessages.clientId))
+      .where(and(eq(inboxMessages.direction, "in"), f.status === "archived" ? eq(inboxMessages.status, "archived") : sql`${inboxMessages.status} <> 'archived'`, f.channel ? eq(inboxMessages.channel, f.channel) : undefined))
+      .orderBy(desc(inboxMessages.receivedAt))
+      .limit(200),
+  );
+}
+
+export async function getInboxThread(ctx: Ctx, id: string) {
+  requirePerm(ctx, "inbox.read");
+  return read(ctx, async (tx) => {
+    const [m] = await tx.select().from(inboxMessages).where(eq(inboxMessages.id, id));
+    if (!m) throw notFound("Message");
+    // Fil : même fil côté fournisseur, ou même correspondant sur la même messagerie.
+    const key = m.threadKey ? eq(inboxMessages.threadKey, m.threadKey) : and(eq(inboxMessages.channel, m.channel), or(eq(inboxMessages.fromAddr, m.fromAddr ?? ""), eq(inboxMessages.toAddr, m.fromAddr ?? "")));
+    const thread = await tx.select().from(inboxMessages).where(key).orderBy(inboxMessages.receivedAt).limit(50);
+    if (m.status === "new") await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
+    return { message: m, thread };
+  });
+}
+
+export async function setInboxStatus(ctx: Ctx, id: string, status: "read" | "archived" | "new") {
+  requirePerm(ctx, "inbox.read");
+  await mutate(ctx, (tx) => tx.update(inboxMessages).set({ status }).where(eq(inboxMessages.id, parse(zId, id))));
+}
+
+export async function unreadInboxCount(ctx: Ctx) {
+  if (!ctx.grants.get("inbox.read")?.allowed) return 0;
+  const [r] = await read(ctx, (tx) => tx.select({ n: sql<number>`count(*)::int` }).from(inboxMessages).where(and(eq(inboxMessages.status, "new"), eq(inboxMessages.direction, "in"))));
+  return r.n;
+}
+
+const replyInput = z.object({ id: zId, text: zText(10_000) });
+
+/** Répond sur la même messagerie, depuis le compte de l'entreprise. */
+export async function replyInbox(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "inbox.write");
+  const { id, text } = parse(replyInput, input);
+  const [m] = await read(ctx, (tx) => tx.select().from(inboxMessages).where(eq(inboxMessages.id, id)));
+  if (!m) throw notFound("Message");
+  if (!m.fromAddr) throw new AppError("Expéditeur inconnu : impossible de répondre", "invalid");
+  let conn: Connection | null = null;
+  let sent: { id?: string } = {};
+  let from: string | null = null;
+  let subject: string | null = null;
+  if (m.channel === "email") {
+    conn = (m.connectionId ? await read(ctx, (tx) => tx.select().from(companyConnections).where(eq(companyConnections.id, m.connectionId!)).then((r) => r[0] ?? null)) : null) ?? (await getEmailConnection(ctx.companyId));
+    if (!conn || conn.status !== "connected") throw new AppError("Aucune boîte mail connectée", "invalid");
+    subject = m.subject ? (/^re\s*:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`) : "Re:";
+    sent = await sendMailVia(conn, { to: m.fromAddr, subject, text, replyTo: { externalId: m.externalId ?? "", threadKey: m.threadKey, messageId: (m.meta as { messageId?: string }).messageId } });
+    from = conn.label;
+  } else if (m.channel === "whatsapp") {
+    conn = await need(ctx, "whatsapp");
+    sent = await whatsappSend(conn, m.fromAddr, text);
+    from = conn.label;
+  } else {
+    conn = await need(ctx, "twilio");
+    sent = await sendSms(conn.externalId!, m.fromAddr, text);
+    from = conn.externalId;
+  }
+  await mutate(ctx, async (tx) => {
+    const [out] = await tx
+      .insert(inboxMessages)
+      .values({ companyId: ctx.companyId, connectionId: conn!.id, channel: m.channel === "call" ? "sms" : m.channel, direction: "out", externalId: sent.id ?? null, threadKey: m.threadKey, fromAddr: from, toAddr: m.fromAddr, subject, body: text, clientId: m.clientId, status: "read", createdBy: ctx.userId })
+      .returning({ id: inboxMessages.id });
+    await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
+    await record(tx, ctx, { type: "inbox.replied", entityType: "inbox_message", entityId: out.id, payload: { channel: m.channel, to: m.fromAddr } });
+  });
+}
+
+async function need(ctx: Ctx, p: Provider) {
+  const c = await getConnection(ctx.companyId, p);
+  if (!c || c.status !== "connected") throw new AppError(p === "whatsapp" ? "WhatsApp n'est pas connecté" : "Aucun numéro de téléphone connecté", "invalid");
+  return c;
+}
+
+export async function syncNow(ctx: Ctx) {
+  requirePerm(ctx, "inbox.read");
+  const c = await getEmailConnection(ctx.companyId);
+  if (!c) throw new AppError("Aucune boîte mail connectée", "invalid");
+  return syncMailbox(c);
+}
+
+export { findByExternalId };

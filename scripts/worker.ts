@@ -15,6 +15,8 @@ import { purgeStaleProspects } from "../src/server/services/prospects";
 import { purgeDocuments } from "../src/server/services/documents";
 import { deliverPendingEmails } from "../src/server/services/notification-prefs";
 import { deliverPendingPush } from "../src/server/services/push";
+import { syncAllMailboxes } from "../src/server/services/inbox";
+import { refreshEInvoiceStatuses } from "../src/server/services/connections";
 
 const EVERY = { events: 5_000, monitor: 15 * 60_000, briefs: 10 * 60_000, agents: 5 * 60_000, cleanup: 60 * 60_000, emails: 60_000, push: 10_000, documents: 24 * 60 * 60_000 };
 let stopping = false;
@@ -42,6 +44,9 @@ void loop("messages", 60_000, analyzeMessages);
 // Copies email des notifications (préférences, plages horaires).
 void loop("emails", EVERY.emails, () => deliverPendingEmails());
 void loop("push", EVERY.push, () => deliverPendingPush());
+// Boîtes mail connectées par les entreprises (Gmail, Outlook, IMAP) et suivi des factures électroniques.
+void loop("mailboxes", 2 * 60_000, syncAllMailboxes);
+void loop("einvoices", 10 * 60_000, refreshEInvoiceStatuses);
 // Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).
 void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();

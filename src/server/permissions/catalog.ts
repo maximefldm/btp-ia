@@ -49,6 +49,8 @@ export const PERMISSIONS = {
   "messaging.read": { module: "messaging", label: "Lire les messages" },
   "messaging.write": { module: "messaging", label: "Envoyer des messages" },
   "messaging.channels": { module: "messaging", label: "Créer des canaux" },
+  "inbox.read": { module: "messaging", label: "Lire la boîte de réception (emails, WhatsApp, SMS, appels)" },
+  "inbox.write": { module: "messaging", label: "Répondre aux clients depuis la boîte de réception" },
   "stock.read": { module: "stock", label: "Voir les stocks" },
   "stock.write": { module: "stock", label: "Modifier les stocks" },
   "purchasing.request": { module: "stock", label: "Demander une commande" },

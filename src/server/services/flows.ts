@@ -79,7 +79,7 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
     "Cordialement,",
     ctx.companyName,
   ].join("\n");
-  const result = client?.email ? await sendEmail({ to: client.email, subject: `Facture ${inv.number} – relance`, text }) : ({ sent: false, reason: "Client sans adresse email" } as const);
+  const result = client?.email ? await sendEmail({ to: client.email, subject: `Facture ${inv.number} – relance`, text, companyId: ctx.companyId }) : ({ sent: false, reason: "Client sans adresse email" } as const);
   if (result.sent) await markReminderSent(ctx, invoiceId);
   else await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "reminder_draft", title: `Relance ${n} prête pour la facture ${inv.number}`, body: `${result.reason}.\n\n${text}`, link: `/invoices/${inv.id}` }));
   return { reminder: n, sent: result.sent, detail: result.sent ? "Relance envoyée" : result.reason, text };

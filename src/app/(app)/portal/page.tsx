@@ -1,3 +1,4 @@
+import { Progress, siteColor } from "@/components/charts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
@@ -46,9 +47,7 @@ export default async function PortalPage() {
                 <li key={s.id}>
                   <span className="font-medium">{s.name}</span>{" "}
                   <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-soft" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Avancement de ${s.name}`}>
-                    <div className="h-full bg-ink" style={{ width: `${s.progress}%` }} />
-                  </div>
+                  <Progress value={s.progress} color={siteColor(s)} label={`Avancement de ${s.name}`} className="mt-1 w-full" />
                   <p className="mt-1 text-xs text-muted">
                     {s.progress} % · du {dateFr(s.startDate)} au {dateFr(s.endDate)}
                   </p>

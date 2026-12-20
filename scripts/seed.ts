@@ -2,7 +2,9 @@
 import "dotenv/config";
 import { eq } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { companies, plans, subscriptions, users } from "../src/server/db/schema";
+import { clients, companies, inboxMessages, invoices, memberships, plans, subscriptions, users } from "../src/server/db/schema";
+import { withTenant } from "../src/server/db";
+import { and } from "drizzle-orm";
 import { hashPassword } from "../src/server/auth/password";
 import { signup } from "../src/server/services/accounts";
 import { loadCtx } from "../src/server/permissions";
@@ -10,7 +12,8 @@ import { createClient } from "../src/server/services/clients";
 import { createSite, assignWorkers } from "../src/server/services/sites";
 import { createWorker, createAbsence } from "../src/server/services/workers";
 import { createTask } from "../src/server/services/tasks";
-import { upsertPriceItem, createQuote } from "../src/server/services/billing";
+import { upsertPriceItem, createQuote, createInvoice, recordPayment } from "../src/server/services/billing";
+import { nextNumber } from "../src/server/services/_base";
 import { createExpense } from "../src/server/services/finance";
 import { upsertSupplier, upsertStockItem, createPurchaseOrder } from "../src/server/services/stock";
 import { recordTime } from "../src/server/services/time";
@@ -44,6 +47,7 @@ async function main() {
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {
     console.log("Démo déjà présente.");
+    await seedDemoActivity(exists.id);
     process.exit(0);
   }
   const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
@@ -104,6 +108,7 @@ async function main() {
   const team = await ensureSiteChannel(ctx, s1.id, "site");
   await postMessage(ctx, { channelId: team.id, body: "Livraison du placo prévue demain 8 h, quelqu'un sur place pour réceptionner ?" });
 
+  await seedDemoActivity(user.id);
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
 }
@@ -111,3 +116,54 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+/**
+ * Activité de démonstration (idempotente, aussi ajoutée à une démo existante) : six mois de factures,
+ * paiements et dépenses pour les graphiques, et quelques messages dans la boîte de réception.
+ */
+async function seedDemoActivity(userId: string) {
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!m) return;
+  const ctx = await loadCtx(userId, m.companyId);
+  const [already] = await withTenant(ctx.companyId, (tx) => tx.select({ id: inboxMessages.id }).from(inboxMessages).limit(1));
+  if (already) return;
+  const cl = await withTenant(ctx.companyId, (tx) => tx.select().from(clients).limit(5));
+  const bernard = cl.find((c) => c.name === "Jean Bernard") ?? cl[0];
+  const tilleuls = cl.find((c) => c.name !== bernard?.name) ?? bernard;
+  if (!bernard) return;
+  const ymd = (monthsAgo: number, day: number) => {
+    const n = new Date();
+    return new Date(Date.UTC(n.getFullYear(), n.getMonth() - monthsAgo, day)).toISOString().slice(0, 10);
+  };
+  const plan = [
+    { ago: 5, ht: 1240000, paid: true },
+    { ago: 4, ht: 1580000, paid: true },
+    { ago: 3, ht: 1320000, paid: true },
+    { ago: 2, ht: 1910000, paid: true },
+    { ago: 1, ht: 2150000, paid: false },
+    { ago: 0, ht: 1460000, paid: false },
+  ];
+  for (const [k, p] of plan.entries()) {
+    const client = k % 2 ? tilleuls : bernard;
+    const inv = await createInvoice(ctx, { clientId: client.id, siteId: null, title: `Travaux ${["carrelage", "plomberie", "peinture", "placo", "salle de bains", "hall"][k]}`, lines: [{ label: "Travaux selon devis", unit: "forfait", quantity: 1, unitPriceCents: p.ht, vatRate: 10 }] });
+    // Émission datée dans le passé (démo) : faite sur le brouillon, en une fois, comme le ferait l'émission réelle.
+    const issue = ymd(p.ago, p.ago === 0 ? 2 : 8);
+    const due = ymd(p.ago, p.ago === 0 ? 30 : 28);
+    await withTenant(ctx.companyId, async (tx) => {
+      const number = await nextNumber(tx, ctx.companyId, "invoice", ctx.settings.invoicePrefix ?? "FA");
+      await tx.update(invoices).set({ number, status: "issued", issueDate: issue, dueDate: due, issuedAt: new Date(`${issue}T09:00:00Z`) }).where(eq(invoices.id, inv.id));
+    });
+    if (p.paid) await recordPayment(ctx, inv.id, { amountCents: Math.round(p.ht * 1.1), paidOn: ymd(p.ago - 1 < 0 ? 0 : p.ago - 1, 5), method: "virement" });
+    await createExpense(ctx, { siteId: null, label: `Matériaux et fournitures (${["janv", "févr", "mars", "avr", "mai", "juin"][k]})`, amountHtCents: Math.round(p.ht * (0.32 + (k % 3) * 0.06)), vatCents: Math.round(p.ht * 0.07), category: "material", spentOn: ymd(p.ago, 12) });
+  }
+  const now = Date.now();
+  await withTenant(ctx.companyId, (tx) =>
+    tx.insert(inboxMessages).values([
+      { companyId: ctx.companyId, channel: "whatsapp", externalId: "demo-wa-1", threadKey: "wa:demo1", fromAddr: "+33612345678", fromName: "Jean Bernard", clientId: bernard.id, body: "Bonjour, est-ce que l'équipe peut passer jeudi plutôt que mercredi pour la salle de bains ? Merci", receivedAt: new Date(now - 25 * 60_000), meta: { demo: true } },
+      { companyId: ctx.companyId, channel: "email", externalId: "demo-mail-1", threadKey: "demo-mail-1", fromAddr: "contact@tilleuls.example", fromName: "Claire Dupont", clientId: tilleuls.id, subject: "Hall d'entrée : choix des plinthes", body: "Bonjour Monsieur Durand,\n\nLe conseil syndical préfère des plinthes assorties au carrelage. Pouvez-vous nous envoyer un avenant au devis ?\n\nCordialement,\nClaire Dupont", receivedAt: new Date(now - 3 * 3600_000), meta: { demo: true } },
+      { companyId: ctx.companyId, channel: "call", externalId: "demo-call-1", threadKey: "tel:+33698765432", fromAddr: "+33698765432", fromName: null, subject: "Appel entrant", body: "Bonjour, Mme Lefèvre, j'ai une fuite sous l'évier de ma cuisine à Boulogne, 12 rue Gallieni.\nC'est assez urgent, l'eau coule un peu.\nRappelez-moi ce soir après 18 h.", receivedAt: new Date(now - 50 * 60_000), meta: { demo: true, turns: [{ role: "agent", text: "Bonjour, vous êtes bien chez Durand Rénovation. Je prends votre message : votre nom et l'objet de votre appel ?" }, { role: "caller", text: "Bonjour, Mme Lefèvre, j'ai une fuite sous l'évier de ma cuisine à Boulogne, 12 rue Gallieni." }, { role: "agent", text: "Merci Madame Lefèvre. Est-ce urgent, et quand peut-on vous rappeler ?" }, { role: "caller", text: "C'est assez urgent, l'eau coule un peu." }, { role: "caller", text: "Rappelez-moi ce soir après 18 h." }, { role: "agent", text: "C'est noté, votre message est transmis. Au revoir." }] } },
+      { companyId: ctx.companyId, channel: "sms", externalId: "demo-sms-1", threadKey: "tel:+33611223344", fromAddr: "+33611223344", fromName: null, body: "Livraison Point P décalée à 10h demain, merci de prévenir le chantier.", status: "read", receivedAt: new Date(now - 26 * 3600_000), meta: { demo: true } },
+    ]),
+  );
+  console.log("Activité de démonstration ajoutée.");
+}

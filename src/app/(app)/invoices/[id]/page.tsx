@@ -3,6 +3,9 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { getInvoice } from "@/server/services/billing";
+import { einvoiceState } from "@/server/services/connections";
+import { submitEInvoiceAction } from "@/app/_actions/connections";
+import { BrandIcon } from "@/components/brand-icons";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, Table, Td } from "@/components/ui";
 import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros } from "@/lib/format";
@@ -10,12 +13,22 @@ import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, payment
 
 export const metadata = { title: "Facture" };
 
+const EINV: Record<string, { label: string; tone: "gray" | "blue" | "green" | "red" | "amber" }> = {
+  submitted: { label: "Déposée", tone: "amber" },
+  delivered: { label: "Reçue par le client", tone: "blue" },
+  accepted: { label: "Acceptée", tone: "green" },
+  paid: { label: "Payée", tone: "green" },
+  refused: { label: "Refusée", tone: "red" },
+  error: { label: "Erreur de dépôt", tone: "red" },
+};
+
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const { invoice: i, client, siteName, lines, payments, quote, totals } = await getInvoice(ctx, id);
   const remaining = i.totalTtcCents - i.paidCents;
+  const einv = i.status !== "draft" ? await einvoiceState(ctx, i.id) : null;
   return (
     <>
       <PageHeader
@@ -45,6 +58,24 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <p className="text-xs text-muted">Un numéro définitif est attribué et la facture ne pourra plus être modifiée (correction par avoir).</p>
                 <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme l&apos;émission</label>
               </ActionForm>
+            </Card>
+          )}
+          {einv && (einv.connected || einv.submission) && (
+            <Card title={<span className="flex items-center gap-2"><BrandIcon brand="einvoice" size={20} /> Facture électronique</span>} actions={einv.submission && <Badge tone={EINV[einv.submission.status]?.tone}>{EINV[einv.submission.status]?.label}</Badge>}>
+              {einv.submission ? (
+                <ol className="space-y-1 text-xs">
+                  {einv.submission.history.map((h, k) => (
+                    <li key={k} className="flex justify-between gap-2"><span>{EINV[h.status]?.label ?? h.status}{h.detail ? ` · ${h.detail}` : ""}</span><span className="text-muted">{dateFr(h.at)}</span></li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs text-muted">Pas encore déposée sur {einv.platform}.</p>
+              )}
+              {can(ctx, "invoices.issue") && einv.connected && (!einv.submission || ["error", "refused"].includes(einv.submission.status)) && i.status !== "cancelled" && (
+                <ActionForm action={submitEInvoiceAction} submit="Déposer sur la plateforme" variant="secondary">
+                  <input type="hidden" name="invoiceId" value={i.id} />
+                </ActionForm>
+              )}
             </Card>
           )}
           {i.status === "draft" && can(ctx, "invoices.write") && (

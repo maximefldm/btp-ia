@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can, grantOf } from "@/server/permissions";
-import { cashForecast, listExpenses, periodSummary, siteProfitability } from "@/server/services/finance";
+import { cashForecast, listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
+import { Gauge, MonthBars, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
+import { Banknote, CircleDollarSign, Receipt, TrendingUp } from "lucide-react";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
@@ -37,7 +39,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const from = sp.from ?? new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("sv-SE");
   const to = sp.to ?? now.toLocaleDateString("sv-SE");
   const presets = financePresets(now);
-  const [sum, forecast, sites, expenses] = await Promise.all([periodSummary(ctx, from, to), cashForecast(ctx, 60), listSites(ctx, {}), can(ctx, "expenses.read") ? listExpenses(ctx, { from, to }) : Promise.resolve([])]);
+  const [sum, forecast, sites, expenses, series] = await Promise.all([periodSummary(ctx, from, to), cashForecast(ctx, 60), listSites(ctx, {}), can(ctx, "expenses.read") ? listExpenses(ctx, { from, to }) : Promise.resolve([]), grantOf(ctx, "finance.read")?.scope === "all" ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null)]);
+  const sv = (k: "invoicedHtCents" | "collectedCents" | "expensesHtCents") => series?.map((m) => m[k]) ?? [];
+  const last = series?.at(-1);
+  const prev = series?.at(-2);
+  const costRatio = sum.invoicedHtCents ? (sum.expensesHtCents + sum.laborCostCents) / sum.invoicedHtCents : null;
   const profits = await Promise.all(sites.slice(0, 30).map((s) => siteProfitability(ctx, s.id).catch(() => null)));
   return (
     <>
@@ -61,23 +67,38 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         )}
       </form>
       <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Facturé HT" value={euros(sum.invoicedHtCents)} hint={`${sum.invoicesCount} facture(s)`} />
-        <Stat label="Encaissé" value={euros(sum.collectedCents)} />
-        <Stat label="Dépenses HT + main-d'œuvre" value={euros(sum.expensesHtCents + sum.laborCostCents)} hint={`dont MO ${euros(sum.laborCostCents)}`} />
-        <Stat label="Marge sur facturé" value={euros(sum.grossMarginOnInvoicedCents)} tone={sum.grossMarginOnInvoicedCents < 0 ? "danger" : "ok"} hint={`Résultat de trésorerie ${euros(sum.cashResultCents)}`} />
+        <Stat label="Facturé HT" icon={<CircleDollarSign size={14} aria-hidden />} color={PALETTE.revenue} value={euros(sum.invoicedHtCents)} visual={<Sparkline values={sv("invoicedHtCents")} color={PALETTE.revenue} label="Facturé HT, 6 derniers mois" />} hint={last ? <Trend current={last.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} /> : `${sum.invoicesCount} facture(s)`} />
+        <Stat label="Encaissé" icon={<Banknote size={14} aria-hidden />} color={PALETTE.collected} value={euros(sum.collectedCents)} visual={<Sparkline values={sv("collectedCents")} color={PALETTE.collected} label="Encaissé, 6 derniers mois" />} hint={last ? <Trend current={last.collectedCents} previous={prev?.collectedCents ?? 0} /> : undefined} />
+        <Stat label="Dépenses HT + main-d'œuvre" icon={<Receipt size={14} aria-hidden />} color={PALETTE.expenses} value={euros(sum.expensesHtCents + sum.laborCostCents)} visual={<Sparkline values={sv("expensesHtCents")} color={PALETTE.expenses} label="Dépenses HT, 6 derniers mois" />} hint={last ? <Trend current={last.expensesHtCents} previous={prev?.expensesHtCents ?? 0} invert /> : `dont MO ${euros(sum.laborCostCents)}`} />
+        <Stat label="Marge sur facturé" icon={<TrendingUp size={14} aria-hidden />} color={sum.grossMarginOnInvoicedCents < 0 ? PALETTE.danger : PALETTE.ok} value={euros(sum.grossMarginOnInvoicedCents)} tone={sum.grossMarginOnInvoicedCents < 0 ? "danger" : "ok"} hint={`Résultat de trésorerie ${euros(sum.cashResultCents)}`} />
       </div>
       <p className="mb-4 text-xs text-muted">Hypothèses : {sum.assumptions.join(" ; ")}.{sum.missing.length ? <span className="text-warn"> Données manquantes : {sum.missing.join(" ; ")}.</span> : null}</p>
 
       <div className="grid gap-4 lg:grid-cols-3">
+        {series && (
+          <Card title="Facturé, encaissé et dépenses sur 6 mois" className="lg:col-span-2">
+            <MonthBars data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, col: m.collectedCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "col", label: "Encaissé", color: PALETTE.collected }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
+          </Card>
+        )}
+        {series && (
+          <Card title="Coûts de la période">
+            <div className="flex justify-center">
+              <Gauge ratio={costRatio} label="coûts / facturé" size={150} />
+            </div>
+            <p className="mt-2 text-center text-xs text-muted">Vert sous 80 %, orange jusqu&apos;à 100 %, rouge au-delà : les coûts dépassent ce qui est facturé.</p>
+          </Card>
+        )}
         <Card title="Rentabilité par chantier" className="lg:col-span-2">
-          <Table head={["Chantier", "Prévu HT", "Marge prévue", "Coûts réels", "Marge réelle"]}>
+          <Table head={["Chantier", "Avancement", "Prévu HT", "Marge prévue", "Coûts réels", "Budget consommé", "Marge réelle"]}>
             {profits.filter(Boolean).map((p) => (
               <tr key={p!.site.id}>
                 <Td><Link href={`/sites/${p!.site.id}`} className="hover:underline">{p!.site.name}</Link></Td>
+                <Td><span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted"><Progress value={p!.site.progress} className="w-14" />{p!.site.progress} %</span></Td>
                 <Td className="tabular-nums">{euros(p!.planned.revenueHtCents)}</Td>
                 <Td className="tabular-nums">{p!.planned.marginRate != null ? `${euros(p!.planned.marginCents)} (${Math.round(p!.planned.marginRate * 100)} %)` : "—"}</Td>
                 <Td className="tabular-nums">{euros(p!.actual.totalCostCents)}</Td>
-                <Td className={`tabular-nums ${p!.actual.marginCents < 0 ? "text-danger" : ""}`}>{p!.actual.marginRate != null ? `${euros(p!.actual.marginCents)} (${Math.round(p!.actual.marginRate * 100)} %)` : "—"}</Td>
+                <Td>{p!.budgetUsedRate != null ? <span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums"><Progress value={p!.budgetUsedRate * 100} className="w-14" color={p!.budgetUsedRate >= 1 ? PALETTE.danger : p!.budgetUsedRate >= 0.8 ? PALETTE.warn : PALETTE.ok} label={`Budget consommé ${Math.round(p!.budgetUsedRate * 100)} %`} />{Math.round(p!.budgetUsedRate * 100)} %</span> : <span className="text-xs text-muted">pas de budget</span>}</Td>
+                <Td className={`tabular-nums ${p!.actual.marginCents < 0 ? "text-danger" : p!.actual.marginRate != null ? "text-ok" : ""}`}>{p!.actual.marginRate != null ? `${euros(p!.actual.marginCents)} (${Math.round(p!.actual.marginRate * 100)} %)` : "—"}</Td>
               </tr>
             ))}
           </Table>

@@ -5,3 +5,4 @@ export * from "./operations";
 export * from "./ai";
 export * from "./platform";
 export * from "./sales";
+export * from "./integrations";

@@ -38,6 +38,7 @@ export default async function SettingsPage() {
           <div className="flex flex-wrap gap-2">
             {can(ctx, "admin.permissions") && <Link href="/settings/permissions" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Permissions</Link>}
             {can(ctx, "audit.read") && <Link href="/settings/audit" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Journal</Link>}
+            {can(ctx, "admin.settings") && <Link href="/settings/connections" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Connexions</Link>}
             {can(ctx, "admin.settings") && <Link href="/settings/support" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Support</Link>}
             {ctx.role === "owner" && <Link href="/settings/billing" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Abonnement</Link>}
             {ctx.role === "owner" && <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Exporter les données</a>}

@@ -5,15 +5,30 @@ export interface EmailMessage {
   subject: string;
   text: string;
   replyTo?: string;
+  /** Entreprise expéditrice : si elle a connecté sa boîte mail, le message part de sa propre adresse. */
+  companyId?: string;
 }
 export type EmailResult = { sent: true; provider: string; id?: string } | { sent: false; reason: string };
 
 /**
  * Point d'entrée unique pour l'envoi d'emails, indépendant du fournisseur.
- * Aucun fournisseur n'est encore branché : on ne prétend jamais avoir envoyé un message.
- * Brancher ici SMTP / Resend / Brevo via EMAIL_PROVIDER (voir BTP_Project/DEPLOYMENT.md).
+ * Messages aux clients et fournisseurs : depuis la boîte connectée de l'entreprise (Gmail, Outlook, IMAP) si elle existe.
+ * Sinon, fournisseur de la plateforme (EMAIL_PROVIDER). On ne prétend jamais avoir envoyé un message.
  */
 export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
+  if (msg.companyId) {
+    const { getEmailConnection } = await import("./connections");
+    const conn = await getEmailConnection(msg.companyId);
+    if (conn) {
+      try {
+        const { sendMailVia } = await import("./mail");
+        const r = await sendMailVia(conn, { to: msg.to, subject: msg.subject, text: msg.text });
+        return { sent: true, provider: conn.provider, id: r.id };
+      } catch (e) {
+        return { sent: false, reason: `Envoi depuis la boîte de l'entreprise impossible : ${(e as Error).message}` };
+      }
+    }
+  }
   const provider = process.env.EMAIL_PROVIDER;
   if (!provider) return { sent: false, reason: "Aucun fournisseur email configuré : message préparé mais non envoyé" };
   if (provider === "resend") {

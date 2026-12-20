@@ -28,14 +28,14 @@ export const TASK_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 export const QUOTE_STATUS: Record<string, { label: string; tone: Tone }> = {
   draft: { label: "Brouillon", tone: "gray" },
-  sent: { label: "Envoyé", tone: "blue" },
+  sent: { label: "Envoyé", tone: "amber" },
   accepted: { label: "Accepté", tone: "green" },
   refused: { label: "Refusé", tone: "red" },
   expired: { label: "Expiré", tone: "gray" },
 };
 export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
   draft: { label: "Brouillon", tone: "gray" },
-  issued: { label: "Émise", tone: "blue" },
+  issued: { label: "Émise", tone: "amber" },
   partially_paid: { label: "Partiellement payée", tone: "amber" },
   paid: { label: "Payée", tone: "green" },
   cancelled: { label: "Annulée", tone: "gray" },

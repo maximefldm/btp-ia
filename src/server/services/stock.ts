@@ -295,7 +295,7 @@ export async function sendPurchaseOrder(ctx: Ctx, id: string) {
     "",
     `Cordialement,\n${ctx.userName}\n${ctx.companyName}`,
   ].join("\n");
-  const r = await sendEmail({ to: supplier.email, subject: `Commande ${po.number} - ${ctx.companyName}`, text });
+  const r = await sendEmail({ to: supplier.email, subject: `Commande ${po.number} - ${ctx.companyName}`, text, companyId: ctx.companyId });
   if (!r.sent) throw new AppError("Email non envoyé : aucun service d'envoi n'est configuré. Transmettez la commande au fournisseur puis marquez-la « commandée ».", "invalid");
   return setPurchaseOrderStatus(ctx, id, "ordered");
 }

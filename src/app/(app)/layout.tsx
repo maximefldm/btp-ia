@@ -5,6 +5,7 @@ import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
 import { unreadTotal } from "@/server/services/messaging";
+import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
 import { ChatPanel } from "@/components/chat-panel";
@@ -13,10 +14,11 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread], unreadMessages] = await Promise.all([
+  const [companies, [unread], unreadMessages, unreadInbox] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
     unreadTotal(ctx).catch(() => 0),
+    unreadInboxCount(ctx).catch(() => 0),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
   // Portail client : espace dédié, sans les modules internes de l'entreprise.
@@ -34,6 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "prospects.read") && { href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "tasks.read") && { href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { href: "/team", label: "Équipes", icon: "team" },
+    can(ctx, "inbox.read") && { href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
     { href: "/field", label: "Terrain", icon: "smartphone" },
     can(ctx, "time.read") && { href: "/time", label: "Pointage", icon: "clock" },

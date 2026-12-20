@@ -330,7 +330,7 @@ export async function sendCampaign(ctx: Ctx, campaignId: string) {
       `Vous recevez ce message car votre activité correspond à nos services. Pour ne plus être contacté : ${unsubscribeLink(ctx.companyId, p.id)}`,
     ].join("\n");
     const body = fill(c.body, p) + "\n" + footer;
-    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined });
+    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined, companyId: ctx.companyId });
     r.sent ? sent++ : failed++;
     await withTenant(ctx.companyId, async (tx) => {
       await tx.insert(prospectTouches).values({ companyId: ctx.companyId, prospectId: p.id, campaignId: c.id, channel: "email", direction: "out", status: r.sent ? "done" : "failed", subject: fill(c.subject, p), body, createdBy: ctx.userId });

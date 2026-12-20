@@ -4,6 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
+import { Gauge, Progress, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
@@ -65,12 +66,12 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
       />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Avancement" value={`${s.progress} %`} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
+        <Stat label="Avancement" value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
         <Stat label="Heures pointées" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
         {profit ? (
           <>
             <Stat label="Marge prévue" value={euros(profit.planned.marginCents)} hint={profit.planned.marginRate != null ? `${Math.round(profit.planned.marginRate * 100)} %` : "pas de devis accepté"} />
-            <Stat label="Marge réelle" value={euros(profit.actual.marginCents)} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : undefined} />
+            <Stat label="Marge réelle" value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
           </>
         ) : (
           <Stat label="Équipe" value={d.team.length} />

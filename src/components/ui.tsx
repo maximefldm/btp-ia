@@ -100,11 +100,21 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>;
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok" }) {
+export function Stat({ label, value, hint, tone, icon, color, visual }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok"; icon?: React.ReactNode; color?: string; visual?: React.ReactNode }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-line bg-paper p-4">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={clsx("mt-1 text-2xl font-semibold tabular-nums", tone === "danger" && "text-danger", tone === "ok" && "text-ok")}>{value}</div>
+      <div className="flex items-center gap-2 text-xs text-muted">
+        {icon && (
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md" style={color ? { background: `${color}14`, color } : undefined}>
+            {icon}
+          </span>
+        )}
+        {label}
+      </div>
+      <div className="mt-1 flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
+        <div className={clsx("text-2xl font-semibold tabular-nums", tone === "danger" && "text-danger", tone === "ok" && "text-ok")}>{value}</div>
+        {visual && <div className="shrink-0">{visual}</div>}
+      </div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
     </div>
   );

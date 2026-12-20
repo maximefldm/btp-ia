@@ -1,0 +1,184 @@
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { requirePerm } from "@/server/permissions";
+import { listConnections } from "@/server/services/connections";
+import { providerReady, type Provider } from "@/server/integrations/connections";
+import { forwardingCodes } from "@/server/integrations/twilio";
+import { ActionForm } from "@/components/action-form";
+import { BrandIcon, type Brand } from "@/components/brand-icons";
+import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
+import { dateTimeFr } from "@/lib/format";
+import { connectEInvoiceAction, connectImapAction, connectPhoneAction, disconnectAction, saveVoiceAction } from "@/app/_actions/connections";
+
+export const metadata = { title: "Connexions" };
+
+const NAMES: Record<Provider, string> = { gmail: "Gmail", outlook: "Outlook / Microsoft 365", imap: "Autre boîte mail (IMAP)", whatsapp: "WhatsApp Business", twilio: "Numéro de téléphone", einvoice: "Facture électronique" };
+
+type Row = Awaited<ReturnType<typeof listConnections>>[number];
+
+function Status({ c }: { c?: Row }) {
+  if (!c || c.status === "disconnected") return <Badge>Non connecté</Badge>;
+  if (c.status === "error" || c.lastError) return <Badge tone="red">À reconnecter</Badge>;
+  return <Badge tone="green">Connecté</Badge>;
+}
+
+function Pending({ p }: { p: Provider }) {
+  const r = providerReady(p);
+  if (r.ok) return null;
+  return <p className="mt-2 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP Pro (identifiants de l&apos;application chez le fournisseur).</p>;
+}
+
+function ConnectLink({ p, brand, label }: { p: Provider; brand: Brand; label: string }) {
+  const ready = providerReady(p).ok;
+  const cls = "press inline-flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm font-medium hover:bg-soft";
+  return ready ? (
+    <a href={`/api/integrations/oauth/${p}/start`} className={cls}>
+      <BrandIcon brand={brand} size={20} /> {label}
+    </a>
+  ) : (
+    <span className={`${cls} cursor-not-allowed opacity-50`} aria-disabled>
+      <BrandIcon brand={brand} size={20} /> {label}
+    </span>
+  );
+}
+
+function Disconnect({ p }: { p: Provider }) {
+  return (
+    <ActionForm action={disconnectAction} submit="Déconnecter" variant="danger">
+      <input type="hidden" name="provider" value={p} />
+    </ActionForm>
+  );
+}
+
+export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const ctx = await requireCtx();
+  requirePerm(ctx, "admin.settings");
+  const sp = await searchParams;
+  const rows = await listConnections(ctx);
+  const get = (p: Provider) => rows.find((r) => r.provider === p && r.status !== "disconnected");
+  const mail = get("gmail") ?? get("outlook") ?? get("imap");
+  const wa = get("whatsapp");
+  const tel = get("twilio");
+  const einv = get("einvoice");
+  const telCfg = (tel?.config ?? {}) as { greeting?: string | null; voiceAgent?: boolean };
+
+  return (
+    <>
+      <PageHeader title="Connexions" subtitle="Vos propres comptes : BTP Pro lit et envoie à votre place, depuis votre adresse et votre numéro." actions={<Link href="/settings" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Paramètres</Link>} />
+      {sp.ok && <p className="mb-4 rounded-lg border border-[#cfe9d6] bg-[#ecf7ef] px-3 py-2 text-sm text-ok">{NAMES[sp.ok as Provider] ?? "Compte"} connecté.</p>}
+      {sp.error && <p className="mb-4 rounded-lg border border-[#f6d2d2] bg-[#fdeeee] px-3 py-2 text-sm text-danger">{sp.error}</p>}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand={mail ? (mail.provider as Brand) : "email"} size={22} /> Boîte mail</span>} actions={<Status c={mail} />}>
+          {mail ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                <span className="font-medium">{mail.label}</span> <span className="text-muted">via {NAMES[mail.provider as Provider]}</span>
+              </p>
+              <p className="text-xs text-muted">Dernière relève : {mail.lastSyncAt ? dateTimeFr(mail.lastSyncAt) : "pas encore"}{mail.lastError ? ` · ${mail.lastError}` : ""}</p>
+              <p className="text-xs text-muted">Les emails reçus arrivent dans la boîte de réception. Relances, commandes fournisseurs et campagnes partent de cette adresse.</p>
+              <Disconnect p={mail.provider as Provider} />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <ConnectLink p="gmail" brand="gmail" label="Connecter Gmail" />
+                <ConnectLink p="outlook" brand="outlook" label="Connecter Outlook" />
+              </div>
+              <Pending p="gmail" />
+              <details className="rounded-lg border border-line p-3">
+                <summary className="cursor-pointer text-sm font-medium">Autre fournisseur (OVH, Orange, Free, Ionos…)</summary>
+                <p className="mt-2 text-xs text-muted">Utilisez un mot de passe d&apos;application créé dans l&apos;espace client de votre messagerie, pas votre mot de passe habituel.</p>
+                <ActionForm action={connectImapAction} submit="Vérifier et connecter" className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label="Adresse email" name="user" type="email" required autoComplete="off" className="sm:col-span-2" />
+                  <Field label="Mot de passe d'application" name="password" type="password" required autoComplete="new-password" className="sm:col-span-2" />
+                  <Field label="Serveur de réception (IMAP)" name="imapHost" placeholder="ssl0.ovh.net" required />
+                  <Field label="Port IMAP" name="imapPort" type="number" defaultValue="993" />
+                  <Field label="Serveur d'envoi (SMTP)" name="smtpHost" placeholder="ssl0.ovh.net" required />
+                  <Field label="Port SMTP" name="smtpPort" type="number" defaultValue="465" />
+                </ActionForm>
+              </details>
+            </div>
+          )}
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand="whatsapp" size={22} /> WhatsApp Business</span>} actions={<Status c={wa} />}>
+          {wa ? (
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">{wa.label}</p>
+              <p className="text-xs text-muted">Messages reçus dans la boîte de réception. Réponse libre possible dans les 24 h suivant le dernier message du client (règle WhatsApp).</p>
+              <Disconnect p="whatsapp" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">Reliez le numéro WhatsApp Business de l&apos;entreprise en quelques clics avec votre compte Facebook. Meta vérifie l&apos;entreprise puis active le numéro.</p>
+              <ConnectLink p="whatsapp" brand="whatsapp" label="Connecter WhatsApp" />
+              <Pending p="whatsapp" />
+            </div>
+          )}
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand="call" size={22} /> Téléphone et agent vocal</span>} actions={<Status c={tel} />}>
+          {tel ? (
+            <div className="space-y-3 text-sm">
+              <p>
+                Numéro de l&apos;entreprise : <span className="font-semibold tabular-nums">{tel.label}</span>
+              </p>
+              <div>
+                <p className="mb-1 text-xs font-medium text-ink-2">Renvoyer votre portable vers ce numéro (tapez le code puis appelez) :</p>
+                <ul className="space-y-1">
+                  {forwardingCodes(tel.label ?? "").map((f) => (
+                    <li key={f.code} className="flex items-center justify-between gap-2 rounded-md bg-soft px-2 py-1 text-xs">
+                      <span>{f.label}</span>
+                      <code className="font-mono">{f.code}</code>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <ActionForm action={saveVoiceAction} className="space-y-2">
+                <Field label="Message d'accueil (facultatif)" name="greeting" defaultValue={telCfg.greeting ?? ""} maxLength={300} placeholder="Bonjour, vous êtes bien chez…" />
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" name="voiceAgent" value="1" defaultChecked={telCfg.voiceAgent !== false} /> L&apos;agent vocal pose les questions utiles (nom, objet, adresse, urgence)
+                </label>
+              </ActionForm>
+              <Disconnect p="twilio" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">BTP Pro vous attribue un numéro. Vous renvoyez votre portable dessus quand vous ne pouvez pas décrocher : l&apos;agent vocal prend le message et vous le retrouvez dans la boîte de réception. Les SMS reçus y arrivent aussi.</p>
+              <ActionForm action={connectPhoneAction} submit="Obtenir le numéro" className="grid gap-3 sm:grid-cols-2">
+                <Select label="Numéro" name="mode" options={[{ value: "buy", label: "Attribuer un nouveau numéro" }, { value: "attach", label: "Utiliser un numéro déjà réservé" }]} />
+                <Field label="Numéro réservé (si existant)" name="number" placeholder="+33…" />
+              </ActionForm>
+              <Pending p="twilio" />
+            </div>
+          )}
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand="einvoice" size={22} /> Facture électronique</span>} actions={<Status c={einv} />}>
+          {einv ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                Plateforme agréée : <span className="font-medium">{einv.label}</span>
+              </p>
+              <p className="text-xs text-muted">Bouton « Déposer sur la plateforme » sur chaque facture émise. Le suivi (reçue, acceptée, refusée, payée) se met à jour tout seul.</p>
+              <Disconnect p="einvoice" />
+            </div>
+          ) : (
+            <details>
+              <summary className="cursor-pointer text-sm text-muted">Renseignez les accès API fournis par votre plateforme agréée (norme AFNOR XP Z12-013).</summary>
+              <ActionForm action={connectEInvoiceAction} submit="Tester et connecter" className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="Nom de la plateforme" name="platform" required className="sm:col-span-2" />
+                <Field label="Adresse de l'API" name="baseUrl" type="url" placeholder="https://api.plateforme.fr" required className="sm:col-span-2" />
+                <Field label="Adresse du jeton (OAuth2)" name="tokenUrl" type="url" required className="sm:col-span-2" />
+                <Field label="Identifiant client" name="clientId" required autoComplete="off" />
+                <Field label="Secret client" name="clientSecret" type="password" required autoComplete="new-password" />
+                <Field label="Chemin des flux" name="flowsPath" placeholder="/v1/flows" />
+                <Field label="Portée (scope)" name="scope" />
+              </ActionForm>
+            </details>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
