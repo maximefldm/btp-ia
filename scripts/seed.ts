@@ -28,7 +28,8 @@ async function seedPlatform() {
       { code: "entreprise", name: "Entreprise", priceMonthlyCents: 34900 },
     ])
     .onConflictDoNothing({ target: plans.code });
-  if (process.env.NODE_ENV === "production") return;
+  // Jamais de compte d'administration plateforme connu en production ni sur un hébergement Vercel.
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL) return;
   const adminEmail = "admin@btp-pro.fr";
   const [a] = await db.select({ id: users.id }).from(users).where(eq(users.email, adminEmail));
   if (!a) {

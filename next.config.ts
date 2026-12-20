@@ -1,8 +1,13 @@
 import type { NextConfig } from "next";
 
 // cacheComponents désactivé : application SaaS authentifiée, quasi tout est dynamique (voir BTP_Project/DECISIONS.md D-003).
+// Sur Vercel, APP_URL prend par défaut l'adresse de production du projet si elle n'est pas fournie.
+const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+const appUrl = process.env.APP_URL || (vercelUrl ? `https://${vercelUrl}` : undefined);
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(appUrl ? { env: { APP_URL: appUrl } } : {}),
   serverExternalPackages: ["@node-rs/argon2", "pg"],
   // Upload de documents et photos par server action (25 Mo par fichier, contrôlé dans le service).
   experimental: { serverActions: { bodySizeLimit: "26mb" } },

@@ -26,3 +26,19 @@ Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractère
 
 ## Hébergement
 À décider (hébergeur européen recommandé pour le RGPD).
+
+## Démo en ligne : Vercel + Supabase
+
+Base Supabase « BTP IA dev » (eu-west-1) préparée le 2026-12-20 : schéma identique aux migrations 0000 à 0016 (journal Drizzle rempli), rôle applicatif `btp_app` sans contournement RLS, API REST automatique de Supabase privée de tout droit sur les tables (`anon`, `authenticated` révoqués).
+
+Particularité Supabase : RLS est activée d'office sur toute nouvelle table. Les tables globales (non cloisonnées par entreprise) ont donc une règle `app_access` réservée à `btp_app`. Toute nouvelle table globale ajoutée par une migration doit recevoir la même règle, sinon l'application ne la voit pas.
+
+1. Mot de passe du rôle (éditeur SQL Supabase) : `ALTER ROLE btp_app WITH PASSWORD '<lettres et chiffres uniquement>';`
+2. Vercel, projet importé depuis GitHub, variables :
+   - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
+   - `APP_SECRET` : 32 caractères ou plus, aléatoires.
+   - `BTP_ALLOW_NO_MFA=1` pour la démo uniquement.
+   - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
+3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
+
+Limites de la démo : fichiers déposés stockés dans `/tmp` (perdus au redémarrage) tant que S3 n'est pas configuré ; pas de worker (automatisations, brief du matin, relances) ; migrations futures à appliquer sur Supabase avec le rôle propriétaire.

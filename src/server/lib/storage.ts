@@ -22,7 +22,7 @@ function checkKey(key: string) {
 }
 
 function localStorage(): Storage {
-  const root = path.resolve(process.env.STORAGE_LOCAL_DIR || "./uploads");
+  const root = path.resolve(process.env.STORAGE_LOCAL_DIR || (process.env.VERCEL ? "/tmp/uploads" : "./uploads"));
   const file = (key: string) => {
     checkKey(key);
     return path.join(root, key);

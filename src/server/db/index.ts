@@ -5,7 +5,17 @@ import { Pool } from "pg";
 import * as schema from "./schema";
 
 const globalForDb = globalThis as unknown as { pool?: Pool };
-const pool = globalForDb.pool ?? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
+const url = process.env.DATABASE_URL ?? "";
+// Pooler Supabase : connexion chiffrée obligatoire. Son certificat est signé par l'autorité Supabase (absente du magasin système) :
+// sans sslmode explicite dans l'URL, on chiffre sans vérifier la chaîne. Fournir DATABASE_CA_CERT (PEM) pour une vérification complète.
+const supabase = /\.supabase\.(com|co)(:|\/|$)/.test(url) && !/[?&]sslmode=/.test(url);
+const ssl = supabase
+  ? process.env.DATABASE_CA_CERT
+    ? { ca: process.env.DATABASE_CA_CERT.replace(/\\n/g, "\n") }
+    : { rejectUnauthorized: false }
+  : undefined;
+// Serverless (Vercel) : peu de connexions par instance, le pooler mutualise.
+const pool = globalForDb.pool ?? new Pool({ connectionString: url, max: process.env.VERCEL ? 3 : 10, ssl });
 if (process.env.NODE_ENV !== "production") globalForDb.pool = pool;
 
 export const db = drizzle(pool, { schema });
