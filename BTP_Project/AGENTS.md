@@ -11,3 +11,4 @@
 9. Textes générés par les agents (relances, emails, briefs) : règles du skill humanizer, intégrées au prompt système.
 10. Mettre à jour `TASKS.md` et, si une décision est prise, `DECISIONS.md` dans le même commit.
 11. Outils interdits dans le produit : Agent-Reach (scraping avec cookies). Strix uniquement pour la campagne de sécurité finale.
+12. Skills du dépôt : `.claude/skills/README.md` (rôle, source, limites). Les règles de ce fichier priment sur celles des skills : pas d'animation dans l'app, `tdd` réservé à la campagne finale.
