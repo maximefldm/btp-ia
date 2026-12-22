@@ -25,7 +25,7 @@ export default async function ProspectPage({ params }: { params: Promise<{ id: s
     <>
       <PageHeader
         title={p.name}
-        subtitle={<><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label}</Badge>{p.refusalReason ? ` · ${p.refusalReason}` : ""}{p.optedOutAt ? ` · opposition le ${dateTimeFr(p.optedOutAt)}` : ""} · {p.legalBasis === "consent" ? "consentement" : "intérêt légitime"}</>}
+        subtitle={<><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label}</Badge>{p.refusalReason ? ` · ${p.refusalReason}` : ""}{p.optedOutAt ? ` · opposition le ${dateTimeFr(p.optedOutAt)}` : ""} · {p.legalBasis === "consent" && p.consentAt ? `accord du ${dateTimeFr(p.consentAt).split(" ")[0]} (${p.consentSource})` : "pas d'accord enregistré : aucune campagne email"}</>}
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">

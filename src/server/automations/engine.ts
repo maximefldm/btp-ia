@@ -2,11 +2,17 @@ import "server-only";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { automationRuns, automations, domainEvents, memberships, type AutomationStep } from "../db/schema";
+import { rateLimit } from "../lib/rate-limit";
 import { loadCtx, type Ctx } from "../permissions";
 
 type Event = typeof domainEvents.$inferSelect;
 type Run = typeof automationRuns.$inferSelect;
 type Automation = typeof automations.$inferSelect;
+
+/** Une automatisation ne se redéclenche jamais elle-même, et une cascade s'arrête après 5 automatisations. */
+const MAX_CHAIN = 5;
+/** Au-delà, l'automatisation est désactivée et les dirigeants prévenus. */
+const MAX_RUNS_PER_DAY = 500;
 
 /** Remplace {{event.xxx}} et {{payload.xxx}} dans les valeurs (récursif). */
 export function interpolate(value: unknown, scope: Record<string, unknown>): unknown {
@@ -73,8 +79,26 @@ export async function runAutomationsForEvent(ev: Event) {
         .returning(),
     );
     if (!run) continue;
+    if (ev.automationChain.includes(a.id) || ev.automationChain.length >= MAX_CHAIN) {
+      await appendLog(run, 0, "Arrêt : cette automatisation se redéclencherait elle-même (boucle)", false, { status: "cancelled", error: "loop" });
+      continue;
+    }
+    if (!(await rateLimit(`automation:${a.id}`, MAX_RUNS_PER_DAY, 24 * 60 * 60_000))) {
+      await stopRunaway(a, run);
+      continue;
+    }
     await executeRun(a, run, ev);
   }
+}
+
+async function stopRunaway(a: Automation, run: Run) {
+  await appendLog(run, 0, `Plafond de ${MAX_RUNS_PER_DAY} exécutions par jour atteint : automatisation désactivée`, false, { status: "cancelled", error: "daily_limit" });
+  const { notify } = await import("../events/processor");
+  await withSystem(async (tx) => {
+    await tx.update(automations).set({ enabled: false }).where(eq(automations.id, a.id));
+    const leaders = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, a.companyId), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin"])));
+    await notify(tx, a.companyId, leaders.map((l) => l.u), { type: "automation", title: `Automatisation « ${a.name} » désactivée`, body: `Elle s'est lancée plus de ${MAX_RUNS_PER_DAY} fois en une journée. Vérifiez-la avant de la réactiver.`, link: "/automations", priority: 1 });
+  });
 }
 
 async function appendLog(run: Run, step: number, message: string, ok: boolean, patch: Partial<Run> = {}) {
@@ -87,7 +111,8 @@ async function appendLog(run: Run, step: number, message: string, ok: boolean, p
 }
 
 async function executeRun(a: Automation, run: Run, ev: Event, startStep = run.currentStep) {
-  const ctx = await ctxFor(a);
+  const base = await ctxFor(a);
+  const ctx = base && { ...base, automationChain: [...ev.automationChain, a.id] };
   if (!ctx) {
     await appendLog(run, startStep, "Aucun utilisateur habilité pour exécuter cette automatisation", false, { status: "failed", error: "no_actor" });
     return;

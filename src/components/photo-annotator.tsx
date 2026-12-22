@@ -46,7 +46,7 @@ function draw(c: CanvasRenderingContext2D, s: Shape) {
 }
 
 /**
- * Annotation d'une photo au doigt ou à la souris : trait libre, flèche, texte.
+ * Annotation d'une photo au doigt, à la souris ou au clavier (flèches pour viser, Entrée pour poser) : trait libre, flèche, texte.
  * Le dessin se fait à la résolution de l'image (limitée à 2400 px) ; l'originale n'est jamais modifiée.
  */
 export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src: string; canReplace: boolean }) {
@@ -61,6 +61,7 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [pending, start] = useTransition();
   const drawing = useRef<Shape | null>(null);
+  const cursor = useRef<Pt | null>(null); // viseur du clavier
 
   useEffect(() => {
     const i = new Image();
@@ -88,23 +89,26 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
     const r = canvas.current!.getBoundingClientRect();
     return { x: ((e.clientX - r.left) / r.width) * canvas.current!.width, y: ((e.clientY - r.top) / r.height) * canvas.current!.height };
   };
-  const redrawWith = (extra: Shape) => {
+  const redrawWith = (extra?: Shape) => {
     const cv = canvas.current!;
     const c = cv.getContext("2d")!;
     c.drawImage(img.current!, 0, 0, cv.width, cv.height);
-    [...shapes, extra].forEach((s) => draw(c, s));
+    [...shapes, ...(extra ? [extra] : [])].forEach((s) => draw(c, s));
   };
 
   function down(e: React.PointerEvent) {
     if (!ready) return;
-    const p = point(e);
+    if (begin(point(e))) (e.target as Element).setPointerCapture(e.pointerId);
+  }
+  /** Pose un texte, ou commence un trait ou une flèche (renvoie alors true). */
+  function begin(p: Pt) {
     if (tool === "text") {
       const text = window.prompt("Texte à ajouter")?.trim().slice(0, 120);
       if (text) setShapes((s) => [...s, { kind: "text", color, size: Math.round(unit() * 6), at: p, text }]);
-      return;
+      return false;
     }
-    (e.target as Element).setPointerCapture(e.pointerId);
     drawing.current = tool === "pen" ? { kind: "pen", color, width: unit(), pts: [p] } : { kind: "arrow", color, width: unit(), from: p, to: p };
+    return true;
   }
   function moveP(e: React.PointerEvent) {
     const d = drawing.current;
@@ -120,7 +124,47 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
     if (d && (d.kind !== "arrow" || Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) > 4)) setShapes((s) => [...s, d]);
   }
 
+  /** Viseur du clavier, dessiné par-dessus la photo sans faire partie de l'annotation. */
+  function showCursor() {
+    const cv = canvas.current!;
+    const c = cv.getContext("2d")!;
+    const p = cursor.current!;
+    const r = unit() * 5;
+    c.drawImage(img.current!, 0, 0, cv.width, cv.height);
+    [...shapes, ...(drawing.current ? [drawing.current] : [])].forEach((s) => draw(c, s));
+    for (const [color, width] of [["#ffffff", unit() * 1.5], ["#111111", unit() / 2]] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.beginPath();
+      c.moveTo(p.x - r, p.y);
+      c.lineTo(p.x + r, p.y);
+      c.moveTo(p.x, p.y - r);
+      c.lineTo(p.x, p.y + r);
+      c.stroke();
+    }
+  }
+  function key(e: React.KeyboardEvent) {
+    const cv = canvas.current;
+    if (!ready || !cv) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir && e.key !== "Enter" && e.key !== " " && !(e.key === "Escape" && drawing.current)) return;
+    e.preventDefault();
+    const p = (cursor.current ??= { x: cv.width / 2, y: cv.height / 2 });
+    if (dir) {
+      const step = unit() * (e.shiftKey ? 15 : 3);
+      const n = { x: Math.min(cv.width, Math.max(0, p.x + dir[0] * step)), y: Math.min(cv.height, Math.max(0, p.y + dir[1] * step)) };
+      cursor.current = n;
+      if (drawing.current?.kind === "pen") drawing.current.pts.push(n);
+      else if (drawing.current?.kind === "arrow") drawing.current.to = n;
+    } else if (e.key === "Escape") drawing.current = null;
+    else if (drawing.current) return up();
+    else begin(p);
+    showCursor();
+  }
+
   function save() {
+    // Le viseur ne doit pas figurer sur la photo enregistrée.
+    if (canvas.current && shapes.length) redrawWith();
     const cv = canvas.current;
     if (!cv || !shapes.length) return;
     setMsg(null);
@@ -160,9 +204,15 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
         onPointerMove={moveP}
         onPointerUp={up}
         onPointerCancel={up}
+        onKeyDown={key}
+        onFocus={(e) => e.currentTarget.matches(":focus-visible") && ready && ((cursor.current ??= { x: e.currentTarget.width / 2, y: e.currentTarget.height / 2 }), showCursor())}
+        tabIndex={0}
+        role="application"
         aria-label="Photo à annoter"
+        aria-describedby="annotation-aide"
         className="mx-auto block h-auto w-full max-w-3xl touch-none rounded-lg border border-line"
       />
+      <p id="annotation-aide" className="text-xs text-muted">Au clavier : flèches pour viser (Maj pour aller plus vite), Entrée pour commencer puis pour terminer, Échap pour abandonner.</p>
       {!ready && <p className="text-sm text-muted">Chargement de la photo…</p>}
       {canReplace && (
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Remplacer la photo originale par la version annotée</label>

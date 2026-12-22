@@ -870,7 +870,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "create_prospect",
-    description: "Ajoute un prospect. Un particulier ne peut être prospecté par email qu'avec son consentement (legalBasis=consent). N'invente jamais de coordonnées.",
+    description: "Ajoute un prospect. Les campagnes email ne partent que vers ceux dont l'accord préalable est enregistré : legalBasis=consent avec consentAt (date) et consentSource (comment il a été donné), uniquement si l'utilisateur te les a indiqués. N'invente jamais de coordonnées ni d'accord.",
     agent: "sales",
     kind: "write",
     permission: "prospects.write",
@@ -883,6 +883,8 @@ export const TOOLS: ToolDef[] = [
       city: z.string().max(120).optional(),
       segment: z.string().max(80).optional(),
       legalBasis: z.enum(["legitimate_interest", "consent"]).default("legitimate_interest"),
+      consentAt: z.string().max(10).optional().describe("AAAA-MM-JJ"),
+      consentSource: z.string().max(300).optional(),
       notes: z.string().max(4000).optional(),
     }),
     run: async (ctx, i) => {

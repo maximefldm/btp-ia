@@ -6,20 +6,20 @@ import { aiUsage, companies, documents, invitations, memberships, plans, support
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
-import { parse, zId, zText } from "./_base";
+import { parse, read, zId, zText } from "./_base";
 
 /**
  * Côté entreprise : tickets vers l'équipe BTP Pro et décisions sur les demandes d'accès support.
- * Les tables support sont hors RLS : chaque requête est explicitement filtrée sur l'entreprise du contexte.
+ * Requêtes bornées à l'entreprise par la RLS (read) et par un filtre explicite.
  */
 
 const ticketInput = z.object({ subject: zText(150), body: zText(5000) });
 
 export async function listMyTickets(ctx: Ctx) {
   requirePerm(ctx, "admin.settings");
-  const tickets = await db.select().from(supportTickets).where(eq(supportTickets.companyId, ctx.companyId)).orderBy(desc(supportTickets.updatedAt)).limit(50);
+  const tickets = await read(ctx, (tx) => tx.select().from(supportTickets).where(eq(supportTickets.companyId, ctx.companyId)).orderBy(desc(supportTickets.updatedAt)).limit(50));
   if (!tickets.length) return [];
-  const msgs = await db
+  const msgs = await read(ctx, (tx) => tx
     .select({ m: supportTicketMessages, authorName: users.name })
     .from(supportTicketMessages)
     .leftJoin(users, eq(users.id, supportTicketMessages.authorUserId))
@@ -29,20 +29,20 @@ export async function listMyTickets(ctx: Ctx) {
         tickets.map((t) => t.id),
       ),
     )
-    .orderBy(supportTicketMessages.createdAt);
+    .orderBy(supportTicketMessages.createdAt));
   return tickets.map((t) => ({ ...t, thread: msgs.filter((x) => x.m.ticketId === t.id) }));
 }
 
 export async function createTicket(ctx: Ctx, input: z.input<typeof ticketInput>) {
   requirePerm(ctx, "admin.settings");
   const d = parse(ticketInput, input);
-  const [t] = await db.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: d.subject, body: d.body }).returning();
+  const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: d.subject, body: d.body }).returning());
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject: d.subject } }));
   return t;
 }
 
 async function ownTicket(ctx: Ctx, ticketId: string) {
-  const [t] = await db.select().from(supportTickets).where(and(eq(supportTickets.id, parse(zId, ticketId)), eq(supportTickets.companyId, ctx.companyId)));
+  const [t] = await read(ctx, (tx) => tx.select().from(supportTickets).where(and(eq(supportTickets.id, parse(zId, ticketId)), eq(supportTickets.companyId, ctx.companyId))));
   if (!t) throw notFound("Ticket");
   return t;
 }
@@ -51,43 +51,43 @@ export async function replyMyTicket(ctx: Ctx, ticketId: string, body: string) {
   requirePerm(ctx, "admin.settings");
   const t = await ownTicket(ctx, ticketId);
   const text = parse(zText(5000), body);
-  await db.insert(supportTicketMessages).values({ ticketId: t.id, authorUserId: ctx.userId, body: text });
-  await db.update(supportTickets).set({ status: "open", updatedAt: new Date() }).where(eq(supportTickets.id, t.id));
+  await read(ctx, (tx) => tx.insert(supportTicketMessages).values({ ticketId: t.id, authorUserId: ctx.userId, body: text }));
+  await read(ctx, (tx) => tx.update(supportTickets).set({ status: "open", updatedAt: new Date() }).where(eq(supportTickets.id, t.id)));
 }
 
 export async function closeMyTicket(ctx: Ctx, ticketId: string) {
   requirePerm(ctx, "admin.settings");
   const t = await ownTicket(ctx, ticketId);
-  await db.update(supportTickets).set({ status: "closed", updatedAt: new Date() }).where(eq(supportTickets.id, t.id));
+  await read(ctx, (tx) => tx.update(supportTickets).set({ status: "closed", updatedAt: new Date() }).where(eq(supportTickets.id, t.id)));
 }
 
 export async function listGrants(ctx: Ctx) {
   requirePerm(ctx, "admin.settings");
-  return db
+  return read(ctx, (tx) => tx
     .select({ g: supportAccessGrants, adminName: users.name })
     .from(supportAccessGrants)
     .innerJoin(users, eq(users.id, supportAccessGrants.adminUserId))
     .where(eq(supportAccessGrants.companyId, ctx.companyId))
     .orderBy(desc(supportAccessGrants.createdAt))
-    .limit(30);
+    .limit(30));
 }
 
 /** Seul le patron accorde, refuse ou révoque un accès support. */
 export async function decideGrant(ctx: Ctx, grantId: string, decision: "approve" | "refuse" | "revoke") {
   if (ctx.role !== "owner") throw forbidden("Seul le patron peut décider d'un accès support");
   const id = parse(zId, grantId);
-  const [g] = await db.select().from(supportAccessGrants).where(and(eq(supportAccessGrants.id, id), eq(supportAccessGrants.companyId, ctx.companyId)));
+  const [g] = await read(ctx, (tx) => tx.select().from(supportAccessGrants).where(and(eq(supportAccessGrants.id, id), eq(supportAccessGrants.companyId, ctx.companyId))));
   if (!g) throw notFound("Demande d'accès");
   const now = new Date();
   if (decision === "revoke") {
     if (!g.approvedAt || g.revokedAt || !g.expiresAt || g.expiresAt <= now) throw new AppError("Cet accès n'est pas en cours", "conflict");
-    await db.update(supportAccessGrants).set({ revokedAt: now }).where(eq(supportAccessGrants.id, id));
+    await read(ctx, (tx) => tx.update(supportAccessGrants).set({ revokedAt: now }).where(eq(supportAccessGrants.id, id)));
   } else {
     if (g.approvedAt || g.refusedAt || g.revokedAt) throw new AppError("Cette demande a déjà été traitée", "conflict");
-    await db
+    await read(ctx, (tx) => tx
       .update(supportAccessGrants)
       .set(decision === "approve" ? { approvedAt: now, grantedByUserId: ctx.userId, expiresAt: new Date(now.getTime() + g.durationHours * 3600_000) } : { refusedAt: now, grantedByUserId: ctx.userId })
-      .where(eq(supportAccessGrants.id, id));
+      .where(eq(supportAccessGrants.id, id)));
   }
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: `support.access_${decision === "approve" ? "granted" : decision === "refuse" ? "refused" : "revoked"}`, entityType: "support_access", entityId: id, payload: { durationHours: g.durationHours } }));
 }
@@ -95,18 +95,20 @@ export async function decideGrant(ctx: Ctx, grantId: string, decision: "approve"
 /* ---------- Limites de la formule ---------- */
 
 type Quota = "users" | "storage" | "ai";
+const AI_TOKENS_WITHOUT_PLAN = 2_000_000;
 
 /**
  * Vérifie les plafonds de la formule (utilisateurs, stockage, jetons IA du mois).
- * Sans formule ou sans plafond : aucune limite.
+ * Sans formule : jetons IA limités à ceux de la formule d'entrée. Formule sans plafond : seul le budget de la plateforme s'applique.
  */
 export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0) {
   const [row] = await db
-    .select({ maxUsers: plans.maxUsers, maxStorageMb: plans.maxStorageMb, maxAi: plans.maxAiTokensMonthly })
+    .select({ planId: companies.planId, maxUsers: plans.maxUsers, maxStorageMb: plans.maxStorageMb, maxAi: plans.maxAiTokensMonthly })
     .from(companies)
-    .innerJoin(plans, eq(plans.id, companies.planId))
+    .leftJoin(plans, eq(plans.id, companies.planId))
     .where(eq(companies.id, companyId));
   if (!row) return;
+  const maxAi = row.planId ? row.maxAi : AI_TOKENS_WITHOUT_PLAN;
   if (kind === "users" && row.maxUsers != null) {
     const [{ n }] = await db
       .select({
@@ -122,13 +124,13 @@ export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0
     );
     if (Number(bytes) + extraBytes > row.maxStorageMb * 1024 * 1024) throw new AppError(`Espace de stockage de votre formule atteint (${row.maxStorageMb} Mo).`, "limit");
   }
-  if (kind === "ai" && row.maxAi != null) {
+  if (kind === "ai" && maxAi != null) {
     const start = new Date();
     start.setUTCDate(1);
     start.setUTCHours(0, 0, 0, 0);
     const [{ n }] = await withSystem((tx) =>
       tx.select({ n: sql<number>`coalesce(sum(${aiUsage.tokensIn} + ${aiUsage.tokensOut}), 0)::bigint` }).from(aiUsage).where(and(eq(aiUsage.companyId, companyId), gt(aiUsage.createdAt, start))),
     );
-    if (Number(n) >= row.maxAi) throw new AppError("Le quota IA mensuel de votre formule est atteint.", "limit");
+    if (Number(n) >= maxAi) throw new AppError("Le quota IA mensuel de votre formule est atteint.", "limit");
   }
 }

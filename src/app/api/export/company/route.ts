@@ -4,6 +4,8 @@ import { exportCompany } from "@/server/services/gdpr";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 
+export const maxDuration = 60;
+
 /** Export JSON de toutes les données de l'entreprise (patron, 2FA validée). */
 export async function GET() {
   const ctx = await getCtx();

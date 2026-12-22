@@ -25,6 +25,7 @@ export async function record(tx: Tx, ctx: Ctx, e: RecordInput) {
     payload: e.payload ?? {},
     actorUserId: ctx.userId,
     actorKind: ctx.actor,
+    automationChain: ctx.automationChain ?? [],
   });
   if (e.audit !== false) {
     await tx.insert(auditLogs).values({

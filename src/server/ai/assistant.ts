@@ -1,8 +1,8 @@
 import "server-only";
-import { assertQuota } from "../services/support";
+import { assertAiBudget, recordAiUsage } from "./budget";
 import { z } from "zod";
 import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
-import { aiConversations, aiMemories, aiMessages, aiUsage } from "../db/schema";
+import { aiConversations, aiMemories, aiMessages } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { ROLE_LABELS } from "../permissions/catalog";
 import { AppError, notFound } from "../lib/errors";
@@ -10,9 +10,11 @@ import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
 import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
 import { fastRouteProvider, getProvider, type Tier } from "./providers";
-import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec } from "./providers/types";
+import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec, LLMTurn } from "./providers/types";
 
 const MAX_STEPS = 14;
+/** Au-delà, plus de nouvel appel au modèle : la fonction doit finir avant son arrêt forcé (maxDuration). */
+const MAX_RUN_MS = 170_000;
 
 export function toolSpecs(ctx: Ctx, only?: (t: ReturnType<typeof toolsFor>[number]) => boolean): LLMToolSpec[] {
   return toolsFor(ctx)
@@ -90,7 +92,7 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   if (!message) throw new AppError("Message vide");
   const provider = getProvider(chatTier(message));
   if (!provider) throw new AppError("Aucun fournisseur IA configuré (ANTHROPIC_API_KEY ou passerelle compatible). L'assistant est indisponible.", "invalid");
-  await assertQuota(ctx.companyId, "ai");
+  await assertAiBudget(ctx.companyId);
 
   let conversationId = input.conversationId ?? null;
   let history: LLMHistoryItem[] = [];
@@ -126,7 +128,6 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   await mutate(ctx, async (tx) => {
     await tx.insert(aiMessages).values({ companyId: ctx.companyId, conversationId: conversationId!, role: "assistant", content: reply, toolCalls: toolLog, tokensIn: usageIn, tokensOut: usageOut });
     await tx.update(aiConversations).set({ updatedAt: new Date() }).where(eq(aiConversations.id, conversationId!));
-    await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: provider.name, model: provider.model, tokensIn: usageIn, tokensOut: usageOut });
   });
   // Les lectures ne sont pas renvoyées à l'interface (volume, données brutes, pièces jointes).
   const visible = actions.filter((a) => !(a.status === "executed" && TOOL_MAP.get(a.tool)?.kind === "read")).map((a) => (a.status === "executed" ? { status: a.status, tool: a.tool, result: undefined } : a));
@@ -175,6 +176,7 @@ export async function runLoop(
   provider: LLMProvider,
   o: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; message: string; mode: "chat" | "background"; conversationId?: string; maxSteps?: number; requireApproval?: boolean; readOnly?: boolean },
 ) {
+  const started = Date.now();
   const session = provider.start({ system: o.system, tools: o.tools, history: o.history });
   const allowed = new Set(o.tools.map((t) => t.name));
   const actions: ExecResult[] = [];
@@ -184,7 +186,15 @@ export async function runLoop(
   let reply = "";
   const maxSteps = o.maxSteps ?? MAX_STEPS;
 
-  let turn = await session.send(o.message);
+  // Budget vérifié avant chaque appel, consommation enregistrée après chaque appel.
+  const spend = async (call: () => Promise<LLMTurn>) => {
+    await assertAiBudget(ctx.companyId);
+    const t = await call();
+    await recordAiUsage(ctx.companyId, ctx.userId, provider, t.usage);
+    return t;
+  };
+
+  let turn = await spend(() => session.send(o.message));
   for (let step = 0; ; step++) {
     usageIn += turn.usage.input;
     usageOut += turn.usage.output;
@@ -194,13 +204,13 @@ export async function runLoop(
       break;
     }
     if (turn.stop !== "tool_use" || !turn.toolCalls.length) break;
-    if (step >= maxSteps) {
+    if (step >= maxSteps || Date.now() - started > MAX_RUN_MS) {
       reply = (reply ? reply + "\n\n" : "") + "J'ai atteint la limite d'actions pour une seule demande. Dites-moi si je dois continuer.";
       break;
     }
     // Passerelle en lecture seule : toute écriture renvoie la tâche à Claude, avant d'avoir rien modifié.
     if (o.readOnly && turn.toolCalls.some((c) => TOOL_MAP.get(c.name)?.kind !== "read")) throw new NeedsClaude();
-    const results = [];
+    const results: Parameters<typeof session.sendToolResults>[0] = [];
     for (const call of turn.toolCalls) {
       // Un agent ne peut appeler que les outils de son périmètre, même si le modèle en invente un autre.
       const res: ExecResult = allowed.has(call.name)
@@ -218,7 +228,14 @@ export async function runLoop(
       const attachments = res.status === "executed" && res.result && typeof res.result === "object" ? ((res.result as Record<symbol, LLMAttachment[]>)[ATTACHMENTS] ?? undefined) : undefined;
       results.push({ id: call.id, content: serializeResult(res), isError: res.status === "error", attachments });
     }
-    turn = await session.sendToolResults(results);
+    try {
+      turn = await spend(() => session.sendToolResults(results));
+    } catch (e) {
+      // Plafond atteint en cours de demande : on s'arrête en disant ce qui a été fait.
+      if (!(e instanceof AppError) || e.code !== "limit") throw e;
+      reply = (reply ? reply + "\n\n" : "") + e.message;
+      break;
+    }
   }
   return { reply, actions, toolLog, usageIn, usageOut };
 }

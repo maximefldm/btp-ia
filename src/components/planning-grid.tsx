@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { moveTaskAction } from "@/app/_actions/core";
@@ -26,6 +26,9 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
   const [drag, setDrag] = useState<{ taskId: string; fromWorker: string; fromDay: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
+  // Alternative au glisser-déposer : formulaire « Déplacer », utilisable au clavier et au doigt.
+  const [form, setForm] = useState<{ taskId: string; worker: string; day: string } | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   const [pending, start] = useTransition();
   const covers = (t: GridTask, d: string) => (t.startDate ?? t.dueDate ?? "") <= d && (t.dueDate ?? t.startDate ?? "") >= d;
 
@@ -33,18 +36,23 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
     const d = drag;
     setDrag(null);
     setOver(null);
-    if (!d || (d.fromWorker === toWorker && d.fromDay === toDay)) return;
+    if (d) move(d, toWorker, toDay);
+  }
+
+  function move(d: { taskId: string; fromWorker: string; fromDay: string }, toWorker: string, toDay: string) {
+    if (d.fromWorker === toWorker && d.fromDay === toDay) return;
     start(async () => {
       const r = await moveTaskAction({ taskId: d.taskId, shiftDays: diffDays(d.fromDay, toDay), fromWorkerId: onlyMine ? null : d.fromWorker || null, toWorkerId: onlyMine ? null : toWorker || null });
       setMsg(r?.error ? { text: r.error, error: true } : { text: r?.ok ?? "Tâche déplacée", error: false });
+      requestAnimationFrame(() => status.current?.focus());
     });
   }
 
   return (
     <>
-      {canMove && <p className="px-3 pt-3 text-xs text-muted">Glissez une tâche vers un autre jour ou un autre intervenant pour la replanifier.</p>}
+      {canMove && <p className="px-3 pt-3 text-xs text-muted">Glissez une tâche vers un autre jour ou un autre intervenant pour la replanifier, ou utilisez son bouton « Déplacer ».</p>}
       {msg && (
-        <p role={msg.error ? "alert" : "status"} className={clsx("mx-3 mt-2 rounded-md px-3 py-1.5 text-xs", msg.error ? "bg-[#fdeeee] text-danger" : "bg-soft")}>
+        <p ref={status} tabIndex={-1} role={msg.error ? "alert" : "status"} className={clsx("mx-3 mt-2 rounded-md px-3 py-1.5 text-xs", msg.error ? "bg-[#fdeeee] text-danger" : "bg-soft")}>
           {msg.text}
         </p>
       )}
@@ -75,17 +83,49 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
                   >
                     {abs && <div className="rounded bg-[#f3e1bf] px-1.5 py-0.5 text-[11px] text-warn">Absent</div>}
                     {list.map((t) => (
-                      <Link
-                        key={t.id}
-                        href={t.siteId ? `/sites/${t.siteId}` : "#"}
-                        draggable={canMove}
-                        onDragStart={canMove ? (e) => (e.dataTransfer.setData("text/plain", t.id), (e.dataTransfer.effectAllowed = "move"), setDrag({ taskId: t.id, fromWorker: r.id, fromDay: d })) : undefined}
-                        onDragEnd={() => (setDrag(null), setOver(null))}
-                        className={clsx("block rounded-md border bg-paper px-1.5 py-1 leading-tight hover:bg-soft", t.status === "blocked" ? "border-[#f6d2d2]" : "border-line", canMove && "cursor-grab", drag?.taskId === t.id && "opacity-40")}
-                      >
-                        <div className="truncate font-medium">{t.title}</div>
-                        <div className="truncate text-muted">{t.siteName ?? "—"}</div>
-                      </Link>
+                      <div key={t.id}>
+                        <Link
+                          href={t.siteId ? `/sites/${t.siteId}` : "#"}
+                          draggable={canMove}
+                          onDragStart={canMove ? (e) => (e.dataTransfer.setData("text/plain", t.id), (e.dataTransfer.effectAllowed = "move"), setDrag({ taskId: t.id, fromWorker: r.id, fromDay: d })) : undefined}
+                          onDragEnd={() => (setDrag(null), setOver(null))}
+                          className={clsx("block rounded-md border bg-paper px-1.5 py-1 leading-tight hover:bg-soft", t.status === "blocked" ? "border-[#f6d2d2]" : "border-line", canMove && "cursor-grab", drag?.taskId === t.id && "opacity-40")}
+                        >
+                          <div className="truncate font-medium">{t.title}</div>
+                          <div className="truncate text-muted">{t.siteName ?? "—"}</div>
+                        </Link>
+                        {canMove && (form?.taskId === t.id && form.worker === r.id && form.day === d ? (
+                          <form
+                            className="mt-1 space-y-1 rounded-md border border-line bg-soft p-1.5"
+                            onKeyDown={(e) => e.key === "Escape" && setForm(null)}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const fd = new FormData(e.currentTarget);
+                              setForm(null);
+                              move({ taskId: t.id, fromWorker: r.id, fromDay: d }, onlyMine ? r.id : String(fd.get("worker") ?? ""), String(fd.get("day")));
+                            }}
+                          >
+                            <label className="block">Jour
+                              <select name="day" defaultValue={d} autoFocus className="w-full rounded border border-line bg-paper px-1 py-0.5">
+                                {days.map((x) => <option key={x} value={x}>{dayLabel(x)}</option>)}
+                              </select>
+                            </label>
+                            {!onlyMine && (
+                              <label className="block">Intervenant
+                                <select name="worker" defaultValue={r.id} className="w-full rounded border border-line bg-paper px-1 py-0.5">
+                                  {rows.map((x) => <option key={x.id || "none"} value={x.id}>{x.name}</option>)}
+                                </select>
+                              </label>
+                            )}
+                            <div className="flex gap-1">
+                              <button className="rounded bg-ink px-1.5 py-0.5 text-white">Valider</button>
+                              <button type="button" onClick={() => setForm(null)} className="rounded border border-line bg-paper px-1.5 py-0.5">Annuler</button>
+                            </div>
+                          </form>
+                        ) : (
+                          <button type="button" onClick={() => setForm({ taskId: t.id, worker: r.id, day: d })} aria-label={`Déplacer ${t.title}, ${dayLabel(d)}`} className="px-1.5 py-0.5 text-[11px] text-muted hover:text-ink">Déplacer</button>
+                        ))}
+                      </div>
                     ))}
                   </td>
                 );

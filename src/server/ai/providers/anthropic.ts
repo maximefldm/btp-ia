@@ -7,7 +7,7 @@ import type { LLMProvider, LLMSession, LLMToolSpec, LLMTurn, LLMHistoryItem } fr
  * repli serveur en cas de refus (non proposé sur Haiku : le refus y est traité comme une fin de tour).
  */
 export function anthropicProvider(o: { model: string; effort: "low" | "medium" | "high" }): LLMProvider {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || undefined });
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || undefined, timeout: 110_000, maxRetries: 1 });
   const { model, effort } = o;
   const fallback = model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
   return {
@@ -41,7 +41,7 @@ export function anthropicProvider(o: { model: string; effort: "low" | "medium" |
           .map((b) => ({ id: b.id, name: b.name, input: b.input }));
         const stop =
           res.stop_reason === "refusal" ? "refusal" : res.stop_reason === "tool_use" ? "tool_use" : res.stop_reason === "max_tokens" ? "max_tokens" : res.stop_reason === "end_turn" ? "end" : "other";
-        return { text, toolCalls, stop, usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
+        return { text, toolCalls, stop, usage: { input: res.usage.input_tokens, output: res.usage.output_tokens, cacheRead: res.usage.cache_read_input_tokens ?? 0, cacheWrite: res.usage.cache_creation_input_tokens ?? 0 } };
       }
 
       const session: LLMSession = {

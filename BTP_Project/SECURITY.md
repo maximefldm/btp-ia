@@ -18,7 +18,6 @@
 - Erreurs de rendu : page neutre sans détail technique.
 
 ## Points ouverts
-- Limite de débit en mémoire : à remplacer par Redis/Postgres en multi-instance.
 - CSP stricte à ajouter.
 - Limite de tentatives de connexion par compte et verrouillage.
 - Rotation de `APP_SECRET` (rechiffrement des secrets TOTP).
@@ -41,3 +40,11 @@
 - **Verrouillage de compte** : 10 échecs consécutifs bloquent le compte 15 minutes, même avec le bon mot de passe ; remise à zéro à la connexion réussie. Le hachage est toujours calculé (pas de fuite par le temps de réponse).
 - Le worker purge chaque heure les compteurs et les sessions expirés.
 
+## Limites, budgets et accord de contact (T-077)
+- **Débit** (`server/lib/limits.ts`) : chaque route d'API et chaque action serveur a une limite par utilisateur ou par IP, réponse 429. Webhooks limités avant la vérification de signature.
+- **Budget IA** (`server/ai/budget.ts`) : quota de jetons de la formule (2 millions sans formule), puis `AI_BUDGET_DAILY_USD` et `AI_BUDGET_MONTHLY_USD`, vérifiés avant chaque appel. Modèle inconnu compté au prix fort. Les tarifs sont dans `PRICES` : les mettre à jour quand un modèle change.
+- **Envois** : `SMS_DAILY_LIMIT`, `WHATSAPP_DAILY_LIMIT`, `EMAIL_DAILY_LIMIT`, `CALL_DAILY_LIMIT`, par entreprise et par 24 h.
+- **Boucles** : chaque événement porte la chaîne des automatisations traversées ; une automatisation ne se redéclenche pas elle-même, 5 au maximum en cascade, 500 exécutions par jour puis désactivation. Un seul passage d'arrière-plan à la fois.
+- **Accord et STOP** (`server/services/contacts.ts`) : `contact_permissions` garde la décision, la date et la source, avec une empreinte de l'adresse. Tout nouvel envoi doit passer par `sendEmail` (avec `companyId`) ou `assertCanReply`.
+- **RLS** : toutes les tables à `company_id` sont bornées à l'entreprise, sauf `memberships`, `invitations` et `billing_events`, lues avant que l'entreprise soit connue. Règles réservées au rôle `btp_app`.
+- **À régler chez les prestataires** : pare-feu Vercel, plafond de dépense Vercel (Pro), plafond mensuel dans la console Anthropic, solde prépayé Twilio sans recharge automatique.

@@ -6,6 +6,9 @@ import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { z } from "zod";
 
+/** Durée maximale : l'assistant cesse d'appeler le modèle bien avant (MAX_RUN_MS). */
+export const maxDuration = 300;
+
 const body = z.object({
   conversationId: z.uuid().nullish(),
   message: z.string().min(1).max(8000),
@@ -27,7 +30,7 @@ export async function POST(req: NextRequest) {
     const res = await chat(ctx, { conversationId: parsed.data.conversationId, message: parsed.data.message, page: { path: parsed.data.path, siteId: parsed.data.siteId } });
     return NextResponse.json(res);
   } catch (e) {
-    if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: e.code === "limit" ? 429 : 400 });
     console.error("[ai]", e);
     return NextResponse.json({ error: "L'assistant a rencontré une erreur technique" }, { status: 500 });
   }

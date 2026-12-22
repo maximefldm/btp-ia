@@ -45,11 +45,13 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
 ];
 
 export async function runTick() {
+  // Un seul passage à la fois : un appel en double ou en boucle ne relance rien.
+  if (!(await rateLimit("tick:run", 1, 4 * MIN))) return { ms: 0, report: { tick: "déjà passé il y a moins de 4 minutes" } };
   const report: Record<string, string> = {};
   const started = Date.now();
   for (const job of JOBS) {
     // Garde une marge sous la durée maximale d'une fonction : le reste passera au prochain appel.
-    if (Date.now() - started > 45_000) {
+    if (Date.now() - started > 100_000) {
       report[job.name] = "reporté";
       continue;
     }

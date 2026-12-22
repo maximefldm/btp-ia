@@ -7,6 +7,8 @@ import { rateLimit } from "@/server/lib/rate-limit";
 import { sameOrigin } from "@/server/lib/same-origin";
 import { uploadDocument } from "@/server/services/documents";
 
+export const maxDuration = 60;
+
 /** Pièce jointe donnée à l'assistant (photo, plan, Kbis, grille tarifaire…) : enregistrée comme document, puis analysée avec view_document. */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });

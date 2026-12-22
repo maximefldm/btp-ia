@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { getCtx } from "@/server/auth/session";
 import { AppError } from "@/server/lib/errors";
+import { tooMany } from "@/server/lib/limits";
 import { getStockItem, qrTarget } from "@/server/services/stock";
+
+export const maxDuration = 60;
 
 const xml = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 
@@ -10,6 +13,8 @@ const xml = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&g
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getCtx();
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
+  const limited = await tooMany(`label:${ctx.userId}`, 60);
+  if (limited) return limited;
   try {
     const { item } = await getStockItem(ctx, (await params).id);
     if (item.kind !== "equipment" || !item.qrCode) return NextResponse.json({ error: "Cet article n'a pas de code QR" }, { status: 400 });

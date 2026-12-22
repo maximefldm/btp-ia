@@ -63,7 +63,7 @@ export function LinkButton({ href, variant, className, children }: BtnProps & { 
   );
 }
 
-const inputCls = "w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft";
+const inputCls = "w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft";
 export function Field({ label, name, hint, className, ...rest }: { label: string; name: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className={clsx("block", className)}>
