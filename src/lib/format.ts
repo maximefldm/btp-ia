@@ -171,3 +171,20 @@ export function actionLabel(code: string): string {
   const v = ACTION_VERB[verb] ?? verb.replace(/_/g, " ");
   return v ? `${e} : ${v}` : e;
 }
+
+export const EXPERT_KINDS: Record<string, string> = {
+  structure: "Étude de structure",
+  soil: "Étude de sol",
+  thermal: "Étude thermique",
+  fluids: "Étude fluides et réseaux",
+  survey: "Relevé de géomètre",
+  other: "Demande d'étude",
+};
+export const EXPERT_STATUS: Record<string, { label: string; tone: "gray" | "blue" | "green" | "amber" | "red" }> = {
+  prepared: { label: "À transmettre", tone: "amber" },
+  sent: { label: "Envoyé", tone: "blue" },
+  answered: { label: "Réponse reçue", tone: "green" },
+  revoked: { label: "Lien coupé", tone: "gray" },
+};
+
+export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };

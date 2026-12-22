@@ -28,7 +28,7 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
   return (
     <>
       <PageHeader title={t.name} subtitle={<Link href="/quotes/takeoffs" className="hover:underline">Tous les métrés</Link>} actions={t.planId ? <LinkButton href={`/documents/${t.planId}`}>Voir le plan</LinkButton> : undefined} />
-      {toCheck > 0 && write && <p className="mb-4 rounded-lg border border-line bg-paper px-4 py-3 text-sm text-warn">{toCheck} ouvrage(s) lu(s) par l&apos;IA à comparer avec le plan. Marquez chacun « C&apos;est vérifié », puis enregistrez : le devis se débloque ensuite.</p>}
+      {toCheck > 0 && write && <p className="mb-4 rounded-lg border border-line bg-paper px-4 py-3 text-sm text-warn">{toCheck} ouvrage(s) repris d&apos;un fichier ou d&apos;un plan, à comparer avec l&apos;original. Marquez chacun « C&apos;est vérifié », puis enregistrez : le devis se débloque ensuite.</p>}
       <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
         <Card title="Ouvrages">
           {write ? (

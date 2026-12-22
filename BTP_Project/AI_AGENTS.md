@@ -49,6 +49,7 @@ Code : `src/server/ai/agents.ts` (missions, limites), `src/server/ai/orchestrato
 - Orchestrateur : enchaînements par type d'alerte (ex. retard de chantier : planning → chantiers → achats), chaque agent reçoit les conclusions des précédents ; une seule chaîne active par chantier (index unique partiel sur `agent_runs`) ; une alerte n'est traitée qu'une fois ; limite d'exécutions par 24 h réglable.
 - Compte rendu envoyé en notification, historique et actions à valider sur la page Agents.
 - Sans clé IA explicite, les agents d'arrière-plan ne tournent pas.
+- Dessin et études (T-083) : `create_drawing` n'invente aucune dimension, `suggest_team_moves` ne modifie rien, `send_to_expert` est sensible (validation obligatoire).
 - Vérifié avec un faux modèle compatible OpenAI : chaîne planning → achats, décalage mis en attente de validation, outil hors périmètre refusé.
 
 ## Assistants individuels

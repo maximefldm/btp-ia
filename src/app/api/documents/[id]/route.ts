@@ -33,7 +33,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       status = 206;
       extra["Content-Range"] = `bytes ${start}-${end}/${size}`;
     }
-    return new NextResponse(body, {
+    // Au-delà de 4 Mo, l'hébergeur n'accepte que les réponses envoyées au fil de l'eau.
+    const out = body.length > 4_000_000 ? new Response(body).body : body;
+    return new NextResponse(out, {
       status,
       headers: {
         ...extra,

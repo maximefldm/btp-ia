@@ -133,7 +133,9 @@ export async function accessibleSiteIds(tx: Tx, ctx: Ctx, perm: Permission): Pro
 
 export async function assertSiteAccess(tx: Tx, ctx: Ctx, perm: Permission, siteId: string) {
   const ids = await accessibleSiteIds(tx, ctx, perm);
-  if (ids && !ids.includes(siteId)) throw forbidden("Ce chantier ne vous est pas accessible");
+  // Périmètre complet : le chantier doit quand même exister dans l'entreprise. Une clé étrangère seule accepterait celui d'une autre.
+  const known = ids ? ids.includes(siteId) : (await tx.select({ id: sites.id }).from(sites).where(and(eq(sites.id, siteId), eq(sites.companyId, ctx.companyId)))).length > 0;
+  if (!known) throw forbidden("Ce chantier ne vous est pas accessible");
 }
 
 /** Filtre SQL réutilisable sur une colonne site_id selon le périmètre. */

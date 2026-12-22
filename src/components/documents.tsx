@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { FileText, Image as ImageIcon, Ruler } from "lucide-react";
+import { Box, FileText, Image as ImageIcon, Map as MapIcon, Ruler } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Empty, Field, Select } from "@/components/ui";
-import { createFolderAction, uploadDocumentsAction } from "@/app/_actions/documents";
+import { Badge, Empty, Field } from "@/components/ui";
+import { createFolderAction } from "@/app/_actions/documents";
 import { dateFr } from "@/lib/format";
 
-export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };
+import { VISIBILITY_LABEL } from "@/lib/format";
+export { VISIBILITY_LABEL };
+export { UploadForm } from "./upload-form";
 
 export type DocRow = {
   id: string;
@@ -45,7 +47,7 @@ export function DocumentList({ docs, showSite }: { docs: DocRow[]; showSite?: bo
       {files.length > 0 && (
         <ul className="divide-y divide-line">
           {files.map((f) => {
-            const Icon = f.kind === "plan" ? Ruler : f.mimeType.startsWith("image/") ? ImageIcon : FileText;
+            const Icon = f.kind === "plan" ? Ruler : f.kind === "model" ? Box : f.kind === "survey" ? MapIcon : f.mimeType.startsWith("image/") ? ImageIcon : FileText;
             return (
               <li key={f.id} className="flex items-center gap-3 py-2 text-sm">
                 <Icon size={16} className="shrink-0 text-muted" aria-hidden />
@@ -63,30 +65,6 @@ export function DocumentList({ docs, showSite }: { docs: DocRow[]; showSite?: bo
         </ul>
       )}
     </div>
-  );
-}
-
-export function UploadForm({ siteId, folders, canShare }: { siteId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
-  return (
-    <ActionForm action={uploadDocumentsAction} submit="Envoyer">
-      {siteId && <input type="hidden" name="siteId" value={siteId} />}
-      <label className="block text-sm">
-        <span className="mb-1 block text-xs font-medium text-muted">Fichiers ou photos (25 Mo max chacun)</span>
-        <input
-          type="file"
-          name="files"
-          multiple
-          required
-          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.docx,.xlsx,.pptx,.odt,.ods"
-          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm"
-        />
-      </label>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        {folders && folders.length > 0 && <Select label="Dossier" name="folderId" options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />}
-        {canShare && <Select label="Visibilité" name="visibility" options={Object.entries(VISIBILITY_LABEL).map(([value, label]) => ({ value, label }))} />}
-      </div>
-      <Field label="Description (facultatif)" name="description" className="mt-2" />
-    </ActionForm>
   );
 }
 

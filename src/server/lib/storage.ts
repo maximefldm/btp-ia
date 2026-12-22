@@ -1,7 +1,8 @@
 import "server-only";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { HeadObjectCommand, S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { AppError } from "./errors";
 
 /**
@@ -12,6 +13,9 @@ export interface Storage {
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   get(key: string): Promise<Uint8Array>;
   remove(key: string): Promise<void>;
+  /** Adresse temporaire pour envoyer un gros fichier sans passer par l'application (S3 seulement). */
+  putUrl?(key: string, contentType: string): Promise<string>;
+  size?(key: string): Promise<number>;
   /** Clés déposées avant `before` (purge des fichiers orphelins). */
   listOlderThan(before: Date): AsyncIterable<string>;
 }
@@ -63,6 +67,8 @@ function s3Storage(): Storage {
     region: process.env.S3_REGION || "auto",
     endpoint: process.env.S3_ENDPOINT || undefined,
     forcePathStyle: !!process.env.S3_ENDPOINT,
+    // Sans cela, la signature d'un envoi direct exigerait une somme de contrôle que le navigateur ne calcule pas.
+    requestChecksumCalculation: "WHEN_REQUIRED",
     credentials: { accessKeyId: process.env.S3_ACCESS_KEY, secretAccessKey: process.env.S3_SECRET_KEY },
   });
   return {
@@ -79,6 +85,14 @@ function s3Storage(): Storage {
     async remove(key) {
       checkKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+    async putUrl(key, contentType) {
+      checkKey(key);
+      return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 900 });
+    },
+    async size(key) {
+      checkKey(key);
+      return (await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))).ContentLength ?? 0;
     },
     async *listOlderThan(before) {
       let token: string | undefined;

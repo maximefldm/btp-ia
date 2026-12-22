@@ -9,12 +9,20 @@ import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx 
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
+import { sign, verifySignature } from "../lib/crypto";
 import { scanBytes } from "../lib/antivirus";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf", "render"] as const;
+/** Maquettes et relevés, envoyés directement au stockage. */
+export const MAX_DIRECT_BYTES = 100 * 1024 * 1024;
+export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf", "render", "model", "survey"] as const;
 export const VISIBILITIES = ["internal", "shared", "client"] as const;
+
+export const IFC_MIME = "model/ifc";
+/** Pas « image/… » : ces fichiers ne s'affichent pas comme une photo. */
+export const TIFF_MIME = "application/geotiff";
+export const LAS_MIME = "application/vnd.las";
 
 /** Type réel déterminé par les premiers octets : le type annoncé par le navigateur n'est pas fiable. */
 function sniff(b: Uint8Array): { mime: string; ext: string } | null {
@@ -25,6 +33,11 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   if (hex.startsWith("89504e470d0a1a0a")) return { mime: "image/png", ext: "png" };
   if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return { mime: "image/webp", ext: "webp" };
   if (ascii.slice(4, 8) === "ftyp" && /hei[cfx]|mif1|msf1/.test(ascii.slice(8, 12))) return { mime: "image/heic", ext: "heic" };
+  // Maquette BIM : fichier texte STEP dont l'en-tête annonce un schéma IFC.
+  if (ascii === "ISO-10303-21" && /FILE_SCHEMA\s*\(\s*\(\s*'IFC/i.test(Buffer.from(b.subarray(0, 20_000)).toString("latin1"))) return { mime: IFC_MIME, ext: "ifc" };
+  // Relevés de drone : orthophoto ou modèle d'élévation (TIFF, BigTIFF), nuage de points (LAS, LAZ).
+  if (/^(49492a00|4d4d002a|49492b00|4d4d002b)/.test(hex)) return { mime: TIFF_MIME, ext: "tif" };
+  if (ascii.startsWith("LASF")) return { mime: LAS_MIME, ext: (b[104] ?? 0) & 0x80 ? "laz" : "las" };
   if (ascii.startsWith("AC10")) return { mime: "image/vnd.dwg", ext: "dwg" };
   if (hex.startsWith("504b0304")) return { mime: "application/zip", ext: "zip" }; // docx, xlsx, odt… (conteneur zip)
   // Messages vocaux : WebM/Opus (Chrome, Android), MP4/AAC (Safari, iPhone), Ogg.
@@ -133,7 +146,7 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
   const n = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (kind === "quote_pdf" || /\bdevis\b/.test(n)) return "Devis";
   if (kind === "invoice_pdf" || /\b(facture|avoir)\b/.test(n)) return "Factures";
-  if (kind === "plan" || mime === "image/vnd.dwg" || /\b(plan|coupe|facade|elevation)s?\b/.test(n)) return "Plans";
+  if (kind === "plan" || ["image/vnd.dwg", IFC_MIME, TIFF_MIME, LAS_MIME].includes(mime) || /\b(plan|coupe|facade|elevation)s?\b/.test(n)) return "Plans";
   if (kind === "report" || /compte[ -]?rendu|\bcr\b|proces[ -]verbal|\bpv\b/.test(n)) return "Comptes rendus";
   if (kind === "contract" || /\b(contrat|avenant|marche)\b/.test(n)) return "Contrats";
   if (/\b(kbis|attestation|assurance|urssaf|decennale|dict|permis)\b/.test(n)) return "Documents administratifs";
@@ -147,13 +160,14 @@ export async function storeDocument(
   ctx: Ctx,
   meta: z.output<typeof uploadMeta>,
   file: FileInput,
-  extra: { textContent?: string | null; annotatedFromId?: string } = {},
+  extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string } = {},
 ) {
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
-  if (file.bytes.length > MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux (25 Mo maximum)", "limit");
+  const max = extra.storedKey ? MAX_DIRECT_BYTES : MAX_UPLOAD_BYTES;
+  if (file.bytes.length > max) throw new AppError(`Fichier trop volumineux (${max / 1024 / 1024} Mo maximum)`, "limit");
   await assertQuota(ctx.companyId, "storage", file.bytes.length);
   const type = sniff(file.bytes);
-  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, documents Office, audio, vidéo)", "invalid");
+  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, maquettes IFC, relevés TIFF, LAS ou LAZ, documents Office, audio, vidéo)", "invalid");
 
   let mime = type.mime;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -184,10 +198,10 @@ export async function storeDocument(
     }
   }
 
-  const id = randomUUID();
+  const id = extra.storedKey?.split("/")[1] ?? randomUUID();
   const key = `${ctx.companyId}/${id}`;
-  await storage().put(key, file.bytes, mime);
-  const kind = meta.kind ?? (mime.startsWith("image/") && mime !== "image/vnd.dwg" ? "photo" : mime === "image/vnd.dwg" ? "plan" : "file");
+  if (!extra.storedKey) await storage().put(key, file.bytes, mime);
+  const kind = meta.kind ?? (mime === IFC_MIME ? "model" : mime === TIFF_MIME || mime === LAS_MIME ? "survey" : mime.startsWith("image/") && mime !== "image/vnd.dwg" ? "photo" : mime === "image/vnd.dwg" ? "plan" : "file");
   const [doc] = await tx
     .insert(documents)
     .values({
@@ -218,15 +232,47 @@ export async function storeDocument(
   return doc;
 }
 
-export async function uploadDocument(ctx: Ctx, metaInput: unknown, file: FileInput) {
+export async function uploadDocument(ctx: Ctx, metaInput: unknown, file: FileInput, storedKey?: string) {
   requirePerm(ctx, "documents.write");
   const meta = parse(uploadMeta, metaInput);
   if (ctx.role === "client" || ctx.role === "subcontractor") meta.visibility = ctx.role === "client" ? "client" : "shared";
   return mutate(ctx, async (tx) => {
     if (meta.siteId) await assertSiteAccess(tx, ctx, "documents.write", meta.siteId);
     else if ((await accessibleSiteIds(tx, ctx, "documents.write")) !== null) throw forbidden("Un document doit être rattaché à un de vos chantiers");
-    return storeDocument(tx, ctx, meta, file);
+    return storeDocument(tx, ctx, meta, file, { storedKey });
   });
+}
+
+/**
+ * Envoi direct vers le stockage, pour les fichiers trop lourds pour l'application. null : stockage local, passer par l'envoi normal.
+ * Le ticket signé lie la clé, la personne et l'échéance : on ne peut pas enregistrer le fichier d'un autre.
+ */
+export async function startDirectUpload(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "documents.write");
+  const d = parse(z.object({ siteId: zId.nullish(), size: z.number().int().positive() }), input);
+  const st = storage();
+  if (!st.putUrl) return null;
+  if (d.size > MAX_DIRECT_BYTES) throw new AppError(`Fichier trop volumineux (${MAX_DIRECT_BYTES / 1024 / 1024} Mo maximum)`, "limit");
+  await assertQuota(ctx.companyId, "storage", d.size);
+  if (d.siteId) await read(ctx, (tx) => assertSiteAccess(tx, ctx, "documents.write", d.siteId!));
+  const key = `${ctx.companyId}/${randomUUID()}`;
+  const until = Date.now() + 60 * 60_000;
+  return { url: await st.putUrl(key, "application/octet-stream"), key, until, ticket: sign(`upload:${ctx.userId}:${key}:${until}`) };
+}
+
+/** Contrôle le fichier reçu (taille, type réel, antivirus) puis l'enregistre. Refusé : il est effacé. */
+export async function finishDirectUpload(ctx: Ctx, metaInput: unknown, up: { key: string; until: number; ticket: string; name: string }) {
+  const st = storage();
+  if (!st.size || !up.key.startsWith(`${ctx.companyId}/`) || !verifySignature(`upload:${ctx.userId}:${up.key}:${up.until}`, up.ticket) || up.until < Date.now()) throw new AppError("Envoi expiré : recommencez", "invalid");
+  const known = await read(ctx, (tx) => tx.select({ id: documents.id }).from(documents).where(eq(documents.storageKey, up.key)));
+  if (known.length) throw new AppError("Fichier déjà enregistré", "conflict");
+  try {
+    if ((await st.size(up.key)) > MAX_DIRECT_BYTES) throw new AppError("Fichier trop volumineux", "limit");
+    return await uploadDocument(ctx, metaInput, { name: up.name, bytes: await st.get(up.key) }, up.key);
+  } catch (e) {
+    await st.remove(up.key).catch(() => undefined);
+    throw e;
+  }
 }
 
 async function loadDoc(tx: Tx, ctx: Ctx, id: string, perm: "documents.read" | "documents.write" | "documents.delete") {

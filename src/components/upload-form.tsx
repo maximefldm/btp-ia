@@ -1,0 +1,67 @@
+"use client";
+import { ActionForm } from "@/components/action-form";
+import { Field, Select } from "@/components/ui";
+import { finishUploadAction, startUploadAction, uploadDocumentsAction } from "@/app/_actions/documents";
+import { VISIBILITY_LABEL } from "@/lib/format";
+import type { ActionState } from "@/lib/forms";
+
+/** Au-delà de 4 Mo, l'hébergeur refuse un envoi classique : le fichier part directement au stockage quand celui-ci le permet. */
+const DIRECT_FROM = 4_000_000;
+
+async function send(prev: ActionState, fd: FormData): Promise<ActionState> {
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  const big = files.filter((f) => f.size > DIRECT_FROM);
+  const siteId = (fd.get("siteId") as string) || null;
+  const meta = new FormData();
+  for (const [k, v] of fd) if (k !== "files") meta.append(k, v);
+  const rest = files.filter((f) => f.size <= DIRECT_FROM);
+  let done = 0;
+  try {
+    for (const f of big) {
+      const { upload, error } = await startUploadAction({ siteId, size: f.size });
+      if (error) return { error: `« ${f.name} » : ${error}` };
+      if (!upload) { rest.push(f); continue; }
+      const put = await fetch(upload.url, { method: "PUT", body: f, headers: { "Content-Type": "application/octet-stream" } }).catch(() => null);
+      if (!put?.ok) return { error: `« ${f.name} » n'a pas pu être envoyé. Vérifiez la connexion et recommencez.` };
+      const r = await finishUploadAction({ key: upload.key, until: upload.until, ticket: upload.ticket, name: f.name }, meta);
+      if (r?.error) return { error: `« ${f.name} » : ${r.error}` };
+      done++;
+    }
+    if (rest.length || !big.length) {
+      const last = new FormData();
+      for (const [k, v] of meta) last.append(k, v);
+      rest.forEach((f) => last.append("files", f));
+      const r = await uploadDocumentsAction(prev, last);
+      if (r?.error) return { error: done ? `${done} fichier(s) ajouté(s), puis : ${r.error}` : r.error };
+      done += rest.length;
+    }
+  } catch (e) {
+    console.error("[envoi]", e);
+    return { error: "Envoi interrompu. Si un fichier dépasse 4 Mo, réessayez avec une version plus légère." };
+  }
+  return { ok: done > 1 ? `${done} fichiers ajoutés` : "Fichier ajouté" };
+}
+
+export function UploadForm({ siteId, folders, canShare }: { siteId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
+  return (
+    <ActionForm action={send} submit="Envoyer">
+      {siteId && <input type="hidden" name="siteId" value={siteId} />}
+      <label className="block text-sm">
+        <span className="mb-1 block text-xs font-medium text-muted">Fichiers, photos, plans, maquettes IFC, relevés de drone (TIFF, LAS, LAZ)</span>
+        <input
+          type="file"
+          name="files"
+          multiple
+          required
+          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.docx,.xlsx,.pptx,.odt,.ods,.ifc,.tif,.tiff,.las,.laz"
+          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm"
+        />
+      </label>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {folders && folders.length > 0 && <Select label="Dossier" name="folderId" options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />}
+        {canShare && <Select label="Visibilité" name="visibility" options={Object.entries(VISIBILITY_LABEL).map(([value, label]) => ({ value, label }))} />}
+      </div>
+      <Field label="Description (facultatif)" name="description" className="mt-2" />
+    </ActionForm>
+  );
+}

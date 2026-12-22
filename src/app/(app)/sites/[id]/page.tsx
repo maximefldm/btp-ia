@@ -9,7 +9,9 @@ import { siteForecasts } from "@/server/services/forecast";
 import { defectCounts } from "@/server/services/quality";
 import { latestEstimate } from "@/server/services/progress";
 import { listLandStudies } from "@/server/services/land";
-import { autoPlanAction, decideEstimateAction, estimateProgressAction } from "@/app/_actions/trades";
+import { listDrawings } from "@/server/services/drawings";
+import { listExpertRequests } from "@/server/services/experts";
+import { autoPlanAction, decideEstimateAction, estimateProgressAction, expertStatusAction, sendToExpertAction } from "@/app/_actions/trades";
 import { Gauge, Progress, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
@@ -19,7 +21,7 @@ import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
-import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { EXPERT_KINDS, EXPERT_STATUS, INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
   addSiteEventAction,
@@ -54,6 +56,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const defects = await defectCounts(ctx, id);
   const estimate = canWrite ? await latestEstimate(ctx, id) : null;
   const lands = can(ctx, "quotes.read") ? await listLandStudies(ctx, id) : [];
+  const staffDocs = ctx.role !== "subcontractor" && can(ctx, "documents.read");
+  const [drawings, experts] = staffDocs ? await Promise.all([listDrawings(ctx, id), listExpertRequests(ctx, id)]) : [[], []];
   const undated = d.tasks.filter((t) => !t.startDate && !t.dueDate && !["done", "validated", "cancelled"].includes(t.status)).length;
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
@@ -454,6 +458,52 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           {ctx.role !== "subcontractor" && can(ctx, "quotes.read") && (
             <Card title="Étude du terrain" actions={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouvelle étude</Link>}>
               {lands.length ? <ul className="space-y-1 text-sm">{lands.map(({ s: l }) => <li key={l.id}><Link href={`/sites/land/${l.id}`} className="hover:underline">{l.address}</Link> <span className="text-xs text-muted">{dateFr(l.createdAt)}</span></li>)}</ul> : <p className="text-sm text-muted">Cadastre, urbanisme, risques et dénivelé du terrain.</p>}
+            </Card>
+          )}
+
+          {staffDocs && (
+            <Card title="Plans dessinés" actions={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouveau plan</Link>}>
+              {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span></li>)}</ul> : <p className="text-sm text-muted">Plan, vue 3D, réseaux et métré à partir des dimensions.</p>}
+            </Card>
+          )}
+
+          {staffDocs && canWrite && (
+            <Card title="Bureau d'études">
+              {experts.length > 0 && (
+                <ul className="mb-3 divide-y divide-line">
+                  {experts.map((e) => (
+                    <li key={e.id} className="py-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2"><Badge tone={EXPERT_STATUS[e.status]?.tone}>{EXPERT_STATUS[e.status]?.label}</Badge><span className="font-medium">{EXPERT_KINDS[e.kind]}</span></div>
+                      <p className="text-xs text-muted">{e.recipientName} · {dateFr(e.createdAt)}{e.openedAt ? ` · ouvert le ${dateFr(e.openedAt)}` : ""}</p>
+                      {e.status !== "revoked" && (
+                        <ActionForm action={expertStatusAction} hideSubmit className="flex flex-wrap gap-1">
+                          <input type="hidden" name="id" value={e.id} />
+                          {e.status === "prepared" && <button name="status" value="sent" className="press mt-1 rounded-md border border-line px-2 py-1 text-xs">Je l&apos;ai transmis</button>}
+                          {e.status === "sent" && <button name="status" value="answered" className="press mt-1 rounded-md border border-line px-2 py-1 text-xs">Réponse reçue</button>}
+                          <button name="status" value="revoked" className="press mt-1 rounded-md border border-line px-2 py-1 text-xs">Couper le lien</button>
+                        </ActionForm>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <details>
+                <summary className="cursor-pointer text-sm text-accent">Envoyer le dossier</summary>
+                <ActionForm action={sendToExpertAction} submit="Envoyer" className="mt-3 space-y-2">
+                  <input type="hidden" name="siteId" value={s.id} />
+                  <Select label="Demande" name="kind" options={Object.entries(EXPERT_KINDS).map(([value, label]) => ({ value, label }))} />
+                  <Field label="Destinataire" name="recipientName" required maxLength={200} placeholder="Bureau d'études Martin" />
+                  <Field label="Email" name="recipientEmail" type="email" required maxLength={200} />
+                  <TextArea label="Message" name="message" required maxLength={5000} rows={4} placeholder="Ouverture de 3 m dans un mur porteur : merci de dimensionner la poutre et les appuis." />
+                  {docs.length > 0 && (
+                    <fieldset className="max-h-48 min-w-0 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                      <legend className="px-1 text-xs text-muted">Documents à joindre (30 maximum)</legend>
+                      {docs.map((x) => <label key={x.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="documentIds" value={x.id} /><span className="truncate">{x.name}</span></label>)}
+                    </fieldset>
+                  )}
+                  <p className="text-xs text-muted">Le destinataire reçoit un lien valable 30 jours, que vous pouvez couper. Il verra l&apos;adresse du chantier et seulement les documents cochés.</p>
+                </ActionForm>
+              </details>
             </Card>
           )}
 

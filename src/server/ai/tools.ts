@@ -30,6 +30,9 @@ import * as qualitySvc from "../services/quality";
 import * as forecastSvc from "../services/forecast";
 import * as landSvc from "../services/land";
 import * as progressSvc from "../services/progress";
+import * as drawingsSvc from "../services/drawings";
+import * as expertsSvc from "../services/experts";
+import { EXPERT_KINDS } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
@@ -496,8 +499,93 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ id: zId }),
     run: async (ctx, i) => landSummary(await landSvc.getLandStudy(ctx, i.id)),
   }),
+  tool({
+    name: "list_drawings",
+    description: "Plans dessinés dans BTP Pro (pièces, réseaux). Détail avec get_drawing.",
+    agent: "sites",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ siteId: zId.optional() }),
+    run: async (ctx, i) => (await drawingsSvc.listDrawings(ctx, i.siteId)).map((d) => ({ ...d, url: `/sites/drawings/${d.id}` })),
+  }),
+  tool({
+    name: "get_drawing",
+    description: "Surfaces au sol, surfaces de murs, longueurs de réseaux et incohérences d'un plan dessiné.",
+    agent: "sites",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ id: zId }),
+    run: async (ctx, i) => {
+      const d = await drawingsSvc.getDrawing(ctx, i.id);
+      return { id: d.id, name: d.name, siteId: d.siteId, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}` };
+    },
+  }),
+  tool({
+    name: "suggest_team_moves",
+    description: "Propose de mieux répartir les tâches entre personnes du même métier (surcharge, absence) sur les prochaines semaines. Ne modifie rien. Présente les propositions, puis apply_team_move après accord.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.write",
+    input: z.object({ from: zDate.describe("Lundi de la première semaine"), weeks: z.number().int().min(1).max(12).default(6) }),
+    run: (ctx, i) => forecastSvc.suggestTeamMoves(ctx, i.from, i.weeks),
+  }),
+  tool({
+    name: "list_expert_requests",
+    description: "Dossiers transmis à un bureau d'études ou un géomètre pour un chantier, et leur état.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => expertsSvc.listExpertRequests(ctx, i.siteId),
+  }),
 
   // ----- Écriture -----
+  tool({
+    name: "create_drawing",
+    description: "Dessine un plan simple à partir de pièces rectangulaires et de leurs dimensions intérieures en mètres. Les pièces sont posées côte à côte : la personne les dispose ensuite, ajoute portes, fenêtres et réseaux sur la page du plan. Donne le lien. N'invente aucune dimension.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ name: z.string(), siteId: zId.nullish(), height: z.number().optional().describe("Hauteur sous plafond en m"), rooms: z.array(z.object({ name: z.string(), length: z.number(), width: z.number() })) }),
+    run: async (ctx, i) => {
+      const d = await drawingsSvc.drawingFromRooms(ctx, i);
+      return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}` };
+    },
+    summarize: (i) => `Dessiner le plan « ${i.name} » (${i.rooms.length} pièce(s))`,
+  }),
+  tool({
+    name: "takeoff_from_drawing",
+    description: "Prépare le métré d'un plan dessiné dans BTP Pro (sols, murs nets, ouvertures, réseaux). Les longueurs de réseaux restent à vérifier avant le devis.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ id: zId }),
+    run: async (ctx, i) => {
+      const t = await drawingsSvc.drawingToTakeoff(ctx, i.id);
+      return { id: t.id, items: t.items.length, url: `/quotes/takeoffs/${t.id}` };
+    },
+    summarize: () => "Faire le métré du plan dessiné",
+  }),
+  tool({
+    name: "apply_team_move",
+    description: "Applique une proposition de suggest_team_moves, avec les mêmes from et weeks. Refusé si le planning a changé.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ taskId: zId, fromWorkerId: zId, toWorkerId: zId, from: zDate, weeks: z.number().int().min(1).max(12).default(6) }),
+    run: (ctx, i) => forecastSvc.applyTeamMove(ctx, i),
+    summarize: () => "Confier une tâche à une autre personne du même métier",
+  }),
+  tool({
+    name: "send_to_expert",
+    description: "Envoie par email un dossier de chantier (message et documents choisis) à un bureau d'études ou un géomètre. À utiliser pour tout calcul de structure, que BTP Pro ne fait pas. N'invente jamais l'adresse email.",
+    agent: "sites",
+    kind: "sensitive",
+    permission: "sites.write",
+    input: z.object({ siteId: zId, kind: z.enum(Object.keys(EXPERT_KINDS) as [string, ...string[]]), recipientName: z.string(), recipientEmail: z.string(), message: z.string(), documentIds: z.array(zId).default([]) }),
+    run: (ctx, i) => expertsSvc.sendToExpert(ctx, i),
+    summarize: (i) => `Envoyer le dossier (${EXPERT_KINDS[i.kind]}, ${i.documentIds.length} document(s)) à ${i.recipientName} <${i.recipientEmail}>`,
+  }),
   tool({
     name: "takeoff_from_plan",
     description: "Lit un plan PDF ou image déposé dans BTP Pro et prépare un métré dont chaque ouvrage est à vérifier par une personne. Le devis reste bloqué jusqu'à cette vérification, à faire sur la page du métré : donne son lien. À préférer à save_takeoff quand il y a un plan.",

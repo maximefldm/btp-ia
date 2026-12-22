@@ -16,7 +16,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
   const rows = await listSites(ctx, { q, status });
   return (
     <>
-      <PageHeader title="Chantiers" subtitle={`${rows.length} chantier(s)`} actions={<>{can(ctx, "quotes.read") && <LinkButton href="/sites/land">Études de terrain</LinkButton>}{can(ctx, "sites.write") && ctx.grants.get("sites.write")?.scope === "all" && <LinkButton href="/sites/new" variant="primary">Nouveau chantier</LinkButton>}</>} />
+      <PageHeader title="Chantiers" subtitle={`${rows.length} chantier(s)`} actions={<>{ctx.role !== "subcontractor" && can(ctx, "documents.read") && <LinkButton href="/sites/drawings">Plans dessinés</LinkButton>}{can(ctx, "quotes.read") && <LinkButton href="/sites/land">Études de terrain</LinkButton>}{can(ctx, "sites.write") && ctx.grants.get("sites.write")?.scope === "all" && <LinkButton href="/sites/new" variant="primary">Nouveau chantier</LinkButton>}</>} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
           <input name="q" type="search" aria-label="Rechercher un chantier" defaultValue={q} placeholder="Rechercher (nom, client, ville, référence)" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />

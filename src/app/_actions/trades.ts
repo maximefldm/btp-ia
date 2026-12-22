@@ -4,12 +4,15 @@ import { requireCtx } from "@/server/auth/session";
 import { createQuoteVariant } from "@/server/services/billing";
 import * as takeoffs from "@/server/services/takeoffs";
 import * as quality from "@/server/services/quality";
-import { autoPlanSite } from "@/server/services/forecast";
+import { applyTeamMove, autoPlanSite } from "@/server/services/forecast";
+import * as drawings from "@/server/services/drawings";
+import { sendToExpert, setExpertStatus } from "@/server/services/experts";
+import { parseRooms } from "@/lib/drawing";
 import { updateCompanySettings } from "@/server/services/accounts";
 import { inspectPhoto } from "@/server/ai/inspect";
 import { createLandStudy, deleteLandStudy } from "@/server/services/land";
 import { decideEstimate } from "@/server/services/progress";
-import { MAX_UPLOAD_BYTES, uploadDocument } from "@/server/services/documents";
+import { MAX_UPLOAD_BYTES, getDocument, uploadDocument } from "@/server/services/documents";
 import { takeoffFromPlan } from "@/server/ai/plan";
 import { estimateProgress } from "@/server/ai/progress";
 import { createRenders } from "@/server/ai/render";
@@ -180,4 +183,93 @@ export async function deleteLandStudyAction(_: ActionState, fd: FormData): Promi
   const res = await run(() => deleteLandStudy(ctx, str(fd, "id") ?? ""));
   if (res?.error) return res;
   redirect("/sites/land");
+}
+
+export async function createDrawingAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    const { rooms, bad } = parseRooms(str(fd, "rooms") ?? "");
+    if (bad.length) throw new AppError(`Ligne non comprise : « ${bad[0]} ». Écrivez par exemple « Séjour 5,20 x 4,10 ».`, "invalid");
+    if (!rooms.length) throw new AppError("Indiquez au moins une pièce", "invalid");
+    id = (await drawings.drawingFromRooms(ctx, { name: str(fd, "name") ?? "", siteId: str(fd, "siteId"), height: num(fd, "height") ?? undefined, rooms })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/sites/drawings/${id}`);
+}
+
+/** Enregistrement depuis l'éditeur. Renvoie la nouvelle version, pour détecter une modification faite ailleurs. */
+export async function saveDrawingAction(input: { id: string; version: number; name: string; siteId: string | null; data: Parameters<typeof drawings.saveDrawing>[1]["data"] }): Promise<ActionState & { version?: number }> {
+  const ctx = await requireCtx();
+  let version: number | undefined;
+  const res = await run(async () => {
+    version = (await drawings.saveDrawing(ctx, { name: input.name, siteId: input.siteId, data: input.data }, input.id, input.version)).version;
+    return "Plan enregistré";
+  });
+  return { ...res, version };
+}
+
+export async function deleteDrawingAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const res = await run(async () => void (await drawings.deleteDrawing(ctx, str(fd, "id") ?? "")));
+  if (res?.error) return res;
+  redirect("/sites/drawings");
+}
+
+export async function drawingTakeoffAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await drawings.drawingToTakeoff(ctx, str(fd, "id") ?? "")).id;
+  });
+  if (res?.error) return res;
+  redirect(`/quotes/takeoffs/${id}`);
+}
+
+export async function drawingPdfAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await drawings.drawingToPdf(ctx, str(fd, "id") ?? "")).id;
+  });
+  if (res?.error) return res;
+  redirect(`/documents/${id}`);
+}
+
+export async function teamMoveAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const m = await applyTeamMove(ctx, { taskId: str(fd, "taskId") ?? "", fromWorkerId: str(fd, "fromWorkerId") ?? "", toWorkerId: str(fd, "toWorkerId") ?? "", from: str(fd, "from") ?? "" });
+    return `« ${m.title} » confiée à ${m.to.name}`;
+  });
+}
+
+export async function sendToExpertAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await sendToExpert(ctx, { siteId: str(fd, "siteId") ?? "", kind: str(fd, "kind") ?? "", recipientName: str(fd, "recipientName") ?? "", recipientEmail: str(fd, "recipientEmail") ?? "", message: str(fd, "message") ?? "", documentIds: fd.getAll("documentIds").map(String) });
+    return r.sent ? "Dossier envoyé" : `Dossier prêt, mais email non envoyé (${r.reason}). Transmettez vous-même ce lien, il ne sera plus affiché : ${r.url}`;
+  });
+}
+
+export async function expertStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(() => setExpertStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "") as "sent"));
+}
+
+/** Quantités relevées sur une maquette ou un relevé, vers un métré « à vérifier ». */
+export async function quantitiesToTakeoffAction(input: { documentId: string; items: { label: string; unit: string; quantity: number; source: string }[] }): Promise<ActionState & { id?: string }> {
+  const ctx = await requireCtx();
+  let id: string | undefined;
+  const res = await run(async () => {
+    const { doc } = await getDocument(ctx, input.documentId);
+    if (!Array.isArray(input.items) || !input.items.length) throw new AppError("Aucune quantité à reprendre", "invalid");
+    id = (await takeoffs.saveTakeoff(ctx, {
+      name: `Métré ${doc.name.replace(/\.[^.]+$/, "")}`.slice(0, 200),
+      siteId: doc.siteId,
+      notes: `Quantités lues dans « ${doc.name} ».`,
+      items: input.items.map((i, n) => ({ id: `fichier-${n + 1}`, kind: "count", label: i.label, unit: i.unit, values: { quantity: i.quantity }, check: i.source || "Lu dans le fichier" })),
+    }, undefined, doc.id)).id;
+  });
+  return { ...res, id };
 }

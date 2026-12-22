@@ -14,6 +14,7 @@
 | Notifications, briefs, exécutions d'agents et d'automatisations | 1 an | non |
 | Adresse IP du journal | 1 an | non |
 | Journal d'activité, événements | 3 ans | non |
+| Dossiers transmis aux bureaux d'études | 3 ans (lien coupé après 30 jours) | non |
 | Prospects sans contact | 3 ans (`purgeStaleProspects`) | non |
 | Corbeille des documents | 30 jours (`DOCUMENT_RETENTION_DAYS`) | variable |
 
