@@ -11,6 +11,8 @@ import { AppError } from "../lib/errors";
 import { rateLimit } from "../lib/rate-limit";
 import { parse, zEmail, zOptText, zText } from "./_base";
 import { phoneKey } from "./contacts";
+import { adsFromAlert, adFromContact } from "./job-ads";
+import type { MailLink } from "../integrations/mail";
 
 /**
  * Demandes entrantes : publicités Facebook/Instagram, page de demande de devis (Google, groupes Facebook, site),
@@ -120,7 +122,7 @@ export async function ingestMetaLead(pageId: string, leadId: string) {
 const LEBONCOIN_RELAY = "messagerie.leboncoin.fr";
 const under = (domain: string, d: string) => domain === d || domain.endsWith(`.${d}`);
 
-export async function leadFromEmail(conn: Pick<Connection, "companyId">, m: { externalId: string; fromAddr: string | null; fromName: string | null; subject: string | null; body: string }) {
+export async function leadFromEmail(conn: Pick<Connection, "companyId">, m: { externalId: string; fromAddr: string | null; fromName: string | null; subject: string | null; body: string; links?: MailLink[]; inboxMessageId: string; receivedAt: Date }) {
   const domain = m.fromAddr?.split("@")[1]?.toLowerCase();
   if (!domain) return;
   const conns = await withSystem((tx) => tx.select().from(companyConnections).where(and(eq(companyConnections.companyId, conn.companyId), inArray(companyConnections.provider, ["leboncoin", "lead_emails"]), eq(companyConnections.status, "connected"))));
@@ -128,16 +130,20 @@ export async function leadFromEmail(conn: Pick<Connection, "companyId">, m: { ex
   const phone = m.body.match(/(?:\+33|0033|\b0)[\s.-]?[1-9](?:[\s.-]?\d{2}){4}\b/)?.[0] ?? null;
   const message = [m.subject, m.body.trim()].filter(Boolean).join("\n").slice(0, 3000);
   if (conns.some((c) => c.provider === "leboncoin") && under(domain, LEBONCOIN_RELAY)) {
-    await recordLead(conn.companyId, { source: "leboncoin", externalId, name: m.fromName || "Contact Leboncoin", email: m.fromAddr, phone, message, notifyTeam: false });
+    const prospectId = await recordLead(conn.companyId, { source: "leboncoin", externalId, name: m.fromName || "Contact Leboncoin", email: m.fromAddr, phone, message, notifyTeam: false });
+    if (prospectId) await adFromContact(conn.companyId, { source: "leboncoin", externalId, title: m.subject || "Message Leboncoin", text: message, buyer: m.fromName, replyTo: m.fromAddr!, inboxMessageId: m.inboxMessageId, prospectId, receivedAt: m.receivedAt });
     return;
   }
+  // Alerte « nouvelles annonces » d'une recherche enregistrée : le patron y répond sur Leboncoin.
+  if (conns.some((c) => c.provider === "leboncoin") && under(domain, "leboncoin.fr")) return adsFromAlert(conn.companyId, "leboncoin", "leboncoin.fr", m);
   const domains = (conns.find((c) => c.provider === "lead_emails")?.config as { domains?: string[] } | undefined)?.domains ?? [];
   if (!domains.some((d) => under(domain, d))) return;
   // La plateforme écrit à la place du client : ses coordonnées sont dans le texte.
   const email = (m.body.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []).find((a) => !domains.some((d) => under(a.split("@")[1].toLowerCase(), d))) ?? null;
-  // Sans coordonnées, ce n'est pas une demande (lettre d'information, facture de la plateforme).
-  if (!phone && !email) return;
-  await recordLead(conn.companyId, { source: "platform", externalId, name: m.subject?.slice(0, 120) || `Demande ${domain}`, email, phone, message, notifyTeam: false });
+  // Sans coordonnées : une annonce à ouvrir sur la plateforme, si elle parle du métier de l'entreprise (sinon lettre d'information, facture…).
+  if (!phone && !email) return adsFromAlert(conn.companyId, "platform", domains.find((d) => under(domain, d))!, m);
+  const prospectId = await recordLead(conn.companyId, { source: "platform", externalId, name: m.subject?.slice(0, 120) || `Demande ${domain}`, email, phone, message, notifyTeam: false });
+  if (prospectId && email) await adFromContact(conn.companyId, { source: "platform", externalId, title: m.subject || `Demande ${domain}`, text: message, buyer: domain, replyTo: email.toLowerCase(), inboxMessageId: m.inboxMessageId, prospectId, receivedAt: m.receivedAt });
 }
 
 // ---------- Page publique de demande de devis ----------

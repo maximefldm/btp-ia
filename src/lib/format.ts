@@ -86,7 +86,8 @@ export const PROSPECT_STATUS: Record<string, { label: string; tone: Tone }> = {
   unsubscribed: { label: "Opposition", tone: "red" },
 };
 export const TOUCH_CHANNEL: Record<string, string> = { email: "Email", phone: "Appel", linkedin: "LinkedIn", whatsapp: "WhatsApp", meeting: "Rendez-vous", note: "Note", form: "Demande" };
-export const PROSPECT_SOURCE: Record<string, string> = { manual: "Ajouté à la main", import: "Import", referral: "Recommandation", website: "Page de demande", ai: "Assistant", meta: "Facebook / Instagram", google: "Google", leboncoin: "Leboncoin", platform: "Plateforme", facebook_group: "Groupe Facebook" };
+export const PROSPECT_SOURCE: Record<string, string> = { manual: "Ajouté à la main", import: "Import", referral: "Recommandation", website: "Page de demande", ai: "Assistant", meta: "Facebook / Instagram", google: "Google", leboncoin: "Leboncoin", platform: "Plateforme", facebook_group: "Groupe Facebook", tender: "Appel d'offres public" };
+export const JOB_AD_SOURCE: Record<string, string> = { boamp: "Appel d'offres public", leboncoin: "Leboncoin", platform: "Plateforme" };
 export const AD_CHANNEL: Record<string, string> = { meta: "Facebook et Instagram", google: "Recherche Google", leboncoin: "Leboncoin", facebook_group: "Groupes Facebook" };
 export const AD_STATUS: Record<string, { label: string; tone: Tone }> = {
   draft: { label: "Brouillon", tone: "gray" },
@@ -121,6 +122,8 @@ const ACTION_EXACT: Record<string, string> = {
   "automation.run": "Automatisation exécutée",
   "inbox.received": "Message client reçu",
   "prospect.lead_received": "Nouvelle demande reçue",
+  "job_ad.answered": "Réponse à une annonce de travaux",
+  "job_ad.dismissed": "Annonce de travaux écartée",
   "ad.launched": "Publicité mise en ligne",
   "ad.paused": "Publicité mise en pause",
   "ad.resumed": "Publicité relancée",

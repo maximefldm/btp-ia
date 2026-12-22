@@ -22,12 +22,13 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Prospection"
-        subtitle="Demandes reçues, prospects, publicités et campagnes email. Chaque email porte votre identité et un lien d'opposition ; rien ne part sans validation."
+        subtitle="Annonces de travaux, demandes reçues, prospects et campagnes email. Aucune campagne ne part sans validation."
         actions={
           <>
             <LinkButton href="/prospects/channels">Canaux</LinkButton>
             <LinkButton href="/prospects/campaigns">Campagnes email</LinkButton>
-            <LinkButton href="/prospects/ads" variant="primary">Publicités</LinkButton>
+            <LinkButton href="/prospects/ads">Publicités</LinkButton>
+            <LinkButton href="/prospects/requests" variant="primary">Annonces de travaux</LinkButton>
           </>
         }
       />

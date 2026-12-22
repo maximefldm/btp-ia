@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { withSystem, withTenant } from "../db";
-import { companies, prospectCampaigns, prospects, prospectTouches } from "../db/schema";
+import { companies, jobAds, prospectCampaigns, prospects, prospectTouches } from "../db/schema";
 import { record } from "../events/record";
 import { sendEmail } from "../integrations/email";
 import { sign, verifySignature } from "../lib/crypto";
@@ -36,7 +36,7 @@ const prospectInput = z.object({
   phone: zOptText(40),
   city: zOptText(120),
   segment: zOptText(80),
-  source: z.enum(["manual", "import", "referral", "website", "ai", "meta", "google", "leboncoin", "platform", "facebook_group"]).default("manual"),
+  source: z.enum(["manual", "import", "referral", "website", "ai", "meta", "google", "leboncoin", "platform", "facebook_group", "tender"]).default("manual"),
   legalBasis: z.enum(["legitimate_interest", "consent", "request"]).default("legitimate_interest"),
   consentAt: z.iso.date().nullish(),
   consentSource: zOptText(300),
@@ -206,6 +206,7 @@ export async function deleteProspect(ctx: Ctx, id: string) {
     // Effacement RGPD : la fiche est supprimée ; seule une empreinte de l'email reste si la personne s'est opposée.
     const [p] = await tx.select().from(prospects).where(eq(prospects.id, pid));
     if (!p) throw notFound("Prospect");
+    await tx.delete(jobAds).where(eq(jobAds.prospectId, pid));
     if (p.optedOutAt) {
       await tx.update(prospects).set({ name: "Opposition", contactName: null, phone: null, city: null, notes: null, email: p.email ? `optout:${sign(p.email.toLowerCase())}` : null, deletedAt: new Date() }).where(eq(prospects.id, pid));
     } else {
