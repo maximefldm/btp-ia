@@ -7,6 +7,7 @@ import { processPendingEvents } from "../src/server/events/processor";
 import { runMonitor } from "../src/server/automations/monitor";
 import { runDueBriefs } from "../src/server/services/brief";
 import { analyzeMessages, orchestrateAlerts } from "../src/server/ai/orchestrator";
+import { inspectNewPhotos } from "../src/server/ai/inspect";
 import { lt } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
@@ -43,6 +44,8 @@ void loop("briefs", EVERY.briefs, () => runDueBriefs());
 // Agents spécialisés sur les alertes ouvertes (sans clé IA configurée : ne fait rien).
 void loop("agents", EVERY.agents, orchestrateAlerts);
 void loop("messages", 60_000, analyzeMessages);
+// Contrôle des nouvelles photos de chantier (entreprises qui l'ont activé).
+void loop("photos", 2 * 60_000, inspectNewPhotos);
 // Copies email des notifications (préférences, plages horaires).
 void loop("emails", EVERY.emails, () => deliverPendingEmails());
 void loop("push", EVERY.push, () => deliverPendingPush());

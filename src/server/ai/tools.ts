@@ -25,6 +25,10 @@ import * as jobAdsSvc from "../services/job-ads";
 import * as simSvc from "../services/simulations";
 import * as supplierPricesSvc from "../services/supplier-prices";
 import * as apptSvc from "../services/appointments";
+import * as takeoffsSvc from "../services/takeoffs";
+import * as qualitySvc from "../services/quality";
+import * as forecastSvc from "../services/forecast";
+import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
@@ -72,6 +76,23 @@ const lineSchema = z.object({
   priceItemId: z.string().nullish().describe("Identifiant de la base de prix si le prix en vient"),
   priceStatus: z.enum(["confirmed", "estimate", "missing"]).describe("confirmed = issu de la base de prix ; estimate = estimation de l'IA ; missing = à compléter"),
 });
+
+const takeoffItems = z
+  .array(
+    z.object({
+      kind: z.enum(Object.keys(TAKEOFF_KINDS) as [string, ...string[]]),
+      label: z.string().describe("Nom de l'ouvrage, ex. « Mur séjour nord »"),
+      values: z.record(z.string(), z.number()).describe("Dimensions par clé, dans l'unité indiquée"),
+      unit: z.string().optional().describe("Pour kind=count seulement"),
+      prices: z.record(z.string(), zId).optional().describe("Prix de la base (search_prices) par quantité calculée, ex. { area: <id> } ; même unité obligatoire"),
+      skip: z.array(z.string()).optional().describe("Quantités calculées à ne pas mettre dans le devis, ex. [\"skirting\"]"),
+    }),
+  )
+  .min(1)
+  .max(200);
+const TAKEOFF_DOC = Object.entries(TAKEOFF_KINDS)
+  .map(([k, d]) => `${k} (${d.label}) : ${d.fields.map((f) => `${f.key}${f.unit ? ` en ${f.unit}` : ""}${f.optional ? " facultatif" : ""}`).join(", ")}`)
+  .join(" ; ");
 
 export const TOOLS: ToolDef[] = [
   // ----- Lecture / contexte -----
@@ -398,7 +419,141 @@ export const TOOLS: ToolDef[] = [
     run: (ctx) => automationsSvc.listAutomations(ctx),
   }),
 
+  tool({
+    name: "compute_takeoff",
+    description: `Calcule des métrés sans rien enregistrer. À utiliser pour TOUTE surface, volume ou terrassement : ne calcule jamais une quantité de tête. Clés des dimensions : ${TAKEOFF_DOC}.`,
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ items: takeoffItems }),
+    run: async (_ctx, i) => i.items.map((it) => ({ label: it.label, ...computeItem(it) })),
+  }),
+  tool({
+    name: "list_takeoffs",
+    description: "Métrés enregistrés, avec leurs quantités calculées.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({}),
+    run: async (ctx) => (await takeoffsSvc.listTakeoffs(ctx)).slice(0, 50).map(({ t, siteName }) => ({ id: t.id, name: t.name, siteName, quoteId: t.quoteId, items: t.items.map((it) => ({ label: it.label, ...computeItem(it) })), url: `/quotes/takeoffs/${t.id}` })),
+  }),
+  tool({
+    name: "compare_quote_variants",
+    description: "Compare les variantes d'un devis : totaux, marge, lignes qui changent.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ quoteId: zId }),
+    run: (ctx, i) => billing.compareQuoteVariants(ctx, i.quoteId),
+  }),
+  tool({
+    name: "site_forecast",
+    description: "Retards et dépassements de budget PRÉVISIBLES des chantiers en cours, au rythme actuel : date de fin et coût final projetés. Ce sont des projections, pas des certitudes.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId.optional() }),
+    run: (ctx, i) => forecastSvc.siteForecasts(ctx, i.siteId),
+  }),
+  tool({
+    name: "team_load",
+    description: "Charge de travail de chaque personne par semaine (heures prévues, capacité, taux en %) : qui est surchargé, qui est disponible. from = un lundi.",
+    agent: "planning",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ from: zDate, weeks: z.number().int().min(1).max(12).default(4) }),
+    run: (ctx, i) => forecastSvc.teamLoad(ctx, i.from, i.weeks),
+  }),
+  tool({
+    name: "list_defects",
+    description: "Défauts et réserves d'un chantier (à confirmer, à reprendre, repris à vérifier, vérifiés). Sans chantier : tous les défauts en cours.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId.optional() }),
+    run: (ctx, i) => qualitySvc.listDefects(ctx, { siteId: i.siteId, open: !i.siteId }),
+  }),
+
   // ----- Écriture -----
+  tool({
+    name: "save_takeoff",
+    description: "Enregistre un métré, à reprendre ensuite dans un devis avec quote_from_takeoff. Mêmes dimensions que compute_takeoff. Précise dans notes les cotes lues sur un plan et celles qui sont estimées.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ name: z.string(), siteId: zId.nullish(), notes: z.string().nullish(), items: takeoffItems }),
+    run: async (ctx, i) => {
+      const t = await takeoffsSvc.saveTakeoff(ctx, { ...i, items: i.items.map((it, n) => ({ ...it, id: `ia-${n + 1}` })) });
+      return { id: t.id, url: `/quotes/takeoffs/${t.id}`, items: t.items.map((it) => ({ label: it.label, ...computeItem(it) })) };
+    },
+    summarize: (i) => `Enregistrer le métré « ${i.name} » (${i.items.length} ouvrage(s))`,
+  }),
+  tool({
+    name: "quote_from_takeoff",
+    description: "Reprend un métré dans un nouveau devis (clientId) ou à la suite d'un devis en brouillon (quoteId). Les quantités sans prix choisi restent « à compléter ».",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ takeoffId: zId, clientId: zId.nullish(), quoteId: zId.nullish(), title: z.string().nullish() }),
+    run: async (ctx, { takeoffId, ...target }) => {
+      const r = await takeoffsSvc.takeoffToQuote(ctx, takeoffId, target);
+      return { ...r, url: `/quotes/${r.quoteId}` };
+    },
+    summarize: () => "Reprendre un métré dans un devis",
+  }),
+  tool({
+    name: "create_quote_variant",
+    description: "Copie un devis en variante (ex. « Économique », « Haut de gamme »), à modifier ensuite avec update_quote. Quand le client en accepte une, les autres sont classées.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ quoteId: zId, label: z.string() }),
+    run: async (ctx, i) => {
+      const q = await billing.createQuoteVariant(ctx, i.quoteId, i.label);
+      return { ...q, url: `/quotes/${q.id}`, compareUrl: `/quotes/${q.id}/compare` };
+    },
+    summarize: (i) => `Créer la variante « ${i.label} »`,
+  }),
+  tool({
+    name: "auto_plan_site",
+    description: "Date automatiquement les tâches sans date d'un chantier (heures estimées, équipe, dépendances, jours fériés). Les tâches déjà datées ne bougent pas. Signale si la fin dépasse la date prévue.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ siteId: zId }),
+    run: (ctx, i) => forecastSvc.autoPlanSite(ctx, i.siteId),
+    summarize: () => "Dater automatiquement les tâches du chantier",
+  }),
+  tool({
+    name: "inspect_photo",
+    description: "Contrôle qualité d'une photo de chantier : enregistre les défauts visibles comme propositions à confirmer. Repérage visuel seulement, ne remplace pas un contrôle sur place.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ documentId: zId }),
+    run: async (ctx, i) => (await import("./inspect")).inspectPhoto(ctx, i.documentId),
+    summarize: () => "Contrôler une photo de chantier",
+  }),
+  tool({
+    name: "report_defect",
+    description: "Signale un défaut ou une réserve sur un chantier (severity : 1 grave, 2 à reprendre, 3 mineur).",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ siteId: zId, documentId: zId.nullish(), title: z.string(), description: z.string().nullish(), location: z.string().nullish(), severity: z.number().int().min(1).max(3).optional(), dueDate: zDate.nullish() }),
+    run: (ctx, i) => qualitySvc.createDefect(ctx, i),
+    summarize: (i) => `Signaler le défaut « ${i.title} »`,
+  }),
+  tool({
+    name: "decide_defect",
+    description: "Fait avancer un défaut : confirm (avec workerId et dueDate pour créer la tâche de reprise), dismiss (écarter), fixed (repris), verified (reprise contrôlée), reopen (à refaire).",
+    agent: "sites",
+    kind: "write",
+    permission: "tasks.write",
+    input: qualitySvc.defectDecision,
+    run: (ctx, i) => qualitySvc.decideDefect(ctx, i),
+    summarize: () => "Mettre à jour un défaut",
+  }),
   tool({
     name: "create_client",
     description: "Crée un client ou prospect. Vérifier d'abord avec search_clients qu'il n'existe pas.",

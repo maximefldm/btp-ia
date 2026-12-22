@@ -6,7 +6,9 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { VISIBILITY_LABEL, fileSize } from "@/components/documents";
 import { commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
-import { dateTimeFr } from "@/lib/format";
+import { listDefects } from "@/server/services/quality";
+import { inspectPhotoAction } from "@/app/_actions/trades";
+import { DEFECT_STATUS, dateTimeFr } from "@/lib/format";
 
 export const metadata = { title: "Document" };
 
@@ -18,6 +20,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const url = `/api/documents/${doc.id}`;
   const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
+  const quality = isImg && doc.siteId && ctx.role !== "client" && can(ctx, "sites.read");
+  const defects = quality ? await listDefects(ctx, { documentId: doc.id }) : [];
 
   return (
     <>
@@ -50,8 +54,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card>
           {isImg ? (
-            // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès
-            <img src={url} alt={doc.description ?? doc.name} className="mx-auto max-h-[70vh] rounded-lg" />
+            <div className="relative mx-auto w-fit">
+              {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
+              <img src={url} alt={doc.description ?? doc.name} className="max-h-[70vh] rounded-lg" />
+              {defects.map((f, i) => f.x != null && f.y != null && (
+                <span key={f.id} title={f.title} aria-hidden className="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-danger text-xs font-semibold text-white shadow" style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%` }}>{i + 1}</span>
+              ))}
+            </div>
           ) : doc.mimeType === "application/pdf" ? (
             <iframe src={url} title={doc.name} className="h-[70vh] w-full rounded-lg border border-line" />
           ) : (
@@ -65,6 +74,29 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           )}
         </Card>
         <div className="space-y-4">
+          {quality && (
+            <Card title="Contrôle qualité" actions={<Link href={`/sites/${doc.siteId}/quality?photo=${doc.id}`} className="text-xs text-accent hover:underline">Suivi des défauts</Link>}>
+              {defects.length > 0 ? (
+                <ol className="space-y-1.5 text-sm">
+                  {defects.map((f, i) => (
+                    <li key={f.id} className="flex items-start gap-2">
+                      <span className="w-4 shrink-0 text-right tabular-nums text-muted">{i + 1}</span>
+                      <span className="flex-1">{f.title}</span>
+                      <Badge tone={DEFECT_STATUS[f.status]?.tone}>{DEFECT_STATUS[f.status]?.label}</Badge>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-muted">{doc.inspectedAt ? `Aucun défaut repéré lors du contrôle du ${dateTimeFr(doc.inspectedAt)}.` : "Photo pas encore contrôlée."}</p>
+              )}
+              {can(ctx, "documents.write") && can(ctx, "ai.use") && (
+                <ActionForm action={inspectPhotoAction} submit={doc.inspectedAt ? "Contrôler à nouveau" : "Contrôler avec l'IA"} variant="secondary">
+                  <input type="hidden" name="documentId" value={doc.id} />
+                </ActionForm>
+              )}
+              <p className="mt-2 text-xs text-muted">Repérage visuel, à confirmer sur place. Ne remplace pas l&apos;avis d&apos;un professionnel sur une fissure ou la structure.</p>
+            </Card>
+          )}
           <Card title={`Commentaires (${comments.length})`}>
             <ul className="mb-3 space-y-2 text-sm">
               {comments.map((c) => (

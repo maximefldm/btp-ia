@@ -3,11 +3,16 @@
 ## Principe
 Le chatbot est un centre de commande : chaque action passe par un outil (`src/server/ai/tools.ts`), qui appelle un service métier. Aucun accès direct à la base.
 
-## Outils (66)
+## Outils
 Lecture (18) : tableau de bord, recherche clients/chantiers, disponibilités, tâches, prix, devis, factures, rentabilité, synthèse, trésorerie, simulation de décalage, alertes, automatisations.
 Écriture (≈24) : créer/modifier clients, chantiers, tâches, devis, factures, salariés, absences, dépenses, paiements, affectations, décalages, événements chantier, automatisations, mémoire.
 Modules ajoutés au lot 2 : documents (recherche, lien PDF), pointage (lecture, saisie, validation), messagerie (message à l'équipe), stock et achats (lecture, mouvements, commandes).
 Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées.
+
+Métiers du BTP (T-080) : métrés (calcul par formules, devis depuis un métré), variantes de devis, prévision de retard et de coût, charge des équipes, planning automatique d'un chantier, défauts et contrôle de photo.
+
+## Contrôle qualité par photo
+`src/server/ai/inspect.ts` : le modèle `deep` regarde une photo de chantier et propose des défauts (endroit, gravité, position). Ils restent « à confirmer » par une personne : l'IA ne crée ni tâche ni réserve seule, et ne donne pas d'avis sur la structure. Contrôle automatique des nouvelles photos désactivé par défaut (`autoInspectPhotos`), soumis au budget IA (D-014). Vérifié avec un faux modèle seulement.
 
 ## Autonomie
 | Niveau | Comportement |

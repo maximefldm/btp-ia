@@ -1,6 +1,7 @@
 import { date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites } from "./core";
+import type { TakeoffItem } from "@/lib/takeoff";
 
 /** Base de prix BTP : prestations, ouvrages, matériaux, main-d'œuvre. */
 export const priceItems = pgTable(
@@ -60,6 +61,8 @@ export const quotes = pgTable(
     clientId: uuid("client_id").notNull().references(() => clients.id),
     siteId: uuid("site_id").references(() => sites.id),
     parentQuoteId: uuid("parent_quote_id"), // avenant
+    variantGroupId: uuid("variant_group_id"), // variantes d'une même demande : une seule peut être acceptée
+    variantLabel: text("variant_label"), // ex. « Économique », « Haut de gamme »
     title: text("title").notNull(),
     status: text("status").notNull().default("draft"), // draft | sent | accepted | refused | expired
     issueDate: date("issue_date"),
@@ -82,7 +85,7 @@ export const quotes = pgTable(
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [uniqueIndex("quotes_number_uq").on(t.companyId, t.number), index("quotes_client_idx").on(t.clientId), index("quotes_site_idx").on(t.siteId)],
+  (t) => [uniqueIndex("quotes_number_uq").on(t.companyId, t.number), index("quotes_client_idx").on(t.clientId), index("quotes_site_idx").on(t.siteId), index("quotes_variant_idx").on(t.variantGroupId)],
 );
 
 export const quoteLines = pgTable("quote_lines", {
@@ -253,4 +256,23 @@ export const bankLines = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("bank_lines_hash_uq").on(t.companyId, t.importHash), index("bank_lines_status_idx").on(t.companyId, t.status, t.bookedOn)],
+);
+
+/** Métrés : dimensions saisies ou lues sur un plan, quantités calculées par src/lib/takeoff.ts, puis reprises dans un devis. */
+export const takeoffs = pgTable(
+  "takeoffs",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    items: jsonb("items").$type<TakeoffItem[]>().notNull().default([]),
+    notes: text("notes"),
+    quoteId: uuid("quote_id"), // dernier devis alimenté par ce métré
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("takeoffs_company_idx").on(t.companyId, t.createdAt)],
 );

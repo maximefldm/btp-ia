@@ -139,12 +139,45 @@ export const documents = pgTable(
     // Contenu textuel (compte rendu, OCR) pour la recherche et l'IA
     textContent: text("text_content"),
     visibility: text("visibility").notNull().default("internal"), // internal | shared | client
+    inspectedAt: ts("inspected_at"), // photo déjà contrôlée par l'IA (défauts visibles)
     uploadedBy: uuid("uploaded_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
   (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * Défauts et réserves d'un chantier. Un défaut repéré par l'IA est une proposition (suggested) :
+ * il ne devient une réserve qu'une fois confirmé par une personne.
+ */
+export const siteDefects = pgTable(
+  "site_defects",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    location: text("location"), // ex. « Chambre 2, mur nord »
+    severity: integer("severity").notNull().default(2), // 1 grave, 2 à reprendre, 3 mineur
+    status: text("status").notNull().default("open"), // suggested | open | fixed | verified | dismissed
+    source: text("source").notNull().default("manual"), // manual | ai
+    // Position sur la photo, de 0 à 1 depuis le coin haut gauche
+    x: doublePrecision("x"),
+    y: doublePrecision("y"),
+    dueDate: date("due_date"),
+    taskId: uuid("task_id"), // tâche de reprise : sa fin marque le défaut comme repris
+    fixedAt: ts("fixed_at"),
+    verifiedAt: ts("verified_at"),
+    verifiedBy: uuid("verified_by"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("site_defects_site_idx").on(t.siteId, t.status), index("site_defects_doc_idx").on(t.documentId), index("site_defects_task_idx").on(t.taskId)],
 );
 
 export const documentComments = pgTable("document_comments", {

@@ -7,6 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { INVOICE_KIND, INVOICE_STATUS, QUOTE_STATUS, dateFr, euros } from "@/lib/format";
+import { createVariantAction } from "@/app/_actions/trades";
 import { invoiceFromQuoteAction, quoteStatusAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
@@ -22,7 +23,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     <>
       <PageHeader
         title={`Devis ${q.number}`}
-        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>{q.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>{q.title}{q.variantLabel && ` (${q.variantLabel})`} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
         actions={<a href={`/api/quotes/${q.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
       {flagged > 0 && <p className="mb-4 rounded-lg border border-[#f3e1bf] bg-[#fdf5e8] px-3 py-2 text-sm text-warn">{flagged} ligne(s) avec un prix estimé ou manquant : à vérifier avant envoi.</p>}
@@ -31,7 +32,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {editable ? (
             <ActionForm action={updateQuoteLinesAction} submit="Enregistrer les lignes" className="space-y-3">
               <input type="hidden" name="id" value={q.id} />
-              <QuoteEditor initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
+              <QuoteEditor initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
               <TextArea label="Notes" name="notes" defaultValue={q.notes ?? ""} />
             </ActionForm>
           ) : (
@@ -60,6 +61,17 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <Card title="Marge estimée">
               <div className="text-2xl font-semibold tabular-nums">{euros(q.totalHtCents - q.estimatedCostCents)}</div>
               <div className="text-xs text-muted">Coût estimé {euros(q.estimatedCostCents)} · {q.totalHtCents ? Math.round(((q.totalHtCents - q.estimatedCostCents) / q.totalHtCents) * 100) : 0} %</div>
+            </Card>
+          )}
+          {(q.variantGroupId || editable) && (
+            <Card title="Variantes" actions={q.variantGroupId && <Link href={`/quotes/${q.id}/compare`} className="text-xs text-accent hover:underline">Comparer</Link>}>
+              <p className="text-xs text-muted">Proposez plusieurs solutions au client. Dès qu&apos;il en accepte une, les autres sont classées.</p>
+              {editable && (
+                <ActionForm action={createVariantAction} submit="Créer une variante" variant="secondary" className="mt-2">
+                  <input type="hidden" name="quoteId" value={q.id} />
+                  <Field label="Nom de la variante" name="label" required maxLength={60} placeholder="Économique, haut de gamme…" />
+                </ActionForm>
+              )}
             </Card>
           )}
           {can(ctx, "quotes.send") && q.status !== "accepted" && (

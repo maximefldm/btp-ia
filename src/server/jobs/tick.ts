@@ -6,6 +6,7 @@ import { processPendingEvents } from "../events/processor";
 import { runMonitor } from "../automations/monitor";
 import { runDueBriefs } from "../services/brief";
 import { analyzeMessages, orchestrateAlerts } from "../ai/orchestrator";
+import { inspectNewPhotos } from "../ai/inspect";
 import { purgeRateLimits, rateLimit } from "../lib/rate-limit";
 import { purgeStaleProspects } from "../services/prospects";
 import { purgeDocuments } from "../services/documents";
@@ -30,6 +31,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
   { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },
   { name: "messages", every: 4 * MIN, run: analyzeMessages },
+  { name: "photos", every: 4 * MIN, run: inspectNewPhotos },
   { name: "agents", every: 4 * MIN, run: orchestrateAlerts },
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },

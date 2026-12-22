@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { sites, taskAssignees, taskDependencies, tasks, workers, TASK_STATUSES } from "../db/schema";
+import { siteDefects, sites, taskAssignees, taskDependencies, tasks, workers, TASK_STATUSES } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -188,11 +188,14 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
       .returning();
     await record(tx, ctx, { type: `task.${status}`, entityType: "task", entityId: id, payload: { title: t.title, siteId: t.siteId, blockedReason } });
     if (t.siteId && (status === "done" || status === "validated")) await refreshSiteProgress(tx, t.siteId);
+    // Tâche de reprise d'un défaut : terminée = défaut repris (à vérifier), rouverte = défaut de nouveau ouvert.
+    const finished = status === "done" || status === "validated";
+    await tx.update(siteDefects).set({ status: finished ? "fixed" : "open", fixedAt: finished ? new Date() : null }).where(and(eq(siteDefects.taskId, id), eq(siteDefects.status, finished ? "open" : "fixed")));
     return t;
   });
 }
 
-/** Avancement du chantier = part des tâches terminées (pondérée par heures estimées si renseignées). */
+/** Avancement du chantier = part des tâches terminées (pondérée par heures estimées si renseignées), hors reprises de défauts. */
 export async function refreshSiteProgress(tx: Tx, siteId: string) {
   const [r] = await tx
     .select({
@@ -200,7 +203,7 @@ export async function refreshSiteProgress(tx: Tx, siteId: string) {
       done: sql<number>`coalesce(sum(case when ${tasks.status} in ('done','validated') then coalesce(${tasks.estimatedHours}, 1) else 0 end), 0)::float`,
     })
     .from(tasks)
-    .where(and(eq(tasks.siteId, siteId), isNull(tasks.deletedAt), sql`${tasks.status} <> 'cancelled'`));
+    .where(and(eq(tasks.siteId, siteId), isNull(tasks.deletedAt), sql`${tasks.status} <> 'cancelled'`, sql`not exists (select 1 from site_defects f where f.task_id = tasks.id)`));
   if (r.total > 0) await tx.update(sites).set({ progress: Math.round((r.done / r.total) * 100) }).where(eq(sites.id, siteId));
 }
 

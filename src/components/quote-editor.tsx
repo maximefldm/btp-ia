@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-export type EditorLine = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
+export type EditorLine = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; section?: string | null; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
 type Price = { id: string; label: string; unit: string; salePriceCents: number; purchasePriceCents: number | null; vatRate: number; category: string | null };
 
 const eur = (c: number) => (c / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });

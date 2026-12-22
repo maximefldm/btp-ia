@@ -44,7 +44,17 @@ export async function createSiteFromQuote(ctx: Ctx, quoteId: string) {
   // Une tâche par section (ou par ligne si pas de sections), dans la limite du raisonnable.
   const sections = [...new Set(lines.map((l) => l.section).filter(Boolean))] as string[];
   const titles = (sections.length ? sections : lines.map((l) => l.label)).slice(0, 30);
-  for (const title of titles) await createTask(ctx, { siteId: site.id, title });
+  // Heures estimées d'après la base de prix : elles servent au planning automatique et à la charge des équipes.
+  const minutes = await read(ctx, async (tx) => {
+    const ids = lines.map((l) => l.priceItemId).filter(Boolean) as string[];
+    const rows = ids.length ? await tx.select({ id: priceItems.id, m: priceItems.estimatedMinutes }).from(priceItems).where(inArray(priceItems.id, ids)) : [];
+    return new Map(rows.map((r) => [r.id, r.m ?? 0]));
+  });
+  for (const title of titles) {
+    const mine = lines.filter((l) => (sections.length ? l.section : l.label) === title);
+    const hours = Math.round((mine.reduce((s, l) => s + (l.priceItemId ? (minutes.get(l.priceItemId) ?? 0) * l.quantity : 0), 0) / 60) * 10) / 10;
+    await createTask(ctx, { siteId: site.id, title, estimatedHours: hours > 0 && hours <= 10000 ? hours : null });
+  }
 
   // Échéances financières : acompte à la commande, solde à la réception (modifiable ensuite).
   const depositRate = Math.min(Math.max(Number(ctx.settings.depositPercent ?? 30), 0), 100);

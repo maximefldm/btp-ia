@@ -5,6 +5,9 @@ import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
 import { siteSchedule } from "@/server/services/flows";
+import { siteForecasts } from "@/server/services/forecast";
+import { defectCounts } from "@/server/services/quality";
+import { autoPlanAction } from "@/app/_actions/trades";
 import { Gauge, Progress, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
@@ -43,6 +46,9 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const profit = can(ctx, "finance.read") ? await siteProfitability(ctx, id).catch(() => null) : null;
   const mapsUrl = s.latitude != null ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}` : s.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.address, s.postalCode, s.city].filter(Boolean).join(" "))}` : null;
   const schedule = can(ctx, "invoices.read") ? await siteSchedule(ctx, id).catch(() => []) : [];
+  const [forecast] = await siteForecasts(ctx, id);
+  const defects = await defectCounts(ctx, id);
+  const undated = d.tasks.filter((t) => !t.startDate && !t.dueDate && !["done", "validated", "cancelled"].includes(t.status)).length;
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
@@ -91,6 +97,30 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
         </Card>
       )}
 
+      {forecast && (forecast.projectedEnd || forecast.projectedCostCents != null) && (
+        <Card title="Prévision au rythme actuel" className="mb-4">
+          <div className="flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
+            <div>
+              <div className="text-xs text-muted">Avancement attendu aujourd&apos;hui</div>
+              <div className="tabular-nums">{forecast.expectedProgress} % <span className="text-muted">(réel {forecast.progress} %)</span></div>
+            </div>
+            {forecast.projectedEnd && (
+              <div>
+                <div className="text-xs text-muted">Fin projetée</div>
+                <div className="flex items-center gap-2">{dateFr(forecast.projectedEnd)} {["late", "both"].includes(forecast.risk) ? <Badge tone="amber">{forecast.lateDays} jours ouvrés de retard</Badge> : <Badge tone="green">Dans les temps</Badge>}</div>
+              </div>
+            )}
+            {forecast.projectedCostCents != null && (
+              <div>
+                <div className="text-xs text-muted">Coût final projeté</div>
+                <div className="flex items-center gap-2 tabular-nums">{euros(forecast.projectedCostCents)}{forecast.budgetCents != null && <span className="text-muted">/ {euros(forecast.budgetCents)}</span>} {["cost", "both"].includes(forecast.risk) && <Badge tone="amber">Dépassement probable</Badge>}</div>
+              </div>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-muted">Projection d&apos;après {forecast.basis === "tasks" ? "les tâches datées" : "le temps écoulé"} et les coûts enregistrés. Des achats faits en début de chantier peuvent gonfler le coût projeté.</p>
+        </Card>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card title={`Tâches (${d.tasks.length})`}>
@@ -131,6 +161,12 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </ul>
             ) : (
               <Empty>Aucune tâche.</Empty>
+            )}
+            {undated > 0 && ["owner", "admin", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
+              <ActionForm action={autoPlanAction} submit="Dater automatiquement" variant="secondary" className="mt-3 rounded-lg bg-soft p-3">
+                <input type="hidden" name="siteId" value={s.id} />
+                <p className="text-xs text-muted">{undated} tâche(s) sans date. BTP Pro les place à la suite selon les heures estimées, l&apos;équipe et les jours fériés. Les tâches déjà datées ne bougent pas.</p>
+              </ActionForm>
             )}
             {can(ctx, "tasks.write") && (
               <details className="mt-3">
@@ -357,6 +393,19 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <p className="mt-1 text-xs text-muted">Tâches ouvertes, rendez-vous à venir et affectations suivent automatiquement.</p>
                 </ActionForm>
               </details>
+            )}
+          </Card>
+
+          <Card title="Contrôle qualité" actions={<Link href={`/sites/${s.id}/quality`} className="text-xs text-accent hover:underline">Ouvrir</Link>}>
+            {defects.suggested + defects.open + defects.fixed + defects.verified === 0 ? (
+              <p className="text-sm text-muted">Aucun défaut signalé.</p>
+            ) : (
+              <p className="flex flex-wrap gap-1.5">
+                {defects.suggested > 0 && <Badge tone="blue">{defects.suggested} à confirmer</Badge>}
+                {defects.open > 0 && <Badge tone="red">{defects.open} à reprendre</Badge>}
+                {defects.fixed > 0 && <Badge tone="amber">{defects.fixed} à vérifier</Badge>}
+                {defects.verified > 0 && <Badge tone="green">{defects.verified} vérifié(s)</Badge>}
+              </p>
             )}
           </Card>
 
