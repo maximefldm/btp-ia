@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
 import { ThreeView, UserError, type View3D } from "./three-view";
 import { ToTakeoff, fileBytes, paint } from "./to-takeoff";
+import { WalkWorld } from "@/lib/walk";
 import { ifcTotals, ifcTypeLabel, readIfc, type IfcModel } from "@/lib/ifc";
 
 const n2 = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
@@ -16,6 +17,8 @@ export function IfcViewer({ documentId, name, canTakeoff }: { documentId: string
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const show = useRef<((m: IfcModel, visible: Set<number>, picked: number | null) => void) | null>(null);
   const [ready, setReady] = useState(false);
+  const from = useRef<{ storey: string; again: () => void }>({ storey: "", again: () => {} });
+  const walking = useRef(false);
 
   const build = useCallback(async (v: View3D) => {
     const { THREE: T, scene, camera, canvas } = v;
@@ -81,10 +84,70 @@ export function IfcViewer({ documentId, name, canTakeoff }: { documentId: string
     show.current(m, new Set(m.elements.map((e) => e.id)), null);
     v.fit(new T.Box3().setFromObject(group));
 
+    walking.current = false;
+    let soil: THREE.Mesh | null = null;
+    v.offerWalk({
+      enter: () => {
+        // Portes ouvertes : elles n'arrêtent pas et ne sont pas dessinées. Le reste du bâtiment est entier, quel que soit le filtre.
+        const kept = new Set(m.elements.filter((e) => !e.type.startsWith("IFCDOOR")).map((e) => e.id));
+        const pack = (parts: IfcModel["parts"]) => {
+          const out = new Float32Array(parts.reduce((s, p) => s + p.index.length * 3, 0));
+          let n = 0;
+          for (const p of parts) for (const i of p.index) for (let k = 0; k < 3; k++) out[n++] = p.position[i * 3 + k];
+          return out;
+        };
+        const triangles = pack(m.parts.filter((p) => kept.has(p.element)));
+        const span = (parts: IfcModel["parts"]) => {
+          const s = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+          for (const { position: p } of parts) for (let i = 0; i < p.length; i += 3) {
+            s.x0 = Math.min(s.x0, p[i]); s.x1 = Math.max(s.x1, p[i]);
+            s.y0 = Math.min(s.y0, p[i + 1]); s.y1 = Math.max(s.y1, p[i + 1]);
+            s.z0 = Math.min(s.z0, p[i + 2]); s.z1 = Math.max(s.z1, p[i + 2]);
+          }
+          return s;
+        };
+        // Niveau de départ : l'étage affiché, sinon le rez-de-chaussée (altitude la plus proche de zéro).
+        const levels = m.storeys.filter((s) => m.elements.some((e) => e.storey === s.id));
+        const street = [...levels].sort((a, b) => Math.abs(a.elevation) - Math.abs(b.elevation))[0]?.id;
+        const at = levels.find((s) => String(s.id) === from.current.storey)?.id ?? street;
+        const of = (keep: (type: string) => boolean) => {
+          const ids = new Set(m.elements.filter((e) => (at == null || e.storey === at) && keep(ifcTypeLabel(e.type))).map((e) => e.id));
+          return m.parts.filter((p) => ids.has(p.element));
+        };
+        const walls = of((t) => t.startsWith("Murs") || t === "Poteaux");
+        const area = span(walls.length ? walls : of(() => true));
+        const level = { y0: area.y0 - 0.5, y1: area.y0 + 0.6 };
+        // Une maquette sans dalle se visite quand même, sur un sol au pied des murs.
+        const solid = new WalkWorld(triangles, null).findStart(area, level);
+        const ground = !solid || at === street ? area.y0 : null;
+        const start = solid ?? new WalkWorld(triangles, ground).findStart(area, level);
+        if (!start) return null;
+        walking.current = true;
+        if (!solid) {
+          soil = new T.Mesh(new T.BoxGeometry(area.x1 - area.x0 + 20, 0.02, area.z1 - area.z0 + 20), new T.MeshStandardMaterial({ color: "#d8cbb8", roughness: 1 }));
+          soil.position.set((area.x0 + area.x1) / 2, area.y0 - 0.02, (area.z0 + area.z1) / 2);
+          scene.add(soil);
+        }
+        show.current?.(m, kept, null);
+        return { triangles, ground, start, yaw: Math.atan2(start.x - (area.x0 + area.x1) / 2, start.z - (area.z0 + area.z1) / 2) };
+      },
+      leave: () => {
+        walking.current = false;
+        if (soil) {
+          scene.remove(soil);
+          soil.geometry.dispose();
+          (soil.material as THREE.Material).dispose();
+          soil = null;
+        }
+        from.current.again();
+      },
+    });
+
     const ray = new T.Raycaster();
     let down = { x: 0, y: 0 };
     const press = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
     const click = (e: PointerEvent) => {
+      if (walking.current) return;
       if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; // c'était une rotation
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), camera);
@@ -106,8 +169,12 @@ export function IfcViewer({ documentId, name, canTakeoff }: { documentId: string
   const inStorey = useMemo(() => model?.elements.filter((e) => !storey || String(e.storey ?? "none") === storey) ?? [], [model, storey]);
   const totals = useMemo(() => ifcTotals(inStorey), [inStorey]);
   useEffect(() => {
-    if (ready && model) show.current?.(model, new Set(inStorey.filter((e) => !hidden.has(ifcTypeLabel(e.type))).map((e) => e.id)), picked);
-  }, [ready, model, inStorey, hidden, picked]);
+    const again = () => {
+      if (ready && model) show.current?.(model, new Set(inStorey.filter((e) => !hidden.has(ifcTypeLabel(e.type))).map((e) => e.id)), picked);
+    };
+    from.current = { storey, again };
+    if (!walking.current) again();
+  }, [ready, model, storey, inStorey, hidden, picked]);
 
   const flip = (set: Set<string>, k: string) => {
     const next = new Set(set);
