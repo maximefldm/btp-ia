@@ -199,6 +199,7 @@ export const companySettingsInput = z.object({
   disabledModules: z.array(z.string().max(40)).max(30).optional(),
   onboarding: z.object({ completed: z.boolean().optional(), answers: z.record(z.string(), z.unknown()).optional() }).optional(),
   agents: z.object({ enabled: z.boolean(), dailyLimit: z.number().int().min(0).max(500) }).optional(),
+  autoInspectPhotos: z.boolean().optional(),
   legal: z
     .object({
       legalForm: opt(40),

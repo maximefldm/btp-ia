@@ -83,6 +83,8 @@ export interface CompanySettings {
   legal?: CompanyLegal;
   /** Agents d'arrière-plan : activés par défaut, nombre maximal d'exécutions par 24 h. */
   agents?: { enabled?: boolean; dailyLimit?: number };
+  /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
+  autoInspectPhotos?: boolean;
 }
 
 export interface JobSearch {

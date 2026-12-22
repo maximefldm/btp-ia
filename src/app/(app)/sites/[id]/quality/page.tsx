@@ -1,0 +1,128 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { listDefects } from "@/server/services/quality";
+import { listDocuments } from "@/server/services/documents";
+import { getSite360 } from "@/server/services/sites";
+import { listWorkers } from "@/server/services/workers";
+import { ActionForm } from "@/components/action-form";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
+import { autoInspectAction, createDefectAction, decideDefectAction, planRepairAction } from "@/app/_actions/trades";
+import { DEFECT_SEVERITY, DEFECT_STATUS, dateFr } from "@/lib/format";
+
+export const metadata = { title: "Contrôle qualité" };
+
+export default async function QualityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ photo?: string }> }) {
+  const ctx = await requireCtx();
+  if (ctx.role === "client") redirect("/portal");
+  const { id } = await params;
+  const { photo } = await searchParams;
+  const { site } = await getSite360(ctx, id);
+  const manage = can(ctx, "sites.write");
+  const [defects, photos, workers] = await Promise.all([
+    listDefects(ctx, { siteId: id }),
+    can(ctx, "documents.read") ? listDocuments(ctx, { siteId: id, kind: "photo", limit: 100 }) : Promise.resolve([]),
+    manage && can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : Promise.resolve([]),
+  ]);
+  const team = [{ value: "", label: "— Plus tard —" }, ...workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))];
+  const button = "press rounded-md border border-line px-2.5 py-1 text-xs";
+  return (
+    <>
+      <PageHeader title="Contrôle qualité" subtitle={site.name} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
+      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+        <Card title={`Défauts et réserves (${defects.length})`}>
+          {defects.length ? (
+            <ul className="divide-y divide-line">
+              {defects.map((f) => (
+                <li key={f.id} className="flex gap-3 py-3">
+                  {f.documentId && (
+                    <Link href={`/documents/${f.documentId}`} aria-label={`Voir la photo : ${f.title}`} className="shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
+                      <img src={`/api/documents/${f.documentId}`} alt="" loading="lazy" className="h-20 w-20 rounded-lg border border-line object-cover" />
+                    </Link>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={DEFECT_STATUS[f.status]?.tone}>{DEFECT_STATUS[f.status]?.label}</Badge>
+                      <span className="text-sm font-medium">{f.title}</span>
+                      {f.severity !== 2 && <Badge tone={f.severity === 1 ? "red" : "gray"}>{DEFECT_SEVERITY[f.severity]}</Badge>}
+                      {f.source === "ai" && <Badge tone="blue">Repéré par l&apos;IA</Badge>}
+                    </div>
+                    {f.description && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-2">{f.description}</p>}
+                    <p className="mt-1 text-xs text-muted">
+                      {[f.location, `signalé le ${dateFr(f.createdAt)}`, f.dueDate && `à reprendre avant le ${dateFr(f.dueDate)}`, f.taskTitle && "tâche de reprise au planning"].filter(Boolean).join(" · ")}
+                    </p>
+                    {f.status === "suggested" && manage && (
+                      <>
+                        <ActionForm action={decideDefectAction} submit="Confirmer" className="mt-2">
+                          <input type="hidden" name="id" value={f.id} />
+                          <input type="hidden" name="action" value="confirm" />
+                          <div className="grid max-w-md grid-cols-2 gap-2">
+                            {workers.length > 0 && <Select label="Qui reprend ?" name="workerId" options={team} />}
+                            <Field label="Avant le" name="dueDate" type="date" />
+                          </div>
+                        </ActionForm>
+                        <ActionForm action={decideDefectAction} hideSubmit className="mt-2">
+                          <input type="hidden" name="id" value={f.id} />
+                          <button name="action" value="dismiss" className={button}>Ce n&apos;est pas un défaut</button>
+                        </ActionForm>
+                      </>
+                    )}
+                    {f.status !== "suggested" && (
+                      <ActionForm action={decideDefectAction} hideSubmit className="mt-2 flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="id" value={f.id} />
+                        {f.status === "open" && can(ctx, "tasks.write") && <button name="action" value="fixed" className={button}>C&apos;est repris</button>}
+                        {f.status === "fixed" && manage && <button name="action" value="verified" className={button}>Reprise vérifiée</button>}
+                        {["fixed", "verified"].includes(f.status) && manage && <button name="action" value="reopen" className={button}>À refaire</button>}
+                        {f.status === "open" && manage && <button name="action" value="dismiss" className={button}>Écarter</button>}
+                      </ActionForm>
+                    )}
+                    {f.status === "open" && !f.taskId && manage && can(ctx, "tasks.write") && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-xs text-accent">Planifier la reprise</summary>
+                        <ActionForm action={planRepairAction} submit="Créer la tâche" variant="secondary" className="mt-2">
+                          <input type="hidden" name="id" value={f.id} />
+                          <div className="grid max-w-md grid-cols-2 gap-2">
+                            {workers.length > 0 && <Select label="Qui reprend ?" name="workerId" options={team} />}
+                            <Field label="Avant le" name="dueDate" type="date" defaultValue={f.dueDate ?? ""} />
+                          </div>
+                        </ActionForm>
+                      </details>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <Empty>Aucun défaut. Ouvrez une photo du chantier pour la faire contrôler, ou signalez un défaut à la main.</Empty>}
+        </Card>
+        <div className="space-y-4">
+          {can(ctx, "documents.write") && (
+            <Card title="Signaler un défaut">
+              <ActionForm action={createDefectAction} submit="Signaler" className="space-y-2">
+                <input type="hidden" name="siteId" value={id} />
+                <Field label="Défaut" name="title" required maxLength={200} placeholder="Carreau fendu" />
+                <Field label="Endroit" name="location" maxLength={200} placeholder="Salle de bains, mur nord" />
+                <Select label="Gravité" name="severity" defaultValue="2" options={[1, 2, 3].map((v) => ({ value: String(v), label: DEFECT_SEVERITY[v] }))} />
+                {photos.length > 0 && <Select label="Photo" name="documentId" defaultValue={photos.some((p) => p.id === photo) ? photo : ""} options={[{ value: "", label: "— Aucune —" }, ...photos.map((p) => ({ value: p.id, label: `${p.name} · ${dateFr(p.createdAt)}` }))]} />}
+                <Field label="À reprendre avant le" name="dueDate" type="date" />
+                <TextArea label="Détails" name="description" maxLength={4000} rows={2} />
+              </ActionForm>
+            </Card>
+          )}
+          {can(ctx, "admin.settings") && (
+            <Card title="Contrôle automatique">
+              <ActionForm action={autoInspectAction}>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="enabled" defaultChecked={!!ctx.settings.autoInspectPhotos} className="mt-1" />
+                  <span>L&apos;IA contrôle chaque nouvelle photo, sur tous les chantiers</span>
+                </label>
+                <p className="mt-2 text-xs text-muted">Consomme du crédit IA à chaque photo. Les défauts repérés restent à confirmer par une personne.</p>
+              </ActionForm>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

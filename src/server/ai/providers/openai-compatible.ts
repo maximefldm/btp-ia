@@ -41,8 +41,9 @@ export function openAICompatibleProvider(): LLMProvider {
         };
       }
       const session: LLMSession = {
-        async send(text) {
-          messages.push({ role: "user", content: text });
+        async send(text, attachments) {
+          const images = (attachments ?? []).filter((a) => a.mediaType !== "application/pdf");
+          messages.push({ role: "user", content: images.length ? [{ type: "text", text }, ...images.map((a) => ({ type: "image_url" as const, image_url: { url: `data:${a.mediaType};base64,${a.base64}` } }))] : text });
           return call();
         },
         async sendToolResults(results) {

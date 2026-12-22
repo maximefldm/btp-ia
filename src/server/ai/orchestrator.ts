@@ -62,7 +62,7 @@ ${previous.length ? `\nConclusions des agents précédents sur ce sujet :\n${pre
 }
 
 /** Utilisateur représenté par les agents d'arrière-plan : le patron (premier compte « owner » actif). */
-async function actingCtx(companyId: string) {
+export async function actingCtx(companyId: string) {
   const [m] = await withSystem((tx) =>
     tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active"))).orderBy(asc(memberships.createdAt)).limit(1),
   );

@@ -1,8 +1,11 @@
 import "server-only";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { alerts, companies, domainEvents, expenses, scheduledJobs, invoices, purchaseOrders, quotes, siteAssignments, sites, stockItems, timeEntries, workers } from "../db/schema";
+import { alerts, companies, domainEvents, expenses, scheduledJobs, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
+import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
+
+const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR")} €`;
 
 /**
  * Agent de surveillance et d'anticipation : parcourt les données de chaque entreprise,
@@ -154,6 +157,35 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "budget", severity: spent > r.budget_cents ? 1 : 2, title: `« ${r.name} » a consommé ${Math.round((spent / r.budget_cents) * 100)} % de son budget`, siteId: r.id, entityType: "site", entityId: r.id, suggestion: { text: `Analyse la rentabilité du chantier « ${r.name} ».` } });
     }
 
+    // Retards et dépassements prévisibles, avant qu'ils soient là (chantiers dans les temps et dans le budget aujourd'hui).
+    for (const f of await forecastSites(tx, companyId)) {
+      const day = (d: string) => d.split("-").reverse().join("/");
+      if (f.risk === "late" || f.risk === "both") {
+        const key = `late_risk:${f.siteId}`;
+        track(key, "late_risk");
+        await upsertAlert(tx, companyId, { key, type: "late_risk", severity: 2, title: `« ${f.name} » risque de finir en retard`, body: `Avancement ${f.progress} % pour ${f.expectedProgress} % attendus. Au rythme actuel : fin vers le ${day(f.projectedEnd!)} au lieu du ${day(f.endDate)}.`, siteId: f.siteId, entityType: "site", entityId: f.siteId, suggestion: { text: `Le chantier « ${f.name} » prend du retard : propose une réorganisation pour tenir la date.` } });
+        await emitOnce(companyId, "site.late_risk", "site", f.siteId, { name: f.name, progress: f.progress, endDate: f.endDate, projectedEnd: f.projectedEnd, lateDays: f.lateDays }, f.endDate);
+      }
+      // Budget déjà presque consommé : l'alerte « budget » ci-dessus suffit.
+      if ((f.risk === "cost" || f.risk === "both") && !seen.has(`budget:${f.siteId}`)) {
+        const key = `cost_risk:${f.siteId}`;
+        track(key, "cost_risk");
+        await upsertAlert(tx, companyId, { key, type: "cost_risk", severity: 2, title: `« ${f.name} » risque de dépasser son budget`, body: `${eur(f.spentCents)} dépensés à ${f.progress} % d'avancement : environ ${eur(f.projectedCostCents!)} à la fin pour ${eur(f.budgetCents!)} prévus.`, siteId: f.siteId, entityType: "site", entityId: f.siteId, suggestion: { text: `Analyse les coûts du chantier « ${f.name} » et propose des économies.` } });
+      }
+    }
+
+    // Défauts graves ou dont la reprise a dépassé sa date.
+    const defects = await tx
+      .select({ id: siteDefects.id, title: siteDefects.title, severity: siteDefects.severity, dueDate: siteDefects.dueDate, siteId: siteDefects.siteId, siteName: sites.name })
+      .from(siteDefects)
+      .innerJoin(sites, eq(sites.id, siteDefects.siteId))
+      .where(and(eq(siteDefects.companyId, companyId), isNull(sites.deletedAt), eq(siteDefects.status, "open"), sql`(${siteDefects.dueDate} < current_date or ${siteDefects.severity} = 1)`));
+    for (const d of defects) {
+      const key = `defect:${d.id}`;
+      track(key, "defect");
+      await upsertAlert(tx, companyId, { key, type: "defect", severity: d.severity === 1 ? 1 : 2, title: `Défaut ${d.severity === 1 ? "grave" : "non repris à temps"} : ${d.title}`, body: `Chantier « ${d.siteName} »`, siteId: d.siteId, entityType: "site", entityId: d.siteId, suggestion: { text: `Organise la reprise du défaut « ${d.title} » sur le chantier « ${d.siteName} ».` } });
+    }
+
     // Pointages restés ouverts plus de 14 h : oubli probable de « Terminer ».
     const openTime = await tx
       .select({ id: timeEntries.id, workerId: timeEntries.workerId, siteId: timeEntries.siteId, first: workers.firstName, last: workers.lastName })
@@ -186,7 +218,7 @@ async function monitorCompany(companyId: string) {
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open"];
+    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "late_risk", "cost_risk", "defect"];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

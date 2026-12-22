@@ -8,7 +8,7 @@ import { AppError } from "@/server/lib/errors";
 import { cents, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
 
-type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
+type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; section?: string | null; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
 function parseLines(fd: FormData): Line[] {
   try {
     const raw = JSON.parse(str(fd, "lines") ?? "[]");

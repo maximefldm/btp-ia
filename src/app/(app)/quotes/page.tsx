@@ -15,7 +15,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
   const rows = await listQuotes(ctx, { status, q });
   return (
     <>
-      <PageHeader title="Devis" subtitle={`${rows.length} devis`} actions={can(ctx, "quotes.write") ? (<><LinkButton href="/quotes/prices">Base de prix</LinkButton><LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton></>) : null} />
+      <PageHeader title="Devis" subtitle={`${rows.length} devis`} actions={can(ctx, "quotes.write") ? (<><LinkButton href="/quotes/takeoffs">Métrés</LinkButton><LinkButton href="/quotes/prices">Base de prix</LinkButton><LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton></>) : null} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
           <input name="q" type="search" aria-label="Rechercher un devis" defaultValue={q} placeholder="Numéro, titre, client" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
@@ -30,7 +30,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
             {rows.map(({ quote: qt, clientName, siteName }) => (
               <tr key={qt.id} className="hover:bg-soft">
                 <Td><Link href={`/quotes/${qt.id}`} className="font-medium hover:underline">{qt.number}</Link></Td>
-                <Td>{qt.title}</Td>
+                <Td>{qt.title}{qt.variantLabel && <span className="text-muted"> · {qt.variantLabel}</span>}</Td>
                 <Td>{clientName}</Td>
                 <Td>{siteName ?? "—"}</Td>
                 <Td>{dateFr(qt.issueDate)}</Td>

@@ -43,7 +43,7 @@ export interface LLMHistoryItem {
  * dans son format natif (ex. blocs de réflexion renvoyés tels quels chez Anthropic).
  */
 export interface LLMSession {
-  send(userText: string): Promise<LLMTurn>;
+  send(userText: string, attachments?: LLMAttachment[]): Promise<LLMTurn>;
   sendToolResults(results: LLMToolResult[]): Promise<LLMTurn>;
 }
 

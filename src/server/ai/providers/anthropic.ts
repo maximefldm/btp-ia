@@ -1,6 +1,11 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import type { LLMProvider, LLMSession, LLMToolSpec, LLMTurn, LLMHistoryItem } from "./types";
+import type { LLMAttachment, LLMProvider, LLMSession, LLMToolSpec, LLMTurn, LLMHistoryItem } from "./types";
+
+const fileBlock = (a: LLMAttachment): Anthropic.Beta.BetaContentBlockParam =>
+  a.mediaType === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: a.base64 }, title: a.name }
+    : { type: "image", source: { type: "base64", media_type: a.mediaType, data: a.base64 } };
 
 /**
  * Adaptateur Claude (SDK officiel) : réflexion adaptative, effort selon le niveau,
@@ -45,8 +50,8 @@ export function anthropicProvider(o: { model: string; effort: "low" | "medium" |
       }
 
       const session: LLMSession = {
-        async send(userText) {
-          messages.push({ role: "user", content: userText });
+        async send(userText, attachments) {
+          messages.push({ role: "user", content: attachments?.length ? [...attachments.map(fileBlock), { type: "text" as const, text: userText }] : userText });
           return call();
         },
         async sendToolResults(results) {
@@ -60,11 +65,7 @@ export function anthropicProvider(o: { model: string; effort: "low" | "medium" |
               content: r.attachments?.length
                 ? [
                     { type: "text" as const, text: r.content },
-                    ...r.attachments.map((a) =>
-                      a.mediaType === "application/pdf"
-                        ? { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: a.base64 }, title: a.name }
-                        : { type: "image" as const, source: { type: "base64" as const, media_type: a.mediaType, data: a.base64 } },
-                    ),
+                    ...r.attachments.map(fileBlock),
                   ]
                 : r.content,
             })) as Anthropic.Beta.BetaContentBlockParam[],

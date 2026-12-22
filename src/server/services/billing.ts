@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { clients, invoiceLines, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -215,6 +215,76 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
   });
 }
 
+/** Une variante est retenue : les autres sont classées, sans déclencher les automatisations « devis refusé ». */
+async function closeOtherVariants(tx: Tx, ctx: Ctx, kept: typeof quotes.$inferSelect) {
+  const others = await tx.select().from(quotes).where(and(eq(quotes.variantGroupId, kept.variantGroupId!), ne(quotes.id, kept.id), isNull(quotes.deletedAt)));
+  const taken = others.find((o) => o.status === "accepted");
+  if (taken) throw new AppError(`Une autre variante (${taken.number}) est déjà acceptée`, "conflict");
+  for (const o of others.filter((x) => x.status === "draft" || x.status === "sent")) {
+    await tx.update(quotes).set({ status: "refused", refusedAt: new Date(), refusalReason: `Variante ${kept.number} retenue`, version: o.version + 1 }).where(eq(quotes.id, o.id));
+    await record(tx, ctx, { type: "quote.variant_closed", entityType: "quote", entityId: o.id, payload: { number: o.number, keptQuoteId: kept.id } });
+  }
+}
+
+/** Copie un devis en variante (autre gamme, autre solution) : mêmes lignes à modifier, comparaison côte à côte. */
+export async function createQuoteVariant(ctx: Ctx, quoteId: string, label: string) {
+  requirePerm(ctx, "quotes.write");
+  const variantLabel = parse(zText(60), label);
+  return mutate(ctx, async (tx) => {
+    const [src] = await tx.select().from(quotes).where(and(eq(quotes.id, quoteId), isNull(quotes.deletedAt), await quoteScope(tx, ctx))).for("update");
+    if (!src) throw notFound("Devis");
+    const groupId = src.variantGroupId ?? src.id;
+    const group = await tx.select({ status: quotes.status }).from(quotes).where(and(eq(quotes.variantGroupId, groupId), isNull(quotes.deletedAt)));
+    if (src.status === "accepted" || group.some((q) => q.status === "accepted")) throw new AppError("Un devis est déjà accepté : créez un avenant plutôt qu'une variante", "conflict");
+    if (group.length >= 6) throw new AppError("6 variantes maximum pour une même demande", "limit");
+    if (!src.variantGroupId) await tx.update(quotes).set({ variantGroupId: groupId, variantLabel: src.variantLabel ?? "Base" }).where(eq(quotes.id, src.id));
+    const lines = await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, src.id)).orderBy(asc(quoteLines.position));
+    const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
+    const issueDate = today();
+    const [q] = await tx
+      .insert(quotes)
+      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
+      .returning();
+    const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[]);
+    await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents, variantOf: src.id, variantLabel } });
+    return { ...q, ...totals };
+  });
+}
+
+/** Variantes d'une même demande, avec leurs lignes, pour les comparer. */
+export async function compareQuoteVariants(ctx: Ctx, quoteId: string) {
+  requirePerm(ctx, "quotes.read");
+  return read(ctx, async (tx) => {
+    const scope = await quoteScope(tx, ctx);
+    const [src] = await tx.select().from(quotes).where(and(eq(quotes.id, quoteId), isNull(quotes.deletedAt), scope));
+    if (!src) throw notFound("Devis");
+    const list = src.variantGroupId
+      ? await tx.select().from(quotes).where(and(eq(quotes.variantGroupId, src.variantGroupId), isNull(quotes.deletedAt), scope, ctx.role === "client" ? ne(quotes.status, "draft") : undefined)).orderBy(asc(quotes.createdAt))
+      : [src];
+    const lines = await tx.select().from(quoteLines).where(inArray(quoteLines.quoteId, list.map((q) => q.id))).orderBy(asc(quoteLines.position));
+    const showCost = can(ctx, "field.site.budget");
+    const variants = list.map((q) => ({
+      id: q.id,
+      number: q.number,
+      label: q.variantLabel ?? "Base",
+      status: q.status,
+      totalHtCents: q.totalHtCents,
+      totalTtcCents: q.totalTtcCents,
+      marginCents: showCost ? q.totalHtCents - q.estimatedCostCents : null,
+      toReview: lines.filter((l) => l.quoteId === q.id && l.priceStatus !== "confirmed").length,
+    }));
+    // Une ligne par désignation : montant HT dans chaque variante (null = absente). Les doublons d'un même devis s'additionnent.
+    const rows = new Map<string, { label: string; amounts: (number | null)[] }>();
+    for (const l of lines) {
+      const row = rows.get(l.label) ?? { label: l.label, amounts: list.map(() => null) };
+      const i = list.findIndex((q) => q.id === l.quoteId);
+      row.amounts[i] = (row.amounts[i] ?? 0) + Math.round(l.quantity * l.unitPriceCents);
+      rows.set(l.label, row);
+    }
+    return { title: src.title, variants, rows: [...rows.values()].map((r) => ({ ...r, differs: r.amounts.some((a) => a !== r.amounts[0]) })) };
+  });
+}
+
 export async function setQuoteStatus(
   ctx: Ctx,
   id: string,
@@ -224,6 +294,9 @@ export async function setQuoteStatus(
 ) {
   requirePerm(ctx, ctx.role === "client" ? "quotes.read" : "quotes.send");
   return mutate(ctx, async (tx) => {
+    // Variantes : tout le groupe est verrouillé dans le même ordre, deux acceptations simultanées ne peuvent pas passer.
+    const [g] = await tx.select({ v: quotes.variantGroupId }).from(quotes).where(eq(quotes.id, id));
+    if (g?.v) await tx.select({ id: quotes.id }).from(quotes).where(eq(quotes.variantGroupId, g.v)).orderBy(asc(quotes.id)).for("update");
     const [before] = await tx.select().from(quotes).where(eq(quotes.id, id)).for("update");
     if (!before) throw notFound("Devis");
     if (ctx.role === "client") {
@@ -234,6 +307,7 @@ export async function setQuoteStatus(
     }
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
+    if (status === "accepted" && before.variantGroupId) await closeOtherVariants(tx, ctx, before);
     const now = new Date();
     const [q] = await tx
       .update(quotes)

@@ -10,7 +10,7 @@ import { updateCompanySettings } from "./accounts";
 /** Tâches programmées de l'entreprise : consultables, suspendables, heure du brief modifiable. */
 export const JOBS = {
   daily_brief: { label: "Brief quotidien", description: "Résumé du jour envoyé au patron à l'heure choisie." },
-  monitor: { label: "Surveillance", description: "Toutes les 15 minutes : retards, impayés, stocks, livraisons, budgets, dépenses inhabituelles." },
+  monitor: { label: "Surveillance", description: "Toutes les 15 minutes : retards, impayés, stocks, livraisons, budgets, dépenses inhabituelles, retards et dépassements prévisibles, défauts à reprendre." },
 } as const;
 export type JobKind = keyof typeof JOBS;
 

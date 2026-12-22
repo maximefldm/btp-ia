@@ -33,6 +33,14 @@ export const QUOTE_STATUS: Record<string, { label: string; tone: Tone }> = {
   refused: { label: "Refusé", tone: "red" },
   expired: { label: "Expiré", tone: "gray" },
 };
+export const DEFECT_STATUS: Record<string, { label: string; tone: Tone }> = {
+  suggested: { label: "À confirmer", tone: "blue" },
+  open: { label: "À reprendre", tone: "red" },
+  fixed: { label: "Repris, à vérifier", tone: "amber" },
+  verified: { label: "Vérifié", tone: "green" },
+  dismissed: { label: "Écarté", tone: "gray" },
+};
+export const DEFECT_SEVERITY: Record<number, string> = { 1: "Grave", 2: "À reprendre", 3: "Mineur" };
 export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
   draft: { label: "Brouillon", tone: "gray" },
   issued: { label: "Émise", tone: "amber" },
@@ -122,6 +130,10 @@ const ACTION_EXACT: Record<string, string> = {
   "automation.run": "Automatisation exécutée",
   "inbox.received": "Message client reçu",
   "prospect.lead_received": "Nouvelle demande reçue",
+  "quote.variant_closed": "Devis : autre variante retenue",
+  "defect.suggested": "Défauts repérés par l'IA, à confirmer",
+  "photo.inspected": "Photo contrôlée par l'IA, aucun défaut repéré",
+  "site.auto_planned": "Tâches datées automatiquement",
   "job_ad.answered": "Réponse à une annonce de travaux",
   "job_ad.dismissed": "Annonce de travaux écartée",
   "ad.launched": "Publicité mise en ligne",
@@ -134,13 +146,14 @@ const ACTION_ENTITY: Record<string, string> = {
   site: "Chantier", task: "Tâche", worker: "Salarié", absence: "Absence", alert: "Alerte", document: "Document", photo: "Photo",
   expense: "Dépense", payment: "Paiement", purchase: "Commande", order: "Commande", stock: "Stock", equipment: "Matériel",
   message: "Message", inbox: "Boîte de réception", appointment: "Rendez-vous", timesheet: "Pointage", brief: "Brief", report: "Rapport",
-  connection: "Connexion", einvoice: "Facture électronique", user: "Utilisateur", company: "Entreprise", supplier: "Fournisseur", prospect: "Prospect", ad: "Publicité",
+  connection: "Connexion", einvoice: "Facture électronique", user: "Utilisateur", company: "Entreprise", supplier: "Fournisseur", prospect: "Prospect", takeoff: "Métré", defect: "Défaut", ad: "Publicité",
 };
 const ACTION_VERB: Record<string, string> = {
   created: "créé", updated: "modifié", deleted: "supprimé", sent: "envoyé", issued: "émise", paid: "payée", accepted: "accepté",
   refused: "refusé", rejected: "refusé", approved: "validé", completed: "terminé", blocked: "bloqué", status_changed: "changement de statut",
   resolved: "résolue", raised: "levée", generated: "généré", synced: "synchronisé", received: "reçu", classified: "classé",
   proposed: "proposé", executed: "exécuté", shifted: "décalé", assigned: "affecté", reminder_sent: "relance envoyée", analyzed: "analysé",
+  reported: "signalé", confirmed: "confirmé", dismissed: "écarté", fixed: "repris", verified: "vérifié", reopened: "rouvert",
 };
 /** Traduit un code d'événement technique (« invoice.sent ») en libellé lisible. */
 export function actionLabel(code: string): string {

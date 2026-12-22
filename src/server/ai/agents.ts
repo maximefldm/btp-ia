@@ -42,14 +42,14 @@ export const AGENTS: Record<AgentKey, AgentDef> = {
     key: "sites",
     tier: "standard",
     label: "Agent chantiers",
-    mission: "Analyse l'état des chantiers : avancement, incidents, conséquences d'un retard sur le client, l'équipe et le budget ; informe l'équipe.",
+    mission: "Analyse l'état des chantiers : avancement, retards prévisibles (site_forecast), défauts à reprendre, incidents, conséquences d'un retard sur le client, l'équipe et le budget ; informe l'équipe.",
     limits: "Ne supprime ni n'archive aucun chantier.",
   },
   planning: {
     key: "planning",
     tier: "deep",
     label: "Agent planning",
-    mission: "Garde un planning réaliste : détecte les retards et conflits, propose des décalages et réaffectations en tenant compte des disponibilités et dépendances.",
+    mission: "Garde un planning réaliste : détecte les retards et conflits, équilibre la charge des équipes (team_load), date les tâches, propose des décalages et réaffectations en tenant compte des disponibilités et dépendances.",
     limits: "Propose les changements ; ne déplace pas un chantier sans validation.",
   },
   purchasing: {
