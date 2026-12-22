@@ -2,7 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { findByExternalId } from "@/server/integrations/connections";
 import { parseWhatsappWebhook, verifyMetaSignature } from "@/server/integrations/whatsapp";
+import { clientIp, tooMany } from "@/server/lib/limits";
 import { ingestInbound } from "@/server/services/inbox";
+
+export const maxDuration = 60;
 
 /** Vérification de l'abonnement par Meta (jeton défini dans l'application Meta et META_WEBHOOK_VERIFY_TOKEN). */
 export async function GET(req: NextRequest) {
@@ -17,6 +20,8 @@ export async function GET(req: NextRequest) {
 
 /** Messages WhatsApp reçus, toutes entreprises confondues : routage par phone_number_id. */
 export async function POST(req: NextRequest) {
+  const limited = await tooMany(`wh-meta:${clientIp(req.headers)}`, 1200);
+  if (limited) return limited;
   const raw = await req.text();
   if (raw.length > 1_000_000) return NextResponse.json({ error: "Trop volumineux" }, { status: 413 });
   if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"))) return NextResponse.json({ error: "Signature invalide" }, { status: 401 });

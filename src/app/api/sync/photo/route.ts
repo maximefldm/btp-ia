@@ -5,6 +5,8 @@ import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { sameOrigin } from "@/server/lib/same-origin";
 
+export const maxDuration = 60;
+
 /** Photo de chantier prise hors ligne (multipart : id, siteId, description, file). */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });

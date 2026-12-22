@@ -5,6 +5,8 @@ import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { sameOrigin } from "@/server/lib/same-origin";
 
+export const maxDuration = 60;
+
 const noStore = { "Cache-Control": "no-store" };
 
 /** Instantané terrain pour le cache du téléphone. */

@@ -2,12 +2,13 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { getClient } from "@/server/services/clients";
+import { clientPermissions } from "@/server/services/contacts";
 import { ActionForm } from "@/components/action-form";
 import { ClientFields } from "@/components/client-fields";
-import { Badge, Card, Empty, Field, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { inviteClientAction } from "@/app/_actions/portal";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
-import { updateClientAction } from "@/app/_actions/core";
+import { setClientPermissionAction, updateClientAction } from "@/app/_actions/core";
 
 export const metadata = { title: "Client" };
 
@@ -15,6 +16,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const ctx = await requireCtx();
   const { id } = await params;
   const { client: c, sites, quotes, invoices } = await getClient(ctx, id);
+  const contact = await clientPermissions(ctx, c);
   const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status)).reduce((s, i) => s + i.totalTtcCents - i.paidCents, 0);
   return (
     <>
@@ -60,6 +62,27 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
               </ActionForm>
             </Card>
           )}
+          <Card title="Accord de contact">
+            <ul className="space-y-1.5 text-sm">
+              {contact.map(({ channel, label, permission: p }) => (
+                <li key={channel}>
+                  {label} : {p ? <Badge tone={p.status === "stopped" ? "red" : "green"}>{p.status === "stopped" ? "STOP" : "Accord"}</Badge> : <Badge>Rien d&apos;enregistré</Badge>}
+                  {p && <span className="block text-xs text-muted">{p.source}, le {dateFr(p.recordedAt)}</span>}
+                </li>
+              ))}
+            </ul>
+            {can(ctx, "clients.write") && (c.email || c.phone) && (
+              <ActionForm action={setClientPermissionAction} variant="secondary" className="mt-3">
+                <input type="hidden" name="clientId" value={c.id} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Select label="Canal" name="channel" options={contact.filter((x) => (x.channel === "email" ? c.email : c.phone)).map((x) => ({ value: x.channel, label: x.label }))} />
+                  <Select label="Décision du client" name="status" options={[{ value: "granted", label: "Accord donné" }, { value: "stopped", label: "Ne plus contacter" }]} />
+                  <Field label="Comment et quand (preuve)" name="source" required maxLength={300} placeholder="Ex. case cochée sur le devis du 12/03" className="sm:col-span-2" />
+                </div>
+              </ActionForm>
+            )}
+            <p className="mt-2 text-xs text-muted">Un client qui répond STOP est bloqué automatiquement sur ce canal, relances de facture comprises.</p>
+          </Card>
           {can(ctx, "admin.users") && (
             <Card title="Portail client">
               {c.portalMembershipId ? (

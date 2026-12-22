@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as clients from "@/server/services/clients";
+import { setClientPermission } from "@/server/services/contacts";
 import * as sites from "@/server/services/sites";
 import * as tasks from "@/server/services/tasks";
 import * as workers from "@/server/services/workers";
@@ -37,6 +38,14 @@ export async function createClientAction(_: ActionState, fd: FormData): Promise<
 export async function updateClientAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => void (await clients.updateClient(ctx, str(fd, "id") ?? "", clientFields(fd))));
+}
+
+export async function setClientPermissionAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await setClientPermission(ctx, { clientId: str(fd, "clientId"), channel: str(fd, "channel"), status: str(fd, "status"), source: str(fd, "source") ?? "" });
+    return "Décision enregistrée";
+  });
 }
 
 // ---------- Chantiers ----------

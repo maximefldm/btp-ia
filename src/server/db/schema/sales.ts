@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 
 /**
@@ -19,6 +19,8 @@ export const prospects = pgTable(
     segment: text("segment"), // ex. syndic, architecte, particulier rénovation
     source: text("source").notNull().default("manual"), // manual | import | referral | website | ai
     legalBasis: text("legal_basis").notNull().default("legitimate_interest"), // legitimate_interest (B2B) | consent
+    consentAt: ts("consent_at"), // date de l'accord préalable : sans elle, aucun email de campagne
+    consentSource: text("consent_source"), // où et comment l'accord a été donné (preuve)
     status: text("status").notNull().default("new"), // new | contacted | replied | meeting | converted | refused | unsubscribed
     refusalReason: text("refusal_reason"),
     nextActionAt: ts("next_action_at"),
@@ -65,4 +67,25 @@ export const prospectTouches = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("prospect_touches_prospect_idx").on(t.prospectId, t.createdAt), index("prospect_touches_campaign_idx").on(t.campaignId)],
+);
+
+/**
+ * Accord ou refus (STOP) d'un contact, par canal et par adresse. Un STOP bloque tout envoi sur ce canal,
+ * quel que soit l'endroit d'où il part. L'adresse est normalisée puis gardée sous forme d'empreinte (HMAC) : la preuve reste sans conserver la donnée.
+ */
+export const contactPermissions = pgTable(
+  "contact_permissions",
+  {
+    id: id(),
+    companyId: companyId(),
+    channel: text("channel").notNull(), // email | sms | whatsapp
+    addressHash: text("address_hash").notNull(),
+    status: text("status").notNull(), // granted | stopped
+    source: text("source").notNull(), // ex. « A écrit en premier », « Réponse STOP », « Devis signé le 12/01 »
+    recordedBy: uuid("recorded_by"),
+    recordedAt: ts("recorded_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("contact_permissions_uq").on(t.companyId, t.channel, t.addressHash)],
 );

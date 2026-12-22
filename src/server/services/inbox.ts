@@ -11,7 +11,9 @@ import { findByExternalId, getConnection, getEmailConnection, patchConnection, t
 import { fetchMail, sendMailVia, type MailItem } from "../integrations/mail";
 import { whatsappSend } from "../integrations/whatsapp";
 import { sendSms } from "../integrations/twilio";
+import { takeDaily } from "../lib/limits";
 import { mutate, parse, read, zId, zText } from "./_base";
+import { assertCanReply, recordInboundContact } from "./contacts";
 
 /**
  * Boîte de réception unifiée : emails (Gmail, Outlook, IMAP), WhatsApp, SMS et appels pris par l'agent vocal.
@@ -44,11 +46,15 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
       .onConflictDoNothing()
       .returning({ id: inboxMessages.id });
     if (!row) return null;
+    const kw = await recordInboundContact(tx, conn.companyId, m);
     await tx.insert(domainEvents).values({ companyId: conn.companyId, type: "inbox.received", entityType: "inbox_message", entityId: row.id, payload: { channel: m.channel, clientId, from: m.fromAddr }, actorKind: "system" });
     const leaders = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, conn.companyId), inArray(memberships.role, ["owner", "admin"]), eq(memberships.status, "active")));
     const who = m.fromName || m.fromAddr || "Inconnu";
     const what = { email: "Email", whatsapp: "WhatsApp", sms: "SMS", call: "Appel" }[m.channel];
     await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "inbox.received", title: `${what} de ${who}`, body: (m.subject ? `${m.subject} : ` : "") + m.body.slice(0, 300), link: `/inbox?m=${row.id}`, priority: m.channel === "call" ? 1 : 2 });
+    if (kw === "stop") {
+      await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "contact_stopped", title: `${who} ne veut plus être contacté (STOP)`, body: `Les envois par ${m.channel === "email" ? "email" : what} vers cette adresse sont bloqués, relances comprises. Pour un sujet urgent, appelez ou écrivez par courrier.`, link: `/inbox?m=${row.id}`, priority: 1 });
+    }
     // Le client répond alors qu'il a des factures en retard : les relances automatiques s'arrêtent (reprise manuelle).
     if (clientId) {
       const paused = await tx
@@ -135,6 +141,7 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
   const [m] = await read(ctx, (tx) => tx.select().from(inboxMessages).where(eq(inboxMessages.id, id)));
   if (!m) throw notFound("Message");
   if (!m.fromAddr) throw new AppError("Expéditeur inconnu : impossible de répondre", "invalid");
+  await assertCanReply(ctx.companyId, { ...m, fromAddr: m.fromAddr });
   let conn: Connection | null = null;
   let sent: { id?: string } = {};
   let from: string | null = null;
@@ -142,16 +149,19 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
   if (m.channel === "email") {
     conn = (m.connectionId ? await read(ctx, (tx) => tx.select().from(companyConnections).where(eq(companyConnections.id, m.connectionId!)).then((r) => r[0] ?? null)) : null) ?? (await getEmailConnection(ctx.companyId));
     if (!conn || conn.status !== "connected") throw new AppError("Aucune boîte mail connectée", "invalid");
+    await daily(ctx, "email");
     subject = m.subject ? (/^re\s*:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`) : "Re:";
     sent = await sendMailVia(conn, { to: m.fromAddr, subject, text, replyTo: { externalId: m.externalId ?? "", threadKey: m.threadKey, messageId: (m.meta as { messageId?: string }).messageId } });
     from = conn.label;
   } else if (m.channel === "whatsapp") {
     conn = await need(ctx, "whatsapp");
-    sent = await whatsappSend(conn, m.fromAddr, text);
+    await daily(ctx, "whatsapp");
+    sent = await whatsappSend(conn, m.fromAddr, await withStopNotice(ctx, "whatsapp", m.fromAddr, text));
     from = conn.label;
   } else {
     conn = await need(ctx, "twilio");
-    sent = await sendSms(conn.externalId!, m.fromAddr, text);
+    await daily(ctx, "sms");
+    sent = await sendSms(conn.externalId!, m.fromAddr, await withStopNotice(ctx, "sms", m.fromAddr, text));
     from = conn.externalId;
   }
   await mutate(ctx, async (tx) => {
@@ -162,6 +172,17 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
     await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
     await record(tx, ctx, { type: "inbox.replied", entityType: "inbox_message", entityId: out.id, payload: { channel: m.channel, to: m.fromAddr } });
   });
+}
+
+async function daily(ctx: Ctx, kind: "email" | "sms" | "whatsapp") {
+  if (!(await takeDaily(kind, ctx.companyId))) throw new AppError("Plafond d'envois du jour atteint : le message n'est pas parti. Réessayez demain ou contactez le support.", "limit");
+}
+
+/** Premier SMS ou WhatsApp envoyé à un numéro : indique l'expéditeur et comment se désinscrire. */
+async function withStopNotice(ctx: Ctx, channel: "sms" | "whatsapp", to: string, text: string) {
+  const [before] = await read(ctx, (tx) => tx.select({ id: inboxMessages.id }).from(inboxMessages).where(and(eq(inboxMessages.channel, channel), eq(inboxMessages.direction, "out"), eq(inboxMessages.toAddr, to))).limit(1));
+  const notice = `\n${ctx.companyName}. Répondez STOP pour ne plus recevoir de messages.`;
+  return before ? text : text.slice(0, 1600 - notice.length) + notice;
 }
 
 async function need(ctx: Ctx, p: Provider) {

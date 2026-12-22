@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useRef } from "react";
 import clsx from "clsx";
 import { Bell, Calendar, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
 
@@ -16,17 +16,18 @@ export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; b
 
 export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
   const path = usePathname();
-  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const list = (
-    <nav className="space-y-0.5">
+    <nav aria-label="Menu principal" className="space-y-0.5">
       {items.map((it) => {
         const Icon = ICONS[it.icon];
         return (
           <Link
             key={it.href}
             href={it.href}
-            onClick={() => setOpen(false)}
+            onClick={() => menu.current?.close()}
+            aria-current={active(it.href) ? "page" : undefined}
             className={clsx("press flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm", active(it.href) ? "bg-soft font-medium text-ink" : "text-ink-2 hover:bg-soft")}
           >
             <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ background: `${COLORS[it.icon]}12`, color: COLORS[it.icon] }}>
@@ -40,21 +41,25 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
     </nav>
   );
   if (!mobile) return list;
+  // <dialog> natif : Échap, piège de focus et retour du focus sur le bouton gérés par le navigateur.
   return (
     <>
-      <button onClick={() => setOpen(true)} aria-label="Menu" className="press rounded-md p-1.5">
-        <Menu size={20} />
+      <button onClick={() => menu.current?.showModal()} aria-label="Menu" aria-haspopup="dialog" className="press rounded-md p-1.5">
+        <Menu size={20} aria-hidden />
       </button>
-      {open && (
-        <div className="fixed inset-0 z-40 bg-black/30" onClick={() => setOpen(false)}>
-          <div className="absolute right-0 top-0 h-full w-64 overflow-y-auto overscroll-contain bg-paper p-4" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setOpen(false)} aria-label="Fermer" className="mb-3 rounded-md p-1.5">
-              <X size={20} />
-            </button>
-            {list}
-          </div>
+      <dialog
+        ref={menu}
+        aria-label="Menu"
+        onClick={(e) => e.target === e.currentTarget && menu.current?.close()}
+        className="m-0 ml-auto h-dvh max-h-none w-64 max-w-none overflow-y-auto overscroll-contain bg-paper text-ink backdrop:bg-black/30"
+      >
+        <div className="min-h-full p-4">
+          <button onClick={() => menu.current?.close()} aria-label="Fermer" className="mb-3 rounded-md p-1.5">
+            <X size={20} aria-hidden />
+          </button>
+          {list}
         </div>
-      )}
+      </dialog>
     </>
   );
 }

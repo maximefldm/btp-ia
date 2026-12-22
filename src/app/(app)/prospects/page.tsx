@@ -79,6 +79,8 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
                   <input type="file" name="file" accept=".csv,text/csv" required aria-label="Fichier CSV" className="block w-full text-sm" />
                   <Field label="Segment par défaut" name="segment" />
                   <Select label="Base légale" name="legalBasis" options={[{ value: "legitimate_interest", label: "Intérêt légitime (professionnels)" }, { value: "consent", label: "Consentement recueilli" }]} />
+                  <Field label="Accord donné le" name="consentAt" type="date" />
+                  <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} hint="Obligatoires si « Consentement recueilli ». Sans accord enregistré, aucun email de campagne ne part." />
                   <p className="text-xs text-muted">Colonnes reconnues : nom, contact, email, téléphone, ville, type, segment. Les particuliers sans consentement sont refusés. Les adresses opposées ne sont jamais réimportées.</p>
                 </div>
               </ActionForm>

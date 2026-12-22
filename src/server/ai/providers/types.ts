@@ -8,11 +8,18 @@ export interface LLMToolCall {
   name: string;
   input: unknown;
 }
+/** Jetons d'un appel. Le cache est compté à part (autre tarif). */
+export interface LLMUsage {
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+}
 export interface LLMTurn {
   text: string;
   toolCalls: LLMToolCall[];
   stop: "end" | "tool_use" | "refusal" | "max_tokens" | "other";
-  usage: { input: number; output: number };
+  usage: LLMUsage;
 }
 /** Pièce jointe renvoyée par un outil (photo ou plan à analyser). */
 export interface LLMAttachment {

@@ -32,6 +32,8 @@ export interface Ctx {
   grants: Map<string, Grant>;
   disabledModules: Set<string>;
   settings: CompanySettings;
+  /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
+  automationChain?: string[];
 }
 
 /**

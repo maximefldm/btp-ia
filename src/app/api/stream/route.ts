@@ -2,11 +2,13 @@ import type { NextRequest } from "next/server";
 import { getCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listChannels } from "@/server/services/messaging";
+import { tooMany } from "@/server/lib/limits";
 import { subscribe, type LiveEvent } from "@/server/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
-const MAX_AGE = 15 * 60_000; // le navigateur se reconnecte : la session est revérifiée à chaque reconnexion
+export const maxDuration = 300;
+const MAX_AGE = 280_000; // avant l'arrêt forcé de la fonction ; le navigateur se reconnecte : la session est revérifiée à chaque reconnexion
 const PING = 25_000;
 const CHANNELS_TTL = 2 * 60_000;
 
@@ -14,6 +16,8 @@ const CHANNELS_TTL = 2 * 60_000;
 export async function GET(req: NextRequest) {
   const ctx = await getCtx();
   if (!ctx) return new Response("Non connecté", { status: 401 });
+  const limited = await tooMany(`stream:${ctx.userId}`, 30);
+  if (limited) return limited;
   const canMsg = can(ctx, "messaging.read");
   let channels = new Set<string>();
   let channelsAt = 0;

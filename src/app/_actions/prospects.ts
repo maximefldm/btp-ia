@@ -1,8 +1,11 @@
 "use server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as ps from "@/server/services/prospects";
 import { AppError } from "@/server/lib/errors";
+import { clientIp } from "@/server/lib/limits";
+import { rateLimit } from "@/server/lib/rate-limit";
 import { list, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
 
@@ -15,6 +18,8 @@ const fields = (fd: FormData) => ({
   city: str(fd, "city"),
   segment: str(fd, "segment"),
   legalBasis: (str(fd, "legalBasis") === "consent" ? "consent" : "legitimate_interest") as "consent" | "legitimate_interest",
+  consentAt: str(fd, "consentAt"),
+  consentSource: str(fd, "consentSource"),
   notes: str(fd, "notes"),
   nextActionAt: str(fd, "nextActionAt"),
 });
@@ -87,7 +92,7 @@ export async function importProspectsAction(_: ActionState, fd: FormData): Promi
     } catch {
       text = new TextDecoder("windows-1252").decode(buf);
     }
-    const r = await ps.importProspects(ctx, text, { segment: str(fd, "segment"), legalBasis: str(fd, "legalBasis") === "consent" ? "consent" : "legitimate_interest" });
+    const r = await ps.importProspects(ctx, text, { segment: str(fd, "segment"), legalBasis: str(fd, "legalBasis") === "consent" ? "consent" : "legitimate_interest", consentAt: str(fd, "consentAt"), consentSource: str(fd, "consentSource") });
     const skipped = r.skipped.length ? ` · ${r.skipped.length} ignoré(s) (${r.skipped.slice(0, 3).map((s) => `ligne ${s.line} : ${s.reason}`).join(" ; ")}${r.skipped.length > 3 ? "…" : ""})` : "";
     return `${r.created} prospect(s) ajouté(s)${skipped}`;
   });
@@ -122,6 +127,7 @@ export async function sendCampaignAction(_: ActionState, fd: FormData): Promise<
 
 export async function unsubscribeAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
+    if (!(await rateLimit(`unsubscribe:${clientIp(await headers())}`, 20, 60_000))) throw new AppError("Trop de demandes, réessayez dans une minute", "limit");
     await ps.unsubscribe(str(fd, "token") ?? "");
     return "C'est noté : vous ne serez plus contacté.";
   });

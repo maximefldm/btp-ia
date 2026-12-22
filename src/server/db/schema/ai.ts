@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 
 /** Outbox d'événements métier : écrits dans la même transaction que la modification. */
@@ -13,6 +13,8 @@ export const domainEvents = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     actorUserId: uuid("actor_user_id"),
     actorKind: text("actor_kind").notNull().default("user"),
+    // Automatisations déjà traversées pour arriver à cet événement : empêche une automatisation de se redéclencher elle-même.
+    automationChain: uuid("automation_chain").array().notNull().default([]),
     processedAt: ts("processed_at"),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
@@ -245,9 +247,11 @@ export const aiUsage = pgTable(
     model: text("model").notNull(),
     tokensIn: integer("tokens_in").notNull().default(0),
     tokensOut: integer("tokens_out").notNull().default(0),
+    // Coût estimé en millionièmes de dollar (cache compris) : sert au plafond de dépense.
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt)],
+  (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
 );
 
 /**

@@ -1,4 +1,5 @@
 import "server-only";
+import { takeDaily } from "../lib/limits";
 
 export interface EmailMessage {
   to: string;
@@ -17,6 +18,9 @@ export type EmailResult = { sent: true; provider: string; id?: string } | { sent
  */
 export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
   if (msg.companyId) {
+    const { emailStopped } = await import("../services/contacts");
+    if (await emailStopped(msg.companyId, msg.to)) return { sent: false, reason: "Cette personne a demandé à ne plus être contactée par email (STOP)" };
+    if (!(await takeDaily("email", msg.companyId))) return { sent: false, reason: "Plafond d'emails du jour atteint" };
     const { getEmailConnection } = await import("./connections");
     const conn = await getEmailConnection(msg.companyId);
     if (conn) {

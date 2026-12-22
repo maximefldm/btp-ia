@@ -1,9 +1,9 @@
 import "server-only";
-import { assertQuota } from "../services/support";
+import { assertAiBudget } from "./budget";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { agentRuns, aiUsage, alerts, channels, companies, memberships, messages } from "../db/schema";
+import { agentRuns, alerts, channels, companies, memberships, messages } from "../db/schema";
 import { loadCtx, type Ctx } from "../permissions";
 import { mutate, read } from "../services/_base";
 import { notify } from "../events/processor";
@@ -85,7 +85,7 @@ export async function runChain(
   if (!aiConfigured()) return null;
   const limit = baseCtx.settings.agents?.dailyLimit ?? DEFAULT_DAILY_LIMIT;
   if ((await runsToday(baseCtx.companyId)) + o.steps.length > limit) return null;
-  if (!(await assertQuota(baseCtx.companyId, "ai").then(() => true, () => false))) return null;
+  if (!(await assertAiBudget(baseCtx.companyId).then(() => true, () => false))) return null;
   const chainId = randomUUID();
   const previous: { agent: string; output: string }[] = [];
   const runIds: string[] = [];
@@ -125,7 +125,6 @@ export async function runChain(
           .update(agentRuns)
           .set({ status: "done", output, actions: res.toolLog.filter((t) => t.status !== "executed" || !t.name.startsWith("list_")).map((t) => ({ name: t.name, status: t.status, summary: t.summary })), tokensIn: res.usageIn, tokensOut: res.usageOut, finishedAt: new Date() })
           .where(eq(agentRuns.id, runId));
-        await tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: res.provider.name, model: res.provider.model, tokensIn: res.usageIn, tokensOut: res.usageOut });
       });
     } catch (e) {
       console.error("[agents]", step.agent, e);
@@ -153,6 +152,9 @@ export async function runChain(
 /** Appelé par le worker : lance les playbooks pour les alertes ouvertes pas encore traitées par les agents. */
 export async function orchestrateAlerts() {
   if (!aiConfigured()) return;
+  const deadline = Date.now() + 120_000;
+  // Exécutions coupées par l'arrêt de la fonction : libérées, sinon l'entité resterait verrouillée.
+  await withSystem((tx) => tx.update(agentRuns).set({ status: "error", error: "Interrompu (durée maximale)", finishedAt: new Date() }).where(and(eq(agentRuns.status, "running"), sql`${agentRuns.createdAt} < now() - interval '15 minutes'`)));
   const open = await withSystem((tx) =>
     tx
       .select({ alert: alerts, settings: companies.settings })
@@ -163,6 +165,7 @@ export async function orchestrateAlerts() {
       .limit(10),
   );
   for (const { alert, settings } of open) {
+    if (Date.now() > deadline) break; // le reste au prochain passage
     if (settings.agents?.enabled === false) continue;
     const ctx = await actingCtx(alert.companyId);
     if (!ctx) continue;

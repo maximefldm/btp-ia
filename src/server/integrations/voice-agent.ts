@@ -3,6 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { withSystem } from "../db";
 import { companies, inboxMessages } from "../db/schema";
 import { getProvider } from "../ai/providers";
+import { assertAiBudget, recordAiUsage } from "../ai/budget";
+import { takeDaily } from "../lib/limits";
+import { rateLimit } from "../lib/rate-limit";
 import { ingestInbound } from "../services/inbox";
 import { appUrl, findByExternalId, type Connection } from "./connections";
 import { twiml, verifyTwilioSignature } from "./twilio";
@@ -37,6 +40,8 @@ type Turn = { role: "caller" | "agent"; text: string };
 export async function incomingCall(p: Record<string, string>) {
   const conn = await findByExternalId("twilio", p.To ?? "");
   if (!conn) return twiml({ say: ["Ce numéro n'est plus attribué. Au revoir."], hangup: true });
+  // Chaque appel décroché coûte des minutes : au-delà du plafond du jour, on raccroche poliment.
+  if (!(await takeDaily("call", conn.companyId))) return twiml({ say: ["Nous ne pouvons pas prendre votre appel pour le moment. Merci de rappeler plus tard. Au revoir."], hangup: true });
   const name = await companyName(conn.companyId);
   const cfg = conn.config as { greeting?: string | null; voiceAgent?: boolean };
   const greeting = cfg.greeting || `Bonjour, vous êtes bien chez ${name}. Nous ne pouvons pas répondre pour le moment. Je prends votre message : dites-moi votre nom et l'objet de votre appel.`;
@@ -96,7 +101,9 @@ async function agentReply(conn: Connection, turns: Turn[]): Promise<{ reply: str
   // L'historique doit commencer par l'appelant.
   while (history.length && history[0].role === "assistant") history.shift();
   const last = turns[turns.length - 1];
+  await assertAiBudget(conn.companyId); // plafond atteint : l'appelant laisse simplement son message
   const turn = await provider.start({ system, tools: [], history }).send(last.text);
+  await recordAiUsage(conn.companyId, null, provider, turn.usage);
   const text = turn.text.trim();
   if (!text) return null;
   const done = /\[FIN\]/.test(text);
@@ -106,5 +113,7 @@ async function agentReply(conn: Connection, turns: Turn[]): Promise<{ reply: str
 export async function incomingSms(p: Record<string, string>) {
   const conn = await findByExternalId("twilio", p.To ?? "");
   if (!conn) return;
+  // Un même numéro qui inonde la boîte de réception est ignoré au-delà de 30 SMS par minute.
+  if (!(await rateLimit(`sms-in:${conn.companyId}:${p.From}`, 30, 60_000))) return;
   await ingestInbound(conn, { channel: "sms", externalId: p.MessageSid, threadKey: `tel:${p.From}`, fromAddr: p.From || null, fromName: null, toAddr: p.To, subject: null, body: (p.Body ?? "").slice(0, 5000), receivedAt: new Date() });
 }

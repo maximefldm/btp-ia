@@ -18,7 +18,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
       <PageHeader title="Devis" subtitle={`${rows.length} devis`} actions={can(ctx, "quotes.write") ? (<><LinkButton href="/quotes/prices">Base de prix</LinkButton><LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton></>) : null} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
-          <input name="q" defaultValue={q} placeholder="Numéro, titre, client" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+          <input name="q" type="search" aria-label="Rechercher un devis" defaultValue={q} placeholder="Numéro, titre, client" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
           <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Statut">
             <option value="">Tous</option>
             {Object.entries(QUOTE_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}

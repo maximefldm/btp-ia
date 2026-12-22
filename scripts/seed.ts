@@ -59,7 +59,7 @@ async function main() {
   const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, "pro"));
   if (pro) {
     await db.update(companies).set({ planId: pro.id }).where(eq(companies.id, company.id));
-    await db.insert(subscriptions).values({ companyId: company.id, planId: pro.id, status: "trialing", currentPeriodEnd: new Date(Date.now() + 30 * 86400000) });
+    await withSystem((tx) => tx.insert(subscriptions).values({ companyId: company.id, planId: pro.id, status: "trialing", currentPeriodEnd: new Date(Date.now() + 30 * 86400000) }));
   }
 
   const paul = await createWorker(ctx, { firstName: "Paul", lastName: "Martin", jobTitle: "Carreleur", trade: "carrelage", skills: ["carrelage", "faïence"], hourlyCostCents: 3200 });

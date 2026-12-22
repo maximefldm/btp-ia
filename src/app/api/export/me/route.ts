@@ -3,6 +3,8 @@ import { getSession } from "@/server/auth/session";
 import { exportMe } from "@/server/services/gdpr";
 import { rateLimit } from "@/server/lib/rate-limit";
 
+export const maxDuration = 60;
+
 /** Export JSON des données personnelles de l'utilisateur connecté. */
 export async function GET() {
   const s = await getSession();

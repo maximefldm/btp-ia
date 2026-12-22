@@ -45,9 +45,9 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
         subtitle={`Semaine du ${dateFr(from)} au ${dateFr(to)}`}
         actions={
           <>
-            <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">←</Link>
+            <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine précédente">←</Link>
             <Link href={`/planning${mine ? "?mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Cette semaine</Link>
-            <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">→</Link>
+            <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine suivante">→</Link>
             <Link href="/planning/calendar" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Calendrier</Link>
             <Link href="/planning/gantt" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Vue Gantt</Link>
             {can(ctx, "team.read") && (

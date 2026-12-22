@@ -3,6 +3,9 @@ import { z } from "zod";
 import { getCtx } from "@/server/auth/session";
 import { readDocumentFile, INLINE_MIMES } from "@/server/services/documents";
 import { AppError } from "@/server/lib/errors";
+import { tooMany } from "@/server/lib/limits";
+
+export const maxDuration = 60;
 
 /** Téléchargement d'un document après contrôle des permissions. Jamais d'URL publique. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Identifiant invalide" }, { status: 400 });
   const ctx = await getCtx();
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
+  const limited = await tooMany(`doc:${ctx.userId}`, 300);
+  if (limited) return limited;
   try {
     const { doc, bytes } = await readDocumentFile(ctx, id);
     const inline = req.nextUrl.searchParams.get("download") !== "1" && INLINE_MIMES.has(doc.mimeType);

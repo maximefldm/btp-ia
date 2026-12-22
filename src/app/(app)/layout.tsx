@@ -55,6 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen">
+      <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-white">Aller au contenu</a>
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col border-r border-line bg-paper px-3 py-4 md:flex">
         <div className="mb-4 px-2">
           <div className="text-sm font-semibold">{ctx.companyName}</div>
@@ -88,7 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="text-sm font-semibold">{ctx.companyName}</span>
           <Nav items={items} mobile />
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">{children}</main>
+        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">{children}</main>
       </div>
       <LiveUpdates />
       {can(ctx, "ai.use") && <ChatPanel />}

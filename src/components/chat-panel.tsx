@@ -23,6 +23,8 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   const [attached, setAttached] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const path = usePathname();
   const router = useRouter();
   const end = useRef<HTMLDivElement>(null);
@@ -30,6 +32,14 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs, busy]);
+
+  // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (inline || wasOpen.current === open) return;
+    wasOpen.current = open;
+    (open ? field.current : opener.current)?.focus();
+  }, [open, inline]);
 
   async function send(e?: React.FormEvent) {
     e?.preventDefault();
@@ -95,7 +105,7 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
           )}
         </div>
       </div>
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-live="polite" aria-label="Conversation avec l'assistant" tabIndex={0}>
         {!msgs.length && (
           <div className="space-y-2 text-sm text-muted">
             <p>{intro ?? "Donnez une consigne en français, je l'exécute dans les bons modules."}</p>
@@ -147,6 +157,7 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
             <Paperclip size={16} />
           </button>
           <textarea
+            ref={field}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -154,7 +165,7 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
             }}
             rows={1}
             placeholder="Ex. Crée un chantier pour M. Bernard…"
-            className="max-h-40 flex-1 resize-none bg-transparent text-sm outline-none"
+            className="max-h-40 flex-1 resize-none bg-transparent text-sm"
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
@@ -170,11 +181,11 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   return (
     <>
       {!open && (
-        <button onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-medium text-white shadow-lg" aria-label="Ouvrir l'assistant">
+        <button ref={opener} onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-medium text-white shadow-lg" aria-label="Ouvrir l'assistant">
           <Sparkles size={16} /> Assistant
         </button>
       )}
-      {open && <div className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
+      {open && <div role="dialog" aria-label="Assistant BTP Pro" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
     </>
   );
 }

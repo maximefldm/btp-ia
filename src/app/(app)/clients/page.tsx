@@ -15,7 +15,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
       <PageHeader title="Clients et prospects" subtitle={`${rows.length} fiche(s)`} actions={can(ctx, "clients.write") ? <LinkButton href="/clients/new" variant="primary">Nouveau client</LinkButton> : null} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
-          <input name="q" defaultValue={q} placeholder="Nom, email, téléphone, ville" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+          <input name="q" type="search" aria-label="Rechercher un client" defaultValue={q} placeholder="Nom, email, téléphone, ville" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
           <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Type">
             <option value="">Tous</option>
             <option value="client">Clients</option>

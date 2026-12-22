@@ -10,7 +10,7 @@ export function openAICompatibleProvider(): LLMProvider {
   const baseURL = process.env.OPENAI_COMPAT_BASE_URL;
   const model = process.env.OPENAI_COMPAT_MODEL ?? "";
   if (!baseURL || !model) throw new Error("OPENAI_COMPAT_BASE_URL et OPENAI_COMPAT_MODEL sont requis");
-  const client = new OpenAI({ baseURL, apiKey: process.env.OPENAI_COMPAT_API_KEY || "none" });
+  const client = new OpenAI({ baseURL, apiKey: process.env.OPENAI_COMPAT_API_KEY || "none", timeout: 110_000, maxRetries: 1 });
   return {
     name: "openai-compatible",
     model,
