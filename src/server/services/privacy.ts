@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, inboxMessages, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences } from "../db/schema";
+import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -60,6 +60,8 @@ export async function applyRetention() {
       await tx.delete(automationRuns).where(and(eq(automationRuns.companyId, c.id), inArray(automationRuns.status, ["completed", "failed", "cancelled"]), lt(automationRuns.createdAt, history)));
       await tx.update(auditLogs).set({ ip: null }).where(and(eq(auditLogs.companyId, c.id), isNotNull(auditLogs.ip), lt(auditLogs.createdAt, before(LOG_IP_DAYS))));
       await tx.delete(auditLogs).where(and(eq(auditLogs.companyId, c.id), lt(auditLogs.createdAt, before(LOG_DAYS))));
+      // Dossiers transmis à un bureau d'études : nom et email du destinataire.
+      await tx.delete(expertRequests).where(and(eq(expertRequests.companyId, c.id), lt(expertRequests.createdAt, before(LOG_DAYS))));
       // Les événements portent des noms dans leur contenu et servent d'anti-doublon aux alertes : mêmes 3 ans que le journal.
       await tx.delete(domainEvents).where(and(eq(domainEvents.companyId, c.id), isNotNull(domainEvents.processedAt), lt(domainEvents.createdAt, before(LOG_DAYS))));
     }).catch((e) => console.error("[retention]", c.id, e)); // une entreprise en échec ne bloque pas les autres
@@ -113,6 +115,11 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
     }
 
     const siteIds = (await tx.select({ id: sites.id }).from(sites).where(eq(sites.clientId, id))).map((s) => s.id);
+    if (siteIds.length) {
+      // Dossiers transmis (le message peut nommer le client, le lien ouvre ses documents) et adresses étudiées.
+      await tx.delete(expertRequests).where(inArray(expertRequests.siteId, siteIds));
+      if (!legal) await tx.delete(landStudies).where(inArray(landStudies.siteId, siteIds));
+    }
     if (!legal) {
       await tx.delete(invoices).where(eq(invoices.clientId, id));
       await tx.delete(quotes).where(eq(quotes.clientId, id));

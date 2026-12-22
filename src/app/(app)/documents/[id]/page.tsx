@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { getDocument, listDocuments, listFolders, INLINE_MIMES } from "@/server/services/documents";
+import { getDocument, listDocuments, listFolders, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
+import { CloudViewer } from "@/components/cloud-viewer";
+import { IfcViewer } from "@/components/ifc-viewer";
+import { TiffViewer } from "@/components/tiff-viewer";
 import { Badge, Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { VISIBILITY_LABEL, fileSize } from "@/components/documents";
 import { commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
@@ -23,6 +26,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const url = `/api/documents/${doc.id}`;
   const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
+  const canTakeoff = staff && can(ctx, "quotes.write");
   const quality = isImg && doc.siteId && doc.kind !== "render" && ctx.role !== "client" && can(ctx, "sites.read");
   const renders = isImg && staff && can(ctx, "documents.write") && can(ctx, "ai.use");
   const made = renders ? await listDocuments(ctx, { fromId: doc.id, kind: "render", limit: 30 }) : [];
@@ -57,8 +61,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           </>
         }
       />
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <Card>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <Card className="min-w-0">
           {isImg ? (
             <div className="relative mx-auto w-fit">
               {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
@@ -69,6 +73,12 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             </div>
           ) : doc.mimeType === "application/pdf" ? (
             <iframe src={url} title={doc.name} className="h-[70vh] w-full rounded-lg border border-line" />
+          ) : doc.mimeType === IFC_MIME ? (
+            <IfcViewer documentId={doc.id} name={doc.name} canTakeoff={canTakeoff} />
+          ) : doc.mimeType === LAS_MIME ? (
+            <CloudViewer documentId={doc.id} name={doc.name} />
+          ) : doc.mimeType === TIFF_MIME ? (
+            <TiffViewer documentId={doc.id} name={doc.name} canTakeoff={canTakeoff} />
           ) : (
             <p className="text-sm text-muted">Aperçu indisponible pour ce type de fichier. Utilisez « Télécharger ».</p>
           )}

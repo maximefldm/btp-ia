@@ -23,6 +23,23 @@ export async function uploadDocumentsAction(_: ActionState, fd: FormData): Promi
   });
 }
 
+/** Envoi direct au stockage : null si le stockage ne le permet pas (l'envoi normal prend le relais). */
+export async function startUploadAction(input: { siteId: string | null; size: number }): Promise<{ error?: string; upload?: Awaited<ReturnType<typeof docs.startDirectUpload>> }> {
+  const ctx = await requireCtx();
+  let upload: Awaited<ReturnType<typeof docs.startDirectUpload>> = null;
+  const res = await run(async () => {
+    upload = await docs.startDirectUpload(ctx, input);
+  });
+  return { error: res?.error, upload };
+}
+
+export async function finishUploadAction(up: { key: string; until: number; ticket: string; name: string }, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await docs.finishDirectUpload(ctx, { siteId: str(fd, "siteId"), folderId: str(fd, "folderId"), visibility: str(fd, "visibility") ?? undefined, description: str(fd, "description") }, up);
+  });
+}
+
 export async function createFolderAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {

@@ -176,6 +176,13 @@
       "when": 1797974477585,
       "tag": "0024_gdpr_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797976566949,
+      "tag": "0025_dessin_etudes",
+      "breakpoints": true
     }
   ]
 }

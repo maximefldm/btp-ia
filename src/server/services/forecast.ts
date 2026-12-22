@@ -6,6 +6,7 @@ import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import type { Tx } from "../db";
 import { addDays, endAfter, nextWorkday, workdays } from "@/lib/workdays";
+import { moveTask } from "./tasks";
 import { mutate, read, today } from "./_base";
 
 /** Journée de travail de référence : 35 h sur 5 jours. */
@@ -127,30 +128,8 @@ export interface TeamLoadWeek { from: string; to: string; plannedHours: number; 
  */
 export async function teamLoad(ctx: Ctx, from: string, weeks = 6) {
   requirePerm(ctx, "team.read");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new AppError("Date invalide");
-  const n = Math.min(Math.max(weeks, 1), 12);
-  const ranges = Array.from({ length: n }, (_, i) => ({ from: addDays(from, i * 7), to: addDays(from, i * 7 + 6) }));
-  const to = ranges[n - 1].to;
   return read(ctx, async (tx) => {
-    const people = await tx.select().from(workers).where(and(isNull(workers.deletedAt), eq(workers.active, true))).orderBy(asc(workers.lastName), asc(workers.firstName));
-    if (!people.length) return [];
-    const ids = people.map((p) => p.id);
-    const siteIds = await accessibleSiteIds(tx, ctx, "sites.read");
-    const [off, work, assigned] = await Promise.all([
-      tx.select().from(absences).where(and(inArray(absences.workerId, ids), eq(absences.status, "approved"), sql`${absences.startDate} <= ${to} and ${absences.endDate} >= ${from}`)),
-      tx
-        .select({ id: tasks.id, workerId: taskAssignees.workerId, start: sql<string>`coalesce(${tasks.startDate}, ${tasks.dueDate})::text`, end: sql<string>`coalesce(${tasks.dueDate}, ${tasks.startDate})::text`, hours: tasks.estimatedHours, siteId: tasks.siteId, siteName: sites.name, people: sql<number>`(select count(*) from task_assignees x where x.task_id = ${tasks.id})::int` })
-        .from(taskAssignees)
-        .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
-        .leftJoin(sites, eq(sites.id, tasks.siteId))
-        .where(and(inArray(taskAssignees.workerId, ids), isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} not in ('done','validated','cancelled') and coalesce(${tasks.startDate}, ${tasks.dueDate}) <= ${to} and coalesce(${tasks.dueDate}, ${tasks.startDate}) >= ${from}`)),
-      tx
-        .select({ workerId: siteAssignments.workerId, siteId: sites.id, siteName: sites.name, start: sql<string>`coalesce(${siteAssignments.startDate}, ${sites.startDate})::text`, end: sql<string>`coalesce(${siteAssignments.endDate}, ${sites.endDate}, ${siteAssignments.startDate}, ${sites.startDate})::text` })
-        .from(siteAssignments)
-        .innerJoin(sites, eq(sites.id, siteAssignments.siteId))
-        .where(and(inArray(siteAssignments.workerId, ids), isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed') and coalesce(${siteAssignments.startDate}, ${sites.startDate}) <= ${to} and coalesce(${siteAssignments.endDate}, ${sites.endDate}, ${siteAssignments.startDate}, ${sites.startDate}) >= ${from}`)),
-    ]);
-    const perDay = new Map(work.map((t) => [t.id, (t.hours != null ? t.hours / Math.max(workdays(t.start, t.end).length, 1) : DAY_HOURS) / Math.max(t.people, 1)]));
+    const { people, siteIds, off, work, assigned, perDay, ranges } = await loadRows(tx, ctx, from, weeks);
     // Chantier hors du périmètre de l'utilisateur : la charge compte, le nom reste masqué.
     const siteName = (id: string | null, name: string | null) => (!id || !name ? null : siteIds === null || siteIds.includes(id) ? name : "Autre chantier");
     return people.map((p) => {
@@ -158,24 +137,145 @@ export async function teamLoad(ctx: Ctx, from: string, weeks = 6) {
       const on = assigned.filter((a) => a.workerId === p.id);
       const away = off.filter((a) => a.workerId === p.id);
       const load: TeamLoadWeek[] = ranges.map((r) => {
-        let planned = 0, capacity = 0;
-        const where = new Set<string>();
-        for (const day of workdays(r.from, r.to)) {
-          const here = (x: { start: string; end: string }) => x.start <= day && x.end >= day;
-          const today = mine.filter(here);
-          const covering = on.filter(here);
-          planned += today.length ? today.reduce((s, t) => s + perDay.get(t.id)!, 0) : covering.length ? DAY_HOURS : 0;
-          if (!away.some((a) => a.startDate <= day && a.endDate >= day)) capacity += DAY_HOURS;
-          for (const x of [...today, ...covering]) {
-            const name = siteName(x.siteId, x.siteName);
-            if (name) where.add(name);
-          }
-        }
-        return { ...r, plannedHours: Math.round(planned * 10) / 10, capacityHours: capacity, rate: capacity ? Math.round((planned / capacity) * 100) : null, sites: [...where] };
+        const where = new Set([...mine, ...on].filter((x) => x.start <= r.to && x.end >= r.from && workdays(r.from, r.to).some((day) => x.start <= day && x.end >= day)).map((x) => siteName(x.siteId, x.siteName)).filter((n): n is string => !!n));
+        return { ...r, ...weekLoad(r, mine, on, away, perDay), sites: [...where] };
       });
       return { workerId: p.id, name: `${p.firstName} ${p.lastName}`.trim(), trade: p.trade, kind: p.kind, weeks: load };
     });
   });
+}
+
+type Span = { start: string; end: string };
+type Work = Span & { id: string; siteId: string | null };
+function weekLoad(r: { from: string; to: string }, mine: Work[], on: Span[], away: { startDate: string; endDate: string }[], perDay: Map<string, number>) {
+  let planned = 0, capacity = 0;
+  for (const day of workdays(r.from, r.to)) {
+    const here = (x: Span) => x.start <= day && x.end >= day;
+    const tasksToday = mine.filter(here);
+    planned += tasksToday.length ? tasksToday.reduce((s, t) => s + perDay.get(t.id)!, 0) : on.some(here) ? DAY_HOURS : 0;
+    if (!away.some((a) => a.startDate <= day && a.endDate >= day)) capacity += DAY_HOURS;
+  }
+  return { plannedHours: Math.round(planned * 10) / 10, capacityHours: capacity, rate: capacity ? Math.round((planned / capacity) * 100) : null };
+}
+
+async function loadRows(tx: Tx, ctx: Ctx, from: string, weeks: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new AppError("Date invalide");
+  const n = Math.min(Math.max(weeks, 1), 12);
+  const ranges = Array.from({ length: n }, (_, i) => ({ from: addDays(from, i * 7), to: addDays(from, i * 7 + 6) }));
+  const to = ranges[n - 1].to;
+  const people = await tx.select().from(workers).where(and(isNull(workers.deletedAt), eq(workers.active, true))).orderBy(asc(workers.lastName), asc(workers.firstName));
+  const ids = people.map((p) => p.id);
+  const siteIds = await accessibleSiteIds(tx, ctx, "sites.read");
+  const [off, work, assigned] = await Promise.all([
+    tx.select().from(absences).where(and(inArray(absences.workerId, ids), eq(absences.status, "approved"), sql`${absences.startDate} <= ${to} and ${absences.endDate} >= ${from}`)),
+    tx
+      .select({ id: tasks.id, workerId: taskAssignees.workerId, start: sql<string>`coalesce(${tasks.startDate}, ${tasks.dueDate})::text`, end: sql<string>`coalesce(${tasks.dueDate}, ${tasks.startDate})::text`, hours: tasks.estimatedHours, title: tasks.title, status: tasks.status, siteId: tasks.siteId, siteName: sites.name, people: sql<number>`(select count(*) from task_assignees x where x.task_id = ${tasks.id})::int` })
+      .from(taskAssignees)
+      .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+      .leftJoin(sites, eq(sites.id, tasks.siteId))
+      .where(and(inArray(taskAssignees.workerId, ids), isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} not in ('done','validated','cancelled') and coalesce(${tasks.startDate}, ${tasks.dueDate}) <= ${to} and coalesce(${tasks.dueDate}, ${tasks.startDate}) >= ${from}`)),
+    tx
+      .select({ workerId: siteAssignments.workerId, siteId: sites.id, siteName: sites.name, start: sql<string>`coalesce(${siteAssignments.startDate}, ${sites.startDate})::text`, end: sql<string>`coalesce(${siteAssignments.endDate}, ${sites.endDate}, ${siteAssignments.startDate}, ${sites.startDate})::text` })
+      .from(siteAssignments)
+      .innerJoin(sites, eq(sites.id, siteAssignments.siteId))
+      .where(and(inArray(siteAssignments.workerId, ids), isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed') and coalesce(${siteAssignments.startDate}, ${sites.startDate}) <= ${to} and coalesce(${siteAssignments.endDate}, ${sites.endDate}, ${siteAssignments.startDate}, ${sites.startDate}) >= ${from}`)),
+  ]);
+  const perDay = new Map(work.map((t) => [t.id, (t.hours != null ? t.hours / Math.max(workdays(t.start, t.end).length, 1) : DAY_HOURS) / Math.max(t.people, 1)]));
+  return { people, siteIds, off, work, assigned, perDay, ranges };
+}
+
+// ---------- Rééquilibrage ----------
+
+export interface TeamMove {
+  taskId: string;
+  title: string;
+  siteName: string | null;
+  start: string;
+  end: string;
+  from: { id: string; name: string };
+  to: { id: string; name: string };
+  reason: string;
+  /** Charge de la semaine la plus tendue, avant et après, pour chacun. null : absence. */
+  before: number | null;
+  after: number | null;
+  receiverAfter: number;
+}
+export interface TeamBalance { moves: TeamMove[]; unsolved: { name: string; week: string; reason: string }[] }
+
+const FULL = 100;
+const OVER = 110;
+const words = (list: (string | null)[]) => list.flatMap((x) => (x ?? "").split(/[,;/+]/)).map((x) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()).filter(Boolean);
+
+/**
+ * Propose de confier des tâches pas encore commencées à une personne du même métier, présente et moins chargée.
+ * Rien n'est modifié ici. Dates des tâches inchangées ; à charge égale, on préfère quelqu'un qui est déjà sur ce chantier.
+ */
+export async function suggestTeamMoves(ctx: Ctx, from: string, weeks = 6): Promise<TeamBalance> {
+  requirePerm(ctx, "team.read");
+  requirePerm(ctx, "tasks.write");
+  return read(ctx, async (tx) => {
+    const { people, off, work, assigned, perDay, ranges } = await loadRows(tx, ctx, from, weeks);
+    const writable = await accessibleSiteIds(tx, ctx, "tasks.write");
+    const state = work.map((t) => ({ ...t }));
+    const name = (p: { firstName: string; lastName: string }) => `${p.firstName} ${p.lastName}`.trim();
+    const away = (id: string) => off.filter((a) => a.workerId === id);
+    const load = (id: string, r: (typeof ranges)[number]) => weekLoad(r, state.filter((t) => t.workerId === id), assigned.filter((a) => a.workerId === id), away(id), perDay);
+    const absentDuring = (id: string, t: Span) => workdays(t.start, t.end).some((day) => away(id).some((a) => a.startDate <= day && a.endDate >= day));
+    const sameTrade = (a: (typeof people)[number], b: (typeof people)[number]) => {
+      const need = words([a.trade]), has = words([b.trade, ...b.skills]);
+      return need.length > 0 && need.some((n) => has.includes(n));
+    };
+    const moves: TeamMove[] = [];
+    const unsolved: TeamBalance["unsolved"] = [];
+    const problem = (id: string, r: (typeof ranges)[number]) => {
+      const l = load(id, r);
+      const missing = state.find((t) => t.workerId === id && t.start <= r.to && t.end >= r.from && absentDuring(id, t));
+      return missing ? "absent" : l.rate != null && l.rate > OVER ? "over" : null;
+    };
+    for (const r of ranges) for (const p of people) {
+      let kind = problem(p.id, r);
+      while (kind && moves.length < 30) {
+        const candidates = state
+          .filter((t) => t.workerId === p.id && t.status === "todo" && t.start <= r.to && t.end >= r.from && (writable === null || (t.siteId && writable.includes(t.siteId))) && (kind === "over" || absentDuring(p.id, t)))
+          // Une tâche déjà déplacée ne repart pas ailleurs.
+          .filter((t) => !moves.some((m) => m.taskId === t.id));
+        const options = candidates.flatMap((t) =>
+          people
+            .filter((q) => q.id !== p.id && sameTrade(p, q) && !absentDuring(q.id, t) && !state.some((x) => x.id === t.id && x.workerId === q.id))
+            .flatMap((q) => {
+              const touched = ranges.filter((x) => t.start <= x.to && t.end >= x.from);
+              t.workerId = q.id;
+              const rates = touched.map((x) => load(q.id, x).rate);
+              const after = load(p.id, r).rate;
+              t.workerId = p.id;
+              const top = Math.max(...rates.map((x) => x ?? Infinity));
+              return top <= FULL ? [{ t, q, top, after, onSite: assigned.some((a) => a.workerId === q.id && a.siteId === t.siteId && a.start <= t.end && a.end >= t.start) }] : [];
+            }),
+        );
+        // D'abord ce qui suffit à régler la semaine, puis la personne déjà sur place, puis la moins chargée.
+        const best = options.sort((a, b) => Number((b.after ?? 0) <= OVER) - Number((a.after ?? 0) <= OVER) || Number(b.onSite) - Number(a.onSite) || a.top - b.top)[0];
+        if (!best) {
+          const own = state.some((t) => t.workerId === p.id && t.start <= r.to && t.end >= r.from);
+          unsolved.push({ name: name(p), week: r.from, reason: !words([p.trade]).length ? "métier non renseigné sur sa fiche" : !own ? "journées prises par des chantiers sans tâche précise" : !candidates.length ? "ses tâches sont déjà commencées ou hors de votre périmètre" : "personne du même métier n'est présent et assez disponible" });
+          break;
+        }
+        const before = load(p.id, r).rate;
+        best.t.workerId = best.q.id;
+        moves.push({ taskId: best.t.id, title: best.t.title, siteName: best.t.siteName, start: best.t.start, end: best.t.end, from: { id: p.id, name: name(p) }, to: { id: best.q.id, name: name(best.q) }, reason: `${kind === "absent" ? `${name(p)} est en absence à ces dates` : `${name(p)} a trop d'heures prévues`} ; ${name(best.q)} a le même métier${best.onSite ? " et est déjà sur ce chantier" : ""}`, before, after: load(p.id, r).rate, receiverAfter: best.top });
+        kind = problem(p.id, r);
+      }
+    }
+    return { moves, unsolved };
+  });
+}
+
+/** Applique une proposition, recalculée au moment du clic : si le planning a changé entre-temps, rien n'est modifié. */
+export async function applyTeamMove(ctx: Ctx, m: { taskId: string; fromWorkerId: string; toWorkerId: string; from: string; weeks?: number }) {
+  const { moves } = await suggestTeamMoves(ctx, m.from, m.weeks);
+  const move = moves.find((x) => x.taskId === m.taskId && x.from.id === m.fromWorkerId && x.to.id === m.toWorkerId);
+  if (!move) throw new AppError("Le planning a changé : cette proposition n'est plus valable", "conflict");
+  await moveTask(ctx, m.taskId, { shiftDays: 0, fromWorkerId: m.fromWorkerId, toWorkerId: m.toWorkerId });
+  return move;
 }
 
 // ---------- Planning automatique ----------

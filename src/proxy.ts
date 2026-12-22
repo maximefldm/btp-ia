@@ -6,14 +6,17 @@ import { NextResponse, type NextRequest } from "next/server";
  */
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  // Envoi direct des gros fichiers vers le stockage S3.
+  const uploads = process.env.STORAGE_DRIVER === "s3" && process.env.S3_ENDPOINT && URL.canParse(process.env.S3_ENDPOINT) ? ` ${new URL(process.env.S3_ENDPOINT).origin}` : "";
   const dev = process.env.NODE_ENV === "development";
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    // wasm-unsafe-eval : lecture des maquettes IFC et des nuages LAZ (WebAssembly servi par l'application).
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self'${uploads}`,
     "worker-src 'self'",
     "manifest-src 'self'",
     "frame-src 'self'",

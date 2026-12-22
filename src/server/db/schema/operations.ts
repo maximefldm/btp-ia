@@ -2,6 +2,7 @@ import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, u
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { sites } from "./core";
 import type { LandResult } from "@/lib/land";
+import type { DrawingData } from "@/lib/drawing";
 
 // ---------- Fournisseurs, matériel, stocks, commandes ----------
 
@@ -184,6 +185,48 @@ export const siteDefects = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("site_defects_site_idx").on(t.siteId, t.status), index("site_defects_doc_idx").on(t.documentId), index("site_defects_task_idx").on(t.taskId), index("site_defects_plan_idx").on(t.planId)],
+);
+
+/** Plans dessinés dans l'application : pièces, ouvertures et réseaux (voir lib/drawing.ts). */
+export const siteDrawings = pgTable(
+  "site_drawings",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    data: jsonb("data").$type<DrawingData>().notNull(),
+    version: version(),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("site_drawings_company_idx").on(t.companyId, t.createdAt), index("site_drawings_site_idx").on(t.siteId)],
+);
+
+/** Dossiers transmis à un bureau d'études ou un géomètre : lien personnel, limité dans le temps et révocable. */
+export const expertRequests = pgTable(
+  "expert_requests",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // structure | soil | thermal | fluids | survey | other
+    recipientName: text("recipient_name").notNull(),
+    recipientEmail: text("recipient_email").notNull(),
+    message: text("message").notNull(),
+    documentIds: jsonb("document_ids").$type<string[]>().notNull().default([]),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    status: text("status").notNull().default("prepared"), // prepared | sent | answered | revoked
+    sentAt: ts("sent_at"),
+    openedAt: ts("opened_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("expert_requests_site_idx").on(t.siteId, t.createdAt), uniqueIndex("expert_requests_token_uq").on(t.tokenHash)],
 );
 
 /** Avancement estimé par l'IA d'après les photos. Ne change le chantier qu'une fois accepté par une personne. */

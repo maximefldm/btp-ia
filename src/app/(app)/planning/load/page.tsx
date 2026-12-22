@@ -1,8 +1,11 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
-import { teamLoad } from "@/server/services/forecast";
+import { can } from "@/server/permissions";
+import { suggestTeamMoves, teamLoad } from "@/server/services/forecast";
+import { ActionForm } from "@/components/action-form";
 import { Card, Empty, PageHeader } from "@/components/ui";
+import { teamMoveAction } from "@/app/_actions/trades";
 import { dateFr } from "@/lib/format";
 import { addDays } from "@/lib/workdays";
 
@@ -23,6 +26,7 @@ export default async function LoadPage({ searchParams }: { searchParams: Promise
   const { w } = await searchParams;
   const from = mondayOf(w && /^\d{4}-\d{2}-\d{2}$/.test(w) && !Number.isNaN(Date.parse(w)) ? w : nowIso());
   const people = await teamLoad(ctx, from, WEEKS);
+  const plan = can(ctx, "tasks.write") ? await suggestTeamMoves(ctx, from, WEEKS) : null;
   const link = "press rounded-lg border border-line bg-paper px-3 py-2 text-sm";
   return (
     <>
@@ -70,6 +74,36 @@ export default async function LoadPage({ searchParams }: { searchParams: Promise
           </table>
         ) : <Empty>Ajoutez des salariés ou des sous-traitants pour voir leur charge.</Empty>}
       </Card>
+      {plan && people.length > 0 && (
+        <Card title="Répartition proposée" className="mt-4">
+          {plan.moves.length ? (
+            <ul className="divide-y divide-line">
+              {plan.moves.map((m) => (
+                <li key={`${m.taskId}-${m.from.id}`} className="flex flex-wrap items-start gap-3 py-3">
+                  <div className="min-w-0 flex-1 basis-64">
+                    <p className="text-sm">Confier <span className="font-medium">{m.title}</span>{m.siteName && ` (${m.siteName})`} à <span className="font-medium">{m.to.name}</span></p>
+                    <p className="mt-0.5 text-xs text-muted">{m.reason}. Du {dateFr(m.start)} au {dateFr(m.end)}.</p>
+                    <p className="mt-0.5 text-xs tabular-nums text-muted">{m.from.name} : {m.before == null ? "absence" : `${m.before} %`} → {m.after == null ? "absence" : `${m.after} %`} · {m.to.name} : {m.receiverAfter} % au plus</p>
+                  </div>
+                  <ActionForm action={teamMoveAction} submit="Appliquer" variant="secondary" className="-mt-3">
+                    <input type="hidden" name="taskId" value={m.taskId} />
+                    <input type="hidden" name="fromWorkerId" value={m.from.id} />
+                    <input type="hidden" name="toWorkerId" value={m.to.id} />
+                    <input type="hidden" name="from" value={from} />
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted">{plan.unsolved.length ? "Aucun transfert possible sans dépasser la charge de quelqu'un d'autre." : "Rien à rééquilibrer sur ces semaines."}</p>}
+          {plan.unsolved.length > 0 && (
+            <div className="mt-3 border-t border-line pt-3 text-sm">
+              <p className="font-medium">À régler autrement</p>
+              <ul className="mt-1 space-y-0.5 text-xs text-muted">{plan.unsolved.map((u) => <li key={`${u.name}-${u.week}`}>{u.name}, semaine du {dateFr(u.week)} : {u.reason}</li>)}</ul>
+            </div>
+          )}
+          <p className="mt-3 text-xs text-muted">Seules les tâches pas encore commencées sont proposées, entre personnes du même métier (ou ayant cette compétence sur leur fiche). Les dates ne changent pas.</p>
+        </Card>
+      )}
       <p className="mt-3 text-xs text-muted">Base : 7 h par jour ouvré, absences et jours fériés déduits. Une tâche sans heures estimées compte pour des journées pleines, un jour affecté à un chantier sans tâche aussi.</p>
     </>
   );
