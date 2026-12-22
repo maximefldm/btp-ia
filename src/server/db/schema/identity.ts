@@ -1,5 +1,6 @@
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
+import type { RetentionKey } from "@/lib/privacy";
 
 export const roleEnum = pgEnum("role", ["owner", "admin", "site_manager", "worker", "subcontractor", "client"]);
 
@@ -85,6 +86,10 @@ export interface CompanySettings {
   agents?: { enabled?: boolean; dailyLimit?: number };
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
   autoInspectPhotos?: boolean;
+  /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */
+  retention?: Partial<Record<RetentionKey, number>>;
+  /** Fermeture demandée : effacement complet à cette date (AAAA-MM-JJ), annulable avant. */
+  closure?: { eraseOn: string; requestedBy: string } | null;
 }
 
 export interface JobSearch {

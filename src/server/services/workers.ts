@@ -67,7 +67,8 @@ export async function getWorker(ctx: Ctx, id: string) {
         .leftJoin(sites, eq(sites.id, tasks.siteId))
         .where(and(eq(taskAssignees.workerId, id), isNull(tasks.deletedAt), sql`${tasks.status} not in ('validated','cancelled')`))
         .orderBy(asc(tasks.dueDate)),
-      tx.select().from(absences).where(eq(absences.workerId, id)).orderBy(desc(absences.startDate)).limit(50),
+      // Absences : la personne elle-même ou quelqu'un qui a le droit de les voir (nature et motif sont sensibles).
+      self || can(ctx, "absences.read") ? tx.select().from(absences).where(eq(absences.workerId, id)).orderBy(desc(absences.startDate)).limit(50) : [],
       tx.select().from(timeEntries).where(eq(timeEntries.workerId, id)).orderBy(desc(timeEntries.startedAt)).limit(50),
     ]);
     return { worker: hideCost(ctx, w), assignments, tasks: workerTasks, absences: workerAbsences, timeEntries: entries };
@@ -137,6 +138,8 @@ export async function createAbsence(ctx: Ctx, input: z.input<typeof absenceInput
   const self = ctx.workerId === data.workerId;
   if (!self) requirePerm(ctx, "absences.write");
   if (self && !can(ctx, "absences.write")) data.status = "requested";
+  // Donnée de santé : le motif d'un arrêt maladie n'est jamais enregistré, seules les dates servent au planning et à la paie.
+  if (data.type === "sick") data.reason = null;
   if (data.endDate < data.startDate) throw new AppError("La date de fin précède la date de début");
   return mutate(ctx, async (tx) => {
     const [w] = await tx.select().from(workers).where(eq(workers.id, data.workerId));
@@ -247,7 +250,8 @@ export async function availability(ctx: Ctx, start: string, end: string, skill?:
         trade: w.trade,
         skills: w.skills,
         status: a.length ? "absent" : b.length ? "assigned" : "available",
-        absences: a.map((x) => `${x.type} du ${x.startDate} au ${x.endDate}`),
+        // Lu par l'IA : les dates suffisent, la nature de l'absence (maladie…) ne sort pas de l'application.
+        absences: a.map((x) => `absent du ${x.startDate} au ${x.endDate}`),
         sites: b.map((x) => x.siteName),
       };
     });

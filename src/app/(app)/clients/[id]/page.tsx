@@ -9,6 +9,7 @@ import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/com
 import { inviteClientAction } from "@/app/_actions/portal";
 import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
 import { setClientPermissionAction, updateClientAction } from "@/app/_actions/core";
+import { eraseClientAction } from "@/app/_actions/privacy";
 
 export const metadata = { title: "Client" };
 
@@ -94,6 +95,15 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                   <p className="mt-2 text-xs text-muted">Le client verra ses chantiers, ses devis à accepter en ligne, ses factures et les documents marqués « visible client ».</p>
                 </ActionForm>
               )}
+            </Card>
+          )}
+          {(ctx.role === "owner" || ctx.role === "admin") && can(ctx, "clients.delete") && !c.deletedAt && (
+            <Card title="Effacer ce client">
+              <p className="mb-3 text-xs text-muted">À utiliser si la personne demande l&apos;effacement de ses données. Ses coordonnées, messages, rendez-vous et accès au portail sont supprimés. S&apos;il existe une facture émise ou un devis accepté, le nom et l&apos;adresse restent, car la loi impose de conserver ces pièces. C&apos;est définitif.</p>
+              <ActionForm action={eraseClientAction} submit="Effacer définitivement" variant="danger">
+                <input type="hidden" name="id" value={c.id} />
+                <Field label="Tapez EFFACER" name="confirm" required autoComplete="off" />
+              </ActionForm>
             </Card>
           )}
         </div>

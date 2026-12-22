@@ -1,0 +1,41 @@
+/**
+ * RGPD : durées de conservation réglables et registre des traitements.
+ * Bornes tirées des recommandations de la CNIL (géolocalisation : 2 mois, 1 an si elle sert de preuve d'intervention ;
+ * enregistrements d'appels : 6 mois au plus ; journaux : 6 mois à 1 an, 3 ans au plus).
+ */
+export const RETENTION = {
+  geo: { label: "Position GPS des pointages", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
+  calls: { label: "Transcriptions d'appels", days: 180, min: 1, max: 180, note: "6 mois au maximum." },
+  inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP Pro seulement, pas celle de votre boîte mail." },
+  ai: { label: "Conversations avec l'assistant IA", days: 365, min: 7, max: 1095, note: "Comptées depuis le dernier message." },
+} as const;
+export type RetentionKey = keyof typeof RETENTION;
+export const RETENTION_KEYS = Object.keys(RETENTION) as RetentionKey[];
+export const retentionDays = (s: { retention?: Partial<Record<RetentionKey, number>> }, k: RetentionKey) => Math.min(RETENTION[k].max, Math.max(RETENTION[k].min, s.retention?.[k] ?? RETENTION[k].days));
+
+/** Durées fixes, en jours. */
+export const LOG_IP_DAYS = 365;
+export const LOG_DAYS = 3 * 365;
+export const HISTORY_DAYS = 365; // notifications, briefs, exécutions d'agents et d'automatisations
+export const CLOSURE_DAYS = 30;
+
+export const duration = (days: number) => (days % 365 === 0 ? `${days / 365} an${days > 365 ? "s" : ""}` : days >= 60 && days % 30 === 0 ? `${days / 30} mois` : `${days} jour${days > 1 ? "s" : ""}`);
+
+/**
+ * Registre des traitements de l'entreprise (article 30), prérempli avec ce que fait l'application.
+ * L'entreprise reste responsable de le relire et d'y ajouter ses traitements hors BTP Pro.
+ */
+export function registry(s: { retention?: Partial<Record<RetentionKey, number>> }) {
+  const d = (k: RetentionKey) => duration(retentionDays(s, k));
+  return [
+    { name: "Clients et chantiers", purpose: "Suivre les clients et réaliser les travaux", basis: "Contrat", people: "Clients", data: "Nom, coordonnées, adresse du chantier, échanges, photos", keep: "Durée de la relation, puis selon vos obligations (garantie décennale : 10 ans)" },
+    { name: "Devis, factures et comptabilité", purpose: "Facturer et tenir la comptabilité", basis: "Obligation légale", people: "Clients, fournisseurs", data: "Identité, adresse, prestations, montants, paiements", keep: "10 ans" },
+    { name: "Équipes, planning et absences", purpose: "Organiser le travail et préparer la paie", basis: "Contrat de travail et obligation légale", people: "Salariés, sous-traitants", data: "Nom, coordonnées, métier, affectations, dates et nature des absences (jamais le motif d'un arrêt maladie)", keep: "Durée du contrat, puis selon vos obligations sociales" },
+    { name: "Pointage des heures", purpose: "Compter le temps de travail et les coûts", basis: "Obligation légale ; intérêt légitime pour la position", people: "Salariés", data: "Heures, chantier, position au moment du pointage si le salarié l'accepte", keep: `Heures : selon vos obligations sociales. Position : ${d("geo")}` },
+    { name: "Boîte de réception et téléphone", purpose: "Répondre aux demandes des clients", basis: "Intérêt légitime ou mesures avant contrat", people: "Clients, prospects, appelants", data: "Emails, SMS, WhatsApp, numéro et transcription des appels", keep: `Messages : ${d("inbox")}. Appels : ${d("calls")}` },
+    { name: "Prospection", purpose: "Trouver de nouveaux chantiers", basis: "Consentement ou réponse à une demande", people: "Prospects", data: "Nom, coordonnées, accord daté, échanges, refus", keep: "3 ans après le dernier contact ; l'empreinte d'un refus est gardée pour le respecter" },
+    { name: "Messagerie interne et documents", purpose: "Partager les informations de chantier", basis: "Intérêt légitime", people: "Salariés, sous-traitants, clients", data: "Messages, photos, plans, documents", keep: "Durée du chantier, puis selon votre choix. Corbeille : 30 jours" },
+    { name: "Assistant IA", purpose: "Aider à gérer l'entreprise", basis: "Intérêt légitime", people: "Utilisateurs et personnes citées", data: "Questions, réponses et données utiles à la demande", keep: `Conversations : ${d("ai")}` },
+    { name: "Sécurité et journal d'activité", purpose: "Protéger les comptes et retracer les actions", basis: "Intérêt légitime et obligation de sécurité", people: "Utilisateurs", data: "Identifiant, action, date, adresse IP, appareil", keep: `Adresse IP : ${duration(LOG_IP_DAYS)}. Journal : ${duration(LOG_DAYS)}` },
+  ];
+}

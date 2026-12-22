@@ -17,7 +17,7 @@ import type { Ctx } from "../permissions";
  */
 
 const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
-const SECRET_COLUMNS = new Set(["token_hash", "password_hash", "totp_secret_enc", "storage_key", "client_mutation_id"]);
+const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "client_mutation_id"]);
 const MAX_ROWS = 50_000;
 
 function tenantTables() {

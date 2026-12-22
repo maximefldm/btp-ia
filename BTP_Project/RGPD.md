@@ -1,0 +1,41 @@
+# RGPD
+
+## Qui est responsable
+- L'entreprise cliente est responsable de traitement pour ses clients, salariés et prospects. BTP Pro est son sous-traitant (art. 28).
+- L'éditeur est responsable de traitement pour ses propres clients (comptes, abonnements, support, prospection).
+
+## Durées appliquées par `applyRetention` (chaque jour)
+| Donnée | Défaut | Réglable |
+|---|---|---|
+| Position GPS des pointages | 60 jours (les heures restent) | 1 à 365 |
+| Appels (transcriptions) | 180 jours | 1 à 180 |
+| Emails, SMS, WhatsApp | 3 ans | 90 jours à 5 ans |
+| Conversations avec l'assistant | 1 an après le dernier message | 7 jours à 3 ans |
+| Notifications, briefs, exécutions d'agents et d'automatisations | 1 an | non |
+| Adresse IP du journal | 1 an | non |
+| Journal d'activité, événements | 3 ans | non |
+| Prospects sans contact | 3 ans (`purgeStaleProspects`) | non |
+| Corbeille des documents | 30 jours (`DOCUMENT_RETENTION_DAYS`) | variable |
+
+Non purgés automatiquement : clients, chantiers, documents, pointages, messagerie interne (dont une position partagée dans un message), mémoire de l'assistant.
+
+## Effacement
+- Client : `eraseClient`. Les photos et documents de ses chantiers, la messagerie interne et les conversations IA qui le citent ne sont pas triés automatiquement.
+- Ancien salarié : `eraseWorker` (nom et heures gardés).
+- Compte personnel : `deleteMyAccount`. Entreprise : `requestClosure`, puis `eraseClosedCompanies` après 30 jours.
+- Les sauvegardes de l'hébergeur gardent les données effacées jusqu'à leur expiration.
+
+## Prestataires (vérifié le 2026-12-22)
+| Prestataire | Contrat de sous-traitance | Point d'attention |
+|---|---|---|
+| Supabase | Proposé, à demander ou consulter sur supabase.com/legal/dpa | Base en eu-west-1 (Irlande). Sauvegardes quotidiennes avec l'offre Pro ; les fichiers n'y sont pas inclus |
+| Vercel | S'applique aux offres Pro et Enterprise ; Hobby n'est pas cité | Société américaine, clauses contractuelles types. L'app est encore sur Hobby |
+| Anthropic (API) | Inclus dans les conditions commerciales | Pas d'entraînement sur les données. API directe : traitement « us » ou « global », pas d'option Europe. Europe possible via AWS Bedrock ou Google Cloud. Un abonnement Claude Max ne peut pas alimenter l'application |
+| Google (Gemini API) | Inclus pour les services payants | Dans l'EEE, services payants obligatoires. Données possibles dans tout pays où Google est présent |
+| Twilio, Resend, Stripe, Meta | À vérifier avant activation | |
+
+## En cas de fuite
+1. Couper : désactiver le compte touché, révoquer ses sessions, changer la clé concernée (`APP_SECRET`, base, API). Changer `APP_SECRET` rend illisibles les secrets chiffrés (2FA, connexions).
+2. Constater : qui, quelles données, combien de personnes, depuis quand (journal d'activité, journaux Vercel et Supabase). Noter l'heure de découverte.
+3. Prévenir les entreprises clientes touchées dans les meilleurs délais, avec ces éléments : c'est à elles de notifier la CNIL sous 72 heures s'il y a un risque. L'éditeur notifie lui-même pour les données dont il est responsable.
+4. Inscrire l'incident au registre des violations, même sans notification.

@@ -10,6 +10,7 @@ import { inspectNewPhotos } from "../ai/inspect";
 import { purgeRateLimits, rateLimit } from "../lib/rate-limit";
 import { purgeStaleProspects } from "../services/prospects";
 import { purgeDocuments } from "../services/documents";
+import { applyRetention, eraseClosedCompanies } from "../services/privacy";
 import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
 import { syncAllMailboxes } from "../services/inbox";
@@ -47,6 +48,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
       await purgeStaleProspects();
     },
   },
+  { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
+  { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },
   { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },
 ];
 

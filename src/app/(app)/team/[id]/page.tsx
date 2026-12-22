@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
 import { getWorker } from "@/server/services/workers";
-import { Badge, Card, Empty, PageHeader } from "@/components/ui";
+import { ActionForm } from "@/components/action-form";
+import { eraseWorkerAction } from "@/app/_actions/privacy";
+import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
 import { ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
@@ -39,6 +42,15 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
             <div key={t.id} className="py-1 text-sm">{dateTimeFr(t.startedAt)} → {t.endedAt ? dateTimeFr(t.endedAt) : "en cours"}</div>
           )) : <Empty>Aucun pointage.</Empty>}
         </Card>
+        {(ctx.role === "owner" || ctx.role === "admin") && can(ctx, "team.write") && w.id !== ctx.workerId && (
+          <Card title="Cette personne a quitté l'entreprise">
+            <p className="mb-3 text-xs text-muted">Efface téléphone, email, compétences, notes et positions GPS, et coupe son accès. Le nom et les heures restent, car ils servent à la paie et aux contrôles. C&apos;est définitif.</p>
+            <ActionForm action={eraseWorkerAction} submit="Effacer ses coordonnées" variant="danger">
+              <input type="hidden" name="id" value={w.id} />
+              <Field label="Tapez EFFACER" name="confirm" required autoComplete="off" />
+            </ActionForm>
+          </Card>
+        )}
       </div>
     </>
   );

@@ -48,3 +48,9 @@
 - **Accord et STOP** (`server/services/contacts.ts`) : `contact_permissions` garde la décision, la date et la source, avec une empreinte de l'adresse. Tout nouvel envoi doit passer par `sendEmail` (avec `companyId`) ou `assertCanReply`.
 - **RLS** : toutes les tables à `company_id` sont bornées à l'entreprise, sauf `memberships`, `invitations` et `billing_events`, lues avant que l'entreprise soit connue. Règles réservées au rôle `btp_app`.
 - **À régler chez les prestataires** : pare-feu Vercel, plafond de dépense Vercel (Pro), plafond mensuel dans la console Anthropic, solde prépayé Twilio sans recharge automatique.
+
+## Données personnelles (T-082)
+- Détail, durées et conduite en cas de fuite : RGPD.md.
+- `app.erase = 'on'` lève les protections des factures émises et du journal, le temps d'une transaction. À n'utiliser que dans `services/privacy.ts`.
+- Une nouvelle table avec `company_id` est effacée à la fermeture et exportée sans rien faire. Si elle contient des données d'une personne, l'ajouter à `eraseClient` ou `eraseWorker`, et à `applyRetention` si elle grossit avec le temps.
+- **Avant le premier vrai client** : retirer `BTP_ALLOW_NO_MFA` (la double authentification redevient obligatoire pour les patrons), supprimer le compte de démonstration ou changer son mot de passe public, renseigner `DATABASE_CA_CERT` (certificat de la base vérifié), brancher un stockage S3 privé dans l'Union européenne.
