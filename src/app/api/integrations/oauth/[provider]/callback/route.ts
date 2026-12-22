@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { OAUTH_COOKIE } from "@/server/integrations/connections";
-import { completeOAuth, OAUTH_PROVIDERS, type OAuthProvider } from "@/server/services/connections";
+import { completeOAuth, connectionPage, OAUTH_PROVIDERS, type OAuthProvider } from "@/server/services/connections";
 import { AppError } from "@/server/lib/errors";
 import { clientIp, tooMany } from "@/server/lib/limits";
 
@@ -9,7 +9,7 @@ export const maxDuration = 60;
 /** Retour du fournisseur après autorisation par le patron. L'état signé et le cookie bloquent les retours forgés. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
-  const back = new URL("/settings/connections", process.env.APP_URL || req.nextUrl.origin);
+  const back = new URL(connectionPage(provider), process.env.APP_URL || req.nextUrl.origin);
   if (!OAUTH_PROVIDERS.includes(provider as OAuthProvider)) return NextResponse.redirect(back);
   const limited = await tooMany(`oauth-cb:${clientIp(req.headers)}`, 20);
   if (limited) return limited;

@@ -5,9 +5,9 @@ import { can } from "@/server/permissions";
 import { listProspects, PROSPECT_STATUSES, prospectStats } from "@/server/services/prospects";
 import { ActionForm } from "@/components/action-form";
 import { ProspectFields } from "@/components/prospect-fields";
-import { Badge, Card, Empty, Field, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
 import { createProspectAction, importProspectsAction } from "@/app/_actions/prospects";
-import { dateFr, PROSPECT_STATUS } from "@/lib/format";
+import { dateFr, PROSPECT_SOURCE, PROSPECT_STATUS } from "@/lib/format";
 
 export const metadata = { title: "Prospection" };
 
@@ -22,8 +22,14 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Prospection"
-        subtitle="Prospects, échanges et campagnes email. Chaque email porte votre identité et un lien d'opposition ; rien ne part sans validation."
-        actions={<Link href="/prospects/campaigns" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Campagnes</Link>}
+        subtitle="Demandes reçues, prospects, publicités et campagnes email. Chaque email porte votre identité et un lien d'opposition ; rien ne part sans validation."
+        actions={
+          <>
+            <LinkButton href="/prospects/channels">Canaux</LinkButton>
+            <LinkButton href="/prospects/campaigns">Campagnes email</LinkButton>
+            <LinkButton href="/prospects/ads" variant="primary">Publicités</LinkButton>
+          </>
+        }
       />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <Stat label="Prospects contactés" value={st.contacted} hint={`sur ${st.total}`} />
@@ -50,14 +56,14 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
           {rows.length === 0 ? (
             <Empty>Aucun prospect. Ajoutez-en un, importez un fichier, ou demandez à l&apos;assistant de préparer une campagne.</Empty>
           ) : (
-            <Table head={["Prospect", "Segment", "Dernier contact", "Prochaine action", "Statut"]}>
+            <Table head={["Prospect", "Origine", "Dernier contact", "Prochaine action", "Statut"]}>
               {rows.map((p) => (
                 <tr key={p.id} className="border-t border-line">
                   <Td>
                     <Link href={`/prospects/${p.id}`} className="font-medium hover:underline">{p.name}</Link>
                     <div className="text-xs text-muted">{[p.contactName, p.city].filter(Boolean).join(" · ")}</div>
                   </Td>
-                  <Td>{p.segment ?? "—"}</Td>
+                  <Td>{PROSPECT_SOURCE[p.source] ?? p.source}{p.segment && <div className="text-xs text-muted">{p.segment}</div>}</Td>
                   <Td>{p.lastContactAt ? dateFr(p.lastContactAt) : "—"}</Td>
                   <Td className={p.nextActionAt && p.nextActionAt < new Date() ? "text-danger" : undefined}>{p.nextActionAt ? dateFr(p.nextActionAt) : "—"}</Td>
                   <Td><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label ?? p.status}</Badge></Td>

@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 
 /**
@@ -17,8 +17,8 @@ export const prospects = pgTable(
     phone: text("phone"),
     city: text("city"),
     segment: text("segment"), // ex. syndic, architecte, particulier rénovation
-    source: text("source").notNull().default("manual"), // manual | import | referral | website | ai
-    legalBasis: text("legal_basis").notNull().default("legitimate_interest"), // legitimate_interest (B2B) | consent
+    source: text("source").notNull().default("manual"), // manual | import | referral | website | ai | meta | google | leboncoin | platform | facebook_group
+    legalBasis: text("legal_basis").notNull().default("legitimate_interest"), // legitimate_interest (B2B) | consent | request (la personne nous a écrit : on répond, sans campagne)
     consentAt: ts("consent_at"), // date de l'accord préalable : sans elle, aucun email de campagne
     consentSource: text("consent_source"), // où et comment l'accord a été donné (preuve)
     status: text("status").notNull().default("new"), // new | contacted | replied | meeting | converted | refused | unsubscribed
@@ -26,6 +26,7 @@ export const prospects = pgTable(
     nextActionAt: ts("next_action_at"),
     lastContactAt: ts("last_contact_at"),
     clientId: uuid("client_id"),
+    adCampaignId: uuid("ad_campaign_id"), // publicité à l'origine de la demande
     notes: text("notes"),
     optedOutAt: ts("opted_out_at"),
     createdBy: uuid("created_by"),
@@ -51,6 +52,46 @@ export const prospectCampaigns = pgTable("prospect_campaigns", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * Publicités et annonces : Facebook/Instagram et Google sont créées sur le compte publicitaire de l'entreprise,
+ * Leboncoin et les groupes Facebook (pas d'API de dépôt pour les artisans) sont préparés puis publiés à la main.
+ */
+export const adCampaigns = pgTable(
+  "ad_campaigns",
+  {
+    id: id(),
+    companyId: companyId(),
+    channel: text("channel").notNull(), // meta | google | leboncoin | facebook_group
+    name: text("name").notNull(),
+    status: text("status").notNull().default("draft"), // draft | launching | active | paused | ended | error
+    headline: text("headline").notNull(), // Google : un titre par ligne
+    body: text("body").notNull(), // Google : une description par ligne
+    keywords: jsonb("keywords").$type<string[]>().notNull().default([]),
+    photoIds: jsonb("photo_ids").$type<string[]>().notNull().default([]), // une photo, ou avant puis après
+    city: text("city"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    radiusKm: integer("radius_km").notNull().default(25),
+    budgetCents: integer("budget_cents").notNull().default(0), // budget TOTAL, jamais dépassé
+    days: integer("days").notNull().default(14),
+    landingUrl: text("landing_url"),
+    publishedUrl: text("published_url"),
+    external: jsonb("external").$type<AdExternal>().notNull().default({}),
+    stats: jsonb("stats").$type<AdStats>().notNull().default({}),
+    statsAt: ts("stats_at"),
+    lastError: text("last_error"),
+    approvedBy: uuid("approved_by"),
+    launchedAt: ts("launched_at"),
+    endsAt: ts("ends_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("ad_campaigns_company_idx").on(t.companyId, t.status)],
+);
+export interface AdExternal { accountId?: string; loginId?: string; pageId?: string; campaign?: string; formId?: string; adSetId?: string; adId?: string }
+export interface AdStats { spendCents?: number; impressions?: number; clicks?: number }
+
 export const prospectTouches = pgTable(
   "prospect_touches",
   {
@@ -58,15 +99,16 @@ export const prospectTouches = pgTable(
     companyId: companyId(),
     prospectId: uuid("prospect_id").notNull().references(() => prospects.id, { onDelete: "cascade" }),
     campaignId: uuid("campaign_id"),
-    channel: text("channel").notNull(), // email | phone | linkedin | whatsapp | meeting | note
+    channel: text("channel").notNull(), // email | phone | linkedin | whatsapp | meeting | note | form
     direction: text("direction").notNull().default("out"), // out | in
     status: text("status").notNull().default("done"), // done | prepared | failed
     subject: text("subject"),
     body: text("body"),
+    externalId: text("external_id"), // identifiant de la demande chez la plateforme : évite les doublons
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
   },
-  (t) => [index("prospect_touches_prospect_idx").on(t.prospectId, t.createdAt), index("prospect_touches_campaign_idx").on(t.campaignId)],
+  (t) => [uniqueIndex("prospect_touches_ext_uq").on(t.companyId, t.externalId), index("prospect_touches_prospect_idx").on(t.prospectId, t.createdAt), index("prospect_touches_campaign_idx").on(t.campaignId)],
 );
 
 /**

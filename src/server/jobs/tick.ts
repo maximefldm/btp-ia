@@ -12,6 +12,7 @@ import { purgeDocuments } from "../services/documents";
 import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
 import { syncAllMailboxes } from "../services/inbox";
+import { refreshAds } from "../services/ads";
 import { refreshEInvoiceStatuses } from "../services/connections";
 
 /**
@@ -32,6 +33,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
   { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },
+  { name: "ads", every: 29 * MIN, run: refreshAds },
   {
     name: "cleanup",
     every: 59 * MIN,
