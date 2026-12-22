@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EYE, WalkWorld, type Walk } from "@/lib/walk";
 
 export interface View3D {
   THREE: typeof THREE;
@@ -13,7 +14,13 @@ export interface View3D {
   draw: () => void;
   /** Cadre tout l'objet. */
   fit: (box: THREE.Box3) => void;
+  /** Propose la visite à pied. `enter` prépare la scène et rend le volume à parcourir, `leave` la remet en l'état. */
+  offerWalk: (w: { enter: () => Walk | null; leave: () => void }) => void;
 }
+
+const SPEED = 1.7; // mètres par seconde
+const TURN = 1.6; // radians par seconde
+const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm";
 
 /**
  * Vue 3D (axe Y vers le haut). `build` remplit la scène et peut rendre une fonction de nettoyage.
@@ -21,7 +28,13 @@ export interface View3D {
  */
 export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
+  const stick = useRef({ x: 0, y: 0 });
+  const walk = useRef<{ start: () => boolean; stop: () => void; go: () => void } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [canWalk, setCanWalk] = useState(false);
+  const [walking, setWalking] = useState(false);
+  const [place, setPlace] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
   useEffect(() => {
     let stop = false;
     let clean = () => {};
@@ -39,14 +52,32 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       el.append(canvas);
       const scene = new three.Scene();
       scene.background = new three.Color("#f5f5f7");
-      scene.add(new three.HemisphereLight("#ffffff", "#9a9aa2", 2.2));
+      const sky = new three.HemisphereLight("#ffffff", "#9a9aa2", 2.2);
+      scene.add(sky);
       const sun = new three.DirectionalLight("#ffffff", 1.6);
       sun.position.set(0.6, 1, 0.4);
       scene.add(sun);
       const camera = new three.PerspectiveCamera(45, 1, 0.05, 5000);
+      // Pendant la visite : lumière douce venant du sol et de la personne, sinon plafonds et murs opposés au soleil sont sombres.
+      const lamp = new three.DirectionalLight("#ffffff", 0);
+      lamp.position.set(0.3, 0.2, 1);
+      camera.add(lamp, lamp.target);
+      lamp.target.position.set(0, 0, -1);
+      scene.add(camera);
+      const light = (foot: boolean) => {
+        sky.groundColor.set(foot ? "#d9d6d0" : "#9a9aa2");
+        sun.intensity = foot ? 0.7 : 1.6;
+        lamp.intensity = foot ? 0.9 : 0;
+      };
       const controls = new OrbitControls(camera, canvas);
       controls.listenToKeyEvents(canvas);
       let queued = 0;
+      let onFoot = false;
+      const lens = () => {
+        // À pied : angle proche du regard, élargi sur un téléphone tenu debout.
+        camera.fov = !onFoot ? 45 : camera.aspect < 1 ? 78 : 62;
+        camera.updateProjectionMatrix();
+      };
       const draw = () => {
         if (!queued) queued = requestAnimationFrame(() => {
           queued = 0;
@@ -59,7 +90,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         if (!w || !h) return;
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
-        camera.updateProjectionMatrix();
+        lens();
         draw();
       });
       size.observe(el);
@@ -74,7 +105,127 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         controls.update();
         draw();
       };
+      const undoWalk: (() => void)[] = [];
+      const offerWalk: View3D["offerWalk"] = ({ enter, leave }) => {
+        let world: WalkWorld, spot: Walk["start"], eye = 0, yaw = 0, pitch = 0, where: Walk["where"], loop = 0, last = 0;
+        let before: { position: THREE.Vector3; near: number; far: number } | null = null;
+        const keys = new Set<string>();
+        const look = () => {
+          camera.position.set(spot.x, eye + EYE, spot.z);
+          camera.rotation.set(pitch, yaw, 0, "YXZ");
+          draw();
+        };
+        const step = (now: number) => {
+          loop = 0;
+          const dt = Math.min((now - last) / 1000, 0.1);
+          last = now;
+          const on = (...k: string[]) => Number(k.some((x) => keys.has(x)));
+          // Touches physiques : ZQSD sur un clavier français, WASD ailleurs.
+          let ahead = on("ArrowUp", "KeyW") - on("ArrowDown", "KeyS") - stick.current.y, side = on("KeyD") - on("KeyA") + stick.current.x;
+          yaw += (on("ArrowLeft") - on("ArrowRight")) * TURN * dt;
+          const n = Math.max(1, Math.hypot(ahead, side));
+          ahead *= (SPEED * dt) / n;
+          side *= (SPEED * dt) / n;
+          if (ahead || side) {
+            spot = world.move(spot, -Math.sin(yaw) * ahead + Math.cos(yaw) * side, -Math.cos(yaw) * ahead - Math.sin(yaw) * side);
+            setPlace(where?.(spot.x, spot.z) ?? null);
+          }
+          eye += (spot.y - eye) * Math.min(1, dt * 10);
+          if (Math.abs(spot.y - eye) < 0.002) eye = spot.y;
+          look();
+          // La boucle s'arrête dès que la personne ne bouge plus.
+          if (keys.size || stick.current.x || stick.current.y || eye !== spot.y) loop = requestAnimationFrame(step);
+        };
+        const go = () => {
+          if (!onFoot || loop) return;
+          last = performance.now();
+          loop = requestAnimationFrame(step);
+        };
+        const MOVES = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
+        const down = (e: KeyboardEvent) => {
+          if (!onFoot || !MOVES.includes(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          keys.add(e.code);
+          go();
+        };
+        const up = (e: KeyboardEvent) => keys.delete(e.code);
+        const halt = () => keys.clear();
+        let finger: { id: number; x: number; y: number } | null = null;
+        const press = (e: PointerEvent) => {
+          if (!onFoot || finger) return;
+          finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          canvas.setPointerCapture(e.pointerId);
+        };
+        const drag = (e: PointerEvent) => {
+          if (!onFoot || finger?.id !== e.pointerId) return;
+          // On tire l'image, comme sur une vue de rue.
+          const k = ((camera.fov * Math.PI) / 180 / canvas.clientHeight) * 1.3;
+          yaw += (e.clientX - finger.x) * k;
+          pitch = Math.max(-1.3, Math.min(1.3, pitch + (e.clientY - finger.y) * k));
+          finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          look();
+        };
+        const release = (e: PointerEvent) => { if (finger?.id === e.pointerId) finger = null; };
+        canvas.addEventListener("keydown", down);
+        window.addEventListener("keyup", up);
+        window.addEventListener("blur", halt);
+        canvas.addEventListener("blur", halt);
+        canvas.addEventListener("pointerdown", press);
+        canvas.addEventListener("pointermove", drag);
+        canvas.addEventListener("pointerup", release);
+        canvas.addEventListener("pointercancel", release);
+        walk.current = {
+          go,
+          start: () => {
+            const w = enter();
+            if (!w) return false;
+            world = new WalkWorld(w.triangles, w.ground);
+            ({ start: spot, yaw, where } = w);
+            eye = spot.y;
+            pitch = 0;
+            onFoot = true;
+            before = { position: camera.position.clone(), near: camera.near, far: camera.far };
+            controls.enabled = false;
+            light(true);
+            camera.near = 0.05;
+            camera.far = 1000;
+            lens();
+            setPlace(where?.(spot.x, spot.z) ?? null);
+            look();
+            canvas.focus({ preventScroll: true });
+            return true;
+          },
+          stop: () => {
+            if (!onFoot || !before) return;
+            onFoot = false;
+            cancelAnimationFrame(loop);
+            loop = 0;
+            keys.clear();
+            finger = null;
+            leave();
+            light(false);
+            camera.position.copy(before.position);
+            camera.near = before.near;
+            camera.far = before.far;
+            lens();
+            controls.enabled = true;
+            controls.update();
+            draw();
+          },
+        };
+        undoWalk.push(() => {
+          cancelAnimationFrame(loop);
+          window.removeEventListener("keyup", up);
+          window.removeEventListener("blur", halt);
+          walk.current = null;
+          setCanWalk(false);
+          setWalking(false);
+          setFull(false);
+        });
+        setCanWalk(true);
+      };
       const base = () => {
+        undoWalk.forEach((f) => f());
         cancelAnimationFrame(queued);
         size.disconnect();
         controls.dispose();
@@ -89,7 +240,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         canvas.remove();
       };
       clean = base;
-      const undo = await build({ THREE: three, scene, camera, controls, canvas, draw, fit });
+      const undo = await build({ THREE: three, scene, camera, controls, canvas, draw, fit, offerWalk });
       const all = () => {
         undo?.();
         base();
@@ -109,10 +260,68 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       clean = () => {};
     };
   }, [build, label]);
+
+  const enter = () => {
+    if (!walk.current?.start()) return setError("Cette maquette n'a pas d'endroit où marcher.");
+    setWalking(true);
+    // Sur un téléphone, la visite prend tout l'écran.
+    if (matchMedia("(max-width: 640px)").matches) setFull(true);
+  };
+  const leave = () => {
+    stick.current = { x: 0, y: 0 };
+    walk.current?.stop();
+    setWalking(false);
+    setFull(false);
+  };
   return (
-    <div className={`relative overflow-hidden rounded-lg border border-line bg-soft ${className}`}>
+    <div
+      onKeyDown={(e) => { if (e.key === "Escape" && walking) leave(); }}
+      className={full ? "fixed inset-0 z-50 !m-0 overflow-hidden bg-soft" : `relative overflow-hidden rounded-lg border border-line bg-soft ${className}`}
+    >
       <div ref={host} className="absolute inset-0" />
+      {canWalk && !error && (
+        <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
+          {walking && <button type="button" className={button} onClick={() => setFull(!full)}>{full ? "Réduire" : "Plein écran"}</button>}
+          <button type="button" className={button} onClick={walking ? leave : enter}>{walking ? "Quitter la visite" : "Visiter à pied"}</button>
+        </div>
+      )}
+      {walking && (
+        <>
+          {place && <p role="status" className="pointer-events-none absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-paper px-3 py-1.5 text-sm font-medium">{place}</p>}
+          <Joystick onMove={(x, y) => { stick.current = { x, y }; walk.current?.go(); }} />
+          <p className="pointer-events-none absolute bottom-6 left-36 right-3 text-xs text-ink-2"><span className="pointer-coarse:hidden">Flèches ou ZQSD pour marcher, souris pour regarder.</span><span className="hidden pointer-coarse:inline">Le rond pour marcher, glissez sur l&apos;image pour regarder.</span></p>
+        </>
+      )}
       {error && <p role="alert" className="absolute inset-0 flex items-center justify-center bg-soft p-4 text-center text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
+  const [at, setAt] = useState({ x: 0, y: 0 });
+  const set = (x: number, y: number) => {
+    setAt({ x, y });
+    onMove(x, y);
+  };
+  const follow = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * 2 - 1, y = ((e.clientY - r.top) / r.height) * 2 - 1, n = Math.max(1, Math.hypot(x, y));
+    set(x / n, y / n);
+  };
+  const stop = () => set(0, 0);
+  return (
+    <div
+      aria-hidden
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); follow(e); }}
+      onPointerMove={follow}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 h-28 w-28 touch-none select-none rounded-full border border-line bg-paper/70"
+    >
+      <span className="absolute left-1/2 top-1/2 -ml-5 -mt-5 h-10 w-10 rounded-full bg-ink" style={{ transform: `translate(${at.x * 32}px, ${at.y * 32}px)` }} />
     </div>
   );
 }

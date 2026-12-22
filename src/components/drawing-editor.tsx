@@ -119,7 +119,10 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
     change((d) => ({ ...d, openings: [...d.openings, o] }));
   };
 
-  const build = useCallback((v: View3D) => buildHouse(v, data), [data]);
+  // La visite démarre dans la pièce choisie, sans reconstruire la vue à chaque choix.
+  const startRoom = useRef(sel);
+  useEffect(() => { startRoom.current = sel; }, [sel]);
+  const build = useCallback((v: View3D) => buildHouse(v, data, () => startRoom.current), [data]);
   const total = (k: "floor" | "walls") => rooms.reduce((s, r) => s + r[k], 0);
 
   return (
@@ -362,39 +365,84 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   );
 }
 
-function buildHouse({ THREE, scene, fit }: View3D, d: DrawingData) {
+function buildHouse({ THREE, scene, fit, offerWalk }: View3D, d: DrawingData, startRoom: () => string | null) {
   const group = new THREE.Group();
+  const outside = new THREE.Group(); // visible seulement de l'extérieur
+  const onFoot = new THREE.Group(); // visible seulement pendant la visite
+  onFoot.visible = false;
+  const solid: number[] = [];
   const wall = new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.95 });
   const edge = new THREE.LineBasicMaterial({ color: "#8a8a92" });
-  const add = (b: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }, material: InstanceType<typeof THREE.Material>, outline = false) => {
+  const add = (b: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }, material: InstanceType<typeof THREE.Material>, { outline = false, to = group, stops = false } = {}) => {
     const g = new THREE.BoxGeometry(b.x1 - b.x0, b.z1 - b.z0, b.y1 - b.y0);
     const mesh = new THREE.Mesh(g, material);
     mesh.position.set((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2);
-    group.add(mesh);
+    to.add(mesh);
+    if (stops) {
+      const p = g.getAttribute("position"), ix = g.getIndex()!;
+      for (let i = 0; i < ix.count; i++) solid.push(p.getX(ix.getX(i)) + mesh.position.x, p.getY(ix.getX(i)) + mesh.position.y, p.getZ(ix.getX(i)) + mesh.position.z);
+    }
     if (outline) {
       const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g), edge);
       lines.position.copy(mesh.position);
-      group.add(lines);
+      to.add(lines);
     }
   };
-  for (const w of wallBoxes(d)) add(w, wall, false);
+  // 1 mm de recouvrement : sans lui, un trait clair apparaît entre deux blocs de mur.
+  const mm = 0.001;
+  for (const w of wallBoxes(d)) add({ x0: w.x0 - mm, x1: w.x1 + mm, y0: w.y0 - mm, y1: w.y1 + mm, z0: w.z0, z1: w.z1 }, wall, { stops: true });
   const floor = new THREE.MeshStandardMaterial({ color: "#d8cbb8", roughness: 1 });
-  for (const r of d.rooms) add({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.d, z0: -0.05, z1: 0 }, floor, true);
+  for (const r of d.rooms) add({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.d, z0: -0.05, z1: 0 }, floor, { outline: true });
+  const ceiling = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 });
+  for (const r of d.rooms) add({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.d, z0: d.height, z1: d.height + 0.05 }, ceiling, { to: onFoot });
   const glass = new THREE.MeshStandardMaterial({ color: "#9cc3e6", transparent: true, opacity: 0.45 });
   const wood = new THREE.MeshStandardMaterial({ color: "#9b6b43" });
   for (const o of d.openings) {
     const r = openingRect(d, o);
     if (!r) continue;
+    if (o.kind === "door") add({ ...r, z0: -0.05, z1: 0 }, floor); // seuil
     const flat = o.side === "n" || o.side === "s";
     const [cx, cy] = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2];
-    add({ x0: flat ? r.x0 : cx - 0.02, x1: flat ? r.x1 : cx + 0.02, y0: flat ? cy - 0.02 : r.y0, y1: flat ? cy + 0.02 : r.y1, z0: o.sill, z1: Math.min(o.sill + o.height, d.height) }, o.kind === "door" ? wood : glass);
+    add({ x0: flat ? r.x0 : cx - 0.02, x1: flat ? r.x1 : cx + 0.02, y0: flat ? cy - 0.02 : r.y0, y1: flat ? cy + 0.02 : r.y1, z0: o.sill, z1: Math.min(o.sill + o.height, d.height) }, o.kind === "door" ? wood : glass, { to: o.kind === "door" ? outside : group, stops: o.kind === "window" });
+    if (o.kind === "door") {
+      // Porte ouverte pendant la visite : il ne reste que l'encadrement.
+      const [e, out, top] = [0.05, 0.015, Math.min(o.height, d.height)];
+      const frame = flat ? { ...r, y0: r.y0 - out, y1: r.y1 + out } : { ...r, x0: r.x0 - out, x1: r.x1 + out };
+      add({ ...frame, z0: top - e, z1: top }, wood, { to: onFoot });
+      for (const first of [true, false]) add({ ...frame, ...(flat ? (first ? { x1: r.x0 + e } : { x0: r.x1 - e }) : first ? { y1: r.y0 + e } : { y0: r.y1 - e }), z0: 0, z1: top }, wood, { to: onFoot });
+    }
   }
   // Réseaux au-dessus des murs pour rester visibles.
   d.networks.forEach((n, i) => {
     const m = new THREE.MeshStandardMaterial({ color: NETWORKS[n.kind].color });
     const z = d.height + 0.05 + i * 0.05;
-    for (const s of routeNetwork(d, n)?.segments ?? []) add({ x0: s.x0 - 0.025, x1: s.x1 + 0.025, y0: s.y0 - 0.025, y1: s.y1 + 0.025, z0: z, z1: z + 0.05 }, m);
+    for (const s of routeNetwork(d, n)?.segments ?? []) add({ x0: s.x0 - 0.025, x1: s.x1 + 0.025, y0: s.y0 - 0.025, y1: s.y1 + 0.025, z0: z, z1: z + 0.05 }, m, { to: outside });
   });
+  group.add(outside);
   scene.add(group);
   fit(new THREE.Box3().setFromObject(group));
+
+  const b = bounds(d), far = 60;
+  add({ x0: b.x0 - far, x1: b.x1 + far, y0: b.y0 - far, y1: b.y1 + far, z0: -0.2, z1: -0.06 }, new THREE.MeshStandardMaterial({ color: "#c9cfbf", roughness: 1 }), { to: onFoot });
+  scene.add(onFoot);
+  offerWalk({
+    enter: () => {
+      const r = d.rooms.find((x) => x.id === startRoom()) ?? d.rooms.reduce((a, x) => (x.w * x.d > a.w * a.d ? x : a));
+      outside.visible = false;
+      onFoot.visible = true;
+      // Dos au mur, face à la longueur de la pièce : on voit tout de suite le volume.
+      const wide = r.w >= r.d;
+      return {
+        triangles: new Float32Array(solid),
+        ground: 0,
+        start: { x: r.x + (wide ? Math.min(0.5, r.w / 2) : r.w / 2), y: 0, z: r.y + (wide ? r.d / 2 : r.d - Math.min(0.5, r.d / 2)) },
+        yaw: wide ? -Math.PI / 2 : 0,
+        where: (x, z) => d.rooms.find((o) => x >= o.x && x <= o.x + o.w && z >= o.y && z <= o.y + o.d)?.name ?? null,
+      };
+    },
+    leave: () => {
+      outside.visible = true;
+      onFoot.visible = false;
+    },
+  });
 }
