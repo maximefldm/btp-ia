@@ -62,6 +62,12 @@ export async function stopContact(tx: Tx, companyId: string, channel: ContactCha
     .where(and(eq(prospects.companyId, companyId), isNull(prospects.deletedAt), match));
 }
 
+/** Effacement d'une personne : ses accords sont oubliés, ses STOP restent (empreinte seule) pour ne jamais la recontacter. */
+export async function forgetGrants(tx: Tx, c: { email: string | null; phone: string | null }, companyId: string) {
+  const hashes = CONTACT_CHANNELS.flatMap((ch) => { const a = ch === "email" ? c.email : c.phone; return a ? [addressHash(ch, a)] : []; });
+  if (hashes.length) await tx.delete(contactPermissions).where(and(eq(contactPermissions.companyId, companyId), eq(contactPermissions.status, "granted"), inArray(contactPermissions.addressHash, hashes)));
+}
+
 /** À chaque message reçu : enregistre l'accord, le STOP ou la reprise. Renvoie le mot-clé reconnu. */
 export async function recordInboundContact(tx: Tx, companyId: string, m: { channel: string; fromAddr: string | null; body: string; subject: string | null }) {
   if (!m.fromAddr) return null;

@@ -1,0 +1,247 @@
+import "server-only";
+import { and, eq, getTableName, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { db, withSystem, type Tx } from "../db";
+import * as schema from "../db/schema";
+import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, inboxMessages, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences } from "../db/schema";
+import { verifyPassword } from "../auth/password";
+import { record } from "../events/record";
+import { AppError, forbidden, notFound } from "../lib/errors";
+import { storage } from "../lib/storage";
+import { loadCtx, requirePerm, type Ctx } from "../permissions";
+import { CLOSURE_DAYS, HISTORY_DAYS, LOG_DAYS, LOG_IP_DAYS, RETENTION, RETENTION_KEYS, retentionDays, type RetentionKey } from "@/lib/privacy";
+import { parse, zId } from "./_base";
+import { forgetGrants } from "./contacts";
+
+/**
+ * RGPD : durées de conservation, effacement d'un client ou d'un ancien salarié, fermeture d'une entreprise.
+ * Les exports et la suppression du compte personnel sont dans gdpr.ts.
+ */
+
+/** Transaction autorisée à passer outre la protection des factures émises et du journal (déclencheurs SQL). */
+const withErase = <T>(fn: (tx: Tx) => Promise<T>) =>
+  withSystem(async (tx) => {
+    await tx.execute(sql`select set_config('app.erase', 'on', true)`);
+    return fn(tx);
+  });
+
+const before = (days: number) => new Date(Date.now() - days * 86_400_000);
+
+/* ---------- Durées de conservation ---------- */
+
+const retentionInput = z.object(Object.fromEntries(RETENTION_KEYS.map((k) => [k, z.number().int().min(RETENTION[k].min).max(RETENTION[k].max)])) as Record<RetentionKey, z.ZodNumber>);
+
+export async function saveRetention(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "admin.settings");
+  const retention = parse(retentionInput, input);
+  await patchSettings(ctx, { retention }, { type: "company.retention_updated", payload: retention });
+}
+
+async function patchSettings(ctx: Ctx, patch: Partial<schema.CompanySettings>, event: Parameters<typeof record>[2]) {
+  await withSystem(async (tx) => {
+    await tx.update(companies).set({ settings: sql`${companies.settings} || ${JSON.stringify(patch)}::jsonb` }).where(eq(companies.id, ctx.companyId));
+    await record(tx, ctx, { entityType: "company", entityId: ctx.companyId, ...event });
+  });
+}
+
+/** Tâche quotidienne : efface ce qui a dépassé sa durée de conservation, entreprise par entreprise. */
+export async function applyRetention() {
+  for (const c of await db.select({ id: companies.id, settings: companies.settings }).from(companies)) {
+    const old = (k: RetentionKey) => before(retentionDays(c.settings, k));
+    await withErase(async (tx) => {
+      await tx.update(timeEntries).set({ latitude: null, longitude: null }).where(and(eq(timeEntries.companyId, c.id), isNotNull(timeEntries.latitude), lt(timeEntries.startedAt, old("geo"))));
+      await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, c.id), or(and(eq(inboxMessages.channel, "call"), lt(inboxMessages.receivedAt, old("calls"))), lt(inboxMessages.receivedAt, old("inbox")))));
+      await tx.delete(aiConversations).where(and(eq(aiConversations.companyId, c.id), lt(aiConversations.updatedAt, old("ai"))));
+      const history = before(HISTORY_DAYS);
+      await tx.delete(notifications).where(and(eq(notifications.companyId, c.id), lt(notifications.createdAt, history)));
+      await tx.delete(dailyBriefs).where(and(eq(dailyBriefs.companyId, c.id), lt(dailyBriefs.createdAt, history)));
+      await tx.delete(agentRuns).where(and(eq(agentRuns.companyId, c.id), ne(agentRuns.status, "running"), lt(agentRuns.createdAt, history)));
+      await tx.delete(automationRuns).where(and(eq(automationRuns.companyId, c.id), inArray(automationRuns.status, ["completed", "failed", "cancelled"]), lt(automationRuns.createdAt, history)));
+      await tx.update(auditLogs).set({ ip: null }).where(and(eq(auditLogs.companyId, c.id), isNotNull(auditLogs.ip), lt(auditLogs.createdAt, before(LOG_IP_DAYS))));
+      await tx.delete(auditLogs).where(and(eq(auditLogs.companyId, c.id), lt(auditLogs.createdAt, before(LOG_DAYS))));
+      // Les événements portent des noms dans leur contenu et servent d'anti-doublon aux alertes : mêmes 3 ans que le journal.
+      await tx.delete(domainEvents).where(and(eq(domainEvents.companyId, c.id), isNotNull(domainEvents.processedAt), lt(domainEvents.createdAt, before(LOG_DAYS))));
+    }).catch((e) => console.error("[retention]", c.id, e)); // une entreprise en échec ne bloque pas les autres
+  }
+}
+
+/* ---------- Effacement d'une personne ---------- */
+
+const eraseInput = z.object({ id: zId, confirm: z.string() });
+function checkErase(ctx: Ctx, input: unknown) {
+  if (ctx.role !== "owner" && ctx.role !== "admin") throw forbidden("Seul le patron ou un administrateur peut effacer une personne");
+  const d = parse(eraseInput, input);
+  if (d.confirm.trim().toUpperCase() !== "EFFACER") throw new AppError("Tapez EFFACER pour confirmer", "invalid");
+  return d.id;
+}
+
+/** Retire les données jointes aux traces d'une fiche : l'action et sa date restent. */
+async function scrubTraces(tx: Tx, companyId: string, entityId: string) {
+  await tx.update(auditLogs).set({ data: null }).where(and(eq(auditLogs.companyId, companyId), eq(auditLogs.entityId, entityId)));
+  await tx.update(domainEvents).set({ payload: {} }).where(and(eq(domainEvents.companyId, companyId), eq(domainEvents.entityId, entityId), isNotNull(domainEvents.processedAt)));
+}
+
+/**
+ * Demande d'effacement d'un client.
+ * - Facture émise ou devis accepté : nom et adresse restent (comptabilité 10 ans, garantie décennale), tout le reste part.
+ * - Sinon : devis et brouillons supprimés, fiche et chantiers rendus anonymes.
+ */
+export async function eraseClient(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "clients.delete");
+  const id = checkErase(ctx, input);
+  return withErase(async (tx) => {
+    const [c] = await tx.select().from(clients).where(and(eq(clients.companyId, ctx.companyId), eq(clients.id, id))).for("update");
+    if (!c) throw notFound("Client");
+    const [invoice] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.clientId, id), ne(invoices.status, "draft"))).limit(1);
+    const [signed] = await tx.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.clientId, id), eq(quotes.status, "accepted"))).limit(1);
+    const legal = !!(invoice || signed);
+
+    const addresses = [c.email && sql`lower(${inboxMessages.fromAddr}) = ${c.email.toLowerCase()}`, c.email && sql`lower(${inboxMessages.toAddr}) = ${c.email.toLowerCase()}`].filter(Boolean) as SQL[];
+    await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, ctx.companyId), or(eq(inboxMessages.clientId, id), ...addresses)));
+    await tx.delete(appointments).where(and(eq(appointments.companyId, ctx.companyId), eq(appointments.clientId, id)));
+    await tx.delete(invitations).where(and(eq(invitations.companyId, ctx.companyId), eq(invitations.clientId, id)));
+    const linked = (await tx.select({ id: prospects.id }).from(prospects).where(and(eq(prospects.companyId, ctx.companyId), eq(prospects.clientId, id)))).map((p) => p.id);
+    if (linked.length) {
+      await tx.delete(jobAds).where(inArray(jobAds.prospectId, linked));
+      await tx.delete(prospects).where(inArray(prospects.id, linked));
+    }
+    await forgetGrants(tx, c, ctx.companyId);
+    if (c.portalMembershipId) {
+      await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, c.portalMembershipId));
+      await tx.delete(resourceShares).where(eq(resourceShares.membershipId, c.portalMembershipId));
+    }
+
+    const siteIds = (await tx.select({ id: sites.id }).from(sites).where(eq(sites.clientId, id))).map((s) => s.id);
+    if (!legal) {
+      await tx.delete(invoices).where(eq(invoices.clientId, id));
+      await tx.delete(quotes).where(eq(quotes.clientId, id));
+      await tx
+        .update(sites)
+        .set({ name: sql`'Chantier ' || ${sites.reference}`, description: null, address: null, city: null, postalCode: null, latitude: null, longitude: null, accessInfo: null, instructions: null, setup: {}, quoteId: null })
+        .where(eq(sites.clientId, id));
+    } else {
+      // Codes d'accès et consignes : inutiles à la comptabilité comme à la garantie.
+      await tx.update(sites).set({ accessInfo: null, instructions: null }).where(eq(sites.clientId, id));
+    }
+    await tx
+      .update(clients)
+      .set({ ...(legal ? {} : { name: "Client effacé", address: null, city: null, postalCode: null, siret: null, vatNumber: null }), contactName: null, email: null, phone: null, notes: null, source: null, portalMembershipId: null, status: "archived", deletedAt: new Date(), version: sql`${clients.version} + 1` })
+      .where(eq(clients.id, id));
+    for (const e of [id, ...(legal ? [] : siteIds)]) await scrubTraces(tx, ctx.companyId, e);
+    const [files] = siteIds.length ? await tx.select({ n: sql<number>`count(*)::int` }).from(documents).where(and(inArray(documents.siteId, siteIds), isNull(documents.deletedAt), ne(documents.kind, "invoice_pdf"))) : [{ n: 0 }];
+    await record(tx, ctx, { type: "client.erased", entityType: "client", entityId: id, payload: { legalHold: legal } });
+    return { legalHold: legal, files: files.n };
+  });
+}
+
+/** Ancien salarié ou sous-traitant : coordonnées, notes et positions effacées. Nom et heures restent (obligations sociales). */
+export async function eraseWorker(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "team.write");
+  const id = checkErase(ctx, input);
+  await withErase(async (tx) => {
+    const [w] = await tx.select().from(workers).where(and(eq(workers.companyId, ctx.companyId), eq(workers.id, id))).for("update");
+    if (!w) throw notFound("Intervenant");
+    if (w.id === ctx.workerId) throw new AppError("Vous ne pouvez pas effacer votre propre fiche", "conflict");
+    if (w.membershipId) {
+      const [m] = await tx.select({ role: memberships.role }).from(memberships).where(eq(memberships.id, w.membershipId));
+      if (m?.role === "owner") throw new AppError("La fiche d'un patron ne peut pas être effacée ici", "conflict");
+      await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, w.membershipId));
+    }
+    await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
+    await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));
+    await tx.update(absences).set({ reason: null }).where(eq(absences.workerId, id));
+    await scrubTraces(tx, ctx.companyId, id);
+    await record(tx, ctx, { type: "worker.erased", entityType: "worker", entityId: id });
+  });
+}
+
+/* ---------- Fermeture de l'entreprise ---------- */
+
+export async function requestClosure(ctx: Ctx, d: { password: string; confirm: string }) {
+  if (ctx.role !== "owner") throw forbidden("Seul le patron peut fermer l'entreprise");
+  if (d.confirm.trim().toLowerCase() !== ctx.companyName.trim().toLowerCase()) throw new AppError("Recopiez le nom exact de l'entreprise pour confirmer", "invalid");
+  const [u] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, ctx.userId));
+  if (!u || !(await verifyPassword(u.hash, d.password))) throw new AppError("Mot de passe incorrect", "invalid");
+  const [sub] = await withSystem((tx) => tx.select().from(subscriptions).where(eq(subscriptions.companyId, ctx.companyId)));
+  if (sub?.providerSubscriptionId && sub.status !== "cancelled") throw new AppError("Résiliez d'abord l'abonnement dans Paramètres > Abonnement : il continuerait d'être prélevé.", "conflict");
+  const eraseOn = new Date(Date.now() + CLOSURE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  await patchSettings(ctx, { closure: { eraseOn, requestedBy: ctx.userId } }, { type: "company.closure_requested", payload: { eraseOn } });
+  return eraseOn;
+}
+
+export async function cancelClosure(ctx: Ctx) {
+  if (ctx.role !== "owner") throw forbidden("Seul le patron peut annuler la fermeture");
+  await patchSettings(ctx, { closure: null }, { type: "company.closure_cancelled" });
+}
+
+/** Tâche quotidienne : efface les entreprises dont le délai de 30 jours est écoulé. */
+export async function eraseClosedCompanies() {
+  const due = await db
+    .select({ id: companies.id, closure: sql<{ requestedBy: string }>`${companies.settings}->'closure'` })
+    .from(companies)
+    .where(sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`);
+  for (const c of due) await eraseCompany(c.id, c.closure.requestedBy).catch((e) => console.error("[closure]", c.id, e));
+}
+
+const tenantTables = () => (Object.values(schema) as unknown[]).filter((t): t is PgTable => t instanceof PgTable && getTableConfig(t).columns.some((c) => c.name === "company_id"));
+
+/** Efface toutes les données d'une entreprise : comptes externes débranchés, tables, fichiers, comptes devenus sans entreprise. */
+async function eraseCompany(companyId: string, requestedBy: string) {
+  const { disconnect } = await import("./connections");
+  const connected = await withSystem((tx) => tx.select({ provider: companyConnections.provider }).from(companyConnections).where(and(eq(companyConnections.companyId, companyId), eq(companyConnections.status, "connected"))));
+  if (connected.length) {
+    const ctx = await loadCtx(requestedBy, companyId);
+    for (const c of connected) await disconnect(ctx, c.provider as Parameters<typeof disconnect>[1]);
+  }
+  const keys = await withErase(async (tx) => {
+    // Relu sous verrou : une annulation de dernière minute gagne.
+    const [c] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, companyId), sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`)).for("update");
+    if (!c) return [];
+    const files = await tx.select({ key: documents.storageKey }).from(documents).where(eq(documents.companyId, companyId));
+    const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
+    // Ordre imposé par les clés étrangères : on repasse sur les tables encore retenues par une autre.
+    let left = tenantTables();
+    while (left.length) {
+      const blocked: PgTable[] = [];
+      for (const t of left) {
+        await tx.transaction((sp) => sp.delete(t).where(sql`company_id = ${companyId}`)).catch((e) => {
+          if ((e?.cause?.code ?? e?.code) !== "23503") throw e;
+          blocked.push(t);
+        });
+      }
+      if (blocked.length === left.length) throw new Error(`Effacement impossible : ${blocked.map((t) => getTableName(t)).join(", ")}`);
+      left = blocked;
+    }
+    await tx.delete(companies).where(eq(companies.id, companyId));
+    if (members.length) {
+      const orphans = and(inArray(users.id, members), eq(users.isPlatformAdmin, false), notInArray(users.id, tx.select({ id: memberships.userId }).from(memberships)));
+      await tx.delete(sessions).where(inArray(sessions.userId, tx.select({ id: users.id }).from(users).where(orphans)));
+      await tx.delete(users).where(orphans);
+    }
+    await tx.insert(auditLogs).values({ companyId: null, actor: "system", action: "platform.company_erased", entityType: "company", entityId: companyId });
+    return files.map((f) => f.key);
+  });
+  // Un fichier oublié ici est repris par la purge des fichiers orphelins.
+  for (const key of keys) await storage().remove(key).catch((e) => console.error("[closure] fichier", e));
+}
+
+/* ---------- Où vont les données ---------- */
+
+/** Prestataires qui reçoivent des données, et s'ils sont branchés sur cette installation. */
+export function dataRecipients() {
+  const e = process.env;
+  const region = /eu-(west|central|north|south)-\d/.exec(e.DATABASE_URL ?? "")?.[0];
+  const gateway = e.AI_PROVIDER === "openai-compatible" || e.AI_FAST_ROUTE === "openai-compatible";
+  return [
+    { name: /supabase/.test(e.DATABASE_URL ?? "") ? "Supabase" : "Serveur PostgreSQL", role: "Base de données", data: "Toutes les données de l'entreprise", place: region ? `Union européenne (${region})` : "Voir l'hébergeur", active: true },
+    { name: e.VERCEL ? "Vercel" : "Serveur de l'application", role: "Hébergement de l'application", data: "Données affichées ou envoyées, le temps du traitement", place: e.VERCEL ? `Exécution : ${e.VERCEL_REGION ?? "région réglée"} ; société américaine` : "Voir l'hébergeur", active: true },
+    { name: "Stockage de fichiers", role: "Photos, plans, PDF", data: "Tous les documents déposés", place: e.STORAGE_DRIVER === "s3" ? e.S3_REGION || "Voir l'hébergeur" : "Serveur de l'application", active: true },
+    { name: "Anthropic (Claude)", role: "Assistant, agents, lecture de plans et de photos", data: "La demande et les données utiles pour y répondre", place: "États-Unis et autres pays ; pas d'entraînement sur vos données", active: !!e.ANTHROPIC_API_KEY },
+    { name: "Passerelle IA", role: "Tâches simples de l'IA", data: "Messages de chantier à trier, relances", place: "Selon la passerelle", active: gateway && !!e.OPENAI_COMPAT_BASE_URL },
+    { name: "Google (Gemini)", role: "Projections du projet fini", data: "La photo choisie, sans position GPS, et la description des travaux", place: "Tous pays où Google est présent", active: !!e.GEMINI_API_KEY },
+    { name: "Twilio", role: "Téléphone et SMS", data: "Numéros, paroles des appelants, SMS", place: "Hors Union européenne possible", active: !!e.TWILIO_ACCOUNT_SID },
+    { name: "Resend", role: "Envoi des emails", data: "Adresse et contenu des emails", place: "Hors Union européenne possible", active: e.EMAIL_PROVIDER === "resend" },
+    { name: "Stripe", role: "Paiement de l'abonnement", data: "Coordonnées et paiement du patron", place: "Hors Union européenne possible", active: !!e.STRIPE_SECRET_KEY },
+  ];
+}

@@ -44,7 +44,9 @@ export async function incomingCall(p: Record<string, string>) {
   if (!(await takeDaily("call", conn.companyId))) return twiml({ say: ["Nous ne pouvons pas prendre votre appel pour le moment. Merci de rappeler plus tard. Au revoir."], hangup: true });
   const name = await companyName(conn.companyId);
   const cfg = conn.config as { greeting?: string | null; voiceAgent?: boolean };
-  const greeting = cfg.greeting || `Bonjour, vous êtes bien chez ${name}. Nous ne pouvons pas répondre pour le moment. Je prends votre message : dites-moi votre nom et l'objet de votre appel.`;
+  // L'appelant doit savoir qu'il parle à une machine et que ses paroles sont transcrites, même si le patron a écrit son propre accueil.
+  const notice = "Je suis un assistant vocal automatique, et ce que vous dites est transcrit par écrit pour l'entreprise.";
+  const greeting = cfg.greeting ? `${notice} ${cfg.greeting}` : `Bonjour, vous êtes bien chez ${name}. ${notice} Dites-moi votre nom et l'objet de votre appel.`;
   await ingestInbound(conn, {
     channel: "call",
     externalId: p.CallSid,

@@ -14,6 +14,7 @@ import { sessions } from "../src/server/db/schema";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
 import { purgeStaleProspects } from "../src/server/services/prospects";
 import { purgeDocuments } from "../src/server/services/documents";
+import { applyRetention, eraseClosedCompanies } from "../src/server/services/privacy";
 import { deliverPendingEmails } from "../src/server/services/notification-prefs";
 import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
@@ -48,6 +49,11 @@ void loop("messages", 60_000, analyzeMessages);
 void loop("photos", 2 * 60_000, inspectNewPhotos);
 // Copies email des notifications (préférences, plages horaires).
 void loop("emails", EVERY.emails, () => deliverPendingEmails());
+// Durées de conservation (RGPD) et effacement des entreprises fermées.
+void loop("retention", EVERY.documents, async () => {
+  await applyRetention();
+  await eraseClosedCompanies();
+});
 void loop("push", EVERY.push, () => deliverPendingPush());
 // Boîtes mail connectées par les entreprises (Gmail, Outlook, IMAP) et suivi des factures électroniques.
 void loop("mailboxes", 2 * 60_000, syncAllMailboxes);

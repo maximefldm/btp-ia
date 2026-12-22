@@ -1,0 +1,101 @@
+import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
+import { dataRecipients } from "@/server/services/privacy";
+import { ActionForm } from "@/components/action-form";
+import { Badge, Card, Field, PageHeader, Table, Td } from "@/components/ui";
+import { cancelClosureAction, requestClosureAction, saveRetentionAction } from "@/app/_actions/privacy";
+import { CLOSURE_DAYS, RETENTION, RETENTION_KEYS, duration, registry, retentionDays } from "@/lib/privacy";
+import { dateFr } from "@/lib/format";
+
+export const metadata = { title: "Données personnelles" };
+
+export default async function PrivacyPage() {
+  const ctx = await requireCtx();
+  if (!can(ctx, "admin.settings")) return <PageHeader title="Données personnelles" subtitle="Cette page est réservée au patron et aux administrateurs. Vos propres données se téléchargent dans Sécurité du compte." />;
+  const s = ctx.settings;
+  const isOwner = ctx.role === "owner";
+  const aiOff = ctx.disabledModules.has("ai");
+  return (
+    <>
+      <PageHeader title="Données personnelles" subtitle="Votre entreprise est responsable des données de ses clients et salariés. BTP Pro les traite pour vous, selon vos réglages." />
+      {s.closure && (
+        <Card title={`Fermeture prévue le ${dateFr(s.closure.eraseOn)}`} className="mb-4">
+          <p className="text-sm">Ce jour-là, toutes les données de l&apos;entreprise seront effacées, factures et documents compris. Téléchargez avant ce que vous devez conserver.</p>
+          {isOwner && <ActionForm action={cancelClosureAction} submit="Annuler la fermeture" variant="secondary" />}
+        </Card>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Où vont vos données" className="min-w-0 lg:col-span-2">
+          <Table head={["Prestataire", "À quoi il sert", "Ce qu'il reçoit", "Où", ""]}>
+            {dataRecipients().map((r) => (
+              <tr key={r.role}>
+                <Td className="font-medium">{r.name}</Td>
+                <Td>{r.role}</Td>
+                <Td>{r.data}</Td>
+                <Td>{r.place}</Td>
+                <Td><Badge tone={r.active ? "blue" : "gray"}>{r.active ? "Branché" : "Non branché"}</Badge></Td>
+              </tr>
+            ))}
+          </Table>
+          <p className="mt-3 text-xs text-muted">
+            S&apos;y ajoutent les comptes que vous connectez vous-même (Gmail, Outlook, WhatsApp, publicités, plateforme de facturation).{" "}
+            {aiOff ? "L'assistant IA est désactivé : rien n'est envoyé à un fournisseur d'IA." : "Pour ne rien envoyer à un fournisseur d'IA, décochez « Assistant IA » dans Paramètres > Modules utilisés."}
+          </p>
+        </Card>
+
+        <Card title="Durées de conservation">
+          <ActionForm action={saveRetentionAction} className="space-y-3">
+            {RETENTION_KEYS.map((k) => (
+              <Field key={k} label={`${RETENTION[k].label} (jours)`} name={k} type="number" required min={RETENTION[k].min} max={RETENTION[k].max} defaultValue={String(retentionDays(s, k))} hint={RETENTION[k].note} />
+            ))}
+          </ActionForm>
+          <p className="mt-3 text-xs text-muted">Passé ce délai, l&apos;effacement est automatique et définitif.</p>
+        </Card>
+
+        <div className="space-y-4">
+          <Card title="Quand une personne vous écrit">
+            <ul className="list-disc space-y-1.5 pl-4 text-sm">
+              <li>Vous avez un mois pour répondre à une demande d&apos;accès, de correction ou d&apos;effacement.</li>
+              <li>Client : ouvrez sa fiche, puis « Effacer ce client ».</li>
+              <li>Ancien salarié : ouvrez sa fiche dans Équipes, puis « Effacer ses coordonnées ».</li>
+              <li>Salarié ou client avec un compte : il télécharge ses données dans Sécurité du compte.</li>
+            </ul>
+          </Card>
+          <Card title="En cas de fuite de données">
+            <p className="text-sm">Un téléphone volé, un compte piraté ou un fichier envoyé à la mauvaise personne peut être une fuite. Changez les mots de passe, désactivez le compte touché et prévenez le support. S&apos;il y a un risque pour les personnes, vous avez 72 heures pour le déclarer à la CNIL.</p>
+            <a href="https://www.cnil.fr/fr/services-en-ligne/notifier-une-violation-de-donnees-personnelles" target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm underline">Déclarer une fuite à la CNIL</a>
+          </Card>
+          <Card title="À remettre à vos salariés">
+            <p className="whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{`${ctx.companyName} utilise BTP Pro pour organiser les chantiers, compter les heures et échanger des documents. L'application enregistre votre nom, vos coordonnées, vos affectations, vos heures et vos absences. Le motif d'un arrêt maladie n'est pas enregistré.\n\nVotre position est relevée seulement quand vous pointez, si vous l'acceptez, ou quand vous la partagez vous-même dans un message. Celle des pointages est effacée après ${duration(retentionDays(s, "geo"))}. Vous n'êtes jamais suivi en continu.\n\n${aiOff ? "" : "Un assistant IA peut lire ces informations pour aider à l'organisation. Les décisions importantes qui vous concernent restent prises par une personne.\n\n"}Vous pouvez demander à voir, corriger ou effacer vos données auprès de votre employeur, ou saisir la CNIL.`}</p>
+            <p className="mt-2 text-xs text-muted">Modèle à relire et à adapter. S&apos;il y a un CSE, consultez-le avant la mise en service.</p>
+          </Card>
+        </div>
+
+        <Card title="Registre des traitements" className="min-w-0 lg:col-span-2" actions={<a href="/api/export/registry" className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm">Télécharger (Excel)</a>}>
+          <Table head={["Traitement", "Finalité", "Base légale", "Données", "Conservation"]}>
+            {registry(s).map((r) => (
+              <tr key={r.name}>
+                <Td className="font-medium">{r.name}<div className="text-xs font-normal text-muted">{r.people}</div></Td>
+                <Td>{r.purpose}</Td>
+                <Td>{r.basis}</Td>
+                <Td>{r.data}</Td>
+                <Td>{r.keep}</Td>
+              </tr>
+            ))}
+          </Table>
+          <p className="mt-3 text-xs text-muted">Prérempli avec ce que fait BTP Pro. Relisez-le et ajoutez vos autres traitements (paie, vidéosurveillance…).</p>
+        </Card>
+
+        {isOwner && !s.closure && (
+          <Card title="Fermer l'entreprise" className="lg:col-span-2">
+            <p className="mb-3 text-sm">Toutes les données sont effacées {CLOSURE_DAYS} jours après votre demande, que vous pouvez annuler d&apos;ici là. Avant cela, <a href="/api/export/company" className="underline">exportez vos données</a> et téléchargez vos factures et documents : vous devez garder vos factures 10 ans.</p>
+            <ActionForm action={requestClosureAction} submit="Demander la fermeture" variant="danger" className="grid gap-3 sm:grid-cols-2">
+              <Field label={`Recopiez « ${ctx.companyName} »`} name="confirm" required autoComplete="off" />
+              <Field label="Votre mot de passe" name="password" type="password" required autoComplete="current-password" />
+            </ActionForm>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

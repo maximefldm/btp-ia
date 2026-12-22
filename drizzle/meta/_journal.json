@@ -169,6 +169,13 @@
       "when": 1797974417585,
       "tag": "0023_plan_terrain",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797974477585,
+      "tag": "0024_gdpr_erasure",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import "server-only";
-import { gte, sql } from "drizzle-orm";
+import { eq, gte, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { aiUsage } from "../db/schema";
+import { aiUsage, companies } from "../db/schema";
 import { AppError } from "../lib/errors";
 import { envLimit } from "../lib/limits";
 import { assertQuota } from "../services/support";
@@ -42,8 +42,11 @@ export async function platformAiSpend() {
   return { monthUsd: Number(r.month) / 1e6, dayUsd: Number(r.day) / 1e6, monthMax: envLimit("AI_BUDGET_MONTHLY_USD", 50), dayMax: envLimit("AI_BUDGET_DAILY_USD", 10) };
 }
 
-/** Refuse l'appel si la formule de l'entreprise ou le budget de la plateforme est épuisé. */
+/** Refuse l'appel si l'entreprise a coupé l'IA, ou si sa formule ou le budget de la plateforme est épuisé. */
 export async function assertAiBudget(companyId: string) {
+  // Module « Assistant IA » désactivé : aucune donnée de l'entreprise ne part vers un fournisseur d'IA, tâches de fond et appels compris.
+  const [c] = await withSystem((tx) => tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId)));
+  if (c?.settings.disabledModules?.includes("ai")) throw new AppError("L'assistant IA est désactivé dans les paramètres de l'entreprise", "forbidden");
   await assertQuota(companyId, "ai");
   const s = await platformAiSpend();
   if (s.monthUsd >= s.monthMax || s.dayUsd >= s.dayMax) {
