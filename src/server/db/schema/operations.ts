@@ -1,6 +1,7 @@
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { sites } from "./core";
+import type { LandResult } from "@/lib/land";
 
 // ---------- Fournisseurs, matériel, stocks, commandes ----------
 
@@ -126,7 +127,7 @@ export const documents = pgTable(
     companyId: companyId(),
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
     folderId: uuid("folder_id"),
-    kind: text("kind").notNull().default("file"), // file | photo | plan | contract | report | quote_pdf | invoice_pdf
+    kind: text("kind").notNull().default("file"), // file | photo | plan | contract | report | quote_pdf | invoice_pdf | render (image créée par IA)
     name: text("name").notNull(),
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
@@ -168,6 +169,11 @@ export const siteDefects = pgTable(
     // Position sur la photo, de 0 à 1 depuis le coin haut gauche
     x: doublePrecision("x"),
     y: doublePrecision("y"),
+    // Position sur un plan du chantier (page d'un PDF, coordonnées de 0 à 1)
+    planId: uuid("plan_id").references(() => documents.id, { onDelete: "set null" }),
+    planPage: integer("plan_page"),
+    planX: doublePrecision("plan_x"),
+    planY: doublePrecision("plan_y"),
     dueDate: date("due_date"),
     taskId: uuid("task_id"), // tâche de reprise : sa fin marque le défaut comme repris
     fixedAt: ts("fixed_at"),
@@ -177,7 +183,49 @@ export const siteDefects = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("site_defects_site_idx").on(t.siteId, t.status), index("site_defects_doc_idx").on(t.documentId), index("site_defects_task_idx").on(t.taskId)],
+  (t) => [index("site_defects_site_idx").on(t.siteId, t.status), index("site_defects_doc_idx").on(t.documentId), index("site_defects_task_idx").on(t.taskId), index("site_defects_plan_idx").on(t.planId)],
+);
+
+/** Avancement estimé par l'IA d'après les photos. Ne change le chantier qu'une fois accepté par une personne. */
+export const progressEstimates = pgTable(
+  "progress_estimates",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    percent: integer("percent").notNull(),
+    previousPercent: integer("previous_percent").notNull(),
+    summary: text("summary").notNull(),
+    doneTasks: jsonb("done_tasks").$type<{ taskId: string; title: string; reason: string }[]>().notNull().default([]),
+    documentIds: jsonb("document_ids").$type<string[]>().notNull().default([]),
+    status: text("status").notNull().default("suggested"), // suggested | applied | dismissed
+    decidedBy: uuid("decided_by"),
+    decidedAt: ts("decided_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("progress_estimates_site_idx").on(t.siteId, t.createdAt)],
+);
+
+/** Étude préliminaire d'un terrain : copie datée des données publiques (cadastre, urbanisme, risques, altitude). */
+export const landStudies = pgTable(
+  "land_studies",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    address: text("address").notNull(),
+    latitude: doublePrecision("latitude").notNull(),
+    longitude: doublePrecision("longitude").notNull(),
+    inseeCode: text("insee_code").notNull(),
+    result: jsonb("result").$type<LandResult>().notNull(),
+    notes: text("notes"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("land_studies_company_idx").on(t.companyId, t.createdAt), index("land_studies_site_idx").on(t.siteId)],
 );
 
 export const documentComments = pgTable("document_comments", {

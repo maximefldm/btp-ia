@@ -18,7 +18,7 @@ export default async function TakeoffsPage() {
           <Table head={["Nom", "Chantier", "Ouvrages", "Date", "Devis"]}>
             {rows.map(({ t, siteName }) => (
               <tr key={t.id} className="hover:bg-soft">
-                <Td><Link href={`/quotes/takeoffs/${t.id}`} className="font-medium hover:underline">{t.name}</Link></Td>
+                <Td><Link href={`/quotes/takeoffs/${t.id}`} className="font-medium hover:underline">{t.name}</Link>{t.items.some((i) => i.check) && <span className="ml-2 text-xs text-warn">à vérifier</span>}</Td>
                 <Td>{siteName ?? "—"}</Td>
                 <Td>{t.items.length}</Td>
                 <Td>{dateFr(t.createdAt)}</Td>
@@ -26,7 +26,7 @@ export default async function TakeoffsPage() {
               </tr>
             ))}
           </Table>
-        ) : <Empty>Aucun métré. Vous pouvez aussi joindre un plan à l&apos;assistant et lui demander le métré.</Empty>}
+        ) : <Empty>Aucun métré. L&apos;IA peut aussi le préparer à partir d&apos;un plan PDF.</Empty>}
       </Card>
     </>
   );

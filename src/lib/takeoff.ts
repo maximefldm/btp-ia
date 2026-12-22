@@ -13,6 +13,8 @@ export interface TakeoffItem {
   unit?: string | null;
   /** Prix de la base choisi pour chaque quantité calculée. */
   prices?: Record<string, string>;
+  /** Lu sur un plan par l'IA : d'où vient la cote. Bloque le devis tant qu'une personne n'a pas vérifié. */
+  check?: string | null;
   /** Quantités calculées mais non reprises dans le devis. */
   skip?: string[];
 }

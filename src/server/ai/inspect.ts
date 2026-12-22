@@ -2,15 +2,14 @@ import "server-only";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { companies, documents, sites } from "../db/schema";
-import { can, type Ctx } from "../permissions";
+import type { Ctx } from "../permissions";
 import { AppError } from "../lib/errors";
 import { readDocumentFile } from "../services/documents";
 import { saveSuggestions, suggestionsInput } from "../services/quality";
-import { assertAiBudget, recordAiUsage } from "./budget";
 import { actingCtx } from "./orchestrator";
-import { aiConfigured, getProvider } from "./providers";
+import { aiConfigured } from "./providers";
+import { PHOTO_MIMES, askAboutFiles } from "./vision";
 
-const IMAGES = ["image/jpeg", "image/png", "image/webp"] as const;
 const MAX_BYTES = 5_000_000;
 
 const SYSTEM = `Tu contrôles des photos de chantier pour une entreprise du bâtiment. Repère seulement les défauts VISIBLES : fissure, éclat, défaut d'aplomb ou d'alignement flagrant, joint manquant, trace d'humidité, corrosion, armature apparente, finition à reprendre, protection ou garde-corps absent, câble dénudé.
@@ -52,21 +51,19 @@ const TOOL = {
 
 /** Contrôle visuel d'une photo de chantier. Les défauts trouvés sont des propositions à confirmer. */
 export async function inspectPhoto(ctx: Ctx, documentId: string) {
-  if (!can(ctx, "ai.use")) throw new AppError("Vous n'avez pas accès à l'assistant IA", "forbidden");
   const { doc, bytes } = await readDocumentFile(ctx, documentId);
   if (!doc.siteId) throw new AppError("Rattachez d'abord la photo à un chantier", "invalid");
-  const mediaType = IMAGES.find((m) => m === doc.mimeType);
+  const mediaType = PHOTO_MIMES.find((m) => m === doc.mimeType);
   if (!mediaType) throw new AppError("Le contrôle ne fonctionne que sur les photos JPEG, PNG ou WebP", "invalid");
   if (bytes.length > MAX_BYTES) throw new AppError("Photo trop lourde pour le contrôle (5 Mo maximum)", "limit");
-  const provider = aiConfigured() ? getProvider("deep") : null;
-  if (!provider) throw new AppError("L'IA n'est pas encore activée : vous pouvez signaler les défauts à la main", "invalid");
-  await assertAiBudget(ctx.companyId);
-  const turn = await provider
-    .start({ system: SYSTEM, tools: [TOOL], history: [] })
-    .send(`Contrôle cette photo${doc.description ? ` (légende donnée par l'équipe : « ${doc.description.slice(0, 500)} »)` : ""}.`, [{ mediaType, base64: Buffer.from(bytes).toString("base64"), name: doc.name }]);
-  await recordAiUsage(ctx.companyId, ctx.userId, provider, turn.usage);
-  const call = turn.toolCalls.find((c) => c.name === TOOL.name);
-  const parsed = suggestionsInput.safeParse((call?.input as { defects?: unknown } | undefined)?.defects);
+  const answer = await askAboutFiles(ctx, {
+    system: SYSTEM,
+    tool: TOOL,
+    text: `Contrôle cette photo${doc.description ? ` (légende donnée par l'équipe : « ${doc.description.slice(0, 500)} »)` : ""}.`,
+    files: [{ mediaType, base64: Buffer.from(bytes).toString("base64"), name: doc.name }],
+    unavailable: "L'IA n'est pas encore activée : vous pouvez signaler les défauts à la main",
+  });
+  const parsed = suggestionsInput.safeParse((answer as { defects?: unknown } | undefined)?.defects);
   // Pas de réponse exploitable : on le dit, au lieu de laisser croire que la photo est sans défaut.
   if (!parsed.success) throw new AppError("L'IA n'a pas pu contrôler cette photo. Réessayez ou signalez le défaut à la main.", "invalid");
   return saveSuggestions({ ...ctx, actor: "ai", agent: "sites" }, documentId, parsed.data);

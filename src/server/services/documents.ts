@@ -13,7 +13,7 @@ import { scanBytes } from "../lib/antivirus";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf"] as const;
+export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf", "render"] as const;
 export const VISIBILITIES = ["internal", "shared", "client"] as const;
 
 /** Type réel déterminé par les premiers octets : le type annoncé par le navigateur n'est pas fiable. */
@@ -77,7 +77,7 @@ export async function createFolder(ctx: Ctx, input: unknown) {
   });
 }
 
-export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?: string; kind?: string; q?: string; limit?: number } = {}) {
+export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?: string; kind?: string; fromId?: string; q?: string; limit?: number } = {}) {
   requirePerm(ctx, "documents.read");
   return read(ctx, async (tx) => {
     if (opts.siteId) await assertSiteAccess(tx, ctx, "documents.read", opts.siteId);
@@ -106,6 +106,7 @@ export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?
           opts.siteId ? eq(documents.siteId, opts.siteId) : undefined,
           opts.folderId ? eq(documents.folderId, opts.folderId) : undefined,
           opts.kind ? eq(documents.kind, opts.kind) : undefined,
+          opts.fromId ? eq(documents.annotatedFromId, opts.fromId) : undefined,
           q ? or(ilike(documents.name, `%${q}%`), ilike(documents.description, `%${q}%`), ilike(documents.textContent, `%${q}%`)) : undefined,
         ),
       )
@@ -146,7 +147,7 @@ export async function storeDocument(
   ctx: Ctx,
   meta: z.output<typeof uploadMeta>,
   file: FileInput,
-  extra: { textContent?: string | null } = {},
+  extra: { textContent?: string | null; annotatedFromId?: string } = {},
 ) {
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
   if (file.bytes.length > MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux (25 Mo maximum)", "limit");
@@ -202,6 +203,7 @@ export async function storeDocument(
       description: meta.description,
       visibility: meta.visibility,
       textContent: extra.textContent ?? null,
+      annotatedFromId: extra.annotatedFromId,
       uploadedBy: ctx.userId,
     })
     .returning();

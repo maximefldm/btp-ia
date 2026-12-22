@@ -14,6 +14,9 @@ Métiers du BTP (T-080) : métrés (calcul par formules, devis depuis un métré
 ## Contrôle qualité par photo
 `src/server/ai/inspect.ts` : le modèle `deep` regarde une photo de chantier et propose des défauts (endroit, gravité, position). Ils restent « à confirmer » par une personne : l'IA ne crée ni tâche ni réserve seule, et ne donne pas d'avis sur la structure. Contrôle automatique des nouvelles photos désactivé par défaut (`autoInspectPhotos`), soumis au budget IA (D-014). Vérifié avec un faux modèle seulement.
 
+## Plans, avancement, terrain, projections (T-081)
+`ai/vision.ts` porte l'appel commun (droits, budget, réponse structurée). `ai/plan.ts` relève des cotes, le calcul reste dans `lib/takeoff.ts` et chaque ouvrage garde un champ `check` qui bloque le devis. `ai/progress.ts` propose un avancement, appliqué par `services/progress.ts` après accord. `ai/render.ts` crée des images (Gemini) seulement si `GEMINI_API_KEY` est défini. `confirm_progress` et `create_project_renders` sont toujours confirmés.
+
 ## Autonomie
 | Niveau | Comportement |
 |---|---|

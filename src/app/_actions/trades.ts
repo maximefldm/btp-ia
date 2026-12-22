@@ -7,6 +7,12 @@ import * as quality from "@/server/services/quality";
 import { autoPlanSite } from "@/server/services/forecast";
 import { updateCompanySettings } from "@/server/services/accounts";
 import { inspectPhoto } from "@/server/ai/inspect";
+import { createLandStudy, deleteLandStudy } from "@/server/services/land";
+import { decideEstimate } from "@/server/services/progress";
+import { MAX_UPLOAD_BYTES, uploadDocument } from "@/server/services/documents";
+import { takeoffFromPlan } from "@/server/ai/plan";
+import { estimateProgress } from "@/server/ai/progress";
+import { createRenders } from "@/server/ai/render";
 import { AppError } from "@/server/lib/errors";
 import { num, str, type ActionState } from "@/lib/forms";
 import { dateFr } from "@/lib/format";
@@ -105,4 +111,73 @@ export async function autoInspectAction(_: ActionState, fd: FormData): Promise<A
   return run(async () => {
     await updateCompanySettings(ctx, { autoInspectPhotos: fd.get("enabled") === "on" });
   });
+}
+
+export async function placeDefectAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const planId = str(fd, "planId");
+  return run(async () => void (await quality.placeDefect(ctx, planId ? { id: str(fd, "id") ?? "", planId, page: Number(fd.get("page")), x: Number(fd.get("x")), y: Number(fd.get("y")) } : { id: str(fd, "id") ?? "", planId: null })));
+}
+
+export async function takeoffFromPlanAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    const siteId = str(fd, "siteId");
+    const file = fd.get("file");
+    let documentId = str(fd, "documentId") ?? "";
+    if (file instanceof File && file.size > 0) {
+      if (file.size > MAX_UPLOAD_BYTES) throw new AppError("Plan trop volumineux", "limit");
+      documentId = (await uploadDocument(ctx, { siteId, kind: "plan" }, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })).id;
+    }
+    if (!documentId) throw new AppError("Choisissez un plan ou déposez un fichier", "invalid");
+    id = (await takeoffFromPlan(ctx, { documentId, siteId, request: str(fd, "request") })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/quotes/takeoffs/${id}`);
+}
+
+export async function estimateProgressAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const e = await estimateProgress(ctx, str(fd, "siteId") ?? "");
+    return `Estimation : ${e.percent} %, à confirmer`;
+  });
+}
+
+export async function decideEstimateAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const apply = fd.get("decision") === "apply";
+    const r = await decideEstimate(ctx, { id: str(fd, "id") ?? "", apply, percent: num(fd, "percent") ?? undefined, taskIds: fd.getAll("taskIds").map(String) });
+    if (!apply) return "Estimation écartée";
+    return [`Avancement : ${r.percent} %.`, r.done ? `${r.done} tâche(s) terminée(s).` : "", r.failed.length ? `Non terminée(s) : ${r.failed.join(" ; ")}` : ""].filter(Boolean).join(" ");
+  });
+}
+
+export async function createRendersAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const requests = fd.getAll("request").map((r) => String(r).trim()).filter(Boolean);
+    if (!requests.length) throw new AppError("Décrivez le résultat voulu", "invalid");
+    const r = await createRenders(ctx, { documentId: str(fd, "documentId") ?? "", requests });
+    return [`${r.images.length} image(s) créée(s).`, ...r.errors].join(" ");
+  });
+}
+
+export async function createLandStudyAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await createLandStudy(ctx, { address: str(fd, "address") ?? "", siteId: str(fd, "siteId"), section: str(fd, "section"), number: str(fd, "number"), notes: str(fd, "notes") })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/sites/land/${id}`);
+}
+
+export async function deleteLandStudyAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const res = await run(() => deleteLandStudy(ctx, str(fd, "id") ?? ""));
+  if (res?.error) return res;
+  redirect("/sites/land");
 }

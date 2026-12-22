@@ -14,7 +14,7 @@ export async function tooMany(key: string, max: number, windowMs = 60_000) {
 }
 
 /** Plafonds d'envoi et d'appels par entreprise sur 24 h : arrêt net, même si une automatisation s'emballe. */
-const DAILY = { sms: ["SMS_DAILY_LIMIT", 100], whatsapp: ["WHATSAPP_DAILY_LIMIT", 300], email: ["EMAIL_DAILY_LIMIT", 300], call: ["CALL_DAILY_LIMIT", 60] } as const;
+const DAILY = { sms: ["SMS_DAILY_LIMIT", 100], whatsapp: ["WHATSAPP_DAILY_LIMIT", 300], email: ["EMAIL_DAILY_LIMIT", 300], call: ["CALL_DAILY_LIMIT", 60], image: ["IMAGE_DAILY_LIMIT", 30] } as const;
 export type DailyKind = keyof typeof DAILY;
 
 export function envLimit(name: string, fallback: number) {

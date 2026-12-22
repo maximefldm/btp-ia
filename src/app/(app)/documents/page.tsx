@@ -13,11 +13,12 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   if (!can(ctx, "documents.read")) return <PageHeader title="Documents" subtitle="Vous n'avez pas accès aux documents." />;
   const sp = await searchParams;
   const q = sp.q?.slice(0, 100);
-  const kind = sp.kind === "photo" || sp.kind === "plan" || sp.kind === "quote_pdf" || sp.kind === "invoice_pdf" ? sp.kind : undefined;
+  const kind = sp.kind === "photo" || sp.kind === "plan" || sp.kind === "render" || sp.kind === "quote_pdf" || sp.kind === "invoice_pdf" ? sp.kind : undefined;
   const docs = await listDocuments(ctx, { q, kind });
   const tabs = [
     { k: "", label: "Tout" },
     { k: "photo", label: "Photos" },
+    { k: "render", label: "Projections IA" },
     { k: "plan", label: "Plans" },
     { k: "quote_pdf", label: "Devis PDF" },
     { k: "invoice_pdf", label: "Factures PDF" },
