@@ -20,6 +20,7 @@ export const takeoffItemInput = z.object({
   unit: zOptText(20),
   prices: z.record(z.string().max(30), zId).optional(),
   skip: z.array(z.string().max(30)).max(10).optional(),
+  check: zOptText(300),
 });
 export const takeoffInput = z.object({
   name: zText(200),
@@ -61,14 +62,14 @@ export async function getTakeoff(ctx: Ctx, id: string) {
   });
 }
 
-export async function saveTakeoff(ctx: Ctx, input: z.input<typeof takeoffInput>, id?: string) {
+export async function saveTakeoff(ctx: Ctx, input: z.input<typeof takeoffInput>, id?: string, planId?: string) {
   guard(ctx, "quotes.write");
   const data = parse(takeoffInput, input);
   return mutate(ctx, async (tx) => {
     if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
     const [t] = id
       ? await tx.update(takeoffs).set(data).where(and(eq(takeoffs.id, id), isNull(takeoffs.deletedAt), await scope(tx, ctx, "quotes.write"))).returning()
-      : await tx.insert(takeoffs).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+      : await tx.insert(takeoffs).values({ ...data, planId, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     if (!t) throw notFound("Métré");
     await record(tx, ctx, { type: id ? "takeoff.updated" : "takeoff.created", entityType: "takeoff", entityId: t.id, payload: { name: t.name, items: t.items.length } });
     return t;
@@ -86,6 +87,8 @@ export async function deleteTakeoff(ctx: Ctx, id: string) {
 
 /** Lignes de devis : quantités recalculées ici, prix de la base quand il a été choisi, sinon « à compléter ». */
 async function quoteLinesFrom(ctx: Ctx, items: TakeoffItem[]): Promise<z.input<typeof lineInput>[]> {
+  const unchecked = items.filter((i) => i.check);
+  if (unchecked.length) throw new AppError(`${unchecked.length} ouvrage(s) lu(s) sur le plan à vérifier avant de faire le devis : ${unchecked.slice(0, 3).map((i) => `« ${i.label} »`).join(", ")}${unchecked.length > 3 ? "…" : ""}`, "conflict");
   const ids = [...new Set(items.flatMap((i) => Object.values(i.prices ?? {})))];
   const prices = ids.length ? await read(ctx, (tx) => tx.select().from(priceItems).where(inArray(priceItems.id, ids))) : [];
   const out: z.input<typeof lineInput>[] = [];

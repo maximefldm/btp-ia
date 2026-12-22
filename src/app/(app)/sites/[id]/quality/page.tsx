@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { listDefects } from "@/server/services/quality";
-import { listDocuments } from "@/server/services/documents";
+import { PLAN_MIMES, listDefects } from "@/server/services/quality";
+import { listDocuments, listFolders } from "@/server/services/documents";
+import { PlanMap } from "@/components/plan-map";
 import { getSite360 } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
@@ -25,17 +26,29 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
     can(ctx, "documents.read") ? listDocuments(ctx, { siteId: id, kind: "photo", limit: 100 }) : Promise.resolve([]),
     manage && can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : Promise.resolve([]),
   ]);
+  const canDocs = can(ctx, "documents.read");
+  const [files, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id, limit: 500 }), listFolders(ctx, id)]) : [[], []];
+  const planFolder = folders.find((f) => f.name === "Plans")?.id;
+  const plans = files.filter((d) => PLAN_MIMES.includes(d.mimeType) && (d.kind === "plan" || (planFolder && d.folderId === planFolder))).map((d) => ({ id: d.id, name: d.name, pdf: d.mimeType === "application/pdf" }));
   const team = [{ value: "", label: "— Plus tard —" }, ...workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))];
   const button = "press rounded-md border border-line px-2.5 py-1 text-xs";
   return (
     <>
       <PageHeader title="Contrôle qualité" subtitle={site.name} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
+      {canDocs && (
+        <Card title="Défauts sur le plan" className="mb-4">
+          {plans.length ? (
+            <PlanMap plans={plans} canPlace={can(ctx, "documents.write")} pins={defects.map((f, i) => ({ id: f.id, n: i + 1, title: f.title, status: f.status, planId: f.planId, page: f.planPage, x: f.planX, y: f.planY }))} />
+          ) : <p className="text-sm text-muted">Déposez un plan (PDF ou image) dans le dossier « Plans » du chantier : vous pourrez y placer chaque défaut.</p>}
+        </Card>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card title={`Défauts et réserves (${defects.length})`}>
           {defects.length ? (
             <ul className="divide-y divide-line">
-              {defects.map((f) => (
-                <li key={f.id} className="flex gap-3 py-3">
+              {defects.map((f, i) => (
+                <li key={f.id} id={`defaut-${f.id}`} className="flex scroll-mt-4 gap-3 py-3 target:bg-soft">
+                  <span className="w-5 shrink-0 text-right text-sm tabular-nums text-muted">{i + 1}</span>
                   {f.documentId && (
                     <Link href={`/documents/${f.documentId}`} aria-label={`Voir la photo : ${f.title}`} className="shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}

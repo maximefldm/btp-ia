@@ -28,6 +28,8 @@ import * as apptSvc from "../services/appointments";
 import * as takeoffsSvc from "../services/takeoffs";
 import * as qualitySvc from "../services/quality";
 import * as forecastSvc from "../services/forecast";
+import * as landSvc from "../services/land";
+import * as progressSvc from "../services/progress";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
@@ -63,6 +65,9 @@ async function postToSite(ctx: Ctx, siteId: string, audience: "site" | "subcontr
   const m = await msgSvc.postMessage(ctx, { channelId: c.id, body });
   return { messageId: m.id, url: `/messages/${c.id}` };
 }
+
+/** Étude de terrain sans le contour de la parcelle, inutile au modèle. */
+const landSummary = (s: Awaited<ReturnType<typeof landSvc.getLandStudy>>) => ({ id: s.id, address: s.address, date: s.createdAt, ...s.result, parcel: s.result.parcel && { section: s.result.parcel.section, number: s.result.parcel.number, areaM2: s.result.parcel.areaM2, toConfirm: s.result.parcel.doubt ?? null }, risks: s.result.risks?.filter((r) => r.level !== "none") ?? null, url: `/sites/land/${s.id}` });
 
 const tool = <S extends z.ZodType>(d: ToolDef<S>) => d as unknown as ToolDef;
 const lineSchema = z.object({
@@ -473,8 +478,82 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ siteId: zId.optional() }),
     run: (ctx, i) => qualitySvc.listDefects(ctx, { siteId: i.siteId, open: !i.siteId }),
   }),
+  tool({
+    name: "list_land_studies",
+    description: "Études préliminaires de terrain déjà faites (adresse, chantier, date). Détail avec get_land_study.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ siteId: zId.optional() }),
+    run: async (ctx, i) => (await landSvc.listLandStudies(ctx, i.siteId)).map(({ s, siteName }) => ({ id: s.id, address: s.address, siteName, date: s.createdAt, url: `/sites/land/${s.id}` })),
+  }),
+  tool({
+    name: "get_land_study",
+    description: "Détail d'une étude de terrain : parcelle, zonage, servitudes, risques, dénivelé. Risque level=here : signalé à l'adresse ; area : dans la commune, situation de l'adresse inconnue. Une source listée dans missing n'a pas répondu : ne conclus jamais qu'il n'y a rien.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ id: zId }),
+    run: async (ctx, i) => landSummary(await landSvc.getLandStudy(ctx, i.id)),
+  }),
 
   // ----- Écriture -----
+  tool({
+    name: "takeoff_from_plan",
+    description: "Lit un plan PDF ou image déposé dans BTP Pro et prépare un métré dont chaque ouvrage est à vérifier par une personne. Le devis reste bloqué jusqu'à cette vérification, à faire sur la page du métré : donne son lien. À préférer à save_takeoff quand il y a un plan.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ documentId: zId, siteId: zId.nullish(), name: z.string().nullish(), request: z.string().nullish().describe("Ouvrages à relever, si la personne l'a précisé") }),
+    run: async (ctx, i) => {
+      const r = await (await import("./plan")).takeoffFromPlan(ctx, i);
+      return { ...r, url: `/quotes/takeoffs/${r.id}` };
+    },
+    summarize: () => "Préparer un métré à partir d'un plan",
+  }),
+  tool({
+    name: "study_land",
+    description: "Étude préliminaire d'un terrain à partir d'une adresse française, et si possible de la section et du numéro de parcelle : cadastre, zonage, servitudes, risques, dénivelé. Données publiques, indicatives.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ address: z.string(), section: z.string().nullish(), number: z.string().nullish(), siteId: zId.nullish(), notes: z.string().nullish() }),
+    run: async (ctx, i) => landSummary(await landSvc.createLandStudy(ctx, i)),
+    summarize: (i) => `Étudier le terrain « ${i.address} »`,
+  }),
+  tool({
+    name: "estimate_progress_from_photos",
+    description: "Estime l'avancement d'un chantier d'après ses photos des 30 derniers jours. C'est une proposition : rien ne change avant confirm_progress.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId }),
+    run: async (ctx, i) => (await import("./progress")).estimateProgress(ctx, i.siteId),
+    summarize: () => "Estimer l'avancement d'après les photos",
+  }),
+  tool({
+    name: "confirm_progress",
+    description: "Applique ou écarte une estimation d'avancement, APRÈS accord explicite de la personne. taskIds : seulement les tâches qu'elle confirme finies.",
+    agent: "sites",
+    kind: "sensitive",
+    permission: "sites.write",
+    input: z.object({ id: zId, apply: z.boolean(), percent: z.number().int().min(0).max(100).optional(), taskIds: z.array(zId).optional() }),
+    run: (ctx, i) => progressSvc.decideEstimate(ctx, i),
+    summarize: (i) => (i.apply ? `Enregistrer l'avancement estimé${i.percent != null ? ` (${i.percent} %)` : ""}${i.taskIds?.length ? ` et terminer ${i.taskIds.length} tâche(s)` : ""}` : "Écarter l'estimation d'avancement"),
+  }),
+  tool({
+    name: "create_project_renders",
+    description: "Crée une à trois images du projet terminé à partir d'une photo (une demande par variante). Payant, et la photo est envoyée au service d'images : toujours confirmé. Illustration non contractuelle.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "documents.write",
+    input: z.object({ documentId: zId, requests: z.array(z.string().min(1).max(600)).min(1).max(3) }),
+    run: async (ctx, i) => {
+      const r = await (await import("./render")).createRenders(ctx, i);
+      return { ...r, images: r.images.map((x) => ({ ...x, url: `/documents/${x.id}` })) };
+    },
+    summarize: (i) => `Créer ${i.requests.length} image(s) payante(s) du projet : ${i.requests.join(" / ").slice(0, 200)}`,
+  }),
   tool({
     name: "save_takeoff",
     description: "Enregistre un métré, à reprendre ensuite dans un devis avec quote_from_takeoff. Mêmes dimensions que compute_takeoff. Précise dans notes les cotes lues sur un plan et celles qui sont estimées.",

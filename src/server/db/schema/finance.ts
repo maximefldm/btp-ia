@@ -268,6 +268,7 @@ export const takeoffs = pgTable(
     name: text("name").notNull(),
     items: jsonb("items").$type<TakeoffItem[]>().notNull().default([]),
     notes: text("notes"),
+    planId: uuid("plan_id"), // plan lu par l'IA pour préremplir ce métré
     quoteId: uuid("quote_id"), // dernier devis alimenté par ce métré
     createdBy: uuid("created_by"),
     createdAt: createdAt(),

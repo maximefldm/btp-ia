@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { documents, siteDefects, sites, tasks } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -13,6 +14,7 @@ import { mutate, parse, read, zDate, zId, zOptText, zText } from "./_base";
  * Contrôle qualité : défauts et réserves d'un chantier, de leur signalement à leur vérification.
  * Un défaut repéré par l'IA (suggested) attend toujours la confirmation d'une personne.
  */
+const plans = alias(documents, "plans");
 export const DEFECT_STATUSES = ["suggested", "open", "fixed", "verified", "dismissed"] as const;
 
 export const defectInput = z.object({
@@ -39,11 +41,12 @@ export async function listDefects(ctx: Ctx, opts: { siteId?: string; documentId?
   return read(ctx, async (tx) => {
     const ids = await accessibleSiteIds(tx, ctx, "sites.read");
     const rows = await tx
-      .select({ d: siteDefects, siteName: sites.name, taskTitle: tasks.title, taskStatus: tasks.status, photoVisibility: documents.visibility, photoDeleted: documents.deletedAt })
+      .select({ d: siteDefects, siteName: sites.name, taskTitle: tasks.title, taskStatus: tasks.status, photoVisibility: documents.visibility, photoDeleted: documents.deletedAt, planVisibility: plans.visibility, planDeleted: plans.deletedAt })
       .from(siteDefects)
       .innerJoin(sites, eq(sites.id, siteDefects.siteId))
       .leftJoin(tasks, eq(tasks.id, siteDefects.taskId))
       .leftJoin(documents, eq(documents.id, siteDefects.documentId))
+      .leftJoin(plans, eq(plans.id, siteDefects.planId))
       .where(
         and(
           isNull(sites.deletedAt),
@@ -57,14 +60,37 @@ export async function listDefects(ctx: Ctx, opts: { siteId?: string; documentId?
       )
       .orderBy(sql`array_position(array['suggested','open','fixed','verified'], ${siteDefects.status})`, asc(siteDefects.severity), desc(siteDefects.createdAt))
       .limit(500);
-    return rows.map(({ d, siteName, taskTitle, taskStatus, photoVisibility, photoDeleted }) => ({
+    return rows.map(({ d, siteName, taskTitle, taskStatus, photoVisibility, photoDeleted, planVisibility, planDeleted }) => ({
       ...d,
       // Photo masquée si la personne n'a pas le droit de l'ouvrir.
       documentId: photoDeleted || !can(ctx, "documents.read") || (ctx.role === "subcontractor" && photoVisibility === "internal") ? null : d.documentId,
+      planId: planDeleted || !can(ctx, "documents.read") || (ctx.role === "subcontractor" && planVisibility === "internal") ? null : d.planId,
       siteName,
       taskTitle,
       taskStatus,
     }));
+  });
+}
+
+export const PLAN_MIMES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+const placement = z.object({ id: zId, planId: zId, page: z.number().int().min(1).max(500).default(1), x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+
+/** Place un défaut sur un plan du chantier, ou le retire du plan (planId absent). */
+export async function placeDefect(ctx: Ctx, input: z.input<typeof placement> | { id: string; planId: null }) {
+  guard(ctx, "documents.write");
+  const d = input.planId === null ? { id: parse(zId, input.id), planId: null, page: null, x: null, y: null } : parse(placement, input);
+  return mutate(ctx, async (tx) => {
+    const [before] = await tx.select().from(siteDefects).where(eq(siteDefects.id, d.id)).for("update");
+    if (!before || (ctx.role === "subcontractor" && before.status === "suggested")) throw notFound("Défaut");
+    await assertSiteAccess(tx, ctx, "documents.write", before.siteId);
+    if (d.planId) {
+      const [plan] = await tx.select({ siteId: documents.siteId, mimeType: documents.mimeType, visibility: documents.visibility }).from(documents).where(and(eq(documents.id, d.planId), isNull(documents.deletedAt)));
+      if (!plan || plan.siteId !== before.siteId || (ctx.role === "subcontractor" && plan.visibility === "internal")) throw new AppError("Ce plan n'appartient pas à ce chantier", "invalid");
+      if (!PLAN_MIMES.includes(plan.mimeType)) throw new AppError("Le plan doit être un PDF ou une image", "invalid");
+    }
+    const [row] = await tx.update(siteDefects).set({ planId: d.planId, planPage: d.page, planX: d.x, planY: d.y }).where(eq(siteDefects.id, d.id)).returning();
+    await record(tx, ctx, { type: "defect.placed", entityType: "defect", entityId: row.id, payload: { siteId: row.siteId, planId: d.planId } });
+    return row;
   });
 }
 

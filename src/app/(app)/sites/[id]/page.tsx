@@ -7,7 +7,9 @@ import { siteProfitability } from "@/server/services/finance";
 import { siteSchedule } from "@/server/services/flows";
 import { siteForecasts } from "@/server/services/forecast";
 import { defectCounts } from "@/server/services/quality";
-import { autoPlanAction } from "@/app/_actions/trades";
+import { latestEstimate } from "@/server/services/progress";
+import { listLandStudies } from "@/server/services/land";
+import { autoPlanAction, decideEstimateAction, estimateProgressAction } from "@/app/_actions/trades";
 import { Gauge, Progress, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
@@ -32,6 +34,8 @@ import {
 } from "@/app/_actions/core";
 
 export const metadata = { title: "Chantier" };
+// L'estimation d'après les photos attend la réponse de l'IA.
+export const maxDuration = 300;
 
 const EVENT_KIND: Record<string, string> = { incident: "Incident", blocker: "Blocage", change_request: "Demande client", report: "Compte rendu", note: "Note" };
 
@@ -48,6 +52,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const schedule = can(ctx, "invoices.read") ? await siteSchedule(ctx, id).catch(() => []) : [];
   const [forecast] = await siteForecasts(ctx, id);
   const defects = await defectCounts(ctx, id);
+  const estimate = canWrite ? await latestEstimate(ctx, id) : null;
+  const lands = can(ctx, "quotes.read") ? await listLandStudies(ctx, id) : [];
   const undated = d.tasks.filter((t) => !t.startDate && !t.dueDate && !["done", "validated", "cancelled"].includes(t.status)).length;
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
@@ -408,6 +414,48 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </p>
             )}
           </Card>
+
+          {canWrite && canDocs && can(ctx, "ai.use") && (
+            <Card title="Avancement d'après les photos">
+              {estimate?.status === "suggested" ? (
+                <>
+                  <p className="text-sm"><span className="font-semibold tabular-nums">{estimate.percent} %</span> <span className="text-muted">estimés le {dateFr(estimate.createdAt)}, contre {s.progress} % enregistrés</span></p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-ink-2">{estimate.summary}</p>
+                  <p className="mt-1 text-xs text-muted">Photos regardées : {estimate.documentIds.map((p, i) => <Link key={p} href={`/documents/${p}`} className="mr-1.5 text-accent hover:underline">{i + 1}</Link>)}</p>
+                  <ActionForm key={estimate.id} action={decideEstimateAction} hideSubmit className="mt-3 space-y-2">
+                    <input type="hidden" name="id" value={estimate.id} />
+                    {can(ctx, "tasks.write") && estimate.doneTasks.length > 0 && (
+                      <fieldset className="space-y-1.5">
+                        <legend className="mb-1 text-xs font-medium text-ink-2">Tâches qui semblent finies : cochez celles qui le sont</legend>
+                        {estimate.doneTasks.map((t) => (
+                          <label key={t.taskId} className="flex items-start gap-2 text-sm">
+                            <input type="checkbox" name="taskIds" value={t.taskId} className="mt-1" />
+                            <span>{t.title} <span className="text-xs text-muted">{t.reason}</span></span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
+                    <Field label="Avancement à enregistrer (%)" name="percent" type="number" min={0} max={100} required defaultValue={estimate.percent} />
+                    <div className="flex flex-wrap gap-2">
+                      <button name="decision" value="apply" className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">Confirmer</button>
+                      <button name="decision" value="dismiss" formNoValidate className="press rounded-lg border border-line px-3 py-1.5 text-sm">Écarter</button>
+                    </div>
+                  </ActionForm>
+                </>
+              ) : (
+                <p className="text-sm text-muted">L&apos;IA regarde les photos des 30 derniers jours et propose un avancement. Rien ne change sans votre accord.</p>
+              )}
+              <ActionForm action={estimateProgressAction} submit={estimate?.status === "suggested" ? "Refaire l'estimation" : "Estimer"} variant="secondary">
+                <input type="hidden" name="siteId" value={s.id} />
+              </ActionForm>
+            </Card>
+          )}
+
+          {ctx.role !== "subcontractor" && can(ctx, "quotes.read") && (
+            <Card title="Étude du terrain" actions={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouvelle étude</Link>}>
+              {lands.length ? <ul className="space-y-1 text-sm">{lands.map(({ s: l }) => <li key={l.id}><Link href={`/sites/land/${l.id}`} className="hover:underline">{l.address}</Link> <span className="text-xs text-muted">{dateFr(l.createdAt)}</span></li>)}</ul> : <p className="text-sm text-muted">Cadastre, urbanisme, risques et dénivelé du terrain.</p>}
+            </Card>
+          )}
 
           <Card title={`Équipe (${d.team.length})`}>
             {d.team.length ? (

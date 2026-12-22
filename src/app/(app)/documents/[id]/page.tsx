@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { getDocument, listFolders, INLINE_MIMES } from "@/server/services/documents";
+import { getDocument, listDocuments, listFolders, INLINE_MIMES } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
+import { Badge, Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { VISIBILITY_LABEL, fileSize } from "@/components/documents";
 import { commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
 import { listDefects } from "@/server/services/quality";
-import { inspectPhotoAction } from "@/app/_actions/trades";
+import { createRendersAction, inspectPhotoAction } from "@/app/_actions/trades";
+import { MAX_VARIANTS, rendersConfigured } from "@/server/ai/render";
 import { DEFECT_STATUS, dateTimeFr } from "@/lib/format";
 
 export const metadata = { title: "Document" };
+// Contrôle d'une photo et création d'images : le service peut répondre lentement.
+export const maxDuration = 300;
 
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
@@ -20,7 +23,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const url = `/api/documents/${doc.id}`;
   const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
-  const quality = isImg && doc.siteId && ctx.role !== "client" && can(ctx, "sites.read");
+  const quality = isImg && doc.siteId && doc.kind !== "render" && ctx.role !== "client" && can(ctx, "sites.read");
+  const renders = isImg && staff && can(ctx, "documents.write") && can(ctx, "ai.use");
+  const made = renders ? await listDocuments(ctx, { fromId: doc.id, kind: "render", limit: 30 }) : [];
   const defects = quality ? await listDefects(ctx, { documentId: doc.id }) : [];
 
   return (
@@ -45,6 +50,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           {isImg && can(ctx, "documents.write") && (
             <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
           )}
+          {(doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf")) && doc.mimeType !== "image/vnd.dwg" && staff && can(ctx, "quotes.write") && can(ctx, "ai.use") && <LinkButton href={`/quotes/takeoffs/new?plan=${doc.id}${doc.siteId ? `&siteId=${doc.siteId}` : ""}`}>Faire le métré</LinkButton>}
           <a href={`${url}?download=1`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
             Télécharger
           </a>
@@ -67,9 +73,26 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <p className="text-sm text-muted">Aperçu indisponible pour ce type de fichier. Utilisez « Télécharger ».</p>
           )}
           {doc.description && <p className="mt-3 text-sm">{doc.description}</p>}
+          {doc.kind === "render" && <p className="mt-3 text-xs text-warn">Image créée par IA, sans valeur contractuelle : dimensions, matériaux et couleurs peuvent différer du résultat réel.</p>}
+          {made.length > 0 && (
+            <div className="mt-4 border-t border-line pt-3">
+              <h3 className="mb-2 text-sm font-medium">Projections créées par IA</h3>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {made.map((r) => (
+                  <li key={r.id}>
+                    <Link href={`/documents/${r.id}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
+                      <img src={`/api/documents/${r.id}`} alt={r.description ?? r.name} loading="lazy" className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
+                    </Link>
+                    <p className="mt-1 text-xs text-muted">{r.description}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {doc.annotatedFromId && (
             <p className="mt-3 text-xs text-muted">
-              Version annotée. <Link href={`/documents/${doc.annotatedFromId}`} className="underline">Voir la photo d&apos;origine</Link> (si elle n&apos;a pas été remplacée).
+              {doc.kind === "render" ? "Projection créée par IA." : "Version annotée."} <Link href={`/documents/${doc.annotatedFromId}`} className="underline">Voir la photo d&apos;origine</Link> (si elle n&apos;a pas été remplacée).
             </p>
           )}
         </Card>
@@ -95,6 +118,17 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
                 </ActionForm>
               )}
               <p className="mt-2 text-xs text-muted">Repérage visuel, à confirmer sur place. Ne remplace pas l&apos;avis d&apos;un professionnel sur une fissure ou la structure.</p>
+            </Card>
+          )}
+          {renders && (
+            <Card title="Projection du projet terminé">
+              {rendersConfigured() ? (
+                <ActionForm action={createRendersAction} submit="Créer les images" variant="secondary" className="space-y-2">
+                  <input type="hidden" name="documentId" value={doc.id} />
+                  {Array.from({ length: MAX_VARIANTS }, (_, i) => <TextArea key={i} label={i ? `Variante ${i + 1} (facultatif)` : "Résultat voulu"} name="request" required={!i} maxLength={600} rows={2} placeholder={["Enduit blanc cassé, volets bois, terrasse en pierre", "Bardage bois clair, menuiseries anthracite", "Pierres apparentes, volets gris"][i]} />)}
+                  <p className="text-xs text-muted">Chaque image est payante et la photo est envoyée à Google, sans sa position GPS. Illustration non contractuelle.</p>
+                </ActionForm>
+              ) : <p className="text-sm text-muted">En attente d&apos;activation : le service d&apos;images n&apos;est pas encore relié à BTP Pro.</p>}
             </Card>
           )}
           <Card title={`Commentaires (${comments.length})`}>

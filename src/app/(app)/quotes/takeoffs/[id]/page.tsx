@@ -7,7 +7,7 @@ import { listSites } from "@/server/services/sites";
 import { getTakeoff } from "@/server/services/takeoffs";
 import { ActionForm } from "@/components/action-form";
 import { TakeoffEditor } from "@/components/takeoff-editor";
-import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
+import { Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { deleteTakeoffAction, saveTakeoffAction, takeoffToQuoteAction } from "@/app/_actions/trades";
 
 export const metadata = { title: "Métré" };
@@ -23,10 +23,12 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
     write && can(ctx, "clients.read") ? listClients(ctx, { limit: 500 }) : Promise.resolve([]),
     write ? listQuotes(ctx, { status: "draft" }) : Promise.resolve([]),
   ]);
+  const toCheck = t.items.filter((i) => i.check).length;
   const clientId = sites.find((s) => s.id === t.siteId)?.clientId ?? undefined;
   return (
     <>
-      <PageHeader title={t.name} subtitle={<Link href="/quotes/takeoffs" className="hover:underline">Tous les métrés</Link>} />
+      <PageHeader title={t.name} subtitle={<Link href="/quotes/takeoffs" className="hover:underline">Tous les métrés</Link>} actions={t.planId ? <LinkButton href={`/documents/${t.planId}`}>Voir le plan</LinkButton> : undefined} />
+      {toCheck > 0 && write && <p className="mb-4 rounded-lg border border-line bg-paper px-4 py-3 text-sm text-warn">{toCheck} ouvrage(s) lu(s) par l&apos;IA à comparer avec le plan. Marquez chacun « C&apos;est vérifié », puis enregistrez : le devis se débloque ensuite.</p>}
       <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
         <Card title="Ouvrages">
           {write ? (

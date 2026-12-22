@@ -67,6 +67,12 @@ export function TakeoffEditor({ initial = [], prices }: { initial?: TakeoffItem[
                   </label>
                 )}
               </div>
+              {item.check && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-soft px-2.5 py-1.5 text-xs">
+                  <span className="min-w-0 flex-1 text-warn">À vérifier sur le plan : {item.check}</span>
+                  <button type="button" onClick={() => set(item.id, { check: null })} className="press rounded-md border border-line bg-paper px-2.5 py-1">C&apos;est vérifié</button>
+                </div>
+              )}
               {error ? (
                 <p className="mt-2 text-xs text-warn">{error}</p>
               ) : (
