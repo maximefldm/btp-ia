@@ -72,6 +72,14 @@ const OAUTH = {
     secret: () => process.env.GOOGLE_CLIENT_SECRET ?? "",
     extra: { access_type: "offline", prompt: "consent", include_granted_scopes: "true" } as Record<string, string>,
   },
+  google_ads: {
+    authorize: "https://accounts.google.com/o/oauth2/v2/auth",
+    token: "https://oauth2.googleapis.com/token",
+    scope: "openid email https://www.googleapis.com/auth/adwords",
+    id: () => process.env.GOOGLE_CLIENT_ID ?? "",
+    secret: () => process.env.GOOGLE_CLIENT_SECRET ?? "",
+    extra: { access_type: "offline", prompt: "consent" } as Record<string, string>,
+  },
   outlook: {
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -81,27 +89,33 @@ const OAUTH = {
     extra: { response_mode: "query", prompt: "select_account" } as Record<string, string>,
   },
 };
-export type OAuthMailProvider = keyof typeof OAUTH;
+type OAuthAccount = keyof typeof OAUTH;
+export type OAuthMailProvider = Exclude<OAuthAccount, "google_ads">;
 export const redirectUri = (p: string) => `${appUrl()}/api/integrations/oauth/${p}/callback`;
 
-export function mailAuthorizeUrl(p: OAuthMailProvider, state: string) {
+export function mailAuthorizeUrl(p: OAuthAccount, state: string) {
   const o = OAUTH[p];
   const q = new URLSearchParams({ client_id: o.id(), redirect_uri: redirectUri(p), response_type: "code", scope: o.scope, state, ...o.extra });
   return `${o.authorize}?${q}`;
 }
 
-async function tokenRequest(p: OAuthMailProvider, params: Record<string, string>) {
+async function tokenRequest(p: OAuthAccount, params: Record<string, string>) {
   const o = OAUTH[p];
   const body = new URLSearchParams({ client_id: o.id(), client_secret: o.secret(), ...params, ...(p === "outlook" ? { scope: o.scope } : {}) });
   return httpJson<TokenSet>(o.token, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
 }
 
-/** Échange du code d'autorisation, puis lecture de l'adresse du compte connecté. */
-export async function mailExchangeCode(p: OAuthMailProvider, code: string) {
+/** Échange du code d'autorisation contre un accès durable. */
+export async function exchangeCode(p: OAuthAccount, code: string): Promise<OAuthSecrets> {
   const t = await tokenRequest(p, { grant_type: "authorization_code", code, redirect_uri: redirectUri(p) });
   if (!t.refresh_token) throw new AppError("Le fournisseur n'a pas accordé d'accès durable : recommencez en acceptant toutes les autorisations", "invalid");
-  const secrets: OAuthSecrets = { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
-  const auth = { Authorization: `Bearer ${t.access_token}` };
+  return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
+}
+
+/** Échange du code, puis lecture de l'adresse du compte connecté. */
+export async function mailExchangeCode(p: OAuthMailProvider, code: string) {
+  const secrets = await exchangeCode(p, code);
+  const auth = { Authorization: `Bearer ${secrets.accessToken}` };
   const email =
     p === "gmail"
       ? (await httpJson<{ emailAddress: string }>("https://gmail.googleapis.com/gmail/v1/users/me/profile", { headers: auth })).emailAddress
@@ -110,17 +124,17 @@ export async function mailExchangeCode(p: OAuthMailProvider, code: string) {
 }
 
 /** Jeton d'accès valide (rafraîchi et réenregistré si besoin). Un refus marque la connexion en erreur. */
-async function accessToken(c: Connection): Promise<string> {
+export async function accessToken(c: Connection): Promise<string> {
   const s = readSecrets<OAuthSecrets>(c);
   if (s.expiresAt - 60_000 > Date.now()) return s.accessToken;
-  if (!s.refreshToken) throw new AppError("Connexion expirée : reconnectez la boîte mail", "invalid");
+  if (!s.refreshToken) throw new AppError("Connexion expirée : reconnectez le compte", "invalid");
   try {
-    const t = await tokenRequest(c.provider as OAuthMailProvider, { grant_type: "refresh_token", refresh_token: s.refreshToken });
+    const t = await tokenRequest(c.provider as OAuthAccount, { grant_type: "refresh_token", refresh_token: s.refreshToken });
     const next: OAuthSecrets = { accessToken: t.access_token, refreshToken: t.refresh_token ?? s.refreshToken, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
     await patchConnection(c.id, { secrets: next as unknown as Record<string, unknown> });
     return next.accessToken;
   } catch (e) {
-    await patchConnection(c.id, { status: "error", lastError: "Accès retiré ou expiré : reconnectez la boîte mail" });
+    await patchConnection(c.id, { status: "error", lastError: "Accès retiré ou expiré : reconnectez le compte" });
     throw e;
   }
 }

@@ -20,6 +20,7 @@ import * as msgSvc from "../services/messaging";
 import * as stockSvc from "../services/stock";
 import * as onboardingSvc from "../services/onboarding";
 import * as prospectsSvc from "../services/prospects";
+import * as adsSvc from "../services/ads";
 import * as simSvc from "../services/simulations";
 import * as supplierPricesSvc from "../services/supplier-prices";
 import * as apptSvc from "../services/appointments";
@@ -27,6 +28,7 @@ import { companySettingsInput, updateCompanySettings } from "../services/account
 import { read, mutate, zDate, zId } from "../services/_base";
 import { aiMemories, alerts } from "../db/schema";
 import { record } from "../events/record";
+import { AppError } from "../lib/errors";
 import { getInboxThread, listInbox, replyInbox } from "../services/inbox";
 import { TRIGGER_KEYS } from "@/lib/automation-triggers";
 
@@ -937,6 +939,72 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ id: zId }),
     run: (ctx, i) => prospectsSvc.sendCampaign(ctx, i.id),
     summarize: () => "Envoyer la campagne de prospection",
+  }),
+  tool({
+    name: "list_ads",
+    description: "Publicités et annonces (Facebook/Instagram, Google, Leboncoin, groupes Facebook) : statut, budget, dépense, clics, demandes reçues, clients gagnés, et plafond du mois.",
+    agent: "sales",
+    kind: "read",
+    permission: "prospects.read",
+    input: z.object({}),
+    run: async (ctx) => ({
+      monthlyCapCents: adsSvc.adsCap(ctx),
+      committedThisMonthCents: await adsSvc.adsCommitted(ctx),
+      ads: (await adsSvc.listAds(ctx)).slice(0, 40).map((a) => ({ id: a.id, name: a.name, channel: a.channel, status: a.status, city: a.city, budgetCents: a.budgetCents, spendCents: a.stats.spendCents, clicks: a.stats.clicks, leads: a.leads, won: a.won, endsAt: a.endsAt, problem: a.lastError, url: `/prospects/ads/${a.id}` })),
+    }),
+  }),
+  tool({
+    name: "draft_ad",
+    description:
+      "Prépare (brouillon) une publicité. Canal : meta (Facebook et Instagram, travaux qui donnent envie, photo ou avant/après), google (besoin immédiat, recherches tapées), leboncoin ou facebook_group (texte à déposer à la main par l'utilisateur). meta : headline = titre, body = texte, photoIds = 1 photo ou [avant, après] trouvées avec list_documents. google : headline = 3 à 15 titres de 30 caractères max, un par ligne ; body = 2 à 4 descriptions de 90 caractères max, une par ligne ; keywords obligatoires. leboncoin : jamais de téléphone, email ou lien. Ville, budget total et durée viennent de l'utilisateur : ne les invente pas. N'affirme rien d'invérifiable (prix, délais, labels, avis). Ne publie et ne dépense rien.",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({
+      channel: z.enum(adsSvc.AD_CHANNELS),
+      name: z.string().min(1).max(100),
+      headline: z.string().min(1).max(600),
+      body: z.string().min(1).max(4000),
+      keywords: z.array(z.string().max(80)).max(40).optional(),
+      photoIds: z.array(zId).max(2).optional(),
+      city: z.string().max(120).optional(),
+      radiusKm: z.number().int().min(5).max(80).optional(),
+      budgetCents: z.number().int().min(0).max(1_000_000).optional().describe("Budget TOTAL en centimes"),
+      days: z.number().int().min(3).max(60).optional(),
+    }),
+    run: async (ctx, i) => {
+      const a = await adsSvc.saveAd(ctx, i);
+      return { id: a.id, status: a.status, manual: adsSvc.isManual(a.channel), url: `/prospects/ads/${a.id}` };
+    },
+    summarize: (i) => `Préparer la publicité « ${i.name} »`,
+  }),
+  tool({
+    name: "launch_ad",
+    description: "Met en ligne une publicité Facebook/Instagram ou Google en brouillon. Dépense réelle sur le compte de l'entreprise : annonce le budget total et la durée, confirmation obligatoire.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "prospects.send",
+    input: z.object({ id: zId, budgetCents: z.number().int().describe("Budget total du brouillon, en centimes, pour contrôle") }),
+    run: async (ctx, i) => {
+      const a = await adsSvc.getAd(ctx, i.id);
+      // La personne a confirmé un montant : il doit être exactement celui de la publicité.
+      if (a.budgetCents !== i.budgetCents) throw new AppError(`Le budget de cette publicité est de ${a.budgetCents / 100} €, pas ${i.budgetCents / 100} €`, "conflict");
+      return adsSvc.launchAd(ctx, i.id);
+    },
+    summarize: (i) => `Mettre en ligne la publicité, jusqu'à ${i.budgetCents / 100} € dépensés`,
+  }),
+  tool({
+    name: "pause_ad",
+    description: "Met en pause une publicité en ligne (arrête la dépense).",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.send",
+    input: z.object({ id: zId }),
+    run: async (ctx, i) => {
+      await adsSvc.setAdRunning(ctx, i.id, false);
+      return { paused: true };
+    },
+    summarize: () => "Mettre la publicité en pause",
   }),
   tool({
     name: "save_company_profile",

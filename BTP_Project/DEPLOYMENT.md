@@ -48,6 +48,8 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Google : `APP_URL/api/integrations/oauth/gmail/callback` (scopes gmail.readonly, gmail.send ; validation Google requise pour les scopes restreints avant ouverture au public).
 - Microsoft : `APP_URL/api/integrations/oauth/outlook/callback` (Mail.Read, Mail.Send, offline_access).
 - Meta : redirection `APP_URL/api/integrations/oauth/whatsapp/callback`, webhook `APP_URL/api/webhooks/whatsapp` (champ messages). Statut Tech Provider et vérification d'entreprise Meta requis.
+- Meta Ads : redirection `APP_URL/api/integrations/oauth/meta_ads/callback`, webhook objet Page (champ leadgen) `APP_URL/api/webhooks/meta-leads`, configuration Facebook Login for Business dans META_ADS_CONFIG_ID. Validation de l'application par Meta requise pour servir d'autres entreprises.
+- Google Ads : redirection `APP_URL/api/integrations/oauth/google_ads/callback`, API Google Ads activée dans le projet Google Cloud, accès Basic (vérification de la marque), puis GOOGLE_ADS_ENABLED=1.
 - Twilio : les numéros attribués pointent automatiquement vers `APP_URL/api/telephony/voice` et `/api/telephony/sms`. France : dossier réglementaire (TWILIO_ADDRESS_SID / TWILIO_BUNDLE_SID).
 - La relève des boîtes mail et le suivi e-facture tournent dans le worker (`npm run worker`) ; sur la démo Vercel sans worker, bouton « Relever les emails ».
 

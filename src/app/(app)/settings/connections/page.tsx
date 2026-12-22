@@ -12,7 +12,7 @@ import { connectEInvoiceAction, connectImapAction, connectPhoneAction, disconnec
 
 export const metadata = { title: "Connexions" };
 
-const NAMES: Record<Provider, string> = { gmail: "Gmail", outlook: "Outlook / Microsoft 365", imap: "Autre boîte mail (IMAP)", whatsapp: "WhatsApp Business", twilio: "Numéro de téléphone", einvoice: "Facture électronique" };
+const NAMES: Partial<Record<Provider, string>> = { gmail: "Gmail", outlook: "Outlook / Microsoft 365", imap: "Autre boîte mail (IMAP)", whatsapp: "WhatsApp Business", twilio: "Numéro de téléphone", einvoice: "Facture électronique" };
 
 type Row = Awaited<ReturnType<typeof listConnections>>[number];
 
@@ -64,7 +64,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader title="Connexions" subtitle="Vos propres comptes : BTP Pro lit et envoie à votre place, depuis votre adresse et votre numéro." actions={<Link href="/settings" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Paramètres</Link>} />
+      <PageHeader title="Connexions" subtitle="Vos propres comptes : BTP Pro lit et envoie à votre place, depuis votre adresse et votre numéro." actions={<><Link href="/prospects/channels" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Publicités et Leboncoin</Link><Link href="/settings" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Paramètres</Link></>} />
       {sp.ok && <p className="mb-4 rounded-lg border border-[#cfe9d6] bg-[#ecf7ef] px-3 py-2 text-sm text-ok">{NAMES[sp.ok as Provider] ?? "Compte"} connecté.</p>}
       {sp.error && <p className="mb-4 rounded-lg border border-[#f6d2d2] bg-[#fdeeee] px-3 py-2 text-sm text-danger">{sp.error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">

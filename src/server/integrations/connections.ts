@@ -11,7 +11,7 @@ import { AppError } from "../lib/errors";
  * sont chiffrés au repos et ne sont jamais renvoyés au navigateur.
  */
 
-export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice"] as const;
+export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "leboncoin", "lead_emails"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const EMAIL_PROVIDERS: Provider[] = ["gmail", "outlook", "imap"];
 export type Connection = typeof companyConnections.$inferSelect;
@@ -31,6 +31,11 @@ export function providerReady(p: Provider): { ok: boolean; missing: string[] } {
     whatsapp: ["META_APP_ID", "META_APP_SECRET", "META_WA_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
     twilio: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"],
     einvoice: [],
+    meta_ads: ["META_APP_ID", "META_APP_SECRET", "META_ADS_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
+    // Projet Google Cloud avec l'API Google Ads activée : même client OAuth que Gmail.
+    google_ads: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_ADS_ENABLED"],
+    leboncoin: [],
+    lead_emails: [],
   };
   const missing = need[p].filter((k) => !process.env[k]);
   return { ok: missing.length === 0, missing };
@@ -133,9 +138,12 @@ export async function httpJson<T>(url: string, init: RequestInit & { timeoutMs?:
     json = null;
   }
   if (!res.ok) {
-    const e = json as { error?: { message?: string } | string; error_description?: string; message?: string } | null;
-    const msg = (typeof e?.error === "object" ? e.error?.message : undefined) ?? e?.error_description ?? e?.message ?? (typeof e?.error === "string" ? e.error : undefined) ?? `HTTP ${res.status}`;
-    throw new AppError(`Le fournisseur a refusé la demande : ${String(msg).slice(0, 200)}`, "invalid");
+    const e = json as { error?: { message?: string; error_user_msg?: string; details?: { errors?: { message?: string }[] }[] } | string; error_description?: string; message?: string } | null;
+    const o = typeof e?.error === "object" ? e.error : undefined;
+    // Meta met l'explication lisible dans error_user_msg, Google Ads dans details[].errors[].
+    const detail = o?.error_user_msg ?? o?.details?.flatMap((d) => d.errors ?? []).map((x) => x.message).filter(Boolean).slice(0, 3).join(" ; ");
+    const msg = (detail || o?.message) ?? e?.error_description ?? e?.message ?? (typeof e?.error === "string" ? e.error : undefined) ?? `HTTP ${res.status}`;
+    throw new AppError(`Le fournisseur a refusé la demande : ${String(msg).slice(0, 300)}`, "invalid");
   }
   return json as T;
 }

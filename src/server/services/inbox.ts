@@ -13,6 +13,7 @@ import { whatsappSend } from "../integrations/whatsapp";
 import { sendSms } from "../integrations/twilio";
 import { takeDaily } from "../lib/limits";
 import { mutate, parse, read, zId, zText } from "./_base";
+import { leadFromEmail } from "./leads";
 import { assertCanReply, recordInboundContact } from "./contacts";
 
 /**
@@ -28,7 +29,7 @@ const digits = (s: string) => s.replace(/\D/g, "").replace(/^33/, "0").replace(/
 
 /** Enregistre un message entrant (contexte système : webhook ou synchro). Idempotent. Renvoie l'id ou null si déjà connu. */
 export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, m: Inbound): Promise<string | null> {
-  return withSystem(async (tx) => {
+  const id = await withSystem(async (tx) => {
     let clientId: string | null = null;
     if (m.fromAddr) {
       const isMail = m.fromAddr.includes("@");
@@ -69,6 +70,9 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
     }
     return row.id;
   });
+  // Demande venue de Leboncoin ou d'une plateforme : elle entre aussi dans la prospection.
+  if (id && m.channel === "email") await leadFromEmail(conn, m).catch((e) => console.error("[leads] email", e));
+  return id;
 }
 
 /** Relève une boîte mail et enregistre les nouveaux messages. */

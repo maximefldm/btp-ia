@@ -85,7 +85,17 @@ export const PROSPECT_STATUS: Record<string, { label: string; tone: Tone }> = {
   refused: { label: "Refus", tone: "gray" },
   unsubscribed: { label: "Opposition", tone: "red" },
 };
-export const TOUCH_CHANNEL: Record<string, string> = { email: "Email", phone: "Appel", linkedin: "LinkedIn", whatsapp: "WhatsApp", meeting: "Rendez-vous", note: "Note" };
+export const TOUCH_CHANNEL: Record<string, string> = { email: "Email", phone: "Appel", linkedin: "LinkedIn", whatsapp: "WhatsApp", meeting: "Rendez-vous", note: "Note", form: "Demande" };
+export const PROSPECT_SOURCE: Record<string, string> = { manual: "Ajouté à la main", import: "Import", referral: "Recommandation", website: "Page de demande", ai: "Assistant", meta: "Facebook / Instagram", google: "Google", leboncoin: "Leboncoin", platform: "Plateforme", facebook_group: "Groupe Facebook" };
+export const AD_CHANNEL: Record<string, string> = { meta: "Facebook et Instagram", google: "Recherche Google", leboncoin: "Leboncoin", facebook_group: "Groupes Facebook" };
+export const AD_STATUS: Record<string, { label: string; tone: Tone }> = {
+  draft: { label: "Brouillon", tone: "gray" },
+  launching: { label: "Lancement en cours", tone: "amber" },
+  active: { label: "En ligne", tone: "green" },
+  paused: { label: "En pause", tone: "amber" },
+  ended: { label: "Terminée", tone: "gray" },
+  error: { label: "À vérifier", tone: "red" },
+};
 
 /** Valeur d'une simulation selon son unité. */
 export const fmtMetric = (m: { value: number; unit: string }) =>
@@ -110,13 +120,18 @@ const ACTION_EXACT: Record<string, string> = {
   "site.prepared_from_quote": "Chantier préparé depuis le devis",
   "automation.run": "Automatisation exécutée",
   "inbox.received": "Message client reçu",
+  "prospect.lead_received": "Nouvelle demande reçue",
+  "ad.launched": "Publicité mise en ligne",
+  "ad.paused": "Publicité mise en pause",
+  "ad.resumed": "Publicité relancée",
+  "ad.published": "Annonce déposée",
 };
 const ACTION_ENTITY: Record<string, string> = {
   ai: "IA", agent: "Agent", automation: "Automatisation", billing: "Abonnement", client: "Client", quote: "Devis", invoice: "Facture",
   site: "Chantier", task: "Tâche", worker: "Salarié", absence: "Absence", alert: "Alerte", document: "Document", photo: "Photo",
   expense: "Dépense", payment: "Paiement", purchase: "Commande", order: "Commande", stock: "Stock", equipment: "Matériel",
   message: "Message", inbox: "Boîte de réception", appointment: "Rendez-vous", timesheet: "Pointage", brief: "Brief", report: "Rapport",
-  connection: "Connexion", einvoice: "Facture électronique", user: "Utilisateur", company: "Entreprise", supplier: "Fournisseur",
+  connection: "Connexion", einvoice: "Facture électronique", user: "Utilisateur", company: "Entreprise", supplier: "Fournisseur", prospect: "Prospect", ad: "Publicité",
 };
 const ACTION_VERB: Record<string, string> = {
   created: "créé", updated: "modifié", deleted: "supprimé", sent: "envoyé", issued: "émise", paid: "payée", accepted: "accepté",

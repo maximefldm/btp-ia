@@ -15,7 +15,7 @@ import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
 
 /**
  * Prospection : email en priorité, autres canaux journalisés à la main (téléphone, LinkedIn, WhatsApp, rendez-vous)
- * tant qu'aucune intégration officielle n'est branchée. Règles intégrées :
+ * tant qu'aucune intégration officielle n'est branchée. Publicités : services/ads.ts ; demandes entrantes : services/leads.ts. Règles intégrées :
  * - campagne email : uniquement vers les prospects dont l'accord préalable est enregistré (date et source), professionnels compris ;
  * - identité réelle de l'entreprise et lien d'opposition dans chaque email ; opposition définitive ;
  * - envoi seulement après validation humaine, plafonné par campagne, sans recontacter avant 30 jours ;
@@ -36,8 +36,8 @@ const prospectInput = z.object({
   phone: zOptText(40),
   city: zOptText(120),
   segment: zOptText(80),
-  source: z.enum(["manual", "import", "referral", "website", "ai"]).default("manual"),
-  legalBasis: z.enum(["legitimate_interest", "consent"]).default("legitimate_interest"),
+  source: z.enum(["manual", "import", "referral", "website", "ai", "meta", "google", "leboncoin", "platform", "facebook_group"]).default("manual"),
+  legalBasis: z.enum(["legitimate_interest", "consent", "request"]).default("legitimate_interest"),
   consentAt: z.iso.date().nullish(),
   consentSource: zOptText(300),
   notes: zOptText(4000),
@@ -45,8 +45,8 @@ const prospectInput = z.object({
 });
 
 function checkBasis(d: { kind: string; legalBasis: string; consentAt?: unknown; consentSource?: string | null }) {
-  if (d.kind === "individual" && d.legalBasis !== "consent") {
-    throw new AppError("Un particulier ne peut être prospecté par email qu'avec son accord préalable : indiquez « consentement » ou ne le prospectez pas par email.", "invalid");
+  if (d.kind === "individual" && d.legalBasis === "legitimate_interest") {
+    throw new AppError("Un particulier ne peut être prospecté par email qu'avec son accord préalable : indiquez « consentement » ou « demande reçue » s'il vous a contacté en premier (réponse seulement, pas de campagne).", "invalid");
   }
   if (d.legalBasis === "consent" && !(d.consentAt && d.consentSource)) {
     throw new AppError("Indiquez la date de l'accord et comment il a été donné (formulaire, échange, salon…) : c'est la preuve demandée en cas de contrôle.", "invalid");

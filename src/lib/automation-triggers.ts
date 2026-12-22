@@ -1,6 +1,7 @@
 /** Événements utilisables comme déclencheurs d'automatisation (noms réellement émis par l'application). */
 export const AUTOMATION_TRIGGERS = [
   { key: "client.created", label: "Nouveau client" },
+  { key: "prospect.lead_received", label: "Nouvelle demande reçue (publicité, Leboncoin, page de demande)" },
   { key: "site.created", label: "Nouveau chantier" },
   { key: "quote.sent", label: "Devis envoyé" },
   { key: "quote.accepted", label: "Devis accepté" },

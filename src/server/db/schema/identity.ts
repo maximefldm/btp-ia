@@ -69,6 +69,8 @@ export interface CompanySettings {
   defaultVatRate?: number; // en pourcentage, ex. 20
   /** Acompte demandé à l'acceptation d'un devis (en %), 30 par défaut. */
   depositPercent?: number;
+  /** Budget publicitaire maximal engagé par mois civil (centimes), 500 € par défaut. */
+  adsMonthlyCapCents?: number;
   quotePrefix?: string;
   invoicePrefix?: string;
   paymentTermsDays?: number;

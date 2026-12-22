@@ -17,7 +17,7 @@ const fields = (fd: FormData) => ({
   phone: str(fd, "phone"),
   city: str(fd, "city"),
   segment: str(fd, "segment"),
-  legalBasis: (str(fd, "legalBasis") === "consent" ? "consent" : "legitimate_interest") as "consent" | "legitimate_interest",
+  legalBasis: (["consent", "request"].includes(str(fd, "legalBasis") ?? "") ? str(fd, "legalBasis") : "legitimate_interest") as "consent" | "request" | "legitimate_interest",
   consentAt: str(fd, "consentAt"),
   consentSource: str(fd, "consentSource"),
   notes: str(fd, "notes"),

@@ -7,7 +7,9 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { can, loadCtx, requirePerm, type Ctx } from "../permissions";
 import { getConnection, makeOAuthState, patchConnection, providerReady, readOAuthState, readSecrets, sealSecrets, upsertConnection, type Connection, type Provider } from "../integrations/connections";
-import { mailAuthorizeUrl, mailExchangeCode, verifyImap, type ImapConfig, type OAuthMailProvider } from "../integrations/mail";
+import { exchangeCode, mailAuthorizeUrl, mailExchangeCode, verifyImap, type ImapConfig, type OAuthMailProvider } from "../integrations/mail";
+import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig } from "../integrations/meta-ads";
+import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
 import { whatsappAuthorizeUrl, whatsappOnboard } from "../integrations/whatsapp";
 import { attachNumber, buyNumber, releaseNumber, type TwilioNumber } from "../integrations/twilio";
 import { einvoiceAdapter, type EInvoiceConfig } from "../integrations/einvoice";
@@ -27,15 +29,17 @@ export async function listConnections(ctx: Ctx) {
 
 // ---------- OAuth : Gmail, Outlook, WhatsApp ----------
 
-export type OAuthProvider = OAuthMailProvider | "whatsapp";
-export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp"];
+export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads";
+export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads"];
+/** Écran d'où part la connexion : les canaux publicitaires se relient depuis la prospection. */
+export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : "/settings/connections");
 
 export function startOAuth(ctx: Ctx, p: OAuthProvider) {
   guard(ctx);
   const ready = providerReady(p);
   if (!ready.ok) throw new AppError(`Branchement pas encore activé par BTP Pro (manque : ${ready.missing.join(", ")})`, "invalid");
   const { state, nonce } = makeOAuthState(ctx.companyId, ctx.userId, p);
-  return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
+  return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : p === "meta_ads" ? metaAdsAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
 }
 
 /** Retour du fournisseur : vérifie l'état signé, puis enregistre la connexion pour l'entreprise d'origine. */
@@ -52,12 +56,59 @@ export async function completeOAuth(p: OAuthProvider, q: { state: string | null;
     });
     return;
   }
+  if (p === "meta_ads" || p === "google_ads") {
+    let c: { label: string; externalId: string; config: Record<string, unknown>; secrets: Record<string, unknown> };
+    if (p === "meta_ads") {
+      const { config, secrets } = await metaAdsOnboard(q.code);
+      c = { label: config.pages[0].name, externalId: config.pageId, config: { ...config }, secrets: { ...secrets } };
+    } else {
+      const secrets = await exchangeCode(p, q.code);
+      const accounts = await googleAdsAccounts(secrets.accessToken);
+      c = { label: accounts[0].name, externalId: accounts[0].id, config: { accounts, accountId: accounts[0].id }, secrets: { ...secrets } };
+    }
+    await mutate(ctx, async (tx) => {
+      await upsertConnection(tx, { companyId: ctx.companyId, provider: p, ...c, createdBy: ctx.userId });
+      await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
+    });
+    return;
+  }
   const { email, secrets } = await mailExchangeCode(p, q.code);
   await mutate(ctx, async (tx) => {
     // Une seule boîte active : connecter Gmail remplace Outlook ou IMAP, et inversement.
     await tx.update(companyConnections).set({ status: "disconnected" }).where(and(inArray(companyConnections.provider, ["gmail", "outlook", "imap"]), sql`${companyConnections.provider} <> ${p}`));
     await upsertConnection(tx, { companyId: ctx.companyId, provider: p, label: email, externalId: email, secrets: { ...secrets }, createdBy: ctx.userId });
     await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
+  });
+}
+
+// ---------- Canaux de prospection ----------
+
+/** Choix du compte publicitaire (et de la page Facebook) quand l'entreprise en a plusieurs. */
+export async function selectAdAccount(ctx: Ctx, input: unknown) {
+  guard(ctx);
+  const d = parse(z.object({ provider: z.enum(["meta_ads", "google_ads"]), accountId: zText(40), pageId: z.string().max(40).nullish() }), input);
+  const c = await getConnection(ctx.companyId, d.provider);
+  if (!c || c.status !== "connected") throw notFound("Connexion");
+  const cfg = c.config as unknown as MetaAdsConfig | GoogleAdsConfig;
+  const acc = cfg.accounts.find((a) => a.id === d.accountId);
+  if (!acc) throw notFound("Compte publicitaire");
+  const page = "pages" in cfg ? cfg.pages.find((x) => x.id === d.pageId) : null;
+  if ("pages" in cfg && !page) throw notFound("Page Facebook");
+  if (page) await metaSelectPage(c, page.id);
+  await mutate(ctx, (tx) => tx.update(companyConnections).set({ config: { ...c.config, accountId: acc.id, ...(page ? { pageId: page.id } : {}) }, label: page?.name ?? acc.name, externalId: page?.id ?? acc.id }).where(eq(companyConnections.id, c.id)));
+}
+
+/** Leboncoin et plateformes : les demandes arrivent par email dans la boîte connectée, on les transforme en prospects. */
+export async function connectLeadEmails(ctx: Ctx, input: unknown) {
+  guard(ctx);
+  const d = parse(z.object({ provider: z.enum(["leboncoin", "lead_emails"]), domains: z.array(host).max(20).default([]) }), input);
+  if (d.provider === "lead_emails" && !d.domains.length) throw new AppError("Indiquez au moins une plateforme, ex. plateforme.fr", "invalid");
+  // Une messagerie grand public transformerait chaque email reçu en prospect.
+  const generic = d.domains.find((x) => /^(gmail|googlemail|outlook|hotmail|live|yahoo|orange|wanadoo|free|sfr|laposte|icloud|bbox)\./.test(x));
+  if (generic) throw new AppError(`« ${generic} » est une messagerie grand public, pas une plateforme`, "invalid");
+  await mutate(ctx, async (tx) => {
+    await upsertConnection(tx, { companyId: ctx.companyId, provider: d.provider, label: d.provider === "leboncoin" ? "Leboncoin" : d.domains.join(", "), config: { domains: d.domains }, createdBy: ctx.userId });
+    await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: d.provider } });
   });
 }
 
@@ -190,6 +241,7 @@ export async function disconnect(ctx: Ctx, provider: Provider) {
   const c = await getConnection(ctx.companyId, provider);
   if (!c) throw notFound("Connexion");
   if (provider === "twilio" && c.status === "connected") await releaseNumber(c.config as unknown as TwilioNumber).catch((e) => console.warn("[twilio] release", (e as Error).message));
+  if (provider === "meta_ads" || provider === "google_ads") await (await import("./ads")).pauseAllFor(ctx, provider);
   if ((provider === "gmail" || provider === "outlook") && c.secrets) {
     // Révocation côté Google (Microsoft n'offre pas de révocation par jeton : l'accès expire avec le jeton).
     if (provider === "gmail") {

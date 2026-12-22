@@ -20,6 +20,7 @@ export function ProspectFields({ p = {} }: { p?: P }) {
         options={[
           { value: "legitimate_interest", label: "Intérêt légitime (professionnel)" },
           { value: "consent", label: "Consentement recueilli" },
+          { value: "request", label: "Demande reçue (réponse seulement)" },
         ]}
       />
       <Field label="Accord donné le" name="consentAt" type="date" defaultValue={p.consentAt ? p.consentAt.toISOString().slice(0, 10) : ""} />
