@@ -1,4 +1,4 @@
-import { doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 
 /**
@@ -17,7 +17,7 @@ export const prospects = pgTable(
     phone: text("phone"),
     city: text("city"),
     segment: text("segment"), // ex. syndic, architecte, particulier rénovation
-    source: text("source").notNull().default("manual"), // manual | import | referral | website | ai | meta | google | leboncoin | platform | facebook_group
+    source: text("source").notNull().default("manual"), // manual | import | referral | website | ai | meta | google | leboncoin | platform | facebook_group | tender
     legalBasis: text("legal_basis").notNull().default("legitimate_interest"), // legitimate_interest (B2B) | consent | request (la personne nous a écrit : on répond, sans campagne)
     consentAt: ts("consent_at"), // date de l'accord préalable : sans elle, aucun email de campagne
     consentSource: text("consent_source"), // où et comment l'accord a été donné (preuve)
@@ -91,6 +91,39 @@ export const adCampaigns = pgTable(
 );
 export interface AdExternal { accountId?: string; loginId?: string; pageId?: string; campaign?: string; formId?: string; adSetId?: string; adId?: string }
 export interface AdStats { spendCents?: number; impressions?: number; clicks?: number }
+
+/**
+ * Annonces de gens qui cherchent une entreprise : appels d'offres publics (BOAMP), alertes et demandes reçues par email
+ * de Leboncoin et des plateformes. reply_to = la personne peut être jointe par email : la réponse peut partir de BTP Pro.
+ */
+export const jobAds = pgTable(
+  "job_ads",
+  {
+    id: id(),
+    companyId: companyId(),
+    source: text("source").notNull(), // boamp | leboncoin | platform
+    externalId: text("external_id").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    buyer: text("buyer"), // acheteur public, nom de la personne ou site d'origine
+    department: text("department"),
+    url: text("url"),
+    publishedAt: ts("published_at"),
+    deadlineAt: ts("deadline_at"),
+    matched: jsonb("matched").$type<string[]>().notNull().default([]), // mots-clés reconnus
+    status: text("status").notNull().default("new"), // new | sending | answered | dismissed
+    replyTo: text("reply_to"),
+    inboxMessageId: uuid("inbox_message_id"), // email d'origine, pour répondre dans le fil
+    prospectId: uuid("prospect_id"),
+    reply: text("reply"),
+    auto: boolean("auto").notNull().default(false), // réponse partie sans clic
+    answeredAt: ts("answered_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("job_ads_ext_uq").on(t.companyId, t.externalId), index("job_ads_company_idx").on(t.companyId, t.status)],
+);
 
 export const prospectTouches = pgTable(
   "prospect_touches",

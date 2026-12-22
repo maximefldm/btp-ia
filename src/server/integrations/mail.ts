@@ -9,6 +9,7 @@ import { appUrl, httpJson, patchConnection, readSecrets, type Connection } from 
  * Lecture : messages reçus depuis la dernière synchronisation. Envoi : depuis la propre adresse de l'entreprise.
  */
 
+export interface MailLink { text: string; url: string }
 export interface MailItem {
   externalId: string;
   threadKey: string | null;
@@ -18,6 +19,8 @@ export interface MailItem {
   subject: string | null;
   body: string;
   receivedAt: Date;
+  /** Liens du message avec leur texte (alertes d'annonces). */
+  links?: MailLink[];
   meta?: Record<string, unknown>;
 }
 export interface OutgoingMail {
@@ -45,6 +48,13 @@ export function htmlToText(html: string) {
     .replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+/** Liens d'un email, depuis le HTML ou depuis sa version texte (« Titre <https://…> », « Titre\nhttps://… »). */
+export function mailLinks(html: string | null | undefined, text: string): MailLink[] {
+  const out = html
+    ? [...html.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ url: m[1].replace(/&amp;/g, "&").trim(), text: htmlToText(m[2]).replace(/\s+/g, " ").trim() }))
+    : [...text.matchAll(/([^\n<>]*)\n?\s*<?(https?:\/\/[^\s<>"]+)>?/g)].map((m) => ({ url: m[2], text: m[1].replace(/\s+/g, " ").trim() }));
+  return out.filter((l) => l.text && l.url.startsWith("https://") && l.url.length < 2000).slice(0, 200);
 }
 const clip = (s: string) => (s.length > MAX_BODY ? s.slice(0, MAX_BODY) + "\n[…]" : s);
 
@@ -174,6 +184,7 @@ async function gmailFetch(c: Connection): Promise<{ items: MailItem[]; cursor: s
       subject: h("subject"),
       body: clip(t.plain ?? (t.html ? htmlToText(t.html) : m.snippet)),
       receivedAt: new Date(Number(m.internalDate)),
+      links: mailLinks(t.html, t.plain ?? ""),
       meta: { messageId: h("message-id") },
     });
   }
@@ -221,6 +232,7 @@ async function outlookFetch(c: Connection): Promise<{ items: MailItem[]; cursor:
     subject: m.subject ?? null,
     body: clip(m.body?.contentType === "html" ? htmlToText(m.body.content ?? "") : (m.body?.content ?? m.bodyPreview ?? "")),
     receivedAt: new Date(m.receivedDateTime),
+    links: m.body?.contentType === "html" ? mailLinks(m.body.content, "") : mailLinks(null, m.body?.content ?? ""),
     meta: { messageId: m.internetMessageId },
   }));
   return { items, cursor };
@@ -303,6 +315,7 @@ async function imapFetch(c: Connection): Promise<{ items: MailItem[]; cursor: st
           subject: p.subject ?? null,
           body: clip(p.text ?? (typeof p.html === "string" ? htmlToText(p.html) : "")),
           receivedAt: p.date ?? new Date(),
+          links: mailLinks(typeof p.html === "string" ? p.html : null, p.text ?? ""),
           meta: { messageId: p.messageId ?? null },
         });
         maxUid = Math.max(maxUid, uid);

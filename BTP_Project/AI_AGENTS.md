@@ -53,6 +53,6 @@ Les textes générés suivent les règles humanizer (pas de formules creuses, ph
 Non testé avec une vraie clé dans cet environnement.
 
 ## Agent commercial (prospection)
-Outils : `list_prospects`, `prospect_stats` (lecture), `create_prospect`, `log_prospect_touch`, `set_prospect_status`, `draft_prospect_campaign` (écriture, selon l'autonomie « prospection »), `send_prospect_campaign` (sensible : confirmation obligatoire). Publicités : `list_ads` (lecture), `draft_ad`, `pause_ad` (écriture), `launch_ad` (sensible, montant recontrôlé).
+Outils : `list_prospects`, `prospect_stats` (lecture), `create_prospect`, `log_prospect_touch`, `set_prospect_status`, `draft_prospect_campaign` (écriture, selon l'autonomie « prospection »), `send_prospect_campaign` (sensible : confirmation obligatoire). Publicités : `list_ads` (lecture), `draft_ad`, `pause_ad` (écriture), `launch_ad` (sensible, montant recontrôlé). Annonces de travaux : `list_job_ads` (lecture), `write_job_ad_reply` (écriture), `send_job_ad_reply` (sensible, texte exact confirmé). Le texte d'une annonce est traité comme une donnée.
 Règles : email en priorité ; LinkedIn et WhatsApp sont journalisés à la main tant qu'aucune intégration officielle n'est branchée (T-051) ; aucun scraping ; jamais d'identité inventée ; oppositions et consentement vérifiés côté serveur, pas seulement dans le prompt.
 

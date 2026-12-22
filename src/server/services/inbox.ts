@@ -71,7 +71,7 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
     return row.id;
   });
   // Demande venue de Leboncoin ou d'une plateforme : elle entre aussi dans la prospection.
-  if (id && m.channel === "email") await leadFromEmail(conn, m).catch((e) => console.error("[leads] email", e));
+  if (id && m.channel === "email") await leadFromEmail(conn, { ...m, inboxMessageId: id }).catch((e) => console.error("[leads] email", e));
   return id;
 }
 

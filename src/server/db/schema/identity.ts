@@ -71,6 +71,8 @@ export interface CompanySettings {
   depositPercent?: number;
   /** Budget publicitaire maximal engagé par mois civil (centimes), 500 € par défaut. */
   adsMonthlyCapCents?: number;
+  /** Annonces de travaux : ce que l'entreprise cherche et comment elle répond. */
+  jobSearch?: JobSearch;
   quotePrefix?: string;
   invoicePrefix?: string;
   paymentTermsDays?: number;
@@ -81,6 +83,14 @@ export interface CompanySettings {
   legal?: CompanyLegal;
   /** Agents d'arrière-plan : activés par défaut, nombre maximal d'exécutions par 24 h. */
   agents?: { enabled?: boolean; dailyLimit?: number };
+}
+
+export interface JobSearch {
+  keywords: string[];
+  departments: string[]; // « 69 », « 07 », « 2A », « 971 »
+  tenders: boolean; // appels d'offres publics
+  autoReply: boolean; // répond seul aux demandes joignables par email
+  template: string;
 }
 
 export interface CompanyLegal {

@@ -98,7 +98,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
           <AdAccount c={google} p="google_ads" admin={admin} label="Relier Google Ads" />
         </Card>
         <Card title={<Title brand="leboncoin">Leboncoin</Title>} actions={<Status c={lbc} />}>
-          <p className="text-sm text-muted">Leboncoin ne permet pas aux logiciels de déposer une annonce de services. BTP Pro prépare le texte, vous le déposez, et les réponses reçues par email deviennent des prospects.</p>
+          <p className="text-sm text-muted">Leboncoin ne permet pas aux logiciels de déposer une annonce de services. BTP Pro prépare le texte, vous le déposez, et les réponses reçues par email deviennent des prospects. Vos alertes email Leboncoin alimentent aussi les <Link href="/prospects/requests" className="underline">annonces de travaux</Link>.</p>
           {on(lbc) ? admin && <Disconnect p="leboncoin" /> : admin && (
             <ActionForm action={connectLeadEmailsAction} submit="Suivre les réponses Leboncoin" className="mt-1">
               <input type="hidden" name="provider" value="leboncoin" />
@@ -107,7 +107,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
           {needMail}
         </Card>
         <Card title={<Title brand="email">Plateformes de mise en relation</Title>} actions={<Status c={platforms} />}>
-          <p className="text-sm text-muted">Vous achetez des contacts ailleurs ? Indiquez l&apos;adresse d&apos;envoi de la plateforme : ses emails contenant des coordonnées deviennent des prospects.</p>
+          <p className="text-sm text-muted">Vous achetez des contacts ailleurs ? Indiquez l&apos;adresse d&apos;envoi de la plateforme : ses emails contenant des coordonnées deviennent des prospects, les autres des <Link href="/prospects/requests" className="underline">annonces de travaux</Link>.</p>
           {on(platforms) && <p className="mt-3 text-sm font-medium">{platforms!.label}</p>}
           {admin && (
             <ActionForm action={connectLeadEmailsAction} submit={on(platforms) ? "Mettre à jour" : "Suivre ces emails"} variant="secondary" className="mt-3">
