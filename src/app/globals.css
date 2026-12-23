@@ -106,3 +106,6 @@ input.outline-none:focus-visible, textarea.outline-none:focus-visible { outline:
 .side dialog { background: #d6e0eb; }
 .side { background: #d6e0eb; border-color: #c3d0de; --color-line: #bccad9; --color-soft: #e4ebf3; --color-muted: #4b5a6d; }
 .card-head .tile { background: #fff; }
+/* Listes : le sujet de chaque ligne (première colonne) et les montants ressortent, le reste se lit ensuite. */
+tbody td:first-child { font-weight: 600; }
+tbody td.tabular-nums { font-weight: 500; }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
 import { PageIcon } from "./nav";
+import { cardIcon } from "./card-icon";
 
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
 export function PageHeader({ title, subtitle, actions, stats }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode }) {
@@ -23,6 +24,15 @@ export function PageHeader({ title, subtitle, actions, stats }: { title: string;
 }
 
 export function Card({ title, icon, color, count, actions, children, className }: { title?: React.ReactNode; icon?: React.ReactNode; color?: string; count?: number; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  if (typeof title === "string") {
+    // « Heures (12) » : le nombre passe dans une pastille.
+    const m = title.match(/^(.+) \((\d+)\)$/);
+    if (m) [title, count] = [m[1], Number(m[2])];
+    if (!icon) {
+      const auto = cardIcon(title as string);
+      [icon, color] = [auto.icon, color ?? auto.color];
+    }
+  }
   return (
     <section className={clsx("card p-4 sm:p-5", className)}>
       {(title || actions) && (
