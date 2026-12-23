@@ -116,8 +116,12 @@ summary::marker { color: var(--color-brand); }
 .dark-zone .badge { background: #232528; border-color: transparent; }
 .dark-zone .bg-ink { background: #fff; color: #121315; }
 .dark-zone select option { color: #121315; }
-/* Zone claire posée sur un fond noir (champ de saisie). */
-.light-zone { --color-ink: #121315; --color-ink-2: #3a3c40; --color-muted: #64666b; --color-line: #e4e4e1; --color-soft: #f2f2f0; --color-paper: #ffffff; color: #121315; }
+/* Zone claire posée sur un fond noir (champ de saisie, écran vocal). */
+.light-zone {
+  --color-ink: #121315; --color-ink-2: #3a3c40; --color-muted: #64666b; --color-line: #e2e2e3; --color-line-2: #c8c8ca; --color-soft: #f1f1f2; --color-canvas: #ebebec; --color-paper: #ffffff; --color-track: #e2e2df; --color-accent: #121315; --color-danger: #b91c1c; --color-ok: #17743a; --color-warn: #a15c07;
+  color: var(--color-ink);
+}
+.dark-zone .light-zone .bg-ink { background: var(--color-ink); color: #fff; }
 .nav-on { background: #232528; }
 .nav-on svg { color: var(--color-brand); }
 

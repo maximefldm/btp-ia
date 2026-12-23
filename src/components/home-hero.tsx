@@ -6,10 +6,11 @@ import { ArrowUp, Sparkles } from "lucide-react";
 import { VoiceButton } from "./voice-button";
 import hero from "@/assets/chantier.webp";
 import heroPhone from "@/assets/chantier-telephone.webp";
+import { VoiceCommand, type VoiceProps } from "./voice-command";
 import { askAssistant } from "@/lib/assistant";
 
 /** Accueil : bonjour, barre de l'assistant et raccourcis. La question s'ouvre dans le panneau de l'assistant. */
-export function HomeHero({ greeting, name, date, ai, questions, links }: { greeting: string; name: string; date: string; ai: boolean; questions: string[]; links: { href: string; label: string }[] }) {
+export function HomeHero({ greeting, name, date, ai, voice, questions, links }: { voice?: VoiceProps; greeting: string; name: string; date: string; ai: boolean; questions: string[]; links: { href: string; label: string }[] }) {
   const [text, setText] = useState("");
   const ask = (q: string) => {
     if (!q.trim()) return;
@@ -28,6 +29,7 @@ export function HomeHero({ greeting, name, date, ai, questions, links }: { greet
         <p className="text-sm text-muted first-letter:uppercase">{date}</p>
         <h1 className="mt-1 text-[2rem] font-semibold leading-tight sm:text-[2.6rem]">{greeting} {name}</h1>
         <p className="mt-1 text-base text-ink-2 sm:text-lg">{ai ? "Comment puis-je vous aider aujourd'hui ?" : "Voici votre journée."}</p>
+        {ai && voice && <VoiceCommand {...voice} />}
         {ai && (
           <>
             <form

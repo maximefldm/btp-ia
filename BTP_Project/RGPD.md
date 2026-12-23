@@ -33,6 +33,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 | Vercel | S'applique aux offres Pro et Enterprise ; Hobby n'est pas cité | Société américaine, clauses contractuelles types. L'app est encore sur Hobby |
 | Anthropic (API) | Inclus dans les conditions commerciales | Pas d'entraînement sur les données. API directe : traitement « us » ou « global », pas d'option Europe. Europe possible via AWS Bedrock ou Google Cloud. Un abonnement Claude Max ne peut pas alimenter l'application |
 | Google (Gemini API) | Inclus pour les services payants | Dans l'EEE, services payants obligatoires. Données possibles dans tout pays où Google est présent |
+| Mistral (transcription) | À accepter dans la console | Serveur européen `api.eu.mistral.ai` par défaut : disponibilité du modèle à vérifier à l'activation. Désactiver l'entraînement sur les données dans la console ; conservation possible 30 jours contre les abus, « rétention zéro » sur demande |
 | Twilio, Resend, Stripe, Meta | À vérifier avant activation | |
 
 ## En cas de fuite

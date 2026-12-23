@@ -5,6 +5,7 @@ import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
 import { unreadTotal } from "@/server/services/messaging";
+import { trustGroups } from "@/server/ai/executor";
 import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
@@ -106,7 +107,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 md:px-8">{children}</main>
       </div>
       <LiveUpdates />
-      {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} />}
+      {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
     </div>
   );
 }

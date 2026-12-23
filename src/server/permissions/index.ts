@@ -16,6 +16,7 @@ import {
   workers,
   type CompanySettings,
 } from "../db/schema";
+import type { AssistantTrust } from "@/lib/assistant-trust";
 import { forbidden, AppError } from "../lib/errors";
 import { PERMISSIONS, ROLE_DEFAULTS, type Grant, type Permission, type Role } from "./catalog";
 
@@ -32,6 +33,8 @@ export interface Ctx {
   grants: Map<string, Grant>;
   disabledModules: Set<string>;
   settings: CompanySettings;
+  /** Ce que la personne laisse faire seul à son assistant. Absent tant qu'elle n'a pas choisi. */
+  trust?: AssistantTrust;
   /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
   automationChain?: string[];
 }
@@ -86,6 +89,7 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
     grants,
     disabledModules: disabled,
     settings: row.c.settings,
+    trust: row.m.preferences.assistantTrust,
   };
 }
 

@@ -1,6 +1,7 @@
 /** Catégories de notifications proposées dans les préférences (un type technique → une catégorie). */
 export const NOTIFICATION_CATEGORIES = [
   { key: "sites", label: "Chantiers, incidents et planning", types: ["incident", "site_blocker", "planning", "assignment"] },
+  { key: "messages", label: "Messages qui vous sont adressés", types: ["message"] },
   { key: "tasks", label: "Tâches", types: ["task", "task_blocked"] },
   { key: "prospecting", label: "Prospection : annonces de travaux, demandes et publicités", types: ["lead", "ad"] },
   { key: "billing", label: "Devis, factures et paiements", types: ["quote_accepted", "quote_refused", "invoice_paid", "invoice_difficulty", "reminder_draft"] },

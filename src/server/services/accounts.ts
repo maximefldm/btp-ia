@@ -1,7 +1,7 @@
 import "server-only";
 import { assertQuota } from "./support";
 import { z } from "zod";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
 import { db, withTenant } from "../db";
 import { automations, clients, companies, invitations, memberships, resourceShares, users, workers, type CompanySettings } from "../db/schema";
@@ -13,6 +13,7 @@ import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
 import { mutate, parse, read } from "./_base";
+import { TRUST_KEYS } from "@/lib/assistant-trust";
 
 const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
@@ -268,5 +269,15 @@ export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
   return mutate(ctx, async (tx) => {
     const [m] = await tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId));
     await tx.update(memberships).set({ preferences: { ...(m?.p ?? {}), dashboardHidden: clean }, updatedAt: new Date() }).where(eq(memberships.id, ctx.membershipId));
+  });
+}
+
+/** Réglage de confiance de l'assistant, choisi par chacun à la première ouverture. */
+export async function saveAssistantTrust(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "ai.use");
+  const d = parse(z.partialRecord(z.enum(TRUST_KEYS), z.enum(["auto", "ask"])), input);
+  return mutate(ctx, async (tx) => {
+    await tx.update(memberships).set({ preferences: sql`${memberships.preferences} || ${JSON.stringify({ assistantTrust: d })}::jsonb`, updatedAt: new Date() }).where(eq(memberships.id, ctx.membershipId));
+    await record(tx, ctx, { type: "ai.trust_changed", entityType: "membership", entityId: ctx.membershipId, payload: d });
   });
 }
