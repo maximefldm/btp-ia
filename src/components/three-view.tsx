@@ -19,7 +19,14 @@ export interface View3D {
   fit: (box: THREE.Box3, from?: [number, number, number]) => void;
   /** Propose la visite à pied. `enter` prépare la scène et rend le volume à parcourir, `leave` la remet en l'état. */
   offerWalk: (w: { enter: () => Walk | null; leave: () => void }) => void;
+  /** Petit texte d'état sur l'image (calcul en cours), null pour l'enlever. */
+  note: (text: string | null) => void;
+  /** Vrai une fois la vue fermée. */
+  closed: () => boolean;
 }
+
+/** Image de la vue actuelle, bien plus fine que l'écran. */
+export type TakePhoto = (width: number) => Promise<Blob>;
 
 const SPEED = 1.7; // mètres par seconde
 const TURN = 1.6; // radians par seconde
@@ -29,15 +36,18 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
  * Vue 3D (axe Y vers le haut). `build` remplit la scène et peut rendre une fonction de nettoyage.
  * La bibliothèque n'est chargée qu'à l'ouverture d'une vue 3D. `build` doit être stable (useCallback).
  */
-export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
+export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const stick = useRef({ x: 0, y: 0 });
   const walk = useRef<{ start: () => boolean; stop: () => void; go: () => void } | null>(null);
+  const shoot = useRef<TakePhoto | null>(null);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canWalk, setCanWalk] = useState(false);
   const [walking, setWalking] = useState(false);
   const [place, setPlace] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     let stop = false;
     let clean = () => {};
@@ -131,6 +141,20 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         camera.updateProjectionMatrix();
         controls.update();
         draw();
+      };
+      shoot.current = async (width) => {
+        const { clientWidth: w, clientHeight: h } = canvas, gl = renderer.getContext(), max = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, 8192);
+        renderer.setPixelRatio(Math.min(width / w, max / w, max / h));
+        renderer.setSize(w, h, false);
+        renderer.render(scene, camera);
+        const image = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.93));
+        if (!stop) {
+          renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+          renderer.setSize(el.clientWidth, el.clientHeight, false);
+          draw();
+        }
+        if (!image) throw new Error("photo");
+        return image;
       };
       const undoWalk: (() => void)[] = [];
       const offerWalk: View3D["offerWalk"] = ({ enter, leave }) => {
@@ -267,7 +291,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         canvas.remove();
       };
       clean = base;
-      const undo = await build({ THREE: three, scene, renderer, ownLight, camera, controls, canvas, draw, fit, offerWalk });
+      const undo = await build({ THREE: three, scene, renderer, ownLight, camera, controls, canvas, draw, fit, offerWalk, note: (t) => { if (!stop) setNote(t); }, closed: () => stop });
       const all = () => {
         undo?.();
         base();
@@ -275,6 +299,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       if (stop) all();
       else clean = all;
       draw();
+      if (!stop) setReady(true);
     })().catch((e) => {
       console.error("[3d]", e);
       if (!stop) setError(e instanceof UserError ? e.message : "La vue 3D ne s'affiche pas sur cet appareil.");
@@ -283,6 +308,8 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
     });
     return () => {
       stop = true;
+      shoot.current = null;
+      setReady(false);
       clean();
       clean = () => {};
     };
@@ -306,15 +333,21 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       className={full ? "fixed inset-0 z-50 !m-0 overflow-hidden bg-soft" : `relative overflow-hidden rounded-lg border border-line bg-soft ${className}`}
     >
       <div ref={host} className="absolute inset-0" />
-      {canWalk && !error && (
-        <div className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
-          {walking && <button type="button" className={button} onClick={() => setFull(!full)}>{full ? "Réduire" : "Plein écran"}</button>}
-          <button type="button" className={button} onClick={walking ? leave : enter}>{walking ? "Quitter la visite" : "Visiter à pied"}</button>
+      {!error && (
+        <div className="pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col-reverse items-start gap-2 sm:flex-row">
+          <div className="shrink-0 space-y-2">
+            {walking && place && <p role="status" className="w-fit rounded-md bg-paper px-3 py-1.5 text-sm font-medium">{place}</p>}
+            {note && <p role="status" className="w-fit rounded-md bg-paper/90 px-2 py-1 text-xs text-ink-2">{note}</p>}
+          </div>
+          <div className="flex w-full flex-wrap items-start justify-end gap-2 *:pointer-events-auto">
+            {tools && ready && tools((width) => (shoot.current ? shoot.current(width) : Promise.reject(new Error("photo"))))}
+            {walking && <button type="button" className={button} onClick={() => setFull(!full)}>{full ? "Réduire" : "Plein écran"}</button>}
+            {canWalk && <button type="button" className={button} onClick={walking ? leave : enter}>{walking ? "Quitter la visite" : "Visiter à pied"}</button>}
+          </div>
         </div>
       )}
       {walking && (
         <>
-          {place && <p role="status" className="pointer-events-none absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-paper px-3 py-1.5 text-sm font-medium">{place}</p>}
           <Joystick onMove={(x, y) => { stick.current = { x, y }; walk.current?.go(); }} />
           <p className="pointer-events-none absolute bottom-6 left-36 mr-3 rounded-md bg-paper/80 px-2 py-1 text-xs text-ink-2"><span className="pointer-coarse:hidden">Flèches ou ZQSD pour marcher, souris pour regarder.</span><span className="hidden pointer-coarse:inline">Le rond pour marcher, glissez sur l&apos;image pour regarder.</span></p>
         </>

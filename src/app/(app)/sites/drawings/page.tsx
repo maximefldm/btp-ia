@@ -7,6 +7,7 @@ import { listDocuments } from "@/server/services/documents";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
+import { ScanImport } from "@/components/scan-import";
 import { PlanThumb } from "@/components/plan-thumb";
 import { EXAMPLE_HOUSE } from "@/lib/drawing";
 import { createDrawingAction, exampleDrawingAction } from "@/app/_actions/trades";
@@ -62,14 +63,17 @@ export default async function DrawingsPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
         {canWrite && (
-          <Card title="Nouveau plan">
-            <ActionForm action={createDrawingAction} submit="Dessiner le plan" className="space-y-2">
-              <Field label="Nom" name="name" required maxLength={200} placeholder="Rez-de-chaussée" />
-              <TextArea label="Pièces, une par ligne, en mètres" name="rooms" required rows={6} maxLength={4000} placeholder={"Séjour 5,20 x 4,10\nCuisine 3,40 x 2,80\nChambre 3,50 x 3,20"} />
-              <Field label="Hauteur sous plafond (m)" name="height" inputMode="decimal" defaultValue="2,5" />
-              <Select label="Chantier" name="siteId" defaultValue={sites.some((s) => s.id === siteId) ? siteId : ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-            </ActionForm>
-          </Card>
+          <div className="space-y-4">
+            <Card title="Nouveau plan">
+              <ActionForm action={createDrawingAction} submit="Dessiner le plan" className="space-y-2">
+                <Field label="Nom" name="name" required maxLength={200} placeholder="Rez-de-chaussée" />
+                <TextArea label="Pièces, une par ligne, en mètres" name="rooms" required rows={6} maxLength={4000} placeholder={"Séjour 5,20 x 4,10\nCuisine 3,40 x 2,80\nChambre 3,50 x 3,20"} />
+                <Field label="Hauteur sous plafond (m)" name="height" inputMode="decimal" defaultValue="2,5" />
+                <Select label="Chantier" name="siteId" defaultValue={sites.some((s) => s.id === siteId) ? siteId : ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
+              </ActionForm>
+            </Card>
+            <Card title="Scan de pièce"><ScanImport sites={sites.map((s) => ({ id: s.id, name: s.name }))} siteId={siteId} /></Card>
+          </div>
         )}
       </div>
     </>
