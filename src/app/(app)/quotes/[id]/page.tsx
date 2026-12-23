@@ -6,9 +6,11 @@ import { getQuote, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
-import { INVOICE_KIND, INVOICE_STATUS, QUOTE_STATUS, dateFr, euros } from "@/lib/format";
+import { INVOICE_KIND, QUOTE_STATUS, dateFr, qtyFr, euros, invoiceStatus } from "@/lib/format";
 import { createVariantAction } from "@/app/_actions/trades";
-import { invoiceFromQuoteAction, quoteStatusAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+import { emailReady } from "@/server/integrations/email";
+import { quoteEmailText } from "@/server/services/flows";
+import { invoiceFromQuoteAction, quoteStatusAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
 
@@ -18,6 +20,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const { quote: q, client, siteName, lines, invoices, totals } = await getQuote(ctx, id);
   const editable = can(ctx, "quotes.write") && q.status !== "accepted";
+  const canEmail = can(ctx, "quotes.send") && (await emailReady(ctx.companyId));
+  const vatExempt = !!ctx.settings.legal?.vatExempt;
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return (
     <>
@@ -27,12 +31,12 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         actions={<a href={`/api/quotes/${q.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
       {flagged > 0 && <p className="mb-4 rounded-lg border border-[#f3e1bf] bg-[#fdf5e8] px-3 py-2 text-sm text-warn">{flagged} ligne(s) avec un prix estimé ou manquant : à vérifier avant envoi.</p>}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2" title="Lignes">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <Card title="Lignes">
           {editable ? (
             <ActionForm action={updateQuoteLinesAction} submit="Enregistrer les lignes" className="space-y-3">
               <input type="hidden" name="id" value={q.id} />
-              <QuoteEditor initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
+              <QuoteEditor vatExempt={vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
               <TextArea label="Notes" name="notes" defaultValue={q.notes ?? ""} />
             </ActionForm>
           ) : (
@@ -41,7 +45,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 {lines.map((l) => (
                   <tr key={l.id}>
                     <Td>{l.label}</Td>
-                    <Td>{l.quantity} {l.unit}</Td>
+                    <Td>{qtyFr(l.quantity)} {l.unit}</Td>
                     <Td className="tabular-nums">{euros(l.unitPriceCents)}</Td>
                     <Td>{l.vatRate} %</Td>
                     <Td className="tabular-nums">{euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
@@ -77,10 +81,22 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {can(ctx, "quotes.send") && q.status !== "accepted" && (
             <Card title="Suivi">
               <div className="space-y-2">
+                {canEmail ? (
+                  <details open={q.status === "draft" && lines.length > 0} className="rounded-lg border border-line p-3">
+                    <summary className="cursor-pointer text-sm font-medium">{q.status === "sent" ? "Renvoyer par email" : "Envoyer par email"}</summary>
+                    <ActionForm action={sendQuoteAction} submit="Envoyer au client" className="mt-2 space-y-2">
+                      <input type="hidden" name="id" value={q.id} />
+                      <Field label="Email du client" name="to" type="email" required defaultValue={client.email ?? ""} />
+                      <TextArea label="Message" name="message" rows={8} required defaultValue={quoteEmailText(ctx, q, client)} />
+                      <p className="text-xs text-muted">Le devis part en PDF, en pièce jointe.</p>
+                    </ActionForm>
+                  </details>
+                ) : (
+                  <p className="text-xs text-muted">Pour envoyer vos devis d&apos;ici, <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link>. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
+                )}
                 {["draft", "refused", "expired"].includes(q.status) && (
                   <ActionForm action={quoteStatusAction} submit="Marquer comme envoyé" variant="secondary">
                     <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="sent" />
-                    <p className="text-xs text-muted">L&apos;envoi par email sera disponible une fois un fournisseur email configuré.</p>
                   </ActionForm>
                 )}
                 {["draft", "sent"].includes(q.status) && (
@@ -111,7 +127,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <Card title="Factures liées">
               {invoices.map((i) => (
                 <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>{INVOICE_KIND[i.kind]} {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)}
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>{INVOICE_KIND[i.kind]} {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)}
                 </Link>
               ))}
             </Card>

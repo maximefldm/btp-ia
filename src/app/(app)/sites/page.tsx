@@ -4,7 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listSites } from "@/server/services/sites";
 import { Badge, Card, Empty, LinkButton, PageHeader, Table, Td } from "@/components/ui";
-import { SITE_STATUS, dateFr, euros } from "@/lib/format";
+import { SITE_STATUS, dateFr, datesFr, euros } from "@/lib/format";
 import { Progress, siteColor } from "@/components/charts";
 
 export const metadata = { title: "Chantiers" };
@@ -43,7 +43,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
                 <Td>{s.clientName ?? "—"}</Td>
                 <Td>{s.city ?? "—"}</Td>
                 <Td className="whitespace-nowrap text-xs">
-                  {dateFr(s.startDate)} → {dateFr(s.endDate)}
+                  {datesFr(s.startDate, s.endDate)}
                 </Td>
                 <Td><span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums"><Progress value={s.progress} color={siteColor(s)} className="w-16" />{s.progress} %</span></Td>
                 <Td>{euros(s.budgetCents)}</Td>

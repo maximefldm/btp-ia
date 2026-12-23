@@ -21,7 +21,7 @@ import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
-import { EXPERT_KINDS, EXPERT_STATUS, INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { EXPERT_KINDS, EXPERT_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
   addSiteEventAction,
@@ -72,12 +72,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label}</Badge>
             <span>{s.reference}</span>
             {d.client && (
-              <Link href={`/clients/${d.client.id}`} className="hover:underline">
-                · {d.client.name}
-              </Link>
+              can(ctx, "clients.read") ? <Link href={`/clients/${d.client.id}`} className="hover:underline">· {d.client.name}</Link> : <span>· {d.client.name}</span>
             )}
             <span>
-              · {dateFr(s.startDate)} → {dateFr(s.endDate)}
+              · {datesFr(s.startDate, s.endDate)}
             </span>
           </span>
         }
@@ -142,7 +140,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     <div className="min-w-0 flex-1">
                       <div className="text-sm">{t.title}</div>
                       <div className="text-xs text-muted">
-                        {dateFr(t.startDate)} → {dateFr(t.dueDate)} · {t.assigneeIds.map((aid) => d.team.find((m) => m.workerId === aid)?.worker.firstName ?? workers.find((w) => w.id === aid)?.firstName).filter(Boolean).join(", ") || "non affectée"}
+                        {datesFr(t.startDate, t.dueDate)} · {t.assigneeIds.map((aid) => d.team.find((m) => m.workerId === aid)?.worker.firstName ?? workers.find((w) => w.id === aid)?.firstName).filter(Boolean).join(", ") || "non affectée"}
                         {t.blockedReason && <span className="text-danger"> · {t.blockedReason}</span>}
                       </div>
                     </div>
@@ -238,7 +236,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               ))}
               {d.invoices.map((i) => (
                 <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge> Facture {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)} TTC
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge> {i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)} TTC
                 </Link>
               ))}
               {d.expenses.map((e) => (
@@ -268,7 +266,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
           {canWrite && (
             <Card title={`Fiche de démarrage (${SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length}/${SITE_SETUP_QUESTIONS.length})`}>
-              <details open={SITE_SETUP_QUESTIONS.every((q) => !s.setup[q.key])}>
+              <details>
                 <summary className="cursor-pointer text-sm text-muted">Ce que l&apos;équipe doit savoir pour bien démarrer. Vous pouvez aussi répondre à l&apos;assistant.</summary>
                 <ActionForm action={saveSiteSetupAction} className="mt-3 grid gap-3 sm:grid-cols-2">
                   <input type="hidden" name="siteId" value={id} />
@@ -512,10 +510,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               <ul className="space-y-1.5">
                 {d.team.map((m) => (
                   <li key={m.id} className="flex items-center gap-2 text-sm">
-                    <Link href={`/team/${m.workerId}`} className="flex-1 hover:underline">
-                      {m.worker.firstName} {m.worker.lastName}
+                    <span className="flex-1">
+                      {can(ctx, "team.read") ? <Link href={`/team/${m.workerId}`} className="hover:underline">{m.worker.firstName} {m.worker.lastName}</Link> : `${m.worker.firstName} ${m.worker.lastName}`}
                       <span className="text-xs text-muted"> {m.role ?? m.worker.trade ?? ""}</span>
-                    </Link>
+                    </span>
                     {canWrite && (
                       <ActionForm action={unassignWorkerAction} hideSubmit>
                         <input type="hidden" name="siteId" value={s.id} />

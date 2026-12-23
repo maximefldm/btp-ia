@@ -32,7 +32,7 @@ import * as landSvc from "../services/land";
 import * as progressSvc from "../services/progress";
 import * as drawingsSvc from "../services/drawings";
 import * as expertsSvc from "../services/experts";
-import { EXPERT_KINDS } from "@/lib/format";
+import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { read, mutate, zDate, zId } from "../services/_base";
@@ -896,7 +896,7 @@ export const TOOLS: ToolDef[] = [
     permission: "absences.write",
     input: z.object({ workerId: zId, type: z.enum(["absence", "leave", "sick", "training"]).optional(), startDate: zDate, endDate: zDate, reason: z.string().nullish() }),
     run: (ctx, i) => workersSvc.createAbsence(ctx, i),
-    summarize: (i) => `Enregistrer une absence du ${i.startDate} au ${i.endDate}`,
+    summarize: (i) => `Enregistrer une absence ${periodFr(i.startDate, i.endDate)}`,
   }),
   tool({
     name: "list_appointments",
@@ -1039,6 +1039,26 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ quoteId: zId, status: z.enum(["sent", "accepted", "refused", "expired"]), reason: z.string().optional() }),
     run: (ctx, i) => billing.setQuoteStatus(ctx, i.quoteId, i.status, i.reason),
     summarize: (i) => `Passer un devis en « ${i.status} »`,
+  }),
+  tool({
+    name: "send_quote_email",
+    description: "Envoie le devis en PDF par email au client et le marque envoyé. Rédiger un message court et poli.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "quotes.send",
+    input: z.object({ quoteId: zId, to: z.string().describe("Adresse email du client, prise sur sa fiche"), message: z.string() }),
+    run: async (ctx, i) => (await flows.sendQuoteByEmail(ctx, i.quoteId, i), { sent: true }),
+    summarize: (i) => `Envoyer un devis par email à ${i.to}`,
+  }),
+  tool({
+    name: "send_invoice_email",
+    description: "Envoie une facture ou un avoir déjà émis, en PDF, par email au client.",
+    agent: "finance",
+    kind: "sensitive",
+    permission: "invoices.issue",
+    input: z.object({ invoiceId: zId, to: z.string().describe("Adresse email du client, prise sur sa fiche"), message: z.string() }),
+    run: async (ctx, i) => (await flows.sendInvoiceByEmail(ctx, i.invoiceId, i), { sent: true }),
+    summarize: (i) => `Envoyer une facture par email à ${i.to}`,
   }),
   tool({
     name: "create_invoice_from_quote",

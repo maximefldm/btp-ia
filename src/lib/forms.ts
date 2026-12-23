@@ -9,6 +9,8 @@ export const num = (fd: FormData, k: string) => {
   const n = Number(v.replace(/\s/g, "").replace(",", "."));
   return Number.isFinite(n) ? n : null;
 };
+/** Nombre saisi à la française dans un champ : espaces (milliers) et virgule acceptés. */
+export const parseNum = (v: string) => Number(v.replace(/[\s€]/g, "").replace(",", "."));
 /** "1 234,56" € → 123456 centimes */
 export const cents = (fd: FormData, k: string) => {
   const n = num(fd, k);

@@ -19,6 +19,21 @@ export default async function PurchasesPage() {
   const siteOpts = sites.filter((s) => !["done", "cancelled"].includes(s.status)).map((s) => ({ value: s.id, label: s.name }));
   const itemOpts = [{ value: "", label: "Hors stock" }, ...items.map(({ item }) => ({ value: item.id, label: item.name }))];
 
+  const orderLine = (i: number) => (
+    <div key={i} className="grid grid-cols-3 gap-2 border-b border-line pb-2 sm:grid-cols-[1.2fr_1.6fr_0.6fr_0.5fr_0.8fr] sm:border-0 sm:pb-0">
+      <select name={`l${i}_item`} aria-label={`Article ligne ${i + 1}`} className="col-span-3 sm:col-span-1 rounded-lg border border-line bg-paper px-2 py-1.5 text-sm">
+        {itemOpts.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <input name={`l${i}_label`} placeholder="Désignation" aria-label={`Désignation ligne ${i + 1}`} maxLength={300} className="col-span-3 rounded-lg sm:col-span-1 border border-line bg-paper px-2 py-1.5 text-sm" />
+      <input name={`l${i}_qty`} placeholder="Qté" inputMode="decimal" aria-label={`Quantité ligne ${i + 1}`} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
+      <input name={`l${i}_unit`} placeholder="u" aria-label={`Unité ligne ${i + 1}`} maxLength={20} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
+      <input name={`l${i}_price`} placeholder="PU HT €" inputMode="decimal" aria-label={`Prix unitaire ligne ${i + 1}`} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
+    </div>
+  );
   return (
     <>
       <PageHeader title="Commandes fournisseurs" subtitle={can(ctx, "purchasing.approve") ? "Vos commandes sont validées directement ; les demandes de l'équipe attendent votre accord." : "Vos demandes sont validées par un responsable."} />
@@ -58,21 +73,11 @@ export default async function PurchasesPage() {
                 </div>
                 <fieldset className="space-y-2">
                   <legend className="text-xs font-medium text-ink-2">Lignes (laissez vides celles qui ne servent pas)</legend>
-                  {Array.from({ length: 8 }, (_, i) => (
-                    <div key={i} className="grid grid-cols-[1.2fr_1.6fr_0.6fr_0.5fr_0.8fr] gap-2">
-                      <select name={`l${i}_item`} aria-label={`Article ligne ${i + 1}`} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm">
-                        {itemOpts.map((o) => (
-                          <option key={o.value} value={o.value}>
-                            {o.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input name={`l${i}_label`} placeholder="Désignation" aria-label={`Désignation ligne ${i + 1}`} maxLength={300} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
-                      <input name={`l${i}_qty`} placeholder="Qté" inputMode="decimal" aria-label={`Quantité ligne ${i + 1}`} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
-                      <input name={`l${i}_unit`} placeholder="u" aria-label={`Unité ligne ${i + 1}`} maxLength={20} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
-                      <input name={`l${i}_price`} placeholder="PU HT €" inputMode="decimal" aria-label={`Prix unitaire ligne ${i + 1}`} className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm" />
-                    </div>
-                  ))}
+                  {[0, 1, 2].map(orderLine)}
+                  <details>
+                    <summary className="cursor-pointer text-sm text-accent">Plus de lignes</summary>
+                    <div className="mt-2 space-y-2">{[3, 4, 5, 6, 7].map(orderLine)}</div>
+                  </details>
                 </fieldset>
                 <TextArea label="Notes pour le fournisseur" name="notes" rows={2} maxLength={2000} />
               </ActionForm>

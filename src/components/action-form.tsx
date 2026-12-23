@@ -1,9 +1,12 @@
 "use client";
-import { useActionState } from "react";
+import { startTransition, useActionState, useEffect, useRef } from "react";
 import type { ActionState } from "@/lib/forms";
 import clsx from "clsx";
 
-/** Formulaire relié à une Server Action, avec affichage du résultat. */
+/**
+ * Formulaire relié à une Server Action, avec affichage du résultat.
+ * React vide les champs après chaque envoi : ici la saisie est gardée si l'envoi échoue, et vidée seulement en cas de succès.
+ */
 export function ActionForm({
   action,
   children,
@@ -20,8 +23,21 @@ export function ActionForm({
   hideSubmit?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state?.ok && !state.error) form.current?.reset();
+  }, [state]);
   return (
-    <form action={formAction} className={className}>
+    <form
+      ref={form}
+      action={formAction}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        startTransition(() => formAction(fd));
+      }}
+      className={className}
+    >
       {children}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {!hideSubmit && (
@@ -36,7 +52,7 @@ export function ActionForm({
               variant === "danger" && "border border-[#f6d2d2] bg-paper text-danger hover:bg-[#fdeeee]",
             )}
           >
-            {pending ? "…" : submit}
+            {pending ? "Un instant…" : submit}
           </button>
         )}
         {state?.error && (

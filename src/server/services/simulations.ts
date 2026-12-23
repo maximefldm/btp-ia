@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { dateFr } from "@/lib/format";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { expenses, invoices, simulations, tasks, timeEntries, workers } from "../db/schema";
 import { record } from "../events/record";
@@ -194,7 +195,7 @@ export async function simulateNewSite(ctx: Ctx, input: z.input<typeof newSiteInp
     },
     assumptions: [
       `Main-d'œuvre à ${(b.avgHourlyCostCents / 100).toFixed(2).replace(".", ",")} € de l'heure (moyenne de vos salariés)`,
-      `Du ${d.startDate} au ${end}, ${d.workersNeeded} personne(s) par chantier`,
+      `Du ${dateFr(d.startDate)} au ${dateFr(end)}, ${d.workersNeeded} personne(s) par chantier`,
       `Acompte de ${d.depositPercent} % au démarrage, solde encaissé environ ${cashBackDay} jours après le début`,
       "Coûts payés pendant le chantier ; frais généraux non inclus",
     ],

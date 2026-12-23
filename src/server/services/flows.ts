@@ -1,4 +1,6 @@
 import "server-only";
+import { z } from "zod";
+import { dateFr, euros } from "@/lib/format";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clients, invoices, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
 import { record } from "../events/record";
@@ -8,9 +10,9 @@ import { sendEmail } from "../integrations/email";
 import { notify } from "../events/processor";
 import { createSite } from "./sites";
 import { createTask } from "./tasks";
-import { issueInvoice, markReminderSent } from "./billing";
-import { archiveInvoicePdf } from "./pdf";
-import { mutate, read } from "./_base";
+import { getInvoice, getQuote, issueInvoice, markReminderSent, setQuoteStatus } from "./billing";
+import { archiveInvoicePdf, invoicePdf, quotePdf } from "./pdf";
+import { mutate, parse, read, zText } from "./_base";
 
 /**
  * Devis accepté → chantier : reprend client, adresse, montant (budget = coût estimé),
@@ -117,20 +119,20 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
     return { inv, client };
   });
   const { inv, client } = data;
-  if (!["issued", "partially_paid"].includes(inv.status)) return { skipped: true, reason: "Facture réglée ou non émise : relance annulée" };
+  if (inv.kind === "credit_note" || !["issued", "partially_paid"].includes(inv.status)) return { skipped: true, reason: "Facture réglée ou non émise : relance annulée" };
   if (inv.remindersPausedAt) return { skipped: true, reason: "Relances suspendues : le client a répondu. Reprenez-les depuis la facture si besoin." };
   if (inv.remindersSent >= 2) {
     await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "invoice_difficulty", title: `Facture ${inv.number} toujours impayée après 2 relances`, link: `/invoices/${inv.id}`, priority: 1 }));
     return { skipped: true, reason: "Deux relances déjà faites : patron prévenu" };
   }
-  const remaining = ((inv.totalTtcCents - inv.paidCents) / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+  const remaining = ((inv.totalTtcCents - inv.paidCents - inv.creditedCents) / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
   const n = inv.remindersSent + 1;
   const text = [
     `Bonjour${client?.contactName ? ` ${client.contactName}` : ""},`,
     "",
     n === 1
-      ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${inv.dueDate} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
-      : `Nous revenons vers vous au sujet de la facture ${inv.number} (échéance ${inv.dueDate}), toujours en attente de règlement (${remaining}). Merci de nous indiquer quand le paiement pourra être effectué.`,
+      ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${dateFr(inv.dueDate)} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
+      : `Nous revenons vers vous au sujet de la facture ${inv.number} (échéance ${dateFr(inv.dueDate)}), toujours en attente de règlement (${remaining}). Merci de nous indiquer quand le paiement pourra être effectué.`,
     "",
     "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
     "",
@@ -141,6 +143,48 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
   if (result.sent) await markReminderSent(ctx, invoiceId);
   else await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "reminder_draft", title: `Relance ${n} prête pour la facture ${inv.number}`, body: `${result.reason}.\n\n${text}`, link: `/invoices/${inv.id}` }));
   return { reminder: n, sent: result.sent, detail: result.sent ? "Relance envoyée" : result.reason, text };
+}
+
+const greeting = (c: { contactName: string | null; name: string; kind: string }) => `Bonjour${c.contactName ? ` ${c.contactName}` : c.kind === "individual" ? ` ${c.name}` : ""},`;
+const signature = (ctx: Ctx) => `Cordialement,\n${ctx.userName}\n${ctx.companyName}`;
+
+/** Texte proposé avant l'envoi : la personne le relit et le modifie. */
+export const quoteEmailText = (ctx: Ctx, q: { number: string; title: string; totalTtcCents: number; validUntil: string | null }, client: Parameters<typeof greeting>[0]) =>
+  `${greeting(client)}\n\nVoici notre devis ${q.number} pour « ${q.title} », d'un montant de ${euros(q.totalTtcCents)} TTC${q.validUntil ? `. Il est valable jusqu'au ${dateFr(q.validUntil)}` : ""}.\n\nPour l'accepter, renvoyez-le signé avec la mention « Bon pour accord », ou répondez simplement à cet email si vous avez une question.\n\n${signature(ctx)}`;
+export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0]) =>
+  i.kind === "credit_note"
+    ? `${greeting(client)}\n\nVoici l'avoir ${i.number}, d'un montant de ${euros(Math.abs(i.totalTtcCents))} TTC.\n\n${signature(ctx)}`
+    : `${greeting(client)}\n\nVoici la facture ${i.number} (${i.title}), d'un montant de ${euros(i.totalTtcCents)} TTC${i.dueDate ? `, à régler avant le ${dateFr(i.dueDate)}` : ""}.\n\n${signature(ctx)}`;
+
+const sendInput = z.object({ to: z.string().trim().toLowerCase().pipe(z.email()), message: zText(5000) });
+
+/** Adresse saisie au moment de l'envoi : gardée sur la fiche si le client n'en avait pas. */
+async function deliver(ctx: Ctx, client: { id: string; email: string | null }, mail: { to: string; subject: string; text: string; attachment: { filename: string; bytes: Uint8Array } }) {
+  const r = await sendEmail({ ...mail, companyId: ctx.companyId });
+  if (!r.sent) throw new AppError(`Email non parti. ${r.reason}`, "invalid");
+  if (!client.email) await mutate(ctx, (tx) => tx.update(clients).set({ email: mail.to }).where(eq(clients.id, client.id)));
+}
+
+/** Envoie le devis en PDF au client, puis le marque « envoyé ». Rien ne change si l'email ne part pas. */
+export async function sendQuoteByEmail(ctx: Ctx, id: string, input: z.input<typeof sendInput>) {
+  requirePerm(ctx, "quotes.send");
+  const d = parse(sendInput, input);
+  const { quote: q, client, lines } = await getQuote(ctx, id);
+  if (!lines.length) throw new AppError("Ce devis est vide : ajoutez au moins une ligne", "invalid");
+  const pdf = await quotePdf(ctx, id, { final: true });
+  await deliver(ctx, client, { to: d.to, subject: `Devis ${q.number} - ${ctx.companyName}`, text: d.message, attachment: pdf });
+  if (["draft", "refused", "expired"].includes(q.status)) await setQuoteStatus(ctx, id, "sent");
+  await mutate(ctx, (tx) => record(tx, ctx, { type: "quote.emailed", entityType: "quote", entityId: id, payload: { number: q.number } }));
+}
+
+export async function sendInvoiceByEmail(ctx: Ctx, id: string, input: z.input<typeof sendInput>) {
+  requirePerm(ctx, "invoices.issue");
+  const d = parse(sendInput, input);
+  const { invoice: i, client } = await getInvoice(ctx, id);
+  if (i.status === "draft") throw new AppError("Émettez la facture avant de l'envoyer", "conflict");
+  const pdf = await invoicePdf(ctx, id);
+  await deliver(ctx, client, { to: d.to, subject: `${i.kind === "credit_note" ? "Avoir" : "Facture"} ${i.number} - ${ctx.companyName}`, text: d.message, attachment: pdf });
+  await mutate(ctx, (tx) => record(tx, ctx, { type: "invoice.emailed", entityType: "invoice", entityId: id, payload: { number: i.number } }));
 }
 
 /** Émission + archivage de l'exemplaire PDF. Un échec d'archivage n'annule pas l'émission (il est rejouable). */

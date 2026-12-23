@@ -6,6 +6,11 @@ export const dateFr = (d: string | Date | null | undefined, opts: Intl.DateTimeF
   const date = typeof d === "string" ? new Date(d.length === 10 ? d + "T12:00:00" : d) : d;
   return date.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", ...opts });
 };
+/** « le 24/12/2026 » ou « du 24/12/2026 au 28/12/2026 ». */
+export const periodFr = (from: string | null | undefined, to: string | null | undefined) => (!to || from === to ? `le ${dateFr(from)}` : `du ${dateFr(from)} au ${dateFr(to)}`);
+/** Période d'un chantier ou d'une tâche, sans « — → — » quand rien n'est fixé. */
+export const datesFr = (from: string | null | undefined, to: string | null | undefined) => (from || to ? `${dateFr(from)} → ${dateFr(to)}` : "dates à fixer");
+export const qtyFr = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
 export const dateTimeFr = (d: string | Date | null | undefined) =>
   d ? new Date(d).toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
 
@@ -48,6 +53,9 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
   paid: { label: "Payée", tone: "green" },
   cancelled: { label: "Annulée", tone: "gray" },
 };
+/** Un avoir n'est pas « payé » : il est déduit de la facture d'origine ou rendu au client. */
+export const invoiceStatus = (i: { kind: string; status: string }): { label: string; tone: Tone } =>
+  i.kind === "credit_note" && i.status !== "draft" ? (i.status === "paid" ? { label: "Soldé", tone: "green" } : { label: "À rembourser", tone: "amber" }) : INVOICE_STATUS[i.status] ?? { label: i.status, tone: "gray" };
 export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", final: "Facture finale", credit_note: "Avoir" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";

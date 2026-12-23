@@ -62,7 +62,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             const dayAppts = appts.filter(({ a }) => parisParts(a.startsAt).day === d);
             const dayTasks = tasks.filter((t) => (t.startDate ?? t.dueDate ?? "") <= d && (t.dueDate ?? t.startDate ?? "") >= d && !["done", "validated", "cancelled"].includes(t.status));
             return (
-              <section key={d} aria-label={dateFr(d, { weekday: "long", day: "numeric", month: "long" })} className={clsx("min-h-40 rounded-xl border bg-paper p-2", d === today ? "border-accent" : "border-line")}>
+              <section key={d} aria-label={dateFr(d, { weekday: "long", day: "numeric", month: "long" })} className={clsx("rounded-xl border bg-paper p-2 sm:min-h-40", d === today ? "border-accent" : "border-line")}>
                 <h2 className={clsx("mb-2 text-xs font-semibold", d === today ? "text-accent" : "text-muted")}>{dateFr(d, { weekday: "short", day: "2-digit", month: "2-digit" })}</h2>
                 <ul className="space-y-1.5 text-xs">
                   {dayAppts.map(({ a, siteName, clientName }) => (

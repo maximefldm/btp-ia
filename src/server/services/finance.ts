@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
-import { expenses, invoices, payments, quotes, sites, timeEntries } from "../db/schema";
+import { expenses, invoiceDue, invoiceOpen, invoices, payments, quotes, sites, timeEntries } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
@@ -74,7 +74,7 @@ export async function siteProfitability(ctx: Ctx, siteId: string) {
     const [inv] = await tx
       .select({ ht: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int`, paid: sql<number>`coalesce(sum(${invoices.paidCents}),0)::int` })
       .from(invoices)
-      .where(and(eq(invoices.siteId, siteId), sql`${invoices.status} not in ('draft','cancelled')`));
+      .where(and(eq(invoices.siteId, siteId), sql`${invoices.status} <> 'draft'`));
     const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` }).from(expenses).where(eq(expenses.siteId, siteId));
     const [lab] = await tx
       .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int` })
@@ -113,7 +113,7 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
     const [inv] = await tx
       .select({ ht: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int`, ttc: sql<number>`coalesce(sum(${invoices.totalTtcCents}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)
-      .where(and(sql`${invoices.status} not in ('draft','cancelled')`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)));
+      .where(and(sql`${invoices.status} <> 'draft'`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)));
     const [pay] = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}),0)::int`, n: sql<number>`count(*)::int` }).from(payments).where(and(gte(payments.paidOn, from), lte(payments.paidOn, to)));
     const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int`, n: sql<number>`count(*)::int` }).from(expenses).where(and(gte(expenses.spentOn, from), lte(expenses.spentOn, to)));
     const [lab] = await tx
@@ -121,9 +121,9 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
       .from(timeEntries)
       .where(and(ne(timeEntries.status, "rejected"), sql`${timeEntries.startedAt}::date >= ${from}`, sql`${timeEntries.startedAt}::date <= ${to}`));
     const [unpaid] = await tx
-      .select({ total: sql<number>`coalesce(sum(${invoices.totalTtcCents} - ${invoices.paidCents}),0)::int`, n: sql<number>`count(*)::int` })
+      .select({ total: sql<number>`coalesce(sum(${invoiceDue}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)
-      .where(sql`${invoices.status} in ('issued','partially_paid')`);
+      .where(invoiceOpen);
     const laborCents = Math.round(lab.cost);
     const missing: string[] = [];
     if (lab.missingRate) missing.push(`${lab.missingRate} pointage(s) sans coût horaire : main-d'œuvre sous-estimée`);
@@ -156,9 +156,9 @@ export async function cashForecast(ctx: Ctx, days = 60) {
   return read(ctx, async (tx) => {
     const until = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
     const expected = await tx
-      .select({ dueDate: invoices.dueDate, amount: sql<number>`(${invoices.totalTtcCents} - ${invoices.paidCents})::int`, number: invoices.number })
+      .select({ dueDate: invoices.dueDate, amount: invoiceDue, number: invoices.number })
       .from(invoices)
-      .where(and(sql`${invoices.status} in ('issued','partially_paid')`, lte(invoices.dueDate, until)))
+      .where(and(invoiceOpen, lte(invoices.dueDate, until)))
       .orderBy(invoices.dueDate);
     const [avg] = await tx
       .select({ monthly: sql<number>`coalesce(sum(${expenses.amountHtCents}) / 3.0, 0)::float` })
@@ -191,7 +191,7 @@ export async function monthlySeries(ctx: Ctx, months = 6) {
     const inv = await tx
       .select({ m: sql<string>`to_char(${invoices.issueDate}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int` })
       .from(invoices)
-      .where(and(sql`${invoices.status} not in ('draft','cancelled')`, gte(invoices.issueDate, from)))
+      .where(and(sql`${invoices.status} <> 'draft'`, gte(invoices.issueDate, from)))
       .groupBy(sql`1`);
     const pay = await tx
       .select({ m: sql<string>`to_char(${payments.paidOn}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${payments.amountCents}),0)::int` })

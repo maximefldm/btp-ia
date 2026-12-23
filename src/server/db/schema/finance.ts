@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites } from "./core";
@@ -128,6 +129,8 @@ export const invoices = pgTable(
     totalVatCents: integer("total_vat_cents").notNull().default(0),
     totalTtcCents: integer("total_ttc_cents").notNull().default(0),
     paidCents: integer("paid_cents").notNull().default(0),
+    // Part annulée par des avoirs émis (positive sur la facture, négative sur l'avoir imputé).
+    creditedCents: integer("credited_cents").notNull().default(0),
     notes: text("notes"),
     issuedAt: ts("issued_at"),
     remindersSent: integer("reminders_sent").notNull().default(0),
@@ -141,6 +144,11 @@ export const invoices = pgTable(
   },
   (t) => [uniqueIndex("invoices_number_uq").on(t.companyId, t.number), index("invoices_client_idx").on(t.clientId), index("invoices_site_idx").on(t.siteId)],
 );
+
+/** Reste dû : TTC moins paiements et avoirs. */
+export const invoiceDue = sql<number>`(${invoices.totalTtcCents} - ${invoices.paidCents} - ${invoices.creditedCents})::int`;
+/** Factures qui attendent un paiement (un avoir n'en attend pas). */
+export const invoiceOpen = sql`${invoices.status} in ('issued','partially_paid') and ${invoices.kind} <> 'credit_note'`;
 
 export const invoiceLines = pgTable("invoice_lines", {
   id: id(),

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import clsx from "clsx";
 import { Bell, Calendar, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
 
@@ -12,7 +12,7 @@ const COLORS: Record<keyof typeof ICONS, string> = {
   file: "#3f6585", receipt: "#3f7a5a", chart: "#3f7a5a", bolt: "#8a6d2f", bell: "#9a4a42", settings: "#6b7280",
   folder: "#8a6d2f", clock: "#5f5a8a", message: "#3f5f8a", package: "#8a6a4a", smartphone: "#5b6573", target: "#83566a", scale: "#3e6f6a", inbox: "#3f6f8a",
 };
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; group?: string };
 
 export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
   const path = usePathname();
@@ -20,11 +20,12 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const list = (
     <nav aria-label="Menu principal" className="space-y-0.5">
-      {items.map((it) => {
+      {items.map((it, i) => {
         const Icon = ICONS[it.icon];
         return (
+          <Fragment key={it.href}>
+          {it.group && it.group !== items[i - 1]?.group && <p className="px-2.5 pb-1 pt-3 text-[11px] font-medium text-muted">{it.group}</p>}
           <Link
-            key={it.href}
             href={it.href}
             onClick={() => menu.current?.close()}
             aria-current={active(it.href) ? "page" : undefined}
@@ -36,6 +37,7 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
             <span className="flex-1">{it.label}</span>
             {it.badge ? <span className="rounded-full bg-[#a8443c] px-1.5 text-[10px] font-semibold text-white">{it.badge}</span> : null}
           </Link>
+          </Fragment>
         );
       })}
     </nav>

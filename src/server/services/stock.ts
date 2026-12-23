@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { dateFr } from "@/lib/format";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
 import { expenses, purchaseOrderLines, purchaseOrders, sites, stockItems, stockMovements, suppliers } from "../db/schema";
@@ -64,6 +65,9 @@ export const stockItemInput = z.object({
   condition: zOptText(120),
 });
 
+/** Prix d'achat : direction et personnes qui passent les commandes. Les équipes voient les quantités, pas les montants. */
+export const seesPurchasePrices = (ctx: Ctx) => can(ctx, "finance.read") || can(ctx, "purchasing.order");
+
 export async function listStock(ctx: Ctx, opts: { q?: string; kind?: string; low?: boolean } = {}) {
   requirePerm(ctx, "stock.read");
   const q = opts.q?.trim();
@@ -83,7 +87,7 @@ export async function listStock(ctx: Ctx, opts: { q?: string; kind?: string; low
       )
       .orderBy(asc(stockItems.name))
       .limit(1000);
-    const showCost = can(ctx, "finance.read") || can(ctx, "purchasing.order");
+    const showCost = seesPurchasePrices(ctx);
     return rows.map((r) => ({ ...r, item: showCost ? r.item : { ...r.item, unitCostCents: null }, low: r.item.minQuantity != null && r.item.quantity < r.item.minQuantity }));
   });
 }
@@ -100,7 +104,7 @@ export async function getStockItem(ctx: Ctx, id: string) {
       .where(eq(stockMovements.stockItemId, id))
       .orderBy(desc(stockMovements.createdAt))
       .limit(100);
-    return { ...row, moves };
+    return { ...row, item: seesPurchasePrices(ctx) ? row.item : { ...row.item, unitCostCents: null }, moves };
   });
 }
 
@@ -204,7 +208,7 @@ async function poScope(tx: Tx, ctx: Ctx) {
 
 export async function listPurchaseOrders(ctx: Ctx, opts: { status?: string; siteId?: string } = {}) {
   requirePerm(ctx, "stock.read");
-  return read(ctx, async (tx) =>
+  const rows = await read(ctx, async (tx) =>
     tx
       .select({ po: purchaseOrders, supplierName: suppliers.name, siteName: sites.name })
       .from(purchaseOrders)
@@ -214,6 +218,8 @@ export async function listPurchaseOrders(ctx: Ctx, opts: { status?: string; site
       .orderBy(desc(purchaseOrders.createdAt))
       .limit(300),
   );
+  const prices = seesPurchasePrices(ctx);
+  return rows.map((r) => ({ ...r, po: { ...r.po, totalHtCents: prices ? r.po.totalHtCents : null } }));
 }
 
 export async function getPurchaseOrder(ctx: Ctx, id: string) {
@@ -227,7 +233,9 @@ export async function getPurchaseOrder(ctx: Ctx, id: string) {
       .where(and(eq(purchaseOrders.id, id), await poScope(tx, ctx)));
     if (!row) throw notFound("Commande");
     const lines = await tx.select().from(purchaseOrderLines).where(eq(purchaseOrderLines.purchaseOrderId, id));
-    return { ...row, lines };
+    const prices = seesPurchasePrices(ctx);
+    const mySites = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
+    return { ...row, canOpenSite: !!row.po.siteId && (mySites === null || mySites.includes(row.po.siteId)), po: { ...row.po, totalHtCents: prices ? row.po.totalHtCents : null }, lines: lines.map((l) => ({ ...l, unitPriceCents: prices ? l.unitPriceCents : null })) };
   });
 }
 
@@ -289,7 +297,7 @@ export async function sendPurchaseOrder(ctx: Ctx, id: string) {
   const text = [
     `Bonjour${supplier.contactName ? ` ${supplier.contactName}` : ""},`,
     "",
-    `Merci de bien vouloir nous livrer la commande ${po.number}${siteName ? ` pour le chantier « ${siteName} »` : ""}${po.expectedDate ? `, pour le ${po.expectedDate}` : ""} :`,
+    `Merci de bien vouloir nous livrer la commande ${po.number}${siteName ? ` pour le chantier « ${siteName} »` : ""}${po.expectedDate ? `, pour le ${dateFr(po.expectedDate)}` : ""} :`,
     ...lines.map((l) => `- ${l.quantity} ${l.unit} ${l.label}`),
     po.notes ? `\n${po.notes}` : "",
     "",
