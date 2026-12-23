@@ -3,9 +3,10 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
-import { listInvoices } from "@/server/services/billing";
+import { listInvoices, receivables } from "@/server/services/billing";
 import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
-import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
+import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros, euros0, invoiceStatus } from "@/lib/format";
+import { Breakdown, PALETTE } from "@/components/charts";
 
 export const metadata = { title: "Factures" };
 
@@ -14,11 +15,21 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   if (ctx.role === "client") redirect("/portal");
   const { q, status, overdue, page: pageParam } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
-  const found = await listInvoices(ctx, { q, status, overdue: overdue === "1", page });
+  const [found, open] = await Promise.all([listInvoices(ctx, { q, status, overdue: overdue === "1", page }), receivables(ctx)]);
+  const aging = ([["due", "Pas encore échu", PALETTE.revenue], ["d30", "Retard jusqu'à 30 jours", PALETTE.expenses], ["d60", "De 31 à 60 jours", "color-mix(in srgb, var(--color-danger) 65%, var(--color-paper))"], ["more", "Plus de 60 jours", PALETTE.danger]] as const).map(([k, label, color]) => {
+    const b = open.find((o) => o.bucket === k);
+    return { label, color, value: b?.cents ?? 0, text: euros0(b?.cents ?? 0), detail: b ? `${b.count} facture${b.count > 1 ? "s" : ""}` : "aucune facture" };
+  });
+  const dueTotal = aging.reduce((s, a) => s + a.value, 0);
   const rows = found.slice(0, PAGE_SIZE);
   return (
     <>
       <PageHeader title="Factures" subtitle="Depuis un devis accepté, ou directement pour un petit dépannage." actions={can(ctx, "invoices.write") ? <LinkButton href="/invoices/new" variant="primary">Nouvelle facture</LinkButton> : null} />
+      {dueTotal > 0 && (
+        <Card title={`À encaisser : ${euros0(dueTotal)}`} icon={null} className="mb-4" actions={aging.slice(1).some((a) => a.value > 0) && overdue !== "1" && <LinkButton href="/invoices?overdue=1">Voir les retards</LinkButton>}>
+          <Breakdown label="Reste à encaisser selon le retard" parts={aging} />
+        </Card>
+      )}
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
           <input name="q" type="search" aria-label="Rechercher une facture" defaultValue={q} placeholder="Numéro, objet, client" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />

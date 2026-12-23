@@ -26,6 +26,15 @@
   --color-ok: #17743a;
   --color-warn: #a15c07;
   --color-danger: #b91c1c;
+  /* Fonds et filets d'état : déduits des couleurs ci-dessus, rien à régler. */
+  --color-accent-line: color-mix(in srgb, var(--color-accent) 22%, white);
+  --color-ok-soft: color-mix(in srgb, var(--color-ok) 8%, white);
+  --color-ok-line: color-mix(in srgb, var(--color-ok) 24%, white);
+  --color-warn-soft: color-mix(in srgb, var(--color-warn) 9%, white);
+  --color-warn-line: color-mix(in srgb, var(--color-warn) 28%, white);
+  --color-warn-mark: color-mix(in srgb, var(--color-warn) 78%, white);
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 7%, white);
+  --color-danger-line: color-mix(in srgb, var(--color-danger) 22%, white);
   --font-sans: var(--font-geist), -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius-card: 14px;
 }
@@ -65,6 +74,9 @@ h1, h2, h3 {
 /* Une grille ou une colonne ne s'élargit jamais au-delà de l'écran à cause d'un contenu long. */
 @layer base {
   .grid > *, .flex > main, .flex > section, .flex > input { min-width: 0; }
+  /* À côté d'une colonne plus haute, une carte garde la hauteur de son contenu : pas de grand vide blanc. */
+  .grid[class*="grid-cols-[1fr_"], .grid[class*="grid-cols-[minmax"] { align-items: start; }
+  .grid > .lg\:col-span-2 { align-self: start; }
 }
 /* Téléphone : 16 px au minimum dans les champs, sinon iOS zoome la page à chaque saisie ; boutons assez hauts pour le doigt. */
 @media (pointer: coarse) {

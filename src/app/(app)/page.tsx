@@ -23,13 +23,12 @@ import { Clock, Navigation } from "lucide-react";
 import { grantOf } from "@/server/permissions";
 import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
-import { TASK_STATUS, actionLabel, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { TASK_STATUS, actionLabel, dateFr, dateTimeFr, euros, euros0 } from "@/lib/format";
 import { autoActivity } from "@/server/services/automations";
 
 export const metadata = { title: "Centre de contrôle" };
 
 /** Montants de synthèse : sans les centimes. */
-const euros0 = (cents: number) => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ mois?: string }> }) {
   const ctx = await requireCtx();
@@ -178,7 +177,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </div>
             <div className="grid grid-cols-2 divide-x divide-line border-t border-line [&_strong]:text-lg!">
               <Link href="/planning/calendar" className={cell}><span className="text-[13px] text-ink-2">Prochain rendez-vous</span><strong>{nextAppt ? `${parisParts(nextAppt.a.startsAt).day === today ? "Aujourd'hui" : dateFr(parisParts(nextAppt.a.startsAt).day, { weekday: "short", day: "numeric" })}, ${parisParts(nextAppt.a.startsAt).time}` : "Aucun"}</strong><span className="block truncate text-xs text-muted">{nextAppt?.a.title ?? "dans les 7 jours"}</span></Link>
-              <Link href="/team" className={cell}><span className="text-[13px] text-ink-2">Équipe</span><strong>{o.absentToday.length ? `${o.absentToday.length} absent${o.absentToday.length > 1 ? "s" : ""}` : "Au complet"}</strong><span className="block truncate text-xs text-muted">{o.absentToday.map((a) => a.firstName).join(", ") || (o.availableWorkers.length ? `${o.availableWorkers.length} disponible${o.availableWorkers.length > 1 ? "s" : ""}` : "aujourd'hui")}</span></Link>
+              <Link href={can(ctx, "team.read") ? "/team" : "/planning"} className={cell}><span className="text-[13px] text-ink-2">Équipe</span><strong>{o.absentToday.length ? `${o.absentToday.length} absent${o.absentToday.length > 1 ? "s" : ""}` : "Au complet"}</strong><span className="block truncate text-xs text-muted">{o.absentToday.map((a) => a.firstName).join(", ") || (o.availableWorkers.length ? `${o.availableWorkers.length} disponible${o.availableWorkers.length > 1 ? "s" : ""}` : "aujourd'hui")}</span></Link>
             </div>
           </section>
         )}

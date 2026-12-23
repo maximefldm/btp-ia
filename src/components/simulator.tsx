@@ -43,7 +43,7 @@ export function Simulator({
         {r ? (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">{r.title}</h3>
-            <p className={clsx("rounded-lg border px-3 py-2 text-sm", r.verdict.tone === "ok" && "border-[#cfe8d6] bg-[#f1faf3]", r.verdict.tone === "warn" && "border-[#f2d7a6] bg-[#fdf6e9]", r.verdict.tone === "bad" && "border-[#f6d2d2] bg-[#fdeeee]")}>{r.verdict.text}</p>
+            <p className={clsx("rounded-lg border px-3 py-2 text-sm", r.verdict.tone === "ok" && "border-ok-line bg-ok-soft", r.verdict.tone === "warn" && "border-warn-line bg-warn-soft", r.verdict.tone === "bad" && "border-danger-line bg-danger-soft")}>{r.verdict.text}</p>
             <dl className="grid grid-cols-2 gap-2">
               {r.metrics.map((m) => (
                 <div key={m.key} className="rounded-lg border border-line p-2.5">

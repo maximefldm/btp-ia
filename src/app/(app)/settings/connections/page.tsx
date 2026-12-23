@@ -25,7 +25,7 @@ function Status({ c }: { c?: Row }) {
 function Pending({ p }: { p: Provider }) {
   const r = providerReady(p);
   if (r.ok) return null;
-  return <p className="mt-2 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (identifiants de l&apos;application chez le fournisseur).</p>;
+  return <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (identifiants de l&apos;application chez le fournisseur).</p>;
 }
 
 function ConnectLink({ p, brand, label }: { p: Provider; brand: Brand; label: string }) {
@@ -65,8 +65,8 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader title="Connexions" subtitle="Vos propres comptes : BTP IA lit et envoie à votre place, depuis votre adresse et votre numéro." actions={<><Link href="/prospects/channels" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Publicités et Leboncoin</Link><Link href="/settings" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Paramètres</Link></>} />
-      {sp.ok && <p className="mb-4 rounded-lg border border-[#cfe9d6] bg-[#ecf7ef] px-3 py-2 text-sm text-ok">{NAMES[sp.ok as Provider] ?? "Compte"} connecté.</p>}
-      {sp.error && <p className="mb-4 rounded-lg border border-[#f6d2d2] bg-[#fdeeee] px-3 py-2 text-sm text-danger">{sp.error}</p>}
+      {sp.ok && <p className="mb-4 rounded-lg border border-ok-line bg-ok-soft px-3 py-2 text-sm text-ok">{NAMES[sp.ok as Provider] ?? "Compte"} connecté.</p>}
+      {sp.error && <p className="mb-4 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger">{sp.error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={<span className="flex items-center gap-2"><BrandIcon brand={mail ? (mail.provider as Brand) : "email"} size={22} /> Boîte mail</span>} actions={<Status c={mail} />}>
           {mail ? (

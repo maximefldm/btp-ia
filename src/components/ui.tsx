@@ -63,7 +63,7 @@ export function Lead({ children }: { children: string }) {
 }
 
 export type KeyPoint = { tone: "red" | "amber" | "green"; title: React.ReactNode; detail?: React.ReactNode };
-const POINT = { red: "bg-danger", amber: "bg-[#d39a3a]", green: "bg-ok" };
+const POINT = { red: "bg-danger", amber: "bg-warn-mark", green: "bg-ok" };
 /** « À retenir » en haut d'une page chargée : un fait par ligne, le plus grave d'abord. */
 export function KeyPoints({ points, className }: { points: KeyPoint[]; className?: string }) {
   if (!points.length) return null;
@@ -87,10 +87,10 @@ export function KeyPoints({ points, className }: { points: KeyPoint[]; className
 
 const tones: Record<Tone, string> = {
   gray: "bg-soft text-ink-2 border-line",
-  blue: "bg-accent-soft text-accent border-[#d3e0ee]",
-  green: "bg-[#ecf7ef] text-ok border-[#cfe9d6]",
-  red: "bg-[#fdeeee] text-danger border-[#f6d2d2]",
-  amber: "bg-[#fdf5e8] text-warn border-[#f3e1bf]",
+  blue: "bg-accent-soft text-accent border-accent-line",
+  green: "bg-ok-soft text-ok border-ok-line",
+  red: "bg-danger-soft text-danger border-danger-line",
+  amber: "bg-warn-soft text-warn border-warn-line",
 };
 export function Badge({ tone = "gray", children }: { tone?: Tone; children: React.ReactNode }) {
   return <span className={clsx("badge inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", tones[tone])}>{children}</span>;
@@ -103,7 +103,7 @@ const btn = (variant: BtnProps["variant"] = "secondary") =>
     variant === "primary" && "bg-ink text-white hover:opacity-85",
     variant === "secondary" && "border border-line bg-paper text-ink hover:bg-soft",
     variant === "ghost" && "text-ink-2 hover:bg-soft",
-    variant === "danger" && "border border-[#f6d2d2] bg-paper text-danger hover:bg-[#fdeeee]",
+    variant === "danger" && "border border-danger-line bg-paper text-danger hover:bg-danger-soft",
   );
 export function Button({ variant, className, children, ...rest }: BtnProps & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (

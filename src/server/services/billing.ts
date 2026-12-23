@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { clients, invoiceDue, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -137,6 +137,20 @@ export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: s
       .orderBy(desc(quotes.createdAt), asc(quotes.id))
       .limit(w.limit)
       .offset(w.offset);
+  });
+}
+
+/** Montants HT par statut. Les variantes d'une même demande comptent une fois, pour la plus élevée. */
+export async function quoteTotals(ctx: Ctx) {
+  requirePerm(ctx, "quotes.read");
+  return read(ctx, async (tx) => {
+    const g = tx
+      .select({ status: quotes.status, ht: sql<number>`max(${quotes.totalHtCents})`.as("ht") })
+      .from(quotes)
+      .where(and(isNull(quotes.deletedAt), await quoteScope(tx, ctx), ctx.role === "client" ? ne(quotes.status, "draft") : undefined))
+      .groupBy(quotes.status, sql`coalesce(${quotes.variantGroupId}, ${quotes.id})`)
+      .as("g");
+    return tx.select({ status: g.status, count: sql<number>`count(*)::int`, htCents: sql<number>`coalesce(sum(${g.ht}), 0)::float8` }).from(g).groupBy(g.status);
   });
 }
 
@@ -395,6 +409,20 @@ export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?:
       .orderBy(desc(invoices.createdAt), asc(invoices.id))
       .limit(w.limit)
       .offset(w.offset);
+  });
+}
+
+/** Reste à encaisser (TTC), réparti selon le retard par rapport à l'échéance. */
+export async function receivables(ctx: Ctx) {
+  requirePerm(ctx, "invoices.read");
+  return read(ctx, async (tx) => {
+    const late = sql`coalesce(current_date - ${invoices.dueDate}, 0)`;
+    const bucket = sql<"due" | "d30" | "d60" | "more">`case when ${late} <= 0 then 'due' when ${late} <= 30 then 'd30' when ${late} <= 60 then 'd60' else 'more' end`;
+    return tx
+      .select({ bucket, count: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${invoiceDue}), 0)::float8` })
+      .from(invoices)
+      .where(and(invoiceOpen, await invoiceScope(tx, ctx)))
+      .groupBy(sql`1`);
   });
 }
 

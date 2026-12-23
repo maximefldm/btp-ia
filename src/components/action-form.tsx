@@ -49,7 +49,7 @@ export function ActionForm({
               "press rounded-lg px-3.5 py-2 text-sm font-medium disabled:opacity-50",
               variant === "primary" && "bg-ink text-white hover:bg-ink-2",
               variant === "secondary" && "border border-line bg-paper hover:bg-soft",
-              variant === "danger" && "border border-[#f6d2d2] bg-paper text-danger hover:bg-[#fdeeee]",
+              variant === "danger" && "border border-danger-line bg-paper text-danger hover:bg-danger-soft",
             )}
           >
             {pending ? "Un instant…" : submit}

@@ -10,6 +10,7 @@ import { ClockInForm } from "@/components/clock-in";
 import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td } from "@/components/ui";
 import { clockInAction, clockOutAction, deleteTimeAction, recordTimeAction, reviewTimeAction } from "@/app/_actions/time";
 import { dateFr } from "@/lib/format";
+import { Bars, Legend, PALETTE } from "@/components/charts";
 
 export const metadata = { title: "Pointage" };
 
@@ -70,6 +71,11 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
           {canReview && pending.length > 0 && (
             <p className="rounded-lg border border-line bg-soft px-3 py-2 text-sm">{pending.length} pointage(s) à valider cette semaine.</p>
           )}
+          {totals.length > 0 && (
+            <Card title="Total de la semaine" actions={<Legend series={[{ label: "Validées", color: PALETTE.ok }, { label: "À valider", color: PALETTE.expenses }]} />}>
+              <Bars mark={35} markLabel="35 h" rows={totals.map((t) => ({ id: t.workerId, label: t.name, parts: [{ label: "Validées", value: t.validated, color: PALETTE.ok }, { label: "À valider", value: t.pending, color: PALETTE.expenses }], text: h(t.hours), detail: t.pending ? `${h(t.pending)} à valider` : undefined }))} />
+            </Card>
+          )}
           <Card title={`Heures (${rows.length})`}>
             {rows.length === 0 ? (
               <Empty>Aucune heure pointée sur cette semaine.</Empty>
@@ -89,7 +95,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
                         {r.entry.breakMinutes ? <span className="text-xs text-muted"> · pause {r.entry.breakMinutes} min</span> : null}
                         {r.entry.latitude != null && <span className="text-xs text-muted"> · GPS</span>}
                       </Td>
-                      <Td>{r.hours != null ? h(r.hours) : "—"}</Td>
+                      <Td className="whitespace-nowrap">{r.hours != null ? h(r.hours) : "—"}</Td>
                       <Td>
                         <Badge tone={STATUS[r.entry.status]?.tone}>{STATUS[r.entry.status]?.label}</Badge>
                       </Td>
@@ -110,20 +116,6 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
               </ActionForm>
             )}
           </Card>
-          {totals.length > 0 && (
-            <Card title="Total de la semaine">
-              <Table head={["Personne", "Heures", "Validées", "En attente"]}>
-                {totals.map((t) => (
-                  <tr key={t.workerId}>
-                    <Td>{t.name}</Td>
-                    <Td>{h(t.hours)}</Td>
-                    <Td>{h(t.validated)}</Td>
-                    <Td>{h(t.pending)}</Td>
-                  </tr>
-                ))}
-              </Table>
-            </Card>
-          )}
         </div>
 
         <div className="space-y-4">

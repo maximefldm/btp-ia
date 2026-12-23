@@ -52,7 +52,7 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
     <>
       {canMove && <p className="px-3 pt-3 text-xs text-muted">Glissez une tâche vers un autre jour ou un autre intervenant pour la replanifier, ou utilisez son bouton « Déplacer ».</p>}
       {msg && (
-        <p ref={status} tabIndex={-1} role={msg.error ? "alert" : "status"} className={clsx("mx-3 mt-2 rounded-md px-3 py-1.5 text-xs", msg.error ? "bg-[#fdeeee] text-danger" : "bg-soft")}>
+        <p ref={status} tabIndex={-1} role={msg.error ? "alert" : "status"} className={clsx("mx-3 mt-2 rounded-md px-3 py-1.5 text-xs", msg.error ? "bg-danger-soft text-danger" : "bg-soft")}>
           {msg.text}
         </p>
       )}
@@ -79,9 +79,9 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
                     onDragOver={canMove ? (e) => (e.preventDefault(), setOver(key)) : undefined}
                     onDragLeave={canMove ? () => setOver((o) => (o === key ? null : o)) : undefined}
                     onDrop={canMove ? (e) => (e.preventDefault(), drop(r.id, d)) : undefined}
-                    className={clsx("h-16 space-y-1 p-1.5 align-top", abs && "bg-[#fdf5e8]", over === key && "outline outline-2 -outline-offset-2 outline-accent")}
+                    className={clsx("h-16 space-y-1 p-1.5 align-top", abs && "bg-warn-soft", over === key && "outline outline-2 -outline-offset-2 outline-accent")}
                   >
-                    {abs && <div className="rounded bg-[#f3e1bf] px-1.5 py-0.5 text-[11px] text-warn">Absent</div>}
+                    {abs && <div className="rounded bg-warn-line px-1.5 py-0.5 text-[11px] text-warn">Absent</div>}
                     {list.map((t) => (
                       <div key={t.id}>
                         <Link
@@ -89,7 +89,7 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
                           draggable={canMove}
                           onDragStart={canMove ? (e) => (e.dataTransfer.setData("text/plain", t.id), (e.dataTransfer.effectAllowed = "move"), setDrag({ taskId: t.id, fromWorker: r.id, fromDay: d })) : undefined}
                           onDragEnd={() => (setDrag(null), setOver(null))}
-                          className={clsx("block rounded-md border bg-paper px-1.5 py-1 leading-tight hover:bg-soft", t.status === "blocked" ? "border-[#f6d2d2]" : "border-line", canMove && "cursor-grab", drag?.taskId === t.id && "opacity-40")}
+                          className={clsx("block rounded-md border bg-paper px-1.5 py-1 leading-tight hover:bg-soft", t.status === "blocked" ? "border-danger-line" : "border-line", canMove && "cursor-grab", drag?.taskId === t.id && "opacity-40")}
                         >
                           <div className="truncate font-medium">{t.title}</div>
                           <div className="truncate text-muted">{t.siteName ?? "—"}</div>

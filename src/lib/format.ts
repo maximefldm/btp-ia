@@ -1,3 +1,5 @@
+/** Sans centimes, pour les indicateurs et les graphiques. */
+export const euros0 = (cents: number) => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 export const euros = (cents: number | null | undefined) =>
   cents == null ? "—" : (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can, grantOf } from "@/server/permissions";
 import { cashForecast, listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
-import { Gauge, MonthBars, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
+import { AreaChart, Bars, Legend, Measure, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
 import { Banknote, CircleDollarSign, Receipt, TrendingUp } from "lucide-react";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
@@ -30,6 +30,8 @@ function financePresets(now: Date) {
   ];
 }
 
+const LINES = [{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "col", label: "Encaissé", color: PALETTE.collected }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }];
+
 export const metadata = { title: "Finances" };
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
@@ -43,7 +45,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const sv = (k: "invoicedHtCents" | "collectedCents" | "expensesHtCents") => series?.map((m) => m[k]) ?? [];
   const last = series?.at(-1);
   const prev = series?.at(-2);
-  const costRatio = sum.invoicedHtCents ? (sum.expensesHtCents + sum.laborCostCents) / sum.invoicedHtCents : null;
+  const costs = sum.expensesHtCents + sum.laborCostCents;
+  const costParts = [{ label: "Main-d'œuvre", value: sum.laborCostCents, color: PALETTE.revenue }, { label: "Dépenses HT", value: sum.expensesHtCents, color: PALETTE.expenses }];
   const profits = await Promise.all(sites.slice(0, 30).map((s) => siteProfitability(ctx, s.id).catch(() => null)));
   return (
     <>
@@ -76,16 +79,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
       <div className="grid gap-4 lg:grid-cols-3">
         {series && (
-          <Card title="Facturé, encaissé et dépenses sur 6 mois" className="lg:col-span-2">
-            <MonthBars data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, col: m.collectedCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "col", label: "Encaissé", color: PALETTE.collected }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
+          <Card title="Activité sur 6 mois" className="lg:col-span-2" actions={<Legend series={LINES} />}>
+            <AreaChart data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, col: m.collectedCents, exp: m.expensesHtCents } }))} series={LINES} />
           </Card>
         )}
         {series && (
           <Card title="Coûts de la période">
-            <div className="flex justify-center">
-              <Gauge ratio={costRatio} label="coûts / facturé" size={150} />
-            </div>
-            <p className="mt-2 text-center text-xs text-muted">Vert sous 80 %, orange jusqu&apos;à 100 %, rouge au-delà : les coûts dépassent ce qui est facturé.</p>
+            <Measure label={`Coûts ${euros(costs)} pour ${euros(sum.invoicedHtCents)} facturés`} parts={costParts} max={Math.max(costs, sum.invoicedHtCents) * 1.05} mark={sum.invoicedHtCents || null} markLabel={`facturé : ${euros(sum.invoicedHtCents)}`} />
+            <dl className="mt-4 space-y-2 text-sm">
+              {costParts.map((c) => <div key={c.label} className="flex items-center gap-2"><span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: c.color }} /><dt>{c.label}</dt><dd className="ml-auto font-semibold tabular-nums">{euros(c.value)}</dd></div>)}
+            </dl>
+            {sum.invoicedHtCents > 0 && <p className={`mt-3 text-sm font-medium ${costs > sum.invoicedHtCents ? "text-danger" : ""}`}>{costs > sum.invoicedHtCents ? "Les coûts dépassent ce qui est facturé." : `Les coûts représentent ${Math.round((costs / sum.invoicedHtCents) * 100)} % de ce qui est facturé.`}</p>}
           </Card>
         )}
         <Card title="Rentabilité par chantier" className="lg:col-span-2">
@@ -98,15 +102,14 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
                 <Td className="tabular-nums">{p!.planned.marginRate != null ? `${euros(p!.planned.marginCents)} (${Math.round(p!.planned.marginRate * 100)} %)` : "—"}</Td>
                 <Td className="tabular-nums">{euros(p!.actual.totalCostCents)}</Td>
                 <Td>{p!.budgetUsedRate != null ? <span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums"><Progress value={p!.budgetUsedRate * 100} className="w-14" color={p!.budgetUsedRate >= 1 ? PALETTE.danger : p!.budgetUsedRate >= 0.8 ? PALETTE.warn : PALETTE.ok} label={`Budget consommé ${Math.round(p!.budgetUsedRate * 100)} %`} />{Math.round(p!.budgetUsedRate * 100)} %</span> : <span className="text-xs text-muted">pas de budget</span>}</Td>
-                <Td className={`tabular-nums ${p!.actual.marginCents < 0 ? "text-danger" : p!.actual.marginRate != null ? "text-ok" : ""}`}>{p!.actual.marginRate != null ? `${euros(p!.actual.marginCents)} (${Math.round(p!.actual.marginRate * 100)} %)` : "—"}</Td>
+                <Td className={`tabular-nums ${p!.actual.marginRate == null ? "" : p!.actual.marginCents < 0 ? "text-danger" : "text-ok"}`}>{p!.actual.marginRate != null ? `${euros(p!.actual.marginCents)} (${Math.round(p!.actual.marginRate * 100)} %)` : "—"}</Td>
               </tr>
             ))}
           </Table>
         </Card>
         <div className="space-y-4">
           <Card title="Trésorerie à 60 jours">
-            <div className="text-sm">Encaissements attendus : <span className="font-semibold">{euros(forecast.expectedInflowCents)}</span></div>
-            <div className="text-sm">Décaissements estimés : <span className="font-semibold">{euros(forecast.estimatedOutflowCents)}</span></div>
+            <Bars rows={[{ id: "in", label: "À recevoir", parts: [{ label: "À recevoir", value: forecast.expectedInflowCents, color: PALETTE.collected }], text: euros(forecast.expectedInflowCents) }, { id: "out", label: "À payer (estimé)", parts: [{ label: "À payer", value: forecast.estimatedOutflowCents, color: PALETTE.expenses }], text: euros(forecast.estimatedOutflowCents) }]} />
             <p className="mt-2 text-xs text-muted">{forecast.assumptions.join(" ; ")}</p>
           </Card>
           {can(ctx, "expenses.write") && (

@@ -2,8 +2,8 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 
 /**
- * Petits visuels statiques (SVG rendu côté serveur, aucune animation) : mini-courbes, barres de progression,
- * jauge de budget, flèches de tendance, histogramme mensuel. Chaque visuel porte une description textuelle.
+ * Graphiques statiques, rendus côté serveur, sans animation. Chacun porte une description textuelle.
+ * Règle : un graphique n'a sa place sur une page que s'il aide à y décider quelque chose.
  */
 
 /** Les couleurs viennent du thème (globals.css) : ne pas en écrire ici. */
@@ -57,100 +57,8 @@ export function Progress({ value, color, label, className }: { value: number; co
 /** Couleur d'un chantier selon avancement et retard. */
 export const siteColor = (s: { status: string; progress: number }) => (s.status === "delayed" ? PALETTE.danger : s.progress >= 100 ? PALETTE.ok : s.status === "paused" ? PALETTE.neutral : PALETTE.revenue);
 
-/** Jauge en demi-cercle : part du budget consommée (vert < 80 %, orange < 100 %, rouge au-delà). */
-export function Gauge({ ratio, label, size = 120 }: { ratio: number | null; label: string; size?: number }) {
-  const r = (size - 14) / 2;
-  const cx = size / 2;
-  const cy = size / 2 + 2;
-  const v = ratio == null ? 0 : Math.max(0, Math.min(ratio, 1.2));
-  const color = ratio == null ? PALETTE.neutral : ratio >= 1 ? PALETTE.danger : ratio >= 0.8 ? PALETTE.warn : PALETTE.ok;
-  const arc = (t: number) => {
-    const a = Math.PI * (1 - Math.min(t, 1));
-    return [cx + r * Math.cos(a), cy - r * Math.sin(a)] as const;
-  };
-  const [ex, ey] = arc(v);
-  const pct = ratio == null ? "—" : `${Math.round(ratio * 100)} %`;
-  return (
-    <svg width={size} height={size / 2 + 18} viewBox={`0 0 ${size} ${size / 2 + 18}`} role="img" aria-label={`${label} : ${pct}`}>
-      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`} fill="none" stroke="var(--color-track)" strokeWidth={10} strokeLinecap="round" />
-      {v > 0 && <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`} fill="none" stroke={color} strokeWidth={10} strokeLinecap="round" />}
-      <text x={cx} y={cy - 4} textAnchor="middle" fontSize={size / 6} fontWeight={600} fill="currentColor">{pct}</text>
-      <text x={cx} y={cy + 14} textAnchor="middle" fontSize={10} fill="var(--color-muted)">{label}</text>
-    </svg>
-  );
-}
-
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 export const monthLabel = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1] ?? ym;
-
-/** Histogramme groupé par mois (montants en centimes), avec légende. */
-export function MonthBars({ data, series, height = 160 }: { data: { month: string; values: Record<string, number> }[]; series: { key: string; label: string; color: string }[]; height?: number }) {
-  const max = Math.max(1, ...data.flatMap((d) => series.map((s) => d.values[s.key] ?? 0)));
-  const groupW = 100 / data.length;
-  const barW = (groupW * 0.7) / series.length;
-  const fmt = (c: number) => new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 }).format(c / 100) + " €";
-  const summary = data.map((d) => `${monthLabel(d.month)} : ${series.map((s) => `${s.label} ${fmt(d.values[s.key] ?? 0)}`).join(", ")}`).join(" ; ");
-  return (
-    <figure>
-      <div className="flex gap-2">
-        <div className="flex flex-col justify-between py-0.5 text-right text-[10px] text-muted" style={{ height }}>
-          <span>{fmt(max)}</span>
-          <span>{fmt(max / 2)}</span>
-          <span>0</span>
-        </div>
-        <svg className="flex-1" height={height} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" role="img" aria-label={summary}>
-          {[0, 0.5].map((t) => (
-            <line key={t} x1={0} x2={100} y1={height * t + 0.5} y2={height * t + 0.5} stroke="var(--color-line)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          ))}
-          <line x1={0} x2={100} y1={height - 0.5} y2={height - 0.5} stroke="var(--color-line-2)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          {data.map((d, i) =>
-            series.map((s, j) => {
-              const v = d.values[s.key] ?? 0;
-              const h = (v / max) * (height - 4);
-              return <rect key={`${d.month}-${s.key}`} x={i * groupW + groupW * 0.15 + j * barW} y={height - h} width={barW * 0.9} height={h} rx={0.6} fill={s.color} />;
-            }),
-          )}
-        </svg>
-      </div>
-      <div className="ml-10 mt-1 flex justify-around text-[10px] text-muted">
-        {data.map((d) => (
-          <span key={d.month}>{monthLabel(d.month)}</span>
-        ))}
-      </div>
-      <figcaption className="mt-2 flex flex-wrap gap-3 text-xs text-ink-2">
-        {series.map((s) => (
-          <span key={s.key} className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />
-            {s.label}
-          </span>
-        ))}
-      </figcaption>
-    </figure>
-  );
-}
-
-/** Barre empilée « répartition » (ex. statuts des factures) avec légende. */
-export function SplitBar({ parts }: { parts: { label: string; value: number; color: string }[] }) {
-  const total = parts.reduce((s, p) => s + p.value, 0);
-  if (!total) return null;
-  return (
-    <div>
-      <div className="flex h-2 overflow-hidden rounded-full bg-track" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(", ")}>
-        {parts.filter((p) => p.value > 0).map((p) => (
-          <div key={p.label} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />
-        ))}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-3 text-xs text-ink-2">
-        {parts.map((p) => (
-          <span key={p.label} className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
-            {p.label} <span className="text-muted">{p.value}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** Courbe lissée passant par chaque point, sans dépasser les valeurs réelles. */
 const smooth = (pts: (readonly [number, number])[]) =>
@@ -257,7 +165,7 @@ export function Timeline({ rows, today, fit }: { rows: TimelineRow[]; today: str
           const inside = w > 22 && (done < 60 || done >= 100);
           const body = (
             <>
-              <span className="block min-w-0 sm:w-48 sm:shrink-0 sm:pr-3">
+              <span className="relative z-10 block w-fit max-w-full min-w-0 bg-paper pr-2 sm:w-48 sm:shrink-0 sm:bg-transparent sm:pr-3">
                 <span className="block truncate text-sm font-semibold">{r.name}</span>
                 {r.detail && <span className="block truncate text-xs text-ink-2">{r.detail}</span>}
               </span>
@@ -265,7 +173,7 @@ export function Timeline({ rows, today, fit }: { rows: TimelineRow[]; today: str
                 <span className="absolute inset-y-0 overflow-hidden rounded-md" style={{ left: `${l}%`, width: `${w}%`, background: `color-mix(in srgb, ${color} 16%, var(--color-paper))` }}>
                   <span className="absolute inset-y-0 left-0" style={{ width: `${done}%`, background: color }} />
                 </span>
-                <span className="absolute inset-y-0 flex items-center whitespace-nowrap text-xs font-semibold tabular-nums" style={inside ? { right: `${100 - l - w}%`, paddingRight: 8, color: done >= 100 ? "#fff" : color } : l + w > 70 ? { right: `${100 - l}%`, paddingRight: 6, color } : { left: `${l + w}%`, paddingLeft: 6, color }}>{label}</span>
+                <span className="absolute inset-y-0 flex items-center whitespace-nowrap text-xs font-semibold tabular-nums" style={inside ? { right: `${100 - l - w}%`, paddingRight: 8, color: done >= 100 ? "var(--color-paper)" : color } : l + w > 70 ? { right: `${100 - l}%`, paddingRight: 6, color } : { left: `${l + w}%`, paddingLeft: 6, color }}>{label}</span>
               </span>
             </>
           );
@@ -297,5 +205,55 @@ export function Measure({ parts, max, mark, markLabel, label }: { parts: { label
         )}
       </div>
     </div>
+  );
+}
+
+export type Part = { label: string; value: number; color: string; text: string; detail?: string; href?: string; active?: boolean };
+
+/** Un total réparti en parts. La légende porte les montants ; chaque part peut ouvrir la liste qui lui correspond. */
+export function Breakdown({ parts, label }: { parts: Part[]; label: string }) {
+  const total = parts.reduce((s, p) => s + Math.max(p.value, 0), 0);
+  return (
+    <div>
+      <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-full bg-track" role="img" aria-label={`${label} : ${parts.map((p) => `${p.label} ${p.text}`).join(", ")}`}>
+        {total > 0 && parts.filter((p) => p.value > 0).map((p) => <span key={p.label} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />)}
+      </div>
+      <ul className="mt-3 grid grid-cols-2 gap-1 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+        {parts.map((p) => {
+          const body = (
+            <>
+              <span className="flex items-center gap-1.5 text-xs text-ink-2"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />{p.label}</span>
+              <span className="mt-0.5 block text-lg font-semibold leading-tight tabular-nums">{p.text}</span>
+              {p.detail && <span className="block text-xs text-muted">{p.detail}</span>}
+            </>
+          );
+          return <li key={p.label}>{p.href ? <Link href={p.href} aria-current={p.active || undefined} className={`-mx-2 block rounded-lg px-2 py-1.5 hover:bg-soft ${p.active ? "bg-soft ring-1 ring-line-2" : ""}`}>{body}</Link> : <div className="py-1.5">{body}</div>}</li>;
+        })}
+      </ul>
+    </div>
+  );
+}
+
+export type Bar = { id: string; label: string; href?: string; parts: { label: string; value: number; color: string }[]; text: string; detail?: string };
+
+/** Barres horizontales sur une même échelle, pour comparer d'un coup d'œil. `mark` : repère commun (ex. 35 h). */
+export function Bars({ rows, mark, markLabel }: { rows: Bar[]; mark?: number; markLabel?: string }) {
+  const sum = (r: Bar) => r.parts.reduce((s, p) => s + Math.max(p.value, 0), 0);
+  const max = Math.max(1, (mark ?? 0) * 1.15, ...rows.map(sum));
+  const pct = (v: number) => `${(Math.max(v, 0) / max) * 100}%`;
+  return (
+    <ul className="@container space-y-2.5">
+      {rows.map((r) => (
+        <li key={r.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm @lg:grid-cols-[10rem_1fr_9rem]">
+          <span className="min-w-0 truncate font-medium">{r.href ? <Link href={r.href} className="hover:underline">{r.label}</Link> : r.label}</span>
+          <span aria-hidden className="relative order-last col-span-2 h-3.5 @lg:order-none @lg:col-span-1">
+            <span className="flex h-full overflow-hidden rounded-full bg-track">{r.parts.map((p) => <span key={p.label} style={{ width: pct(p.value), background: p.color }} />)}</span>
+            {mark != null && <span className="absolute -inset-y-0.5 border-l-2 border-ink" style={{ left: pct(mark) }} />}
+          </span>
+          <span className="whitespace-nowrap text-right tabular-nums"><b className="font-semibold">{r.text}</b>{r.detail && <span className="block text-xs text-muted">{r.detail}</span>}</span>
+        </li>
+      ))}
+      {mark != null && markLabel && <li className="flex items-center gap-1.5 text-xs text-muted"><span aria-hidden className="h-3 border-l-2 border-ink" />{markLabel}</li>}
+    </ul>
   );
 }

@@ -56,7 +56,7 @@ function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ad
     );
   }
   if (!admin) return <p className="mt-3 text-sm text-muted">Demandez au patron de relier le compte.</p>;
-  if (!providerReady(p).ok) return <p className="mt-3 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (validation de l&apos;application chez {p === "meta_ads" ? "Meta" : "Google"}). Vous pouvez déjà préparer vos publicités.</p>;
+  if (!providerReady(p).ok) return <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (validation de l&apos;application chez {p === "meta_ads" ? "Meta" : "Google"}). Vous pouvez déjà préparer vos publicités.</p>;
   return (
     <>
       {c?.lastError && c.status === "error" && <p className="mt-3 text-sm text-danger">{c.lastError}</p>}
@@ -80,14 +80,14 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
     adsCommitted(ctx),
   ]);
   const needMail = !mail && (
-    <p className="mt-3 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Reliez d&apos;abord la boîte mail qui reçoit ces messages : <Link href="/settings/connections" className="underline">Connexions</Link>.</p>
+    <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Reliez d&apos;abord la boîte mail qui reçoit ces messages : <Link href="/settings/connections" className="underline">Connexions</Link>.</p>
   );
   const page = leadPageUrl(ctx.companyId);
   return (
     <>
       <PageHeader title="Canaux de prospection" subtitle={<><Link href="/prospects" className="underline">Prospects</Link> · reliez vos comptes : les publicités partent de là, les demandes reviennent ici.</>} actions={<LinkButton href="/prospects/ads" variant="primary">Publicités</LinkButton>} />
-      {sp.ok && <p role="status" className="mb-4 rounded-lg border border-[#cfe9d6] bg-[#ecf7ef] px-3 py-2 text-sm text-ok">Compte relié.</p>}
-      {sp.error && <p role="alert" className="mb-4 rounded-lg border border-[#f6d2d2] bg-[#fdeeee] px-3 py-2 text-sm text-danger">{sp.error}</p>}
+      {sp.ok && <p role="status" className="mb-4 rounded-lg border border-ok-line bg-ok-soft px-3 py-2 text-sm text-ok">Compte relié.</p>}
+      {sp.error && <p role="alert" className="mb-4 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger">{sp.error}</p>}
       <div className="grid gap-4 *:min-w-0 lg:grid-cols-2">
         <Card title={<Title brand="meta">Facebook et Instagram</Title>} actions={<Status c={meta} />}>
           <p className="text-sm text-muted">Publicité avec vos photos de chantier et formulaire de demande intégré. Vous payez Meta directement.</p>
