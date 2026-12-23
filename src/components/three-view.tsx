@@ -7,13 +7,16 @@ import { EYE, WalkWorld, type Walk } from "@/lib/walk";
 export interface View3D {
   THREE: typeof THREE;
   scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  /** Remplace l'éclairage par défaut. `set` règle la scène, à pied ou vue d'ensemble. */
+  ownLight: (set: (walking: boolean) => void) => void;
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   canvas: HTMLCanvasElement;
   /** Redessine : rien ne tourne en boucle, la batterie du téléphone est préservée. */
   draw: () => void;
-  /** Cadre tout l'objet. */
-  fit: (box: THREE.Box3) => void;
+  /** Cadre tout l'objet. `from` : direction de la caméra, cadrage au plus près. */
+  fit: (box: THREE.Box3, from?: [number, number, number]) => void;
   /** Propose la visite à pied. `enter` prépare la scène et rend le volume à parcourir, `leave` la remet en l'état. */
   offerWalk: (w: { enter: () => Walk | null; leave: () => void }) => void;
 }
@@ -64,10 +67,16 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       camera.add(lamp, lamp.target);
       lamp.target.position.set(0, 0, -1);
       scene.add(camera);
-      const light = (foot: boolean) => {
+      let light = (foot: boolean) => {
         sky.groundColor.set(foot ? "#d9d6d0" : "#9a9aa2");
         sun.intensity = foot ? 0.7 : 1.6;
         lamp.intensity = foot ? 0.9 : 0;
+      };
+      const ownLight: View3D["ownLight"] = (set) => {
+        scene.remove(sky, sun);
+        camera.remove(lamp, lamp.target);
+        light = set;
+        light(false);
       };
       const controls = new OrbitControls(camera, canvas);
       controls.listenToKeyEvents(canvas);
@@ -94,13 +103,29 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         draw();
       });
       size.observe(el);
-      const fit = (box: THREE.Box3) => {
+      const fit: View3D["fit"] = (box, from) => {
         // Le cadre peut ne pas être encore mesuré : sans cela, l'objet dépasse sur un écran étroit.
         if (el.clientWidth && el.clientHeight) camera.aspect = el.clientWidth / el.clientHeight;
         const ball = box.getBoundingSphere(new three.Sphere());
-        const far = Math.max(ball.radius, 0.5) / Math.sin((camera.fov * Math.PI) / 360) / Math.min(camera.aspect, 1);
+        let far = Math.max(ball.radius, 0.5) / Math.sin((camera.fov * Math.PI) / 360) / Math.min(camera.aspect, 1);
+        const way = new three.Vector3(...(from ?? [0.55, 0.75, 0.8])).normalize();
         controls.target.copy(ball.center);
-        camera.position.copy(ball.center).add(new three.Vector3(0.55, 0.75, 0.8).normalize().multiplyScalar(far));
+        camera.position.copy(ball.center).addScaledVector(way, far);
+        if (from) {
+          // Rapproche jusqu'à ce que le coin le plus à l'extérieur touche presque le bord.
+          camera.updateProjectionMatrix();
+          for (let i = 0; i < 6; i++) {
+            camera.lookAt(ball.center);
+            camera.updateMatrixWorld();
+            let edge = 0;
+            for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+              const p = new three.Vector3(x, y, z).project(camera);
+              edge = Math.max(edge, Math.abs(p.x), Math.abs(p.y));
+            }
+            far *= edge / 0.92;
+            camera.position.copy(ball.center).addScaledVector(way, far);
+          }
+        }
         camera.near = far / 1000;
         camera.far = far * 20;
         camera.updateProjectionMatrix();
@@ -184,7 +209,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
             world = new WalkWorld(w.triangles, w.ground);
             ({ start: spot, yaw, where } = w);
             eye = spot.y;
-            pitch = 0;
+            pitch = w.pitch ?? 0;
             onFoot = true;
             before = { position: camera.position.clone(), near: camera.near, far: camera.far };
             controls.enabled = false;
@@ -242,7 +267,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         canvas.remove();
       };
       clean = base;
-      const undo = await build({ THREE: three, scene, camera, controls, canvas, draw, fit, offerWalk });
+      const undo = await build({ THREE: three, scene, renderer, ownLight, camera, controls, canvas, draw, fit, offerWalk });
       const all = () => {
         undo?.();
         base();
@@ -291,7 +316,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
         <>
           {place && <p role="status" className="pointer-events-none absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-paper px-3 py-1.5 text-sm font-medium">{place}</p>}
           <Joystick onMove={(x, y) => { stick.current = { x, y }; walk.current?.go(); }} />
-          <p className="pointer-events-none absolute bottom-6 left-36 right-3 text-xs text-ink-2"><span className="pointer-coarse:hidden">Flèches ou ZQSD pour marcher, souris pour regarder.</span><span className="hidden pointer-coarse:inline">Le rond pour marcher, glissez sur l&apos;image pour regarder.</span></p>
+          <p className="pointer-events-none absolute bottom-6 left-36 mr-3 rounded-md bg-paper/80 px-2 py-1 text-xs text-ink-2"><span className="pointer-coarse:hidden">Flèches ou ZQSD pour marcher, souris pour regarder.</span><span className="hidden pointer-coarse:inline">Le rond pour marcher, glissez sur l&apos;image pour regarder.</span></p>
         </>
       )}
       {error && <p role="alert" className="absolute inset-0 flex items-center justify-center bg-soft p-4 text-center text-sm text-danger">{error}</p>}

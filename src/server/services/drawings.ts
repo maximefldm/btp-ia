@@ -3,6 +3,7 @@ import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { siteDrawings, sites } from "../db/schema";
 import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
+import { FLOORS, ITEMS, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type WallKind } from "@/lib/furniture";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -18,7 +19,7 @@ const key = z.string().trim().min(1).max(60);
 export const drawingData = z.object({
   height: zM(1, 20),
   wall: zM(0.04, 1),
-  rooms: z.array(z.object({ id: key, name: zText(80), x: pos, y: pos, w: zM(0.3, 100), d: zM(0.3, 100) })).max(LIMITS.rooms),
+  rooms: z.array(z.object({ id: key, name: zText(80), x: pos, y: pos, w: zM(0.3, 100), d: zM(0.3, 100), auto: z.boolean().optional(), floor: z.enum(Object.keys(FLOORS) as [FloorKind, ...FloorKind[]]).optional(), paint: z.enum(Object.keys(WALLS) as [WallKind, ...WallKind[]]).optional() })).max(LIMITS.rooms),
   openings: z.array(z.object({ id: key, roomId: key, kind: z.enum(["door", "window"]), side: z.enum(["n", "s", "w", "e"]), offset: zM(0, 100), width: zM(0.2, 20), height: zM(0.2, 20), sill: zM(0, 20) })).max(LIMITS.openings),
   networks: z.array(z.object({
     id: key,
@@ -29,6 +30,8 @@ export const drawingData = z.object({
     source: z.object({ x: pos, y: pos }).nullable(),
     points: z.array(z.object({ id: key, label: zText(80), x: pos, y: pos })).max(LIMITS.points),
   })).max(LIMITS.networks),
+  // Absent : plan d'avant les meubles, ou page ouverte avant leur arrivée.
+  items: z.array(z.object({ id: z.string().trim().min(1).max(90), roomId: key, kind: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]), x: pos, y: pos, angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]), w: zM(0.01, 10), d: zM(0.01, 10) })).max(LIMITS.items).optional(),
 });
 const input = z.object({ name: zText(200), siteId: zId.nullish().transform((v) => v ?? null), data: drawingData });
 
@@ -60,7 +63,7 @@ export async function getDrawing(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const [r] = await tx.select().from(siteDrawings).where(and(eq(siteDrawings.id, parse(zId, id)), isNull(siteDrawings.deletedAt), await scope(tx, ctx, "documents.read")));
     if (!r) throw notFound("Plan");
-    return r;
+    return { ...r, data: withItems(r.data) };
   });
 }
 
@@ -69,15 +72,20 @@ export async function drawingGallery(ctx: Ctx) {
   const rows = await listDrawings(ctx);
   const shown = rows.slice(0, 60);
   const data = shown.length ? await read(ctx, (tx) => tx.select({ id: siteDrawings.id, data: siteDrawings.data }).from(siteDrawings).where(inArray(siteDrawings.id, shown.map((r) => r.id)))) : [];
-  return shown.map((r) => ({ ...r, data: data.find((d) => d.id === r.id)?.data ?? EMPTY_DRAWING }));
+  return shown.map((r) => ({ ...r, data: withItems(data.find((d) => d.id === r.id)?.data ?? EMPTY_DRAWING) }));
 }
 
+/** Plan neuf : toutes les pièces sont meublées automatiquement. */
+const furnished = (d: DrawingData) => refurnish({ ...d, rooms: d.rooms.map((r) => ({ ...r, auto: true })) });
+
 /** Petite maison déjà dessinée, pour découvrir la 3D sans rien saisir. */
-export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison de 4 pièces", siteId: null, data: EXAMPLE_HOUSE });
+export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison de 4 pièces", siteId: null, data: furnished(EXAMPLE_HOUSE) });
 
 export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: string, expectedVersion?: number) {
   guard(ctx, "documents.write");
-  const d = parse(input, raw);
+  const { data: sent, ...rest } = parse(input, raw);
+  const d = { ...rest, data: withItems(sent) };
+  d.data.items = d.data.items.filter((i) => d.data.rooms.some((r) => r.id === i.roomId));
   // Une ouverture dont la pièce a été supprimée n'a plus de mur.
   d.data.openings = d.data.openings.filter((o) => d.data.rooms.some((r) => r.id === o.roomId));
   return mutate(ctx, async (tx) => {
@@ -113,9 +121,9 @@ const roomsInput = z.object({
 /** Plan de départ à partir d'une liste de pièces et de leurs dimensions : elles sont posées côte à côte, à disposer ensuite. */
 export async function drawingFromRooms(ctx: Ctx, raw: z.input<typeof roomsInput>) {
   const d = parse(roomsInput, raw);
-  const data: DrawingData = { ...EMPTY_DRAWING, height: d.height, rooms: [], openings: [], networks: [] };
+  const data: DrawingData = { ...EMPTY_DRAWING, height: d.height, rooms: [], openings: [], networks: [], items: [] };
   d.rooms.forEach((r, i) => data.rooms.push({ id: `piece-${i + 1}`, name: r.name, w: cm(r.length), d: cm(r.width), ...placeRoom(data, r.length, r.width) }));
-  return saveDrawing(ctx, { name: d.name, siteId: d.siteId, data });
+  return saveDrawing(ctx, { name: d.name, siteId: d.siteId, data: furnished(data) });
 }
 
 export function drawingSummary(data: DrawingData) {
@@ -125,6 +133,7 @@ export function drawingSummary(data: DrawingData) {
     floor: cm(rooms.reduce((s, r) => s + r.floor, 0)),
     walls: cm(rooms.reduce((s, r) => s + r.walls, 0)),
     networks: data.networks.map((n) => ({ kind: NETWORKS[n.kind].label, points: n.points.length, length: routeNetwork(data, n)?.length ?? null })),
+    equipment: Object.entries(Object.groupBy(data.items.filter((i) => "equip" in ITEMS[i.kind]), (i) => ITEMS[i.kind].label)).map(([label, l]) => ({ label, count: l!.length })),
     issues: drawingIssues(data),
   };
 }

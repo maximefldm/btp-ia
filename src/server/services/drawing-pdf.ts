@@ -1,6 +1,7 @@
 import "server-only";
-import { PDFDocument, StandardFonts, rgb, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFPage } from "pdf-lib";
 import { NETWORKS, bounds, drawingIssues, openingRect, roomQuantities, routeNetwork, wallBoxes, type DrawingData } from "@/lib/drawing";
+import { byLayer, doorSwings, labelSpot, symbol, turn } from "@/lib/furniture";
 
 const MM = 72 / 25.4;
 const A3 = [420 * MM, 297 * MM] as const;
@@ -41,9 +42,35 @@ export async function renderDrawingPdf(d: DrawingData, info: { title: string; co
       page.drawLine(flat ? { start: { x: X(r.x0), y: Y(mid) }, end: { x: X(r.x1), y: Y(mid) }, thickness: 0.6, color: ink } : { start: { x: X(mid), y: Y(r.y0) }, end: { x: X(mid), y: Y(r.y1) }, thickness: 0.6, color: ink });
     }
   }
+  // Meubles et sens d'ouverture des portes.
+  const thin = rgb(0.45, 0.48, 0.53), white = rgb(1, 1, 1);
+  for (const s of doorSwings(d)) {
+    const P = ([x, y]: [number, number]) => ({ x: X(x), y: Y(y) });
+    page.drawLine({ start: P(s.hinge), end: P(s.open), thickness: 1, color: ink });
+    const arc = Array.from({ length: 13 }, (_, i) => {
+      const a = (i * Math.PI) / 24, c = Math.cos(a), t = Math.sin(a);
+      return P([s.hinge[0] + (s.open[0] - s.hinge[0]) * c + (s.closed[0] - s.hinge[0]) * t, s.hinge[1] + (s.open[1] - s.hinge[1]) * c + (s.closed[1] - s.hinge[1]) * t]);
+    });
+    for (let i = 0; i < 12; i++) page.drawLine({ start: arc[i], end: arc[i + 1], thickness: 0.3, color: thin });
+  }
+  for (const i of byLayer(d.items)) {
+    const r = d.rooms.find((o) => o.id === i.roomId);
+    if (!r) continue;
+    const P = (x: number, y: number) => { const [a, b] = turn(i, x, y); return { x: X(r.x + a), y: Y(r.y + b) }; };
+    const stroke = { borderColor: thin, borderWidth: 0.35 };
+    for (const s of symbol(i)) {
+      const fill = s.t !== "line" && s.soft ? {} : { color: white };
+      if (s.t === "line") page.drawLine({ start: P(s.x0, s.y0), end: P(s.x1, s.y1), thickness: 0.35, color: thin });
+      else if (s.t === "rect") page.drawRectangle({ ...P(s.x, s.y + s.h), width: s.w * k, height: s.h * k, rotate: degrees(-i.angle), ...fill, ...stroke });
+      else page.drawEllipse({ ...P(s.x, s.y), xScale: s.rx * k, yScale: s.ry * k, rotate: degrees(-i.angle), ...fill, ...stroke });
+    }
+  }
   for (const r of d.rooms) {
-    const cx = X(r.x + r.w / 2), cy = Y(r.y + r.d / 2);
-    const size = Math.max(5, Math.min(10, (r.w * k) / 9));
+    const size = Math.max(5, Math.min(9, (r.w * k) / 10));
+    const wide = Math.max(bold.widthOfTextAtSize(latin(r.name), size), size * 5), spot = labelSpot(d, r, (wide + 4) / k, (size * 3.6) / k);
+    const cx = X(spot.x), cy = Y(spot.y);
+    // Fond clair : le nom reste lisible quand il passe sur un meuble.
+    page.drawRectangle({ x: cx - wide / 2 - 1, y: cy - size * 2.1, width: wide + 2, height: size * 3.6, color: white, opacity: 0.8 });
     text(r.name, cx, cy + size * 0.6, size, bold);
     text(`${m(roomQuantities(d, r).floor)} m²`, cx, cy - size * 0.7, size * 0.85);
     text(`${m(r.w)} × ${m(r.d)}`, cx, cy - size * 1.9, size * 0.75, font, true, grey);
