@@ -7,7 +7,7 @@ import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { DocumentList } from "@/components/documents";
 import { ActionForm } from "@/components/action-form";
 import { openSiteChannelAction } from "@/app/_actions/messaging";
-import { INVOICE_KIND, INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
+import { INVOICE_KIND, QUOTE_STATUS, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 
 export const metadata = { title: "Mon espace" };
 
@@ -16,7 +16,7 @@ export default async function PortalPage() {
   if (ctx.role !== "client") redirect("/");
   const [o, docs] = await Promise.all([portalOverview(ctx), portalDocuments(ctx)]);
   const toSign = o.quotes.filter((q) => q.status === "sent");
-  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && i.totalTtcCents - i.paidCents > 0 && i.status !== "cancelled");
+  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && i.totalTtcCents - i.paidCents - i.creditedCents > 0 && i.status !== "cancelled");
   return (
     <>
       <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={`Votre espace chez ${ctx.companyName}`} />
@@ -70,7 +70,7 @@ export default async function PortalPage() {
                   <span className="flex-1">
                     {INVOICE_KIND[i.kind]} {i.number} · {euros(i.totalTtcCents)} TTC{i.dueDate && i.kind !== "credit_note" ? ` · échéance ${dateFr(i.dueDate)}` : ""}
                   </span>
-                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
                   <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="text-sm underline">
                     PDF
                   </a>
@@ -78,7 +78,7 @@ export default async function PortalPage() {
               ))}
             </ul>
           )}
-          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + i.totalTtcCents - i.paidCents, 0))}</p>}
+          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + i.totalTtcCents - i.paidCents - i.creditedCents, 0))}</p>}
         </Card>
         <Card title="Devis">
           {o.quotes.length === 0 ? (

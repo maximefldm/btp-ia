@@ -26,7 +26,7 @@ const clientInfo = (c: { kind: string; name: string; contactName: string | null;
 });
 
 /** PDF d'un devis (contrôle d'accès par getQuote). */
-export async function quotePdf(ctx: Ctx, id: string) {
+export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean } = {}) {
   const q = await getQuote(ctx, id);
   const bytes = await renderBillingPdf({
     type: "quote",
@@ -41,7 +41,7 @@ export async function quotePdf(ctx: Ctx, id: string) {
     lines: q.lines,
     totals: q.totals,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
-    draft: q.quote.status === "draft",
+    draft: q.quote.status === "draft" && !opts.final, // final : exemplaire envoyé au client
   });
   return { bytes, filename: `Devis ${q.quote.number}.pdf` };
 }

@@ -44,7 +44,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
         <Card
           title="Prospects"
           actions={
-            <form className="flex gap-2" role="search">
+            <form className="flex flex-wrap gap-2" role="search">
               <input name="q" defaultValue={sp.q} placeholder="Nom, contact, ville" aria-label="Rechercher" className="rounded-lg border border-line bg-paper px-2.5 py-1.5 text-sm" />
               <select name="status" defaultValue={sp.status ?? ""} aria-label="Statut" className="rounded-lg border border-line bg-paper px-2 py-1.5 text-sm">
                 <option value="">Tous</option>

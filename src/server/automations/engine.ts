@@ -19,7 +19,10 @@ export function interpolate(value: unknown, scope: Record<string, unknown>): unk
   if (typeof value === "string") {
     const whole = value.match(/^\{\{\s*([\w.]+)\s*\}\}$/);
     if (whole) return getPath(scope, whole[1]) ?? null;
-    return value.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, p) => String(getPath(scope, p) ?? ""));
+    return value.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, p) => {
+      const v = String(getPath(scope, p) ?? "");
+      return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split("-").reverse().join("/") : v; // texte lu par une personne : date à la française
+    });
   }
   if (Array.isArray(value)) return value.map((v) => interpolate(v, scope));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, interpolate(v, scope)]));

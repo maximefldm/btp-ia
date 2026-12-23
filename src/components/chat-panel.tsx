@@ -12,9 +12,11 @@ type Msg = { role: "user" | "assistant"; content: string; actions?: Action[] };
 const LABEL: Record<string, string> = { executed: "Fait", pending_approval: "À valider", proposed: "Proposé", error: "Échec" };
 
 /** Chatbot accessible depuis toutes les pages ; garde le contexte de la page ouverte. */
+/** Salariés : pas de questions sur l'argent ou les absences des autres. */
+const TEAM_STARTERS = ["Quelles sont mes tâches aujourd'hui ?", "Signale un problème sur mon chantier.", "Il me manque du matériel, prépare la demande."];
 const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
 
-export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }: { inline?: boolean; intro?: string; starters?: string[] }) {
+export function ChatPanel({ inline = false, intro, team = false, starters = team ? TEAM_STARTERS : DEFAULT_STARTERS }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[] }) {
   const [open, setOpen] = useState(inline);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -87,7 +89,7 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "h-[calc(100vh-10rem)] rounded-[var(--radius-card)] border border-line" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "h-[calc(100dvh-10rem)] rounded-[var(--radius-card)] border border-line" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles size={16} /> Assistant BTP Pro
@@ -178,11 +180,13 @@ export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }
   );
 
   if (inline) return panel;
+  // Ces pages affichent déjà l'assistant : pas de second bouton.
+  if (path === "/assistant" || path === "/setup" || /^\/messages\/./.test(path)) return null;
   return (
     <>
       {!open && (
-        <button ref={opener} onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-medium text-white shadow-lg" aria-label="Ouvrir l'assistant">
-          <Sparkles size={16} /> Assistant
+        <button ref={opener} onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink p-3.5 text-sm font-medium text-white shadow-lg sm:px-4 sm:py-3" aria-label="Ouvrir l'assistant">
+          <Sparkles size={18} aria-hidden /> <span className="hidden sm:inline">Assistant</span>
         </button>
       )}
       {open && <div role="dialog" aria-label="Assistant BTP Pro" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}

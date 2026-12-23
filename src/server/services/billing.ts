@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, invoiceLines, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { clients, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
+import { clientInput, insertClient, type ClientInput } from "./clients";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import type { Tx } from "../db";
 
@@ -37,6 +38,9 @@ export function computeTotals(lines: { quantity: number; unitPriceCents: number;
   for (const [rate, base] of vatByRate) vat += Math.round((base * rate) / 100);
   return { totalHtCents: ht, totalVatCents: vat, totalTtcCents: ht + vat, estimatedCostCents: cost, vatBreakdown: [...vatByRate].map(([rate, base]) => ({ rate, baseCents: base })) };
 }
+
+/** Franchise en base (art. 293 B) : aucune TVA, quel que soit le taux saisi. Sinon l'application afficherait un TTC différent du PDF. */
+const lineVat = (ctx: Ctx, rate: number | null | undefined) => (ctx.settings.legal?.vatExempt ? 0 : (rate ?? ctx.settings.defaultVatRate ?? 20));
 
 // ---------- Base de prix ----------
 
@@ -158,7 +162,8 @@ export async function getQuote(ctx: Ctx, id: string) {
   });
 }
 
-async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, lines: QuoteLineInput[]) {
+async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLineInput[]) {
+  const lines = input.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
   await tx.delete(quoteLines).where(eq(quoteLines.quoteId, quoteId));
   if (lines.length) {
     await tx.insert(quoteLines).values(
@@ -171,14 +176,14 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, lines: QuoteLi
         quantity: l.quantity,
         unitPriceCents: l.unitPriceCents,
         unitCostCents: l.unitCostCents ?? null,
-        vatRate: l.vatRate ?? ctx.settings.defaultVatRate ?? 20,
+        vatRate: l.vatRate,
         section: l.section ?? null,
         priceItemId: l.priceItemId ?? null,
         priceStatus: l.priceStatus ?? "confirmed",
       })),
     );
   }
-  const t = computeTotals(lines.map((l) => ({ ...l, vatRate: l.vatRate ?? 20 })));
+  const t = computeTotals(lines);
   await tx.update(quotes).set({ totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents, estimatedCostCents: t.estimatedCostCents }).where(eq(quotes.id, quoteId));
   return t;
 }
@@ -186,19 +191,30 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, lines: QuoteLi
 export async function createQuote(ctx: Ctx, input: z.input<typeof quoteInput>) {
   requirePerm(ctx, "quotes.write");
   const { lines, ...data } = parse(quoteInput, input);
-  return mutate(ctx, async (tx) => {
-    const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
-    if (!c) throw notFound("Client");
-    if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
-    const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
-    const issueDate = data.issueDate ?? today();
-    const validUntil = data.validUntil ?? new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10);
-    const [q] = await tx.insert(quotes).values({ ...data, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
-    const totals = await writeQuoteLines(tx, ctx, q.id, lines);
-    await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents } });
-    const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
-    return { ...q, ...totals, linesNeedingReview: flagged };
-  });
+  return mutate(ctx, (tx) => createQuoteTx(tx, ctx, data, lines));
+}
+
+/** Devis pour un client pas encore enregistré : la fiche et le devis sont créés ensemble, ou pas du tout. */
+export async function createQuoteForNewClient(ctx: Ctx, client: ClientInput, input: Omit<z.input<typeof quoteInput>, "clientId">) {
+  requirePerm(ctx, "quotes.write");
+  requirePerm(ctx, "clients.write");
+  const c = parse(clientInput, client);
+  const { lines, ...data } = parse(quoteInput.omit({ clientId: true }), input);
+  return mutate(ctx, async (tx) => createQuoteTx(tx, ctx, { ...data, clientId: (await insertClient(tx, ctx, c)).id }, lines));
+}
+
+async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteInput>, "lines">, lines: z.infer<typeof lineInput>[]) {
+  const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
+  if (!c) throw notFound("Client");
+  if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
+  const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
+  const issueDate = data.issueDate ?? today();
+  const validUntil = data.validUntil ?? new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10);
+  const [q] = await tx.insert(quotes).values({ ...data, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+  const totals = await writeQuoteLines(tx, ctx, q.id, lines);
+  await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents } });
+  const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
+  return { ...q, ...totals, linesNeedingReview: flagged };
 }
 
 export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<typeof quoteInput>>) {
@@ -307,6 +323,10 @@ export async function setQuoteStatus(
     }
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
+    if (status === "sent" || status === "accepted") {
+      const [line] = await tx.select({ id: quoteLines.id }).from(quoteLines).where(eq(quoteLines.quoteId, id)).limit(1);
+      if (!line) throw new AppError("Ce devis est vide : ajoutez au moins une ligne", "invalid");
+    }
     if (status === "accepted" && before.variantGroupId) await closeOtherVariants(tx, ctx, before);
     const now = new Date();
     const [q] = await tx
@@ -364,7 +384,7 @@ export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?:
           opts.status ? eq(invoices.status, opts.status) : undefined,
           opts.clientId ? eq(invoices.clientId, opts.clientId) : undefined,
           opts.siteId ? eq(invoices.siteId, opts.siteId) : undefined,
-          opts.overdue ? sql`${invoices.status} in ('issued','partially_paid') and ${invoices.dueDate} < current_date` : undefined,
+          opts.overdue ? sql`${invoiceOpen} and ${invoices.dueDate} < current_date` : undefined,
         ),
       )
       .orderBy(desc(invoices.createdAt))
@@ -394,7 +414,8 @@ export async function getInvoice(ctx: Ctx, id: string) {
 
 export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput>) {
   requirePerm(ctx, "invoices.write");
-  const { lines, ...data } = parse(invoiceInput, input);
+  const { lines: raw, ...data } = parse(invoiceInput, input);
+  const lines = raw.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
   return mutate(ctx, async (tx) => {
     const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
     if (!c) throw notFound("Client");
@@ -414,15 +435,25 @@ export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput
 export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: "deposit" | "final" | "invoice"; percent?: number }) {
   requirePerm(ctx, "invoices.write");
   return mutate(ctx, async (tx) => {
-    const [q] = await tx.select().from(quotes).where(eq(quotes.id, quoteId));
+    const [q] = await tx.select().from(quotes).where(eq(quotes.id, quoteId)).for("update");
     if (!q) throw notFound("Devis");
     if (q.status !== "accepted") throw new AppError("Seul un devis accepté peut être facturé", "conflict");
     const qLines = await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.position));
+    // Jamais plus que le devis : une facture totale ou finale par devis, acomptes déduits. Une facture annulée par avoir ne compte plus.
+    const existing = await tx.select().from(invoices).where(and(eq(invoices.quoteId, quoteId), ne(invoices.kind, "credit_note"), ne(invoices.status, "cancelled")));
+    const full = existing.find((i) => i.kind !== "deposit");
+    if (full) throw new AppError(`Ce devis est déjà facturé (${full.number ?? "brouillon en cours"}). Pour corriger, faites un avoir ou supprimez le brouillon.`, "conflict");
+    const deposited = existing.filter((i) => i.kind === "deposit");
+    const pendingDeposit = deposited.find((i) => i.status === "draft");
+    if (opts.kind === "invoice" && deposited.length) throw new AppError("Un acompte existe déjà : choisissez « Facture finale », qui le déduit.", "conflict");
+    if (opts.kind === "final" && pendingDeposit) throw new AppError("Un acompte est encore en brouillon : émettez-le ou supprimez-le avant la facture finale.", "conflict");
     let lines: z.infer<typeof lineInput>[];
     let title: string;
     if (opts.kind === "deposit") {
       const pct = opts.percent ?? 30;
       if (!(pct > 0 && pct <= 100)) throw new AppError("Pourcentage d'acompte invalide");
+      const already = deposited.reduce((s, i) => s + i.totalTtcCents - i.creditedCents, 0);
+      if (already + Math.round((q.totalTtcCents * pct) / 100) > q.totalTtcCents + 1) throw new AppError(`Les acomptes dépasseraient le montant du devis (déjà ${(already / 100).toFixed(2).replace(".", ",")} € demandés)`, "invalid");
       // Un acompte par taux de TVA pour une ventilation exacte.
       const byRate = new Map<number, number>();
       qLines.forEach((l) => byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + Math.round(l.quantity * l.unitPriceCents)));
@@ -431,14 +462,17 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
     } else {
       lines = qLines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate, priceStatus: "confirmed" as const, section: l.section, priceItemId: l.priceItemId, unitCostCents: null }));
       if (opts.kind === "final") {
-        const deposits = await tx.select().from(invoices).where(and(eq(invoices.quoteId, quoteId), eq(invoices.kind, "deposit"), sql`${invoices.status} <> 'cancelled'`, sql`${invoices.status} <> 'draft'`));
-        for (const d of deposits) {
+        for (const d of deposited) {
           const dLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, d.id));
           dLines.forEach((dl) => lines.push({ label: `Déduction acompte ${d.number}`, unit: "forfait", quantity: -1, unitPriceCents: dl.unitPriceCents, vatRate: dl.vatRate, priceStatus: "confirmed", section: null, priceItemId: null, unitCostCents: null }));
+          // Acompte en partie annulé par avoir : seule la part restante est déduite.
+          const credits = d.creditedCents ? await tx.select({ l: invoiceLines, number: invoices.number }).from(invoiceLines).innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId)).where(and(eq(invoices.creditedInvoiceId, d.id), ne(invoices.status, "draft"))) : [];
+          credits.forEach(({ l, number }) => lines.push({ label: `Avoir ${number} sur acompte ${d.number}`, unit: "forfait", quantity: -l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate, priceStatus: "confirmed", section: null, priceItemId: null, unitCostCents: null }));
         }
       }
       title = `${opts.kind === "final" ? "Facture finale" : "Facture"} – ${q.title}`;
     }
+    lines = lines.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
     const t = computeTotals(lines);
     const due = new Date(Date.now() + (ctx.settings.paymentTermsDays ?? 30) * 86400000).toISOString().slice(0, 10);
     const [inv] = await tx
@@ -462,7 +496,18 @@ export async function issueInvoice(ctx: Ctx, id: string) {
     const number = await nextNumber(tx, ctx.companyId, before.kind === "credit_note" ? "credit_note" : "invoice", prefix);
     const issueDate = today();
     const dueDate = before.dueDate ?? new Date(Date.now() + (ctx.settings.paymentTermsDays ?? 30) * 86400000).toISOString().slice(0, 10);
-    const [inv] = await tx.update(invoices).set({ number, status: "issued", issueDate, dueDate, issuedAt: new Date() }).where(eq(invoices.id, id)).returning();
+    // Un avoir réduit d'abord ce que le client doit encore sur la facture d'origine (relances arrêtées si plus rien n'est dû).
+    let imputed = 0;
+    if (before.creditedInvoiceId) {
+      const [orig] = await tx.select().from(invoices).where(eq(invoices.id, before.creditedInvoiceId)).for("update");
+      const [done] = await tx.select({ ttc: sql<number>`coalesce(-sum(${invoices.totalTtcCents}), 0)::int` }).from(invoices).where(and(eq(invoices.creditedInvoiceId, orig.id), ne(invoices.status, "draft")));
+      if (done.ttc - before.totalTtcCents > orig.totalTtcCents) throw new AppError(`Les avoirs dépasseraient le montant de la facture ${orig.number}`, "conflict");
+      const due = orig.totalTtcCents - orig.paidCents - orig.creditedCents;
+      imputed = Math.min(-before.totalTtcCents, due);
+      if (imputed > 0) await tx.update(invoices).set({ creditedCents: orig.creditedCents + imputed, status: imputed < due ? orig.status : orig.paidCents > 0 ? "paid" : "cancelled" }).where(eq(invoices.id, orig.id));
+    }
+    const settled = before.kind === "credit_note" && imputed === -before.totalTtcCents;
+    const [inv] = await tx.update(invoices).set({ number, status: settled ? "paid" : "issued", creditedCents: -imputed, issueDate, dueDate, issuedAt: new Date() }).where(eq(invoices.id, id)).returning();
     await record(tx, ctx, { type: "invoice.issued", entityType: "invoice", entityId: id, payload: { number, clientId: inv.clientId, siteId: inv.siteId, totalTtcCents: inv.totalTtcCents, dueDate } });
     return inv;
   });
@@ -484,16 +529,28 @@ export async function deleteDraftInvoice(ctx: Ctx, id: string) {
 export async function createCreditNote(ctx: Ctx, invoiceId: string, opts: { amountHtCents?: number; reason: string }) {
   requirePerm(ctx, "invoices.issue");
   return mutate(ctx, async (tx) => {
-    const [orig] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
+    const [orig] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
     if (!orig) throw notFound("Facture");
+    if (orig.kind === "credit_note") throw new AppError("Impossible de faire un avoir sur un avoir");
     if (orig.status === "draft") throw new AppError("Supprimez simplement le brouillon au lieu de créer un avoir");
     const origLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+    const [prev] = await tx.select({ ht: sql<number>`coalesce(-sum(${invoices.totalHtCents}), 0)::int` }).from(invoices).where(eq(invoices.creditedInvoiceId, invoiceId));
+    // Montant libre : réparti entre les taux de TVA de la facture, au prorata.
+    const amount = opts.amountHtCents == null ? 0 : Math.abs(opts.amountHtCents);
+    const parts = computeTotals(origLines).vatBreakdown.filter((v) => v.baseCents > 0);
+    const base = parts.reduce((s, v) => s + v.baseCents, 0);
+    let left = amount;
     const lines =
       opts.amountHtCents == null
         ? origLines.map((l) => ({ label: l.label, unit: l.unit, quantity: -l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate }))
-        : [{ label: `Avoir sur facture ${orig.number} : ${opts.reason}`, unit: "forfait", quantity: -1, unitPriceCents: Math.abs(opts.amountHtCents), vatRate: origLines[0]?.vatRate ?? 20 }];
+        : parts.map((v, i) => {
+            const share = i === parts.length - 1 ? left : Math.round((amount * v.baseCents) / base);
+            left -= share;
+            return { label: `Avoir sur facture ${orig.number} : ${opts.reason}${parts.length > 1 ? ` (TVA ${v.rate} %)` : ""}`, unit: "forfait", quantity: -1, unitPriceCents: share, vatRate: v.rate };
+          });
     const t = computeTotals(lines);
-    if (-t.totalHtCents > orig.totalHtCents) throw new AppError("L'avoir dépasse le montant de la facture");
+    if (!t.totalHtCents) throw new AppError("Indiquez le montant de l'avoir", "invalid");
+    if (prev.ht - t.totalHtCents > orig.totalHtCents) throw new AppError(prev.ht ? "Avec les avoirs déjà préparés, le montant de la facture serait dépassé" : "L'avoir dépasse le montant de la facture");
     const [cn] = await tx
       .insert(invoices)
       .values({ companyId: ctx.companyId, kind: "credit_note", clientId: orig.clientId, siteId: orig.siteId, quoteId: orig.quoteId, creditedInvoiceId: orig.id, title: `Avoir – ${opts.reason}`.slice(0, 300), notes: opts.reason, createdBy: ctx.userId, totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents })
@@ -522,14 +579,16 @@ export async function recordPaymentTx(tx: Tx, ctx: Ctx, invoiceId: string, data:
   const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
   if (!inv) throw notFound("Facture");
   if (!["issued", "partially_paid"].includes(inv.status)) throw new AppError("Cette facture n'attend pas de paiement", "conflict");
-  const remaining = inv.totalTtcCents - inv.paidCents;
+  // Avoir : la somme est rendue au client, le paiement est donc négatif.
+  const sign = inv.kind === "credit_note" ? -1 : 1;
+  const remaining = sign * (inv.totalTtcCents - inv.paidCents - inv.creditedCents);
   if (data.amountCents > remaining) throw new AppError(`Le paiement dépasse le reste dû (${(remaining / 100).toFixed(2)} €)`);
-  const [p] = await tx.insert(payments).values({ ...data, paidOn: data.paidOn ?? today(), companyId: ctx.companyId, invoiceId, createdBy: ctx.userId }).returning();
-  const paid = inv.paidCents + data.amountCents;
-  const status = paid >= inv.totalTtcCents ? "paid" : "partially_paid";
+  const [p] = await tx.insert(payments).values({ ...data, amountCents: sign * data.amountCents, paidOn: data.paidOn ?? today(), companyId: ctx.companyId, invoiceId, createdBy: ctx.userId }).returning();
+  const paid = inv.paidCents + sign * data.amountCents;
+  const status = data.amountCents === remaining ? "paid" : "partially_paid";
   await tx.update(invoices).set({ paidCents: paid, status }).where(eq(invoices.id, invoiceId));
-  await record(tx, ctx, { type: status === "paid" ? "invoice.paid" : "payment.received", entityType: "invoice", entityId: invoiceId, payload: { amountCents: data.amountCents, number: inv.number, clientId: inv.clientId, siteId: inv.siteId } });
-  return { payment: p, status, remainingCents: inv.totalTtcCents - paid };
+  await record(tx, ctx, { type: sign < 0 ? "credit_note.refunded" : status === "paid" ? "invoice.paid" : "payment.received", entityType: "invoice", entityId: invoiceId, payload: { amountCents: data.amountCents, number: inv.number, clientId: inv.clientId, siteId: inv.siteId } });
+  return { payment: p, status, remainingCents: remaining - data.amountCents };
 }
 
 export async function markReminderSent(ctx: Ctx, invoiceId: string) {

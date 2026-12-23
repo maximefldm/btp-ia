@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { desc } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
 import { read } from "@/server/services/_base";
 import { aiMemories } from "@/server/db/schema";
 import { requirePerm } from "@/server/permissions";
@@ -21,7 +22,7 @@ export default async function AssistantPage() {
     <>
       <PageHeader title="Assistant" subtitle="Le centre de commande de l'application : chaque action passe par les mêmes règles et permissions que l'interface." />
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2"><ChatPanel inline /></div>
+        <div className="lg:col-span-2"><ChatPanel inline team={!can(ctx, "finance.read")} /></div>
         <Card title="Mémoire de l'entreprise">
           {memories.length ? (
             <ul className="divide-y divide-line">

@@ -1,5 +1,6 @@
 import "server-only";
 import { publish } from "../lib/realtime";
+import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { alerts, domainEvents, memberships, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
@@ -186,7 +187,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
       await resolveAlerts(tx, c, [`task_blocked:${ev.entityId}`]);
       break;
     case "site.workers_assigned": {
-      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: `Du ${p.startDate ?? "?"} au ${p.endDate ?? "?"}`, link: `/sites/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: `Du ${dateFr(p.startDate as string)} au ${dateFr(p.endDate as string)}`, link: `/sites/${ev.entityId}` }, actor);
       break;
     }
     case "absence.created": {
@@ -198,12 +199,12 @@ async function builtInReactions(tx: Tx, ev: Event) {
           key: `absence_impact:${ev.entityId}`,
           type: "absence_impact",
           severity: 1,
-          title: `${p.workerName} absent du ${p.startDate} au ${p.endDate}`,
+          title: `${p.workerName} absent ${periodFr(p.startDate as string, p.endDate as string)}`,
           body: `${names.length} chantier(s) concerné(s) : ${names.map((n) => n.name).join(", ")}. ${taskIds.length} tâche(s) à réaffecter.`,
           siteId: siteIds[0] ?? null,
           entityType: "absence",
           entityId: ev.entityId ?? undefined,
-          suggestion: { text: `Réorganise les équipes pour couvrir l'absence de ${p.workerName} du ${p.startDate} au ${p.endDate}.` },
+          suggestion: { text: `Réorganise les équipes pour couvrir l'absence de ${p.workerName} ${periodFr(p.startDate as string, p.endDate as string)}.` },
         });
       }
       break;
@@ -237,7 +238,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
       break;
     case "site.rescheduled": {
       const team = await tx.select({ id: siteAssignments.workerId }).from(siteAssignments).where(eq(siteAssignments.siteId, ev.entityId!));
-      await notify(tx, c, await usersOfWorkers(tx, team.map((t) => t.id)), { type: "planning", title: "Dates de chantier modifiées", body: `Nouvelles dates : ${(p.startDate as string) ?? (p.to as { startDate?: string })?.startDate ?? "?"}`, link: `/sites/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, team.map((t) => t.id)), { type: "planning", title: "Dates de chantier modifiées", body: `Nouvelle date de début : ${dateFr((p.startDate as string) ?? (p.to as { startDate?: string })?.startDate)}`, link: `/sites/${ev.entityId}` }, actor);
       break;
     }
     case "task.rescheduled": {

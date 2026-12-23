@@ -5,7 +5,7 @@ import { getWorker } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
 import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
-import { ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
 
@@ -21,7 +21,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
           {assignments.length ? assignments.map((a) => (
             <Link key={a.a.id} href={`/sites/${a.site.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
               <Badge tone={SITE_STATUS[a.site.status]?.tone}>{SITE_STATUS[a.site.status]?.label}</Badge> {a.site.name}
-              <span className="text-xs text-muted">{dateFr(a.a.startDate ?? a.site.startDate)} → {dateFr(a.a.endDate ?? a.site.endDate)}</span>
+              <span className="text-xs text-muted">{datesFr(a.a.startDate ?? a.site.startDate, a.a.endDate ?? a.site.endDate)}</span>
             </Link>
           )) : <Empty>Aucune affectation.</Empty>}
         </Card>

@@ -31,25 +31,25 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const staffItems: NavItem[] = [
     { href: "/", label: "Centre de contrôle", icon: "home" },
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
-    can(ctx, "sites.read") && { href: "/sites", label: "Chantiers", icon: "hardhat" },
-    can(ctx, "clients.read") && { href: "/clients", label: "Clients", icon: "users" },
-    can(ctx, "prospects.read") && { href: "/prospects", label: "Prospection", icon: "target" },
-    can(ctx, "tasks.read") && { href: "/planning", label: "Planning", icon: "calendar" },
-    can(ctx, "team.read") && { href: "/team", label: "Équipes", icon: "team" },
-    can(ctx, "inbox.read") && { href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
-    can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
-    { href: "/field", label: "Terrain", icon: "smartphone" },
-    can(ctx, "time.read") && { href: "/time", label: "Pointage", icon: "clock" },
-    can(ctx, "documents.read") && { href: "/documents", label: "Documents", icon: "folder" },
-    can(ctx, "stock.read") && { href: "/stock", label: "Stock et achats", icon: "package" },
-    can(ctx, "quotes.read") && { href: "/quotes", label: "Devis", icon: "file" },
-    can(ctx, "invoices.read") && { href: "/invoices", label: "Factures", icon: "receipt" },
-    can(ctx, "finance.read") && { href: "/finance", label: "Finances", icon: "chart" },
-    can(ctx, "finance.read") && { href: "/simulations", label: "Simulations", icon: "scale" },
-    can(ctx, "ai.use") && { href: "/agents", label: "Agents IA", icon: "sparkles" },
-    can(ctx, "automations.read") && { href: "/automations", label: "Automatisations", icon: "bolt" },
-    { href: "/notifications", label: "Notifications", icon: "bell", badge: unread.n || undefined },
-    { href: "/settings", label: "Paramètres", icon: "settings" },
+    can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
+    can(ctx, "tasks.read") && { group: "Chantiers", href: "/planning", label: "Planning", icon: "calendar" },
+    can(ctx, "team.read") && { group: "Chantiers", href: "/team", label: "Équipes", icon: "team" },
+    can(ctx, "time.read") && { group: "Chantiers", href: "/time", label: "Pointage", icon: "clock" },
+    { group: "Chantiers", href: "/field", label: "Terrain", icon: "smartphone" },
+    can(ctx, "documents.read") && { group: "Chantiers", href: "/documents", label: "Documents", icon: "folder" },
+    can(ctx, "stock.read") && { group: "Chantiers", href: "/stock", label: "Stock et achats", icon: "package" },
+    can(ctx, "clients.read") && { group: "Commercial", href: "/clients", label: "Clients", icon: "users" },
+    can(ctx, "quotes.read") && { group: "Commercial", href: "/quotes", label: "Devis", icon: "file" },
+    can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },
+    can(ctx, "prospects.read") && { group: "Commercial", href: "/prospects", label: "Prospection", icon: "target" },
+    can(ctx, "inbox.read") && { group: "Échanges", href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
+    can(ctx, "messaging.read") && { group: "Échanges", href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
+    { group: "Échanges", href: "/notifications", label: "Notifications", icon: "bell", badge: unread.n || undefined },
+    can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
+    can(ctx, "finance.read") && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
+    can(ctx, "automations.read") && { group: "Gestion", href: "/automations", label: "Automatisations", icon: "bolt" },
+    can(ctx, "ai.use") && { group: "Gestion", href: "/agents", label: "Agents IA", icon: "sparkles" },
+    { group: "Gestion", href: "/settings", label: "Paramètres", icon: "settings" },
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
 
@@ -89,10 +89,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span className="text-sm font-semibold">{ctx.companyName}</span>
           <Nav items={items} mobile />
         </header>
-        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8">{children}</main>
+        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 md:px-8">{children}</main>
       </div>
       <LiveUpdates />
-      {can(ctx, "ai.use") && <ChatPanel />}
+      {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} />}
     </div>
   );
 }

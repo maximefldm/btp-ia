@@ -1,7 +1,8 @@
 import "server-only";
+import { dateFr, euros } from "@/lib/format";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { alerts, companies, domainEvents, expenses, scheduledJobs, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
+import { alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
 
@@ -47,9 +48,9 @@ async function monitorCompany(companyId: string) {
 
     // Factures en retard : alerte + événements J+7 / J+14 pour les relances.
     const overdue = await tx
-      .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: sql<number>`(${invoices.totalTtcCents} - ${invoices.paidCents})::int`, days: sql<number>`(current_date - ${invoices.dueDate})::int`, siteId: invoices.siteId })
+      .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, days: sql<number>`(current_date - ${invoices.dueDate})::int`, siteId: invoices.siteId })
       .from(invoices)
-      .where(and(c(invoices), sql`${invoices.status} in ('issued','partially_paid') and ${invoices.dueDate} < current_date`));
+      .where(and(c(invoices), sql`${invoiceOpen} and ${invoices.dueDate} < current_date`));
     for (const i of overdue) {
       const key = `invoice_overdue:${i.id}`;
       track(key, "invoice_overdue");
@@ -58,7 +59,7 @@ async function monitorCompany(companyId: string) {
         type: "invoice_overdue",
         severity: i.days > 30 ? 1 : 2,
         title: `Facture ${i.number} impayée depuis ${i.days} jour(s)`,
-        body: `Reste dû : ${(i.remaining / 100).toFixed(2)} €`,
+        body: `Reste dû : ${euros(i.remaining)}`,
         siteId: i.siteId,
         entityType: "invoice",
         entityId: i.id,
@@ -89,7 +90,7 @@ async function monitorCompany(companyId: string) {
     for (const s of late) {
       const key = `site_late:${s.id}`;
       track(key, "site_late");
-      await upsertAlert(tx, companyId, { key, type: "site_late", severity: 1, title: `Chantier « ${s.name} » en retard`, body: `Fin prévue le ${s.endDate}, avancement ${s.progress} %`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Analyse le retard du chantier « ${s.name} » et propose un nouveau planning.` } });
+      await upsertAlert(tx, companyId, { key, type: "site_late", severity: 1, title: `Chantier « ${s.name} » en retard`, body: `Fin prévue le ${dateFr(s.endDate)}, avancement ${s.progress} %`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Analyse le retard du chantier « ${s.name} » et propose un nouveau planning.` } });
       await emitOnce(companyId, "site.late", "site", s.id, { name: s.name, endDate: s.endDate, progress: s.progress }, String(s.endDate));
     }
     const noTeam = await tx
@@ -99,7 +100,7 @@ async function monitorCompany(companyId: string) {
     for (const s of noTeam) {
       const key = `site_no_team:${s.id}`;
       track(key, "site_no_team");
-      await upsertAlert(tx, companyId, { key, type: "site_no_team", severity: 2, title: `« ${s.name} » démarre le ${s.startDate} sans équipe affectée`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Propose une équipe disponible pour le chantier « ${s.name} ».` } });
+      await upsertAlert(tx, companyId, { key, type: "site_no_team", severity: 2, title: `« ${s.name} » démarre le ${dateFr(s.startDate)} sans équipe affectée`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Propose une équipe disponible pour le chantier « ${s.name} ».` } });
     }
 
     // Double affectation d'un salarié sur des chantiers qui se chevauchent aujourd'hui ou dans les 14 jours.
@@ -139,7 +140,7 @@ async function monitorCompany(companyId: string) {
     for (const o of lateOrders) {
       const key = `delivery_late:${o.id}`;
       track(key, "delivery_late");
-      await upsertAlert(tx, companyId, { key, type: "delivery_late", severity: 1, title: `Livraison ${o.number} en retard`, body: `Attendue le ${o.expected}`, siteId: o.siteId, entityType: "purchase_order", entityId: o.id, suggestion: { text: "Évaluer l'impact sur le planning du chantier et relancer le fournisseur." } });
+      await upsertAlert(tx, companyId, { key, type: "delivery_late", severity: 1, title: `Livraison ${o.number} en retard`, body: `Attendue le ${dateFr(o.expected)}`, siteId: o.siteId, entityType: "purchase_order", entityId: o.id, suggestion: { text: "Évaluer l'impact sur le planning du chantier et relancer le fournisseur." } });
       await emitOnce(companyId, "delivery.delayed", "purchase_order", o.id, { number: o.number, siteId: o.siteId }, String(o.expected));
     }
 

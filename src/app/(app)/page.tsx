@@ -4,7 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { overview } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { can } from "@/server/permissions";
-import { Badge, Card, Empty, PageHeader, Stat } from "@/components/ui";
+import { Badge, Card, Empty, LinkButton, PageHeader, Stat } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
 import { listAppointments, parisParts } from "@/server/services/appointments";
@@ -14,7 +14,7 @@ import { AlertTriangle, CircleDollarSign, HardHat, ListTodo, Wallet } from "luci
 import { grantOf } from "@/server/permissions";
 import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
-import { SITE_STATUS, TASK_STATUS, actionLabel, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { SITE_STATUS, TASK_STATUS, actionLabel, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 import { autoActivity } from "@/server/services/automations";
 
 export const metadata = { title: "Centre de contrôle" };
@@ -43,7 +43,10 @@ export default async function Dashboard() {
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (
     <>
-      <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })} />
+      <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })} actions={<>
+        {can(ctx, "sites.write") && <LinkButton href="/sites/new">Nouveau chantier</LinkButton>}
+        {can(ctx, "quotes.write") && <LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton>}
+      </>} />
 
       {setup && setup.done < setup.total && (
         <Link href="/setup" className="mb-4 flex items-center gap-3 rounded-[var(--radius-card)] border border-line bg-paper px-4 py-3 text-sm hover:bg-soft">
@@ -115,10 +118,10 @@ export default async function Dashboard() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">{s.name}</div>
                       <div className="text-xs text-muted">
-                        {s.reference} · {s.city ?? "—"} · {dateFr(s.startDate)} → {dateFr(s.endDate)}
+                        {s.reference} · {s.city ?? "—"} · {datesFr(s.startDate, s.endDate)}
                       </div>
                     </div>
-                    <span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted">
+                    <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted sm:flex">
                       <Progress value={s.progress} color={siteColor(s)} />
                       {s.progress} %
                     </span>

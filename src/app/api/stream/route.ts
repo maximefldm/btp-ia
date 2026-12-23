@@ -30,12 +30,23 @@ export async function GET(req: NextRequest) {
   await refreshChannels();
 
   const enc = new TextEncoder();
-  let close = () => {};
+  let gone = false; // client parti avant la fin de l'abonnement
+  let close = () => {
+    gone = true;
+  };
   const stream = new ReadableStream({
     async start(controller) {
       let open = true;
       const send = (event: string, data: unknown) => {
-        if (open) controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      const write = (text: string) => {
+        if (!open) return;
+        try {
+          controller.enqueue(enc.encode(text));
+        } catch {
+          close(); // flux déjà fermé côté client
+        }
       };
       const unsubscribe = await subscribe((e: LiveEvent) => {
         if (e.c !== ctx.companyId) return;
@@ -44,7 +55,7 @@ export async function GET(req: NextRequest) {
           void refreshChannels(!channels.has(e.ch)).then(() => channels.has(e.ch) && send("message", { channelId: e.ch }));
         }
       });
-      const ping = setInterval(() => open && controller.enqueue(enc.encode(": ping\n\n")), PING);
+      const ping = setInterval(() => write(": ping\n\n"), PING);
       const timer = setTimeout(() => close(), MAX_AGE);
       close = () => {
         if (!open) return;
@@ -57,7 +68,8 @@ export async function GET(req: NextRequest) {
         } catch {}
       };
       req.signal.addEventListener("abort", () => close());
-      controller.enqueue(enc.encode("retry: 5000\n\n"));
+      if (gone || req.signal.aborted) return close();
+      write("retry: 5000\n\n");
       send("ready", {});
     },
     cancel() {

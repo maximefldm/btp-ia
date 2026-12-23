@@ -1,15 +1,24 @@
 import "server-only";
 import { takeDaily } from "../lib/limits";
+import type { Attachment } from "./mail";
 
 export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
   replyTo?: string;
+  attachment?: Attachment;
   /** Entreprise expéditrice : si elle a connecté sa boîte mail, le message part de sa propre adresse. */
   companyId?: string;
 }
 export type EmailResult = { sent: true; provider: string; id?: string } | { sent: false; reason: string };
+
+/** Un email peut-il partir pour cette entreprise (boîte reliée ou service de la plateforme) ? */
+export async function emailReady(companyId: string) {
+  if (process.env.EMAIL_PROVIDER) return true;
+  const { getEmailConnection } = await import("./connections");
+  return !!(await getEmailConnection(companyId));
+}
 
 /**
  * Point d'entrée unique pour l'envoi d'emails, indépendant du fournisseur.
@@ -26,7 +35,7 @@ export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
     if (conn) {
       try {
         const { sendMailVia } = await import("./mail");
-        const r = await sendMailVia(conn, { to: msg.to, subject: msg.subject, text: msg.text });
+        const r = await sendMailVia(conn, { to: msg.to, subject: msg.subject, text: msg.text, attachment: msg.attachment });
         return { sent: true, provider: conn.provider, id: r.id };
       } catch (e) {
         return { sent: false, reason: `Envoi depuis la boîte de l'entreprise impossible : ${(e as Error).message}` };
@@ -42,8 +51,8 @@ export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [msg.to], subject: msg.subject, text: msg.text, reply_to: msg.replyTo }),
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ from, to: [msg.to], subject: msg.subject, text: msg.text, reply_to: msg.replyTo, ...(msg.attachment ? { attachments: [{ filename: msg.attachment.filename, content: Buffer.from(msg.attachment.bytes).toString("base64") }] } : {}) }),
+      signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) return { sent: false, reason: `Échec d'envoi (${res.status})` };
     const json = (await res.json()) as { id?: string };

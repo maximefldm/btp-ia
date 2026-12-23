@@ -5,6 +5,7 @@ import { clients, invoices, quotes, sites } from "../db/schema";
 import { accessibleSiteIds, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
+import type { Tx } from "../db";
 import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const clientInput = z.object({
@@ -73,11 +74,13 @@ export async function getClient(ctx: Ctx, id: string) {
 export async function createClient(ctx: Ctx, input: ClientInput) {
   requirePerm(ctx, "clients.write");
   const data = parse(clientInput, input);
-  return mutate(ctx, async (tx) => {
-    const [c] = await tx.insert(clients).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
-    await record(tx, ctx, { type: "client.created", entityType: "client", entityId: c.id, payload: { name: c.name } });
-    return c;
-  });
+  return mutate(ctx, (tx) => insertClient(tx, ctx, data));
+}
+
+export async function insertClient(tx: Tx, ctx: Ctx, data: z.infer<typeof clientInput>) {
+  const [c] = await tx.insert(clients).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+  await record(tx, ctx, { type: "client.created", entityType: "client", entityId: c.id, payload: { name: c.name } });
+  return c;
 }
 
 export async function updateClient(ctx: Ctx, id: string, input: Partial<ClientInput>) {

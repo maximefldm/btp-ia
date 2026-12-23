@@ -16,9 +16,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, actions, children, className }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={clsx("rounded-[var(--radius-card)] border border-line bg-paper p-5", className)}>
+    <section className={clsx("rounded-[var(--radius-card)] border border-line bg-paper p-4 sm:p-5", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && <h2 className="text-sm font-semibold text-ink-2">{title}</h2>}
           {actions}
         </div>
@@ -123,7 +123,7 @@ export function Stat({ label, value, hint, tone, icon, color, visual }: { label:
 export function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="stack w-full text-sm" style={Object.fromEntries(head.map((h, i) => [`--h${i + 1}`, JSON.stringify(h)])) as React.CSSProperties}>
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
             {head.map((h) => (
@@ -138,4 +138,4 @@ export function Table({ head, children }: { head: string[]; children: React.Reac
     </div>
   );
 }
-export const Td = ({ children, className }: { children?: React.ReactNode; className?: string }) => <td className={clsx("py-2.5 pr-3 align-top", className)}>{children}</td>;
+export const Td = ({ children, className }: { children?: React.ReactNode; className?: string }) => <td data-empty={children === "—" ? "" : undefined} className={clsx("py-2.5 pr-3 align-top", className)}>{children}</td>;

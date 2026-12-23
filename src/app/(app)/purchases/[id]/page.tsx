@@ -5,14 +5,14 @@ import { getPurchaseOrder } from "@/server/services/stock";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, PageHeader, Table, Td } from "@/components/ui";
 import { purchaseOrderStatusAction, receivePurchaseOrderAction } from "@/app/_actions/stock";
-import { PO_STATUS_LABEL, dateFr, euros } from "@/lib/format";
+import { PO_STATUS_LABEL, dateFr, qtyFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Commande" };
 
 export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { po, supplier, siteName, lines } = await getPurchaseOrder(ctx, id);
+  const { po, canOpenSite, supplier, siteName, lines } = await getPurchaseOrder(ctx, id);
   const st = PO_STATUS_LABEL[po.status];
   const actions: { status: string; label: string; show: boolean; variant?: "secondary" | "danger" }[] = [
     { status: "approved", label: "Valider la demande", show: po.status === "requested" && can(ctx, "purchasing.approve") },
@@ -29,12 +29,12 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={st?.tone}>{st?.label ?? po.status}</Badge>
             {supplier.name}
-            {po.siteId ? (
+            {canOpenSite ? (
               <Link href={`/sites/${po.siteId}`} className="hover:underline">
                 · {siteName}
               </Link>
             ) : (
-              " · dépôt"
+              po.siteId ? `· ${siteName}` : " · dépôt"
             )}
             {po.expectedDate && ` · livraison prévue le ${dateFr(po.expectedDate)}`}
           </span>
@@ -57,11 +57,11 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
                     )}
                   </Td>
                   <Td>
-                    {l.quantity} {l.unit}
+                    {qtyFr(l.quantity)} {l.unit}
                   </Td>
                   <Td>{l.receivedQuantity}</Td>
                   <Td>{euros(l.unitPriceCents)}</Td>
-                  <Td>{euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
+                  <Td>{l.unitPriceCents == null ? "—" : euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
                   {receivable && (
                     <Td>
                       <input
@@ -76,7 +76,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
                 </tr>
               ))}
             </Table>
-            <p className="mt-3 text-sm font-medium">Total : {euros(po.totalHtCents)} HT</p>
+            {po.totalHtCents != null && <p className="mt-3 text-sm font-medium">Total : {euros(po.totalHtCents)} HT</p>}
             {receivable && <p className="mt-1 text-xs text-muted">Les articles suivis en stock y entrent ; le reste devient une dépense du chantier.</p>}
           </ActionForm>
           {po.notes && <p className="mt-3 whitespace-pre-wrap text-sm text-muted">{po.notes}</p>}

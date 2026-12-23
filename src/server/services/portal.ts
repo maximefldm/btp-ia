@@ -29,7 +29,7 @@ export async function portalOverview(ctx: Ctx) {
         .where(and(inArray(quotes.clientId, ids), ne(quotes.status, "draft"), isNull(quotes.deletedAt)))
         .orderBy(desc(quotes.createdAt)),
       tx
-        .select({ id: invoices.id, number: invoices.number, kind: invoices.kind, title: invoices.title, status: invoices.status, totalTtcCents: invoices.totalTtcCents, paidCents: invoices.paidCents, dueDate: invoices.dueDate, issueDate: invoices.issueDate })
+        .select({ id: invoices.id, number: invoices.number, kind: invoices.kind, title: invoices.title, status: invoices.status, totalTtcCents: invoices.totalTtcCents, paidCents: invoices.paidCents, creditedCents: invoices.creditedCents, dueDate: invoices.dueDate, issueDate: invoices.issueDate })
         .from(invoices)
         .where(and(inArray(invoices.clientId, ids), ne(invoices.status, "draft")))
         .orderBy(desc(invoices.issueDate)),

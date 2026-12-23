@@ -1,8 +1,10 @@
 import { requireCtx } from "@/server/auth/session";
+import { can } from "@/server/permissions";
 import { listClients } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
+import { ClientPicker } from "@/components/client-picker";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createQuoteAction } from "@/app/_actions/billing";
@@ -15,16 +17,16 @@ export default async function NewQuote({ searchParams }: { searchParams: Promise
   const [clients, sites, prices] = await Promise.all([listClients(ctx, { limit: 500 }), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
   return (
     <>
-      <PageHeader title="Nouveau devis" subtitle="Numéro attribué automatiquement par le serveur." />
+      <PageHeader title="Nouveau devis" />
       <Card>
         <ActionForm action={createQuoteAction} submit="Créer le devis" className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Objet" name="title" required className="sm:col-span-3" />
-            <Select label="Client" name="clientId" defaultValue={clientId} required options={clients.map((c) => ({ value: c.id, label: c.name }))} />
+            <Field label="Objet" name="title" placeholder="Rénovation de la salle de bains" required className="sm:col-span-3" />
+            <ClientPicker clients={clients.map((c) => ({ id: c.id, name: c.name }))} defaultValue={clientId ?? sites.find((s) => s.id === siteId)?.clientId ?? undefined} canCreate={can(ctx, "clients.write")} />
             <Select label="Chantier" name="siteId" defaultValue={siteId ?? ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-            <Field label="Valable jusqu'au" name="validUntil" type="date" />
+            <Field label="Valable jusqu'au" name="validUntil" type="date" hint="30 jours si vide" />
           </div>
-          <QuoteEditor prices={prices} />
+          <QuoteEditor prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
           <TextArea label="Conditions / notes" name="notes" />
         </ActionForm>
       </Card>

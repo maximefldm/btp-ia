@@ -7,7 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { ClientFields } from "@/components/client-fields";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { inviteClientAction } from "@/app/_actions/portal";
-import { INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
+import { QUOTE_STATUS, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 import { setClientPermissionAction, updateClientAction } from "@/app/_actions/core";
 import { eraseClientAction } from "@/app/_actions/privacy";
 
@@ -18,7 +18,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { client: c, sites, quotes, invoices } = await getClient(ctx, id);
   const contact = await clientPermissions(ctx, c);
-  const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status)).reduce((s, i) => s + i.totalTtcCents - i.paidCents, 0);
+  const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note").reduce((s, i) => s + i.totalTtcCents - i.paidCents - i.creditedCents, 0);
   return (
     <>
       <PageHeader
@@ -48,7 +48,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             <Card title={`Factures (${invoices.length})`} actions={due ? <span className="text-xs text-danger">Reste dû {euros(due)}</span> : null}>
               {invoices.length ? invoices.map((i) => (
                 <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
-                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge> {i.number ?? "Brouillon"} · {euros(i.totalTtcCents)} TTC
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge> {i.number ?? "Brouillon"} · {euros(i.totalTtcCents)} TTC
                 </Link>
               )) : <Empty>Aucune facture.</Empty>}
             </Card>

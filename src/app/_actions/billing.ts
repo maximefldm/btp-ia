@@ -1,5 +1,5 @@
 "use server";
-import { issueInvoiceWithPdf } from "@/server/services/flows";
+import { issueInvoiceWithPdf, sendInvoiceByEmail, sendQuoteByEmail } from "@/server/services/flows";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as billing from "@/server/services/billing";
@@ -23,7 +23,11 @@ export async function createQuoteAction(_: ActionState, fd: FormData): Promise<A
   const ctx = await requireCtx();
   let id = "";
   const res = await run(async () => {
-    id = (await billing.createQuote(ctx, { clientId: str(fd, "clientId") ?? "", siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), lines: parseLines(fd) })).id;
+    const quote = { siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), lines: parseLines(fd) };
+    const clientId = str(fd, "clientId") ?? "";
+    id = (await (clientId === "new"
+      ? billing.createQuoteForNewClient(ctx, { name: str(fd, "newName") ?? "", phone: str(fd, "newPhone"), email: str(fd, "newEmail"), address: str(fd, "newAddress"), postalCode: str(fd, "newPostalCode"), city: str(fd, "newCity") }, quote)
+      : billing.createQuote(ctx, { ...quote, clientId }))).id;
   });
   if (res?.error) return res;
   redirect(`/quotes/${id}`);
@@ -37,6 +41,32 @@ export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Prom
 export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => void (await billing.setQuoteStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "sent") as "sent", str(fd, "reason") ?? undefined)));
+}
+
+export async function sendQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await sendQuoteByEmail(ctx, str(fd, "id") ?? "", { to: str(fd, "to") ?? "", message: str(fd, "message") ?? "" });
+    return "Devis envoyé au client";
+  });
+}
+
+export async function sendInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await sendInvoiceByEmail(ctx, str(fd, "id") ?? "", { to: str(fd, "to") ?? "", message: str(fd, "message") ?? "" });
+    return "Facture envoyée au client";
+  });
+}
+
+export async function createInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await billing.createInvoice(ctx, { clientId: str(fd, "clientId") ?? "", siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", dueDate: str(fd, "dueDate"), notes: str(fd, "notes"), lines: parseLines(fd) })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/invoices/${id}`);
 }
 
 export async function invoiceFromQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {

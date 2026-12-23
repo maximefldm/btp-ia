@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { bankLines, clients, expenses, invoices, payments } from "../db/schema";
+import { bankLines, clients, expenses, invoiceDue, invoices, payments } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
@@ -159,7 +159,7 @@ function suggest(line: { label: string; amountCents: number; bookedOn: string },
 async function openItems(ctx: Ctx) {
   return read(ctx, async (tx) => {
     const inv = await tx
-      .select({ id: invoices.id, number: invoices.number, title: invoices.title, clientName: clients.name, remaining: sql<number>`${invoices.totalTtcCents} - ${invoices.paidCents}`.mapWith(Number), dueDate: invoices.dueDate })
+      .select({ id: invoices.id, number: invoices.number, title: invoices.title, clientName: clients.name, remaining: invoiceDue, dueDate: invoices.dueDate })
       .from(invoices)
       .innerJoin(clients, eq(clients.id, invoices.clientId))
       .where(and(inArray(invoices.status, ["issued", "partially_paid"]), sql`${invoices.kind} <> 'credit_note'`))

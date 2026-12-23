@@ -23,7 +23,13 @@ export interface MailItem {
   links?: MailLink[];
   meta?: Record<string, unknown>;
 }
+export interface Attachment {
+  filename: string;
+  bytes: Uint8Array;
+}
+/** Pièce jointe PDF uniquement (devis, factures). */
 export interface OutgoingMail {
+  attachment?: Attachment;
   to: string;
   subject: string;
   text: string;
@@ -192,10 +198,20 @@ async function gmailFetch(c: Connection): Promise<{ items: MailItem[]; cursor: s
 }
 
 function rfc822(m: OutgoingMail) {
-  const lines = [`To: ${safeHeader(m.to)}`, `Subject: ${encodeHeader(safeHeader(m.subject))}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+  const b64 = (v: string | Uint8Array) => Buffer.from(v as Uint8Array).toString("base64").replace(/.{76}/g, "$&\r\n");
+  const textPart = ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+  const boundary = `btp_${crypto.randomUUID()}`;
+  const lines = [`To: ${safeHeader(m.to)}`, `Subject: ${encodeHeader(safeHeader(m.subject))}`, "MIME-Version: 1.0", ...(m.attachment ? [`Content-Type: multipart/mixed; boundary="${boundary}"`] : textPart)];
   const mid = m.replyTo?.messageId ? safeHeader(m.replyTo.messageId) : null;
   if (mid) lines.push(`In-Reply-To: ${mid}`, `References: ${mid}`);
-  return `${lines.join("\r\n")}\r\n\r\n${Buffer.from(m.text).toString("base64").replace(/.{76}/g, "$&\r\n")}`;
+  if (!m.attachment) return `${lines.join("\r\n")}\r\n\r\n${b64(m.text)}`;
+  const file = m.attachment.filename.replace(/[^\w .-]/g, "_");
+  return [
+    ...lines, "",
+    `--${boundary}`, ...textPart, "", b64(m.text),
+    `--${boundary}`, "Content-Type: application/pdf", "Content-Transfer-Encoding: base64", `Content-Disposition: attachment; filename="${file}"`, "", b64(m.attachment.bytes),
+    `--${boundary}--`, "",
+  ].join("\r\n");
 }
 
 async function gmailSend(c: Connection, m: OutgoingMail) {
@@ -248,7 +264,7 @@ async function outlookSend(c: Connection, m: OutgoingMail) {
   const res = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
     method: "POST",
     headers: auth,
-    body: JSON.stringify({ message: { subject: m.subject, body: { contentType: "Text", content: m.text }, toRecipients: [{ emailAddress: { address: m.to } }] }, saveToSentItems: true }),
+    body: JSON.stringify({ message: { subject: m.subject, body: { contentType: "Text", content: m.text }, toRecipients: [{ emailAddress: { address: m.to } }], ...(m.attachment ? { attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: m.attachment.filename, contentType: "application/pdf", contentBytes: Buffer.from(m.attachment.bytes).toString("base64") }] } : {}) }, saveToSentItems: true }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new AppError(`Envoi refusé par Microsoft (${res.status})`, "invalid");
@@ -336,7 +352,7 @@ async function smtpSend(c: Connection, m: OutgoingMail) {
   const nodemailer = await import("nodemailer");
   const t = nodemailer.createTransport({ host: cfg.smtpHost, port: cfg.smtpPort, secure: cfg.smtpPort === 465, auth: { user: cfg.user, pass: password } });
   const mid = m.replyTo?.messageId ?? undefined;
-  const info = await t.sendMail({ from: cfg.user, to: m.to, subject: m.subject, text: m.text, inReplyTo: mid, references: mid });
+  const info = await t.sendMail({ from: cfg.user, to: m.to, subject: m.subject, text: m.text, ...(m.attachment ? { attachments: [{ filename: m.attachment.filename, content: Buffer.from(m.attachment.bytes), contentType: "application/pdf" }] } : {}), inReplyTo: mid, references: mid });
   return { id: info.messageId };
 }
 
