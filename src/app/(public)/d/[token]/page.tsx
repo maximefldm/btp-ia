@@ -20,7 +20,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <p className="mt-2 text-sm text-ink-2">Décrivez vos travaux, nous vous recontactons pour un devis.</p>
         {c.phone && <p className="mt-1 text-sm">Ou appelez le <a className="font-medium underline" href={`tel:${c.phone}`}>{c.phone}</a></p>}
       </header>
-      <section className="rounded-[var(--radius-card)] border border-line bg-paper p-5">
+      <section className="card p-5">
         <ActionForm action={submitLeadAction} submit="Envoyer ma demande">
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="source" value={sp.s ?? "website"} />

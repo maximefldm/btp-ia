@@ -1,13 +1,17 @@
 import Link from "next/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
+import { PageIcon } from "./nav";
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+      <div className="flex min-w-0 items-start gap-3.5">
+        <PageIcon />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold leading-tight sm:text-[1.75rem]">{title}</h1>
+          {subtitle && <div className="mt-1 text-sm text-muted">{subtitle}</div>}
+        </div>
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
@@ -16,10 +20,10 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Card({ title, actions, children, className }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={clsx("rounded-[var(--radius-card)] border border-line bg-paper p-4 sm:p-5", className)}>
+    <section className={clsx("card p-4 sm:p-5", className)}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-sm font-semibold text-ink-2">{title}</h2>}
+          {title && <h2 className="text-[15px] font-semibold text-ink">{title}</h2>}
           {actions}
         </div>
       )}
@@ -30,7 +34,7 @@ export function Card({ title, actions, children, className }: { title?: React.Re
 
 const tones: Record<Tone, string> = {
   gray: "bg-soft text-ink-2 border-line",
-  blue: "bg-accent-soft text-accent border-[#d6e2fd]",
+  blue: "bg-accent-soft text-accent border-[#d3e0ee]",
   green: "bg-[#ecf7ef] text-ok border-[#cfe9d6]",
   red: "bg-[#fdeeee] text-danger border-[#f6d2d2]",
   amber: "bg-[#fdf5e8] text-warn border-[#f3e1bf]",
@@ -114,26 +118,37 @@ export function Pager({ path, params, page, more }: { path: string; params: Reco
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>;
+  return <p className="rounded-lg border border-dashed border-line-2 bg-canvas px-4 py-7 text-center text-sm text-muted">{children}</p>;
 }
 
 export function Stat({ label, value, hint, tone, icon, color, visual }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok"; icon?: React.ReactNode; color?: string; visual?: React.ReactNode }) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-line bg-paper p-4">
-      <div className="flex items-center gap-2 text-xs text-muted">
+    <div className="card p-4">
+      <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
         {icon && (
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md" style={color ? { background: `${color}14`, color } : undefined}>
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={color ? { background: `${color}17`, color } : undefined}>
             {icon}
           </span>
         )}
         {label}
       </div>
-      <div className="mt-1 flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
-        <div className={clsx("text-2xl font-semibold tabular-nums", tone === "danger" && "text-danger", tone === "ok" && "text-ok")}>{value}</div>
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
+        <div className={clsx("text-[1.6rem] font-semibold leading-none tracking-tight tabular-nums", tone === "danger" && "text-danger", tone === "ok" && "text-ok")}>{value}</div>
         {visual && <div className="shrink-0">{visual}</div>}
       </div>
-      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
+      {hint && <div className="mt-2 text-xs text-muted">{hint}</div>}
     </div>
+  );
+}
+
+/** Pastille aux initiales : une teinte sourde stable par personne. */
+const AVATARS = ["#3f5f8a", "#3e7368", "#8a6a4a", "#5f5a8a", "#83566a", "#3e6f78"];
+export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
+  const c = AVATARS[[...name].reduce((s, ch) => s + ch.charCodeAt(0), 0) % AVATARS.length];
+  return (
+    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.36, background: `${c}1c`, color: c }}>
+      {name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}
+    </span>
   );
 }
 

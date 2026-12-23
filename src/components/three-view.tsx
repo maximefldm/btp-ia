@@ -51,7 +51,7 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       canvas.setAttribute("aria-label", label);
       el.append(canvas);
       const scene = new three.Scene();
-      scene.background = new three.Color("#f5f5f7");
+      scene.background = new three.Color("#f3f6f9");
       const sky = new three.HemisphereLight("#ffffff", "#9a9aa2", 2.2);
       scene.add(sky);
       const sun = new three.DirectionalLight("#ffffff", 1.6);
@@ -95,6 +95,8 @@ export function ThreeView({ build, label, className = "h-[60vh]" }: { build: (v:
       });
       size.observe(el);
       const fit = (box: THREE.Box3) => {
+        // Le cadre peut ne pas être encore mesuré : sans cela, l'objet dépasse sur un écran étroit.
+        if (el.clientWidth && el.clientHeight) camera.aspect = el.clientWidth / el.clientHeight;
         const ball = box.getBoundingSphere(new three.Sphere());
         const far = Math.max(ball.radius, 0.5) / Math.sin((camera.fov * Math.PI) / 360) / Math.min(camera.aspect, 1);
         controls.target.copy(ball.center);

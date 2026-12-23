@@ -25,6 +25,23 @@ export interface Network {
 export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[] }
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [] };
+const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
+const win = (id: string, roomId: string, side: Side, offset: number, width = 1.2): Opening => ({ id, roomId, kind: "window", side, offset, width, height: 1.25, sill: 0.9 });
+export const EXAMPLE_HOUSE: DrawingData = {
+  height: 2.5,
+  wall: 0.2,
+  rooms: [
+    { id: "sejour", name: "Séjour", x: 0, y: 0, w: 5.4, d: 4.4 },
+    { id: "cuisine", name: "Cuisine", x: 5.6, y: 0, w: 3.4, d: 4.4 },
+    { id: "chambre", name: "Chambre", x: 0, y: 4.6, w: 4.2, d: 3.4 },
+    { id: "bain", name: "Salle de bains", x: 4.4, y: 4.6, w: 4.6, d: 3.4 },
+  ],
+  openings: [
+    door("entree", "sejour", "w", 1.6, 0.93), door("p1", "sejour", "e", 1.6, 1.4), door("p2", "sejour", "s", 1.4), door("p3", "cuisine", "s", 1.2),
+    win("f1", "sejour", "n", 0.8, 1.6), win("f2", "sejour", "n", 3.2, 1.6), win("f3", "cuisine", "n", 1, 1.4), win("f4", "cuisine", "e", 1.6), win("f5", "chambre", "s", 1.4, 1.4), win("f6", "bain", "e", 1.2, 0.8),
+  ],
+  networks: [],
+};
 export const SIDES: Record<Side, string> = { n: "Haut", s: "Bas", w: "Gauche", e: "Droite" };
 export const NETWORKS: Record<NetworkKind, { label: string; source: string; color: string }> = {
   water_cold: { label: "Eau froide", source: "Arrivée d'eau", color: "#2563eb" },

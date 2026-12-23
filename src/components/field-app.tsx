@@ -6,7 +6,7 @@ import { flush, loadSnapshot, refreshSnapshot, type Snapshot } from "@/lib/offli
 import { FieldDocuments } from "./field-documents";
 
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const card = "rounded-[var(--radius-card)] border border-line bg-paper p-4";
+const card = "card p-4";
 const input = "w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-base";
 const primary = "press w-full rounded-lg bg-ink px-4 py-3 text-base font-medium text-white disabled:opacity-50";
 

@@ -19,11 +19,11 @@ export default async function ExpertPage({ params }: { params: Promise<{ token: 
         <h1 className="mt-1 text-2xl font-semibold">{EXPERT_KINDS[r.request.kind] ?? "Dossier"} : {r.siteName}</h1>
         {r.place && <p className="mt-1 text-sm text-ink-2">{r.place}</p>}
       </header>
-      <section className="rounded-[var(--radius-card)] border border-line bg-paper p-5">
+      <section className="card p-5">
         <h2 className="mb-2 text-sm font-semibold">Demande</h2>
         <p className="whitespace-pre-wrap text-sm">{r.request.message}</p>
       </section>
-      <section className="mt-4 rounded-[var(--radius-card)] border border-line bg-paper p-5">
+      <section className="mt-4 card p-5">
         <h2 className="mb-2 text-sm font-semibold">Documents ({r.docs.length})</h2>
         {r.docs.length ? (
           <ul className="divide-y divide-line text-sm">
