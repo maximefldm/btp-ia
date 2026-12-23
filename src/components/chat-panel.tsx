@@ -31,8 +31,10 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
   const router = useRouter();
   const end = useRef<HTMLDivElement>(null);
   // Les navigateurs récents renvoient une promesse depuis scrollIntoView : l'effet ne doit rien renvoyer.
+  // Seule la liste des messages défile : l'assistant intégré à une page ne doit pas déplacer la page à l'ouverture.
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth" });
+    const list = end.current?.parentElement;
+    list?.scrollTo({ top: list.scrollHeight });
   }, [msgs, busy]);
 
   // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.

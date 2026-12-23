@@ -47,7 +47,8 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  redirect("/settings/security?setup2fa=1");
+  // requireCtx impose la 2FA avant la configuration quand elle est obligatoire.
+  redirect("/setup");
 }
 
 export async function logoutAction() {
@@ -65,19 +66,19 @@ export async function switchCompanyAction(fd: FormData) {
   redirect("/");
 }
 
-export async function startTotpAction(): Promise<{ secret: string; qr: string } | { error: string }> {
+export async function startTotpAction(): Promise<{ secret: string; qr: string; uri: string } | { error: string }> {
   const s = await requireUser();
   if (s.u.totpEnabled) return { error: "La double authentification est déjà active" };
   const { secret, uri } = await startTotpSetup(s.u.id, s.u.email);
   const QRCode = await import("qrcode");
-  return { secret, qr: await QRCode.toDataURL(uri, { margin: 1, width: 220 }) };
+  return { secret, uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 220 }) };
 }
 
 export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await requireUser();
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? "", true))) return { error: "Code invalide, réessayez" };
   await updateSession({ mfaPassed: true });
-  redirect("/");
+  redirect(str(fd, "next") === "/setup" ? "/setup" : "/");
 }
 
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {

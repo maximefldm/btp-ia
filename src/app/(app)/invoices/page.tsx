@@ -1,23 +1,27 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listInvoices } from "@/server/services/billing";
-import { Badge, Card, Empty, LinkButton, PageHeader, Table, Td } from "@/components/ui";
+import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
 import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 
 export const metadata = { title: "Factures" };
 
-export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ status?: string; overdue?: string }> }) {
+export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; overdue?: string; page?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  const { status, overdue } = await searchParams;
-  const rows = await listInvoices(ctx, { status, overdue: overdue === "1" });
+  const { q, status, overdue, page: pageParam } = await searchParams;
+  const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
+  const found = await listInvoices(ctx, { q, status, overdue: overdue === "1", page });
+  const rows = found.slice(0, PAGE_SIZE);
   return (
     <>
       <PageHeader title="Factures" subtitle="Depuis un devis accepté, ou directement pour un petit dépannage." actions={can(ctx, "invoices.write") ? <LinkButton href="/invoices/new" variant="primary">Nouvelle facture</LinkButton> : null} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
+          <input name="q" type="search" aria-label="Rechercher une facture" defaultValue={q} placeholder="Numéro, objet, client" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
           <select name="status" defaultValue={status ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Statut">
             <option value="">Toutes</option>
             {Object.entries(INVOICE_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
@@ -43,6 +47,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             ))}
           </Table>
         ) : <Empty>Aucune facture.</Empty>}
+        <Pager path="/invoices" params={{ q, status, overdue }} page={page} more={found.length > PAGE_SIZE} />
       </Card>
     </>
   );

@@ -1,12 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, or, sql, asc } from "drizzle-orm";
 import { clients, invoices, quotes, sites } from "../db/schema";
 import { accessibleSiteIds, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
 import type { Tx } from "../db";
-import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
+import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 
 export const clientInput = z.object({
   kind: z.enum(["individual", "company"]).default("individual"),
@@ -34,11 +34,12 @@ async function clientScope(tx: Parameters<Parameters<typeof read>[1]>[0], ctx: C
   return inArray(clients.id, rows.map((r) => r.id).filter(Boolean) as string[]);
 }
 
-export async function listClients(ctx: Ctx, opts: { q?: string; status?: string; limit?: number } = {}) {
+export async function listClients(ctx: Ctx, opts: { q?: string; status?: string; limit?: number; page?: number } = {}) {
   requirePerm(ctx, "clients.read");
   return read(ctx, async (tx) => {
     const scope = await clientScope(tx, ctx);
     const q = opts.q?.trim();
+    const w = pageWindow(opts.page, Math.min(opts.limit ?? 200, 500));
     return tx
       .select()
       .from(clients)
@@ -50,9 +51,16 @@ export async function listClients(ctx: Ctx, opts: { q?: string; status?: string;
           q ? or(ilike(clients.name, `%${q}%`), ilike(clients.email, `%${q}%`), ilike(clients.phone, `%${q}%`), ilike(clients.city, `%${q}%`)) : undefined,
         ),
       )
-      .orderBy(desc(clients.updatedAt))
-      .limit(Math.min(opts.limit ?? 200, 500));
+      .orderBy(desc(clients.updatedAt), asc(clients.id))
+      .limit(w.limit)
+      .offset(w.offset);
   });
+}
+
+/** Tous les clients pour les listes de choix : nom et identifiant seulement, par ordre alphabétique. */
+export async function clientChoices(ctx: Ctx) {
+  requirePerm(ctx, "clients.read");
+  return read(ctx, async (tx) => tx.select({ id: clients.id, name: clients.name }).from(clients).where(and(isNull(clients.deletedAt), await clientScope(tx, ctx))).orderBy(sql`lower(${clients.name})`).limit(5000));
 }
 
 /** Fiche client avec navigation : chantiers, devis, factures. */

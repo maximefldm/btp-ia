@@ -1,6 +1,6 @@
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { listClients } from "@/server/services/clients";
+import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
@@ -14,7 +14,7 @@ export const metadata = { title: "Nouveau devis" };
 export default async function NewQuote({ searchParams }: { searchParams: Promise<{ clientId?: string; siteId?: string }> }) {
   const ctx = await requireCtx();
   const { clientId, siteId } = await searchParams;
-  const [clients, sites, prices] = await Promise.all([listClients(ctx, { limit: 500 }), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
+  const [clients, sites, prices] = await Promise.all([clientChoices(ctx), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
   return (
     <>
       <PageHeader title="Nouveau devis" />

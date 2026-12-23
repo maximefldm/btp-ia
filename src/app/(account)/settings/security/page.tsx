@@ -9,12 +9,25 @@ export const metadata = { title: "Sécurité" };
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ setup2fa?: string }> }) {
   const s = await requireUser();
   const { setup2fa } = await searchParams;
+  // Première connexion : une seule chose à faire, le reste de la page attendra.
+  if (setup2fa && !s.u.totpEnabled)
+    return (
+      <div className="max-w-lg">
+        <PageHeader title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour les patrons et administrateurs." />
+        <Card>
+          <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm">
+            <li>Installez une application de codes sur votre téléphone, par exemple Google Authenticator ou Microsoft Authenticator (gratuites).</li>
+            <li>Appuyez sur le bouton ci-dessous et ajoutez BTP Pro dans cette application.</li>
+            <li>Recopiez le code à 6 chiffres qu&apos;elle affiche.</li>
+          </ol>
+          <TotpSetup next="/setup" />
+        </Card>
+        <p className="mt-3 text-sm text-muted">Ce code vous sera demandé à chaque connexion. Même avec votre mot de passe, personne d&apos;autre ne pourra entrer.</p>
+      </div>
+    );
   return (
     <>
       <PageHeader title="Sécurité du compte" subtitle={s.u.email} />
-      {setup2fa && !s.u.totpEnabled && (
-        <p className="mb-4 rounded-lg border border-[#f3e1bf] bg-[#fdf5e8] px-3 py-2 text-sm text-warn">La double authentification est obligatoire pour les patrons et administrateurs. Activez-la pour accéder à l&apos;application.</p>
-      )}
       <div className="grid max-w-4xl gap-4 md:grid-cols-2">
         <Card title="Double authentification (TOTP)">{s.u.totpEnabled ? <p className="text-sm text-ok">Active.</p> : <TotpSetup />}</Card>
         <Card title="Mot de passe">

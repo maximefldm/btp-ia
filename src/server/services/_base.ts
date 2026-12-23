@@ -89,3 +89,8 @@ export async function nextNumber(tx: Tx, companyId: string, kind: string, prefix
 
 /** Date du jour en France (le serveur est en UTC : entre minuit et 2 h, il est encore la veille). */
 export const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+
+/** Pagination des listes : une ligne de plus que la page est lue pour savoir s'il y a une suite. */
+export const PAGE_SIZE = 50;
+export const pageWindow = (page: number | undefined, max: number) =>
+  page ? { limit: PAGE_SIZE + 1, offset: (Math.min(page, 10_000) - 1) * PAGE_SIZE } : { limit: max, offset: 0 };
