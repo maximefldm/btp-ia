@@ -3,6 +3,9 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { overview } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
+import { getProvider } from "@/server/ai/providers";
+import { speechConfigured } from "@/server/ai/speech";
+import { trustGroups } from "@/server/ai/executor";
 import { can } from "@/server/permissions";
 import { Avatar, Badge, Card, Empty, Stat } from "@/components/ui";
 import { HomeHero } from "@/components/home-hero";
@@ -49,6 +52,7 @@ export default async function Dashboard() {
         name={ctx.userName.split(" ")[0]}
         date={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })}
         ai={can(ctx, "ai.use")}
+        voice={{ ready: !!getProvider(), server: speechConfigured(), leader: ctx.role === "owner", confidence: { groups: trustGroups(ctx), trust: ctx.trust } }}
         questions={can(ctx, "finance.read") ? ["Quels chantiers sont en retard ?", "Quelles factures relancer ?", "Résume ma journée"] : ["Quelles sont mes tâches du jour ?", "Signaler un problème sur un chantier", "Il me manque du matériel"]}
         links={[
           ...(can(ctx, "quotes.write") ? [{ href: "/quotes/new", label: "Nouveau devis" }] : []),

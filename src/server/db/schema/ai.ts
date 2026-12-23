@@ -302,6 +302,26 @@ export const simulations = pgTable(
   (t) => [index("simulations_company_idx").on(t.companyId, t.createdAt)],
 );
 
+/**
+ * Appareils qui parlent à l'assistant sans ouvrir l'application (raccourci du téléphone, puce, casque…).
+ * Un jeton par appareil, affiché une seule fois ; seule son empreinte est gardée. Mêmes droits que la personne.
+ */
+export const assistantDevices = pgTable(
+  "assistant_devices",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    // Conversation en cours, reprise si la personne reparle dans les minutes qui suivent.
+    conversationId: uuid("conversation_id").references(() => aiConversations.id, { onDelete: "set null" }),
+    lastUsedAt: ts("last_used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("assistant_devices_token_uq").on(t.tokenHash), index("assistant_devices_user_idx").on(t.companyId, t.userId)],
+);
+
 /** Abonnements Web Push (un par appareil et navigateur). */
 export const pushSubscriptions = pgTable(
   "push_subscriptions",

@@ -43,6 +43,7 @@ export default async function SettingsPage() {
             {can(ctx, "admin.settings") && <Link href="/settings/support" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Support</Link>}
             {ctx.role === "owner" && <Link href="/settings/billing" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Abonnement</Link>}
             {ctx.role === "owner" && <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Exporter les données</a>}
+            {can(ctx, "ai.use") && <Link href="/settings/assistant" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Assistant</Link>}
             <Link href="/settings/notifications" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Notifications</Link>
             <Link href="/settings/security" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Sécurité du compte</Link>
           </div>

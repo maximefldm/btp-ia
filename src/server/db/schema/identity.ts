@@ -1,3 +1,4 @@
+import type { AssistantTrust } from "../../../lib/assistant-trust";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import type { RetentionKey } from "@/lib/privacy";
@@ -122,7 +123,7 @@ export const memberships = pgTable(
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
     // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
-    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[] }>().notNull().default({}),
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; assistantTrust?: AssistantTrust }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

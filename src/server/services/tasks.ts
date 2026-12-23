@@ -187,11 +187,11 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
       .where(eq(tasks.id, id))
       .returning();
     await record(tx, ctx, { type: `task.${status}`, entityType: "task", entityId: id, payload: { title: t.title, siteId: t.siteId, blockedReason } });
-    if (t.siteId && (status === "done" || status === "validated")) await refreshSiteProgress(tx, t.siteId);
+    if (t.siteId && [status, before.status].some((s) => s === "done" || s === "validated")) await refreshSiteProgress(tx, t.siteId);
     // Tâche de reprise d'un défaut : terminée = défaut repris (à vérifier), rouverte = défaut de nouveau ouvert.
     const finished = status === "done" || status === "validated";
     await tx.update(siteDefects).set({ status: finished ? "fixed" : "open", fixedAt: finished ? new Date() : null }).where(and(eq(siteDefects.taskId, id), eq(siteDefects.status, finished ? "open" : "fixed")));
-    return t;
+    return { ...t, previousStatus: before.status, previousReason: before.blockedReason };
   });
 }
 

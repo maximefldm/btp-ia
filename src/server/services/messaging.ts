@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
-import { channelMembers, channels, documents, memberships, messages, sites, users } from "../db/schema";
+import { channelMembers, channels, documents, memberships, messages, notifications, sites, users } from "../db/schema";
 import { accessibleSiteIds, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -204,6 +204,7 @@ export async function deleteMessage(ctx: Ctx, id: string) {
     if (m.authorMembershipId !== ctx.membershipId && ctx.role !== "owner" && ctx.role !== "admin") throw forbidden("Vous ne pouvez retirer que vos messages");
     await loadChannel(tx, ctx, m.channelId);
     await tx.update(messages).set({ deletedAt: new Date(), body: "", attachments: [] }).where(eq(messages.id, id));
+    await tx.delete(notifications).where(eq(notifications.link, `/messages/${m.channelId}#${id}`));
     await publish(tx, { c: ctx.companyId, k: "message", ch: m.channelId });
     await record(tx, ctx, { type: "message.deleted", entityType: "message", entityId: id, payload: { channelId: m.channelId } });
     return { ok: true, channelId: m.channelId };
@@ -227,6 +228,63 @@ export async function ensureSiteChannel(ctx: Ctx, siteId: string, kind: SiteKind
   });
 }
 
+/** Conversation directe avec une personne, créée au premier message. */
+async function directChannel(tx: Tx, ctx: Ctx, other: string) {
+  const [found] = await tx.execute<{ id: string }>(sql`
+    select c.id from ${channels} c
+    where c.kind = 'direct' and c.company_id = ${ctx.companyId}
+      and (select count(*) from ${channelMembers} m where m.channel_id = c.id) = 2
+      and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${ctx.membershipId})
+      and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${other})
+    limit 1`).then((r) => r.rows);
+  if (found) return found.id;
+  const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind: "direct", createdBy: ctx.userId }).returning();
+  await tx.insert(channelMembers).values([ctx.membershipId, other].map((membershipId) => ({ companyId: ctx.companyId, channelId: c.id, membershipId })));
+  await record(tx, ctx, { type: "channel.created", entityType: "channel", entityId: c.id, payload: { kind: "direct", members: 2 } });
+  return c.id;
+}
+
+const LEADERS = ["owner", "admin", "site_manager"];
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Personnes à qui l'utilisateur peut écrire directement. Un ouvrier écrit à ses responsables sans avoir le droit
+ * de créer des conversations ; les sous-traitants et les clients passent par la conversation du chantier.
+ */
+export async function listRecipients(ctx: Ctx) {
+  requirePerm(ctx, "messaging.write");
+  if (!isStaff(ctx)) return [];
+  const rows = await read(ctx, (tx) =>
+    tx
+      .select({ membershipId: memberships.id, name: users.name, role: memberships.role })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, ["owner", "admin", "site_manager", "worker"])))
+      .orderBy(users.name),
+  );
+  const open = can(ctx, "messaging.channels");
+  return rows.filter((r) => open || LEADERS.includes(r.role)).sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
+}
+
+/** Message à une personne, désignée par « patron », son nom ou son identifiant. Dans le doute, rien ne part. */
+export async function sendDirectMessage(ctx: Ctx, input: { to: string; body: string }) {
+  const d = parse(z.object({ to: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(4000) }), input);
+  if (!isStaff(ctx)) throw forbidden("Écrivez dans la conversation du chantier");
+  const people = await listRecipients(ctx);
+  const wanted = plain(d.to).replace(/^(le|la|au|a|mon|ma) /, "");
+  const words = wanted.split(" ");
+  const boss = ["patron", "patronne", "chef", "boss"].includes(wanted);
+  const exact = people.filter((p) => p.membershipId === d.to || plain(p.name) === wanted);
+  const hits = boss ? people.filter((p) => p.role === "owner") : exact.length ? exact : people.filter((p) => words.every((w) => plain(p.name).split(" ").includes(w)));
+  if (hits.length !== 1) {
+    const names = (hits.length ? hits : people).slice(0, 15).map((p) => p.name).join(", ");
+    throw new AppError(hits.length ? `Plusieurs personnes possibles : ${names}. Précisez laquelle` : `Personne ne correspond à « ${d.to} »${names ? `. Vous pouvez écrire à : ${names}` : ""}`, "invalid");
+  }
+  const channelId = await mutate(ctx, (tx) => directChannel(tx, ctx, hits[0].membershipId));
+  const m = await postMessage(ctx, { channelId, body: d.body });
+  return { messageId: m.id, to: hits[0].name, url: `/messages/${channelId}` };
+}
+
 /** Conversation directe (réutilisée si elle existe) ou groupe, entre personnes de l'entreprise. */
 export async function createConversation(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "messaging.channels");
@@ -238,16 +296,7 @@ export async function createConversation(ctx: Ctx, input: unknown) {
     const valid = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.id, others)));
     if (valid.length !== others.length) throw new AppError("Personne inconnue dans l'entreprise", "invalid");
     const kind = others.length === 1 && !d.name ? "direct" : "group";
-    if (kind === "direct") {
-      const [found] = await tx.execute<{ id: string }>(sql`
-        select c.id from ${channels} c
-        where c.kind = 'direct' and c.company_id = ${ctx.companyId}
-          and (select count(*) from ${channelMembers} m where m.channel_id = c.id) = 2
-          and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${ctx.membershipId})
-          and exists (select 1 from ${channelMembers} m where m.channel_id = c.id and m.membership_id = ${others[0]})
-        limit 1`).then((r) => r.rows);
-      if (found) return { id: found.id };
-    }
+    if (kind === "direct") return { id: await directChannel(tx, ctx, others[0]) };
     const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind, name: d.name, createdBy: ctx.userId }).returning();
     await tx.insert(channelMembers).values([ctx.membershipId, ...others].map((membershipId) => ({ companyId: ctx.companyId, channelId: c.id, membershipId })));
     await record(tx, ctx, { type: "channel.created", entityType: "channel", entityId: c.id, payload: { kind, members: others.length + 1 } });

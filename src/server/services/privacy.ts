@@ -246,6 +246,7 @@ export function dataRecipients() {
     { name: "Stockage de fichiers", role: "Photos, plans, PDF", data: "Tous les documents déposés", place: e.STORAGE_DRIVER === "s3" ? e.S3_REGION || "Voir l'hébergeur" : "Serveur de l'application", active: true },
     { name: "Anthropic (Claude)", role: "Assistant, agents, lecture de plans et de photos", data: "La demande et les données utiles pour y répondre", place: "États-Unis et autres pays ; pas d'entraînement sur vos données", active: !!e.ANTHROPIC_API_KEY },
     { name: "Passerelle IA", role: "Tâches simples de l'IA", data: "Messages de chantier à trier, relances", place: "Selon la passerelle", active: gateway && !!e.OPENAI_COMPAT_BASE_URL },
+    { name: "Mistral AI", role: "Transcription de la voix du bouton « Appuyer et parler »", data: "La voix enregistrée, les noms de l'équipe et des chantiers", place: e.SPEECH_API_URL ? "Selon le serveur choisi" : "Europe (UE et AELE)", active: !!e.MISTRAL_API_KEY },
     { name: "Google (Gemini)", role: "Projections du projet fini", data: "La photo choisie, sans position GPS, et la description des travaux", place: "Tous pays où Google est présent", active: !!e.GEMINI_API_KEY },
     { name: "Twilio", role: "Téléphone et SMS", data: "Numéros, paroles des appelants, SMS", place: "Hors Union européenne possible", active: !!e.TWILIO_ACCOUNT_SID },
     { name: "Resend", role: "Envoi des emails", data: "Adresse et contenu des emails", place: "Hors Union européenne possible", active: e.EMAIL_PROVIDER === "resend" },

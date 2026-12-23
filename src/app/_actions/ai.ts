@@ -1,6 +1,11 @@
 "use server";
 import { requireCtx } from "@/server/auth/session";
 import { decidePendingAction } from "@/server/ai/executor";
+import { undoAction } from "@/server/ai/undo";
+import { saveAssistantTrust } from "@/server/services/accounts";
+import { addDevice, removeDevice } from "@/server/services/assistant-devices";
+import { listRecipients, sendDirectMessage } from "@/server/services/messaging";
+import { TRUST_KEYS } from "@/lib/assistant-trust";
 import { run } from "./run";
 import type { ActionState } from "@/lib/forms";
 import { str } from "@/lib/forms";
@@ -14,5 +19,46 @@ export async function decideAction(_: ActionState, fd: FormData): Promise<Action
     if (res.status === "executed") return "Action exécutée";
     if (res.status === "error") throw new (await import("@/server/lib/errors")).AppError(res.error);
     return "Traité";
+  });
+}
+
+/** Bouton Annuler sous une action que l'assistant vient de faire. */
+export async function undoAssistantAction(conversationId: string, callId: string): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await undoAction(ctx, String(conversationId), String(callId));
+    return "Annulé";
+  });
+}
+
+export async function saveTrustAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await saveAssistantTrust(ctx, Object.fromEntries(TRUST_KEYS.flatMap((k) => (str(fd, k) ? [[k, str(fd, k)]] : []))));
+  });
+}
+
+/** Note vocale envoyée telle quelle à une personne, quand l'assistant n'est pas disponible. */
+export async function noteRecipients() {
+  const ctx = await requireCtx();
+  return listRecipients(ctx).catch(() => []);
+}
+export async function sendNoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await sendDirectMessage(ctx, { to: str(fd, "to") ?? "", body: str(fd, "body") ?? "" });
+    return `Envoyé à ${r.to}`;
+  });
+}
+
+export async function addDeviceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => `Jeton à copier maintenant, il ne sera plus affiché : ${await addDevice(ctx, str(fd, "name"))}`);
+}
+export async function removeDeviceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await removeDevice(ctx, str(fd, "id") ?? "");
+    return "Appareil retiré";
   });
 }

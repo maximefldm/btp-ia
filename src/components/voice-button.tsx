@@ -4,7 +4,7 @@ import { Mic, Square } from "lucide-react";
 import clsx from "clsx";
 
 // API de reconnaissance vocale du navigateur (Chrome, Edge, Safari). Typage minimal : elle n'est pas dans lib.dom.
-interface Recognition {
+export interface Recognition {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
@@ -15,7 +15,7 @@ interface Recognition {
   stop(): void;
 }
 type RecognitionCtor = new () => Recognition;
-const getCtor = () => (typeof window === "undefined" ? null : ((window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition ?? null));
+export const getCtor = () => (typeof window === "undefined" ? null : ((window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition ?? null));
 
 /**
  * Dictée en français : le texte reconnu est ajouté au message. Le navigateur peut faire transcrire

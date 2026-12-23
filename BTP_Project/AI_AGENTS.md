@@ -45,6 +45,7 @@ Code : `src/server/ai/agents.ts` (missions, limites), `src/server/ai/orchestrato
 
 - 10 agents : administratif, commercial, financier, chantiers, planning, achats, RH, documents, relation client, surveillance. Chacun ne voit que ses outils d'écriture + les lectures communes ; un outil hors périmètre est refusé même si le modèle l'appelle.
 - Ils agissent avec les permissions de l'utilisateur représenté : le patron pour les missions sur alerte, l'utilisateur lui-même pour une mission déléguée depuis le chat (`delegate_to_agent`).
+- Demandes directes : réglage de l'entreprise (`autonomy.chat`), abaissé à « validation » pour les familles d'actions que la personne veut contrôler (`memberships.preferences.assistantTrust`, `lib/assistant-trust.ts`).
 - Mode arrière-plan : leurs écritures passent par l'autonomie du module (défaut 2 = validation) ; les actions sensibles demandent toujours confirmation.
 - Orchestrateur : enchaînements par type d'alerte (ex. retard de chantier : planning → chantiers → achats), chaque agent reçoit les conclusions des précédents ; une seule chaîne active par chantier (index unique partiel sur `agent_runs`) ; une alerte n'est traitée qu'une fois ; limite d'exécutions par 24 h réglable.
 - Compte rendu envoyé en notification, historique et actions à valider sur la page Agents.

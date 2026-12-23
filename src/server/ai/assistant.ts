@@ -8,6 +8,7 @@ import { ROLE_LABELS } from "../permissions/catalog";
 import { AppError, notFound } from "../lib/errors";
 import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
+import { canUndo } from "./undo";
 import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
 import { fastRouteProvider, getProvider, type Tier } from "./providers";
 import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec, LLMTurn } from "./providers/types";
@@ -66,7 +67,15 @@ export function pageBlock(page?: OpenPage) {
   return `<page_ouverte adresse=${JSON.stringify(clean(page.path))} titre=${JSON.stringify(clean(page.title ?? ""))}>\n${hit ? `Fiche affichée : ${hit[1]}, identifiant ${hit[0]}\n` : ""}${clean(page.text)}\n</page_ouverte>\n\nDemande de l'utilisateur :\n`;
 }
 
-async function buildSystem(ctx: Ctx, page?: OpenPage) {
+/** Demande dite à voix haute, souvent dans le bruit et sans regarder l'écran. */
+const VOICE_RULES = `
+La demande a été dictée à la voix sur un chantier, puis transcrite :
+- Un mot étrange est sans doute mal transcrit : rapproche-le des noms de chantiers et de personnes, et du vocabulaire du bâtiment. Si le doute change l'action ou son destinataire, pose une question courte au lieu d'agir.
+- Agis tout de suite quand la demande est claire, sans demander confirmation : l'application s'occupe des validations.
+- « dis à », « préviens », « envoie un message à » une personne = send_direct_message. Une remarque sur un chantier sans destinataire = report_site_event.
+- Réponds en une ou deux phrases simples, sans liste ni mise en forme : elles peuvent être lues à voix haute. Si une suite évidente existe (chantier fini : pointer la fin de journée), propose-la en une phrase.`;
+
+async function buildSystem(ctx: Ctx, page?: OpenPage, voice?: boolean) {
   const memories = await read(ctx, (tx) =>
     tx
       .select({ scope: aiMemories.scope, key: aiMemories.key, content: aiMemories.content, siteId: aiMemories.siteId })
@@ -107,6 +116,7 @@ Règles :
 - Après la création d'un chantier, propose de compléter sa fiche de démarrage (accès, consignes, matériel, documents obligatoires…) avec save_site_setup, en quelques questions courtes.
 ${WRITING_RULES}
 ${ROLE_GUIDANCE[ctx.role] ?? ""}
+${voice ? VOICE_RULES : ""}
 ${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /setup)." : ""}
 
 ${page?.path ? `Page ouverte par l'utilisateur : ${page.path}${page.siteId ? ` (chantier ${page.siteId})` : ""}.` : ""}
@@ -116,11 +126,13 @@ ${memories.length ? `Mémoire de l'entreprise :\n${memories.map((m) => `- [${m.s
 export interface ChatResult {
   conversationId: string;
   reply: string;
-  actions: ExecResult[];
+  actions: ShownAction[];
 }
+/** Ce que l'interface affiche d'une action. callId présent = elle peut être annulée. */
+export type ShownAction = { status: ExecResult["status"]; tool: string; summary?: string; error?: string; pendingActionId?: string; callId?: string };
 
 /** Boucle conversationnelle : le modèle appelle les outils métier, les résultats réels lui sont renvoyés. */
-export async function chat(ctx: Ctx, input: { conversationId?: string | null; message: string; page?: OpenPage }): Promise<ChatResult> {
+export async function chat(ctx: Ctx, input: { conversationId?: string | null; message: string; page?: OpenPage; voice?: boolean }): Promise<ChatResult> {
   const message = input.message.trim().slice(0, 8000);
   if (!message) throw new AppError("Message vide");
   const provider = getProvider(chatTier(message));
@@ -150,7 +162,7 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
   await mutate(ctx, (tx) => tx.insert(aiMessages).values({ companyId: ctx.companyId, conversationId: conversationId!, role: "user", content: message }));
 
   const { reply, actions, toolLog, usageIn, usageOut } = await runLoop(ctx, provider, {
-    system: await buildSystem(ctx, input.page),
+    system: await buildSystem(ctx, input.page, input.voice),
     tools: toolSpecs(ctx),
     history,
     message: pageBlock(input.page) + message,
@@ -163,7 +175,10 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
     await tx.update(aiConversations).set({ updatedAt: new Date() }).where(eq(aiConversations.id, conversationId!));
   });
   // Les lectures ne sont pas renvoyées à l'interface (volume, données brutes, pièces jointes).
-  const visible = actions.filter((a) => !(a.status === "executed" && TOOL_MAP.get(a.tool)?.kind === "read")).map((a) => (a.status === "executed" ? { status: a.status, tool: a.tool, result: undefined } : a));
+  const visible = actions.flatMap((a, i): ShownAction[] => {
+    if (a.status === "executed") return TOOL_MAP.get(a.tool)?.kind === "read" ? [] : [{ status: a.status, tool: a.tool, summary: a.summary, callId: canUndo(a.tool) ? toolLog[i].id : undefined }];
+    return [a];
+  });
   return { conversationId: conversationId!, reply, actions: visible };
 }
 

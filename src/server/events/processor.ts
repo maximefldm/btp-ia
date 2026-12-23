@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, domainEvents, memberships, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, workers } from "../db/schema";
+import { alerts, channelMembers, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, users, workers } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
 import { categoryOf } from "../../lib/notification-types";
 
@@ -25,6 +25,8 @@ export function kickEventProcessor() {
         again = false;
         await processPendingEvents();
       } while (again);
+      // Sans worker permanent, un message ne doit pas attendre le prochain passage programmé pour faire sonner le téléphone.
+      if (process.env.VERCEL) await (await import("../services/push")).deliverPendingPush();
     } catch (e) {
       console.error("[events] processor error", e);
     } finally {
@@ -162,6 +164,14 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "task.created": {
       const ids = (p.assigneeIds as string[]) ?? [];
       await notify(tx, c, await usersOfWorkers(tx, ids), { type: "task", title: `Nouvelle tâche : ${p.title}`, link: p.siteId ? `/sites/${p.siteId}` : "/planning" }, actor);
+      break;
+    }
+    case "message.posted": {
+      if (p.kind !== "direct") break;
+      const [m] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.id, ev.entityId!), isNull(messages.deletedAt)));
+      if (!m) break; // retiré entre-temps (bouton Annuler)
+      const people = await tx.select({ userId: users.id, name: users.name }).from(channelMembers).innerJoin(memberships, eq(memberships.id, channelMembers.membershipId)).innerJoin(users, eq(users.id, memberships.userId)).where(eq(channelMembers.channelId, p.channelId as string));
+      await notify(tx, c, people.map((x) => x.userId), { type: "message", title: `Message de ${people.find((x) => x.userId === actor)?.name ?? "l'équipe"}`, body: String(p.preview || "Pièce jointe"), link: `/messages/${p.channelId}#${m.id}` }, actor);
       break;
     }
     case "task.blocked": {

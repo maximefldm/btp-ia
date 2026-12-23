@@ -6,18 +6,19 @@ import { PERMISSIONS } from "../permissions/catalog";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, read } from "../services/_base";
 import { record } from "../events/record";
-import { TOOL_MAP } from "./tools";
+import { TRUST_KEYS, type TrustKey } from "@/lib/assistant-trust";
+import { TOOL_MAP, TOOLS } from "./tools";
 
 export type ExecMode = "chat" | "background";
 export type ExecResult =
-  | { status: "executed"; tool: string; result: unknown }
+  | { status: "executed"; tool: string; result: unknown; summary?: string }
   | { status: "pending_approval"; tool: string; pendingActionId: string; summary: string }
   | { status: "proposed"; tool: string; summary: string }
   | { status: "error"; tool: string; error: string };
 
 /**
  * Niveau d'autonomie effectif pour une action d'écriture.
- * - chat : la demande explicite de l'utilisateur vaut validation (défaut 3), réglable via autonomy.chat.
+ * - chat : la demande explicite de l'utilisateur vaut validation (défaut 3), réglable via autonomy.chat, puis par chacun (ctx.trust).
  * - background (agents, automatisations) : réglage par module, défaut 2 (validation requise).
  * Les actions "sensitive" (suppression, émission de facture, paiement, envoi) exigent toujours une confirmation.
  */
@@ -26,10 +27,24 @@ export function autonomyFor(ctx: Ctx, toolName: string, mode: ExecMode): 1 | 2 |
   if (!t || t.kind === "read") return 3;
   if (t.kind === "sensitive") return 2;
   const a = ctx.settings.autonomy ?? {};
-  if (mode === "chat") return a.chat ?? 3;
+  // Demande directe : le réglage de l'entreprise, abaissé si la personne veut valider ce type d'action.
+  if (mode === "chat") return Math.min(a.chat ?? 3, ctx.trust?.[trustGroup(toolName)] === "ask" ? 2 : 3) as 1 | 2 | 3;
   const mod = t.permission ? PERMISSIONS[t.permission].module : "ai";
   return a[mod] ?? 2;
 }
+
+/** Famille d'un outil dans le réglage de confiance de chacun. */
+export function trustGroup(toolName: string): TrustKey {
+  const t = TOOL_MAP.get(toolName);
+  if (toolName === "report_site_event" || !t?.permission) return "field";
+  const mod = PERMISSIONS[t.permission].module;
+  if (mod === "messaging") return "messages";
+  if (["billing", "finance", "sales"].includes(mod)) return "money";
+  return ["planning", "time", "documents", "stock"].includes(mod) ? "field" : "company";
+}
+
+/** Familles où la personne a au moins une action possible : on ne lui parle pas du reste. */
+export const trustGroups = (ctx: Ctx) => TRUST_KEYS.filter((k) => TOOLS.some((t) => t.kind === "write" && t.name !== "remember" && t.permission && can(ctx, t.permission) && trustGroup(t.name) === k));
 
 /** Exécution contrôlée d'un outil : validation, permissions identiques à l'utilisateur représenté, autonomie, audit. */
 export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opts: { mode: ExecMode; conversationId?: string; force?: boolean; requireApproval?: boolean; meta?: Record<string, unknown> }): Promise<ExecResult> {
@@ -57,7 +72,7 @@ export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opt
   }
   try {
     const result = await t.run(aiCtx, input);
-    return { status: "executed", tool: name, result };
+    return { status: "executed", tool: name, result, summary };
   } catch (e) {
     return { status: "error", tool: name, error: e instanceof AppError ? e.message : "Erreur technique lors de l'exécution" };
   }
