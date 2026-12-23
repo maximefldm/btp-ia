@@ -198,6 +198,16 @@ export async function createDrawingAction(_: ActionState, fd: FormData): Promise
   redirect(`/sites/drawings/${id}`);
 }
 
+export async function exampleDrawingAction(): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    id = (await drawings.createExampleDrawing(ctx)).id;
+  });
+  if (res?.error) return res;
+  redirect(`/sites/drawings/${id}?vue=3d`);
+}
+
 /** Enregistrement depuis l'éditeur. Renvoie la nouvelle version, pour détecter une modification faite ailleurs. */
 export async function saveDrawingAction(input: { id: string; version: number; name: string; siteId: string | null; data: Parameters<typeof drawings.saveDrawing>[1]["data"] }): Promise<ActionState & { version?: number }> {
   const ctx = await requireCtx();

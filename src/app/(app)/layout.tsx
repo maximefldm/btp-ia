@@ -8,6 +8,7 @@ import { unreadTotal } from "@/server/services/messaging";
 import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
+import { Avatar } from "@/components/ui";
 import { ChatPanel } from "@/components/chat-panel";
 import { LiveUpdates } from "@/components/live-updates";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
@@ -32,6 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/", label: "Centre de contrôle", icon: "home" },
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
+    ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
     can(ctx, "tasks.read") && { group: "Chantiers", href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { group: "Chantiers", href: "/team", label: "Équipes", icon: "team" },
     can(ctx, "time.read") && { group: "Chantiers", href: "/time", label: "Pointage", icon: "clock" },
@@ -57,10 +59,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen">
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-white">Aller au contenu</a>
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col border-r border-line bg-paper px-3 py-4 md:flex">
-        <div className="mb-4 px-2">
-          <div className="text-sm font-semibold">{ctx.companyName}</div>
-          <div className="text-xs text-muted">
-            {ctx.userName} · {ROLE_LABELS[ctx.role]}
+        <div className="mb-4 flex items-center gap-2.5 px-1.5">
+          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-sm font-semibold text-white">{ctx.companyName.trim()[0]?.toUpperCase()}</span>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">{ctx.companyName}</div>
+            <div className="text-xs text-muted">BTP Pro</div>
           </div>
         </div>
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
@@ -79,6 +82,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <button className="rounded-md border border-line px-2 text-xs">OK</button>
             </form>
           )}
+          <div className="flex items-center gap-2.5">
+            <Avatar name={ctx.userName} />
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="truncate font-medium">{ctx.userName}</div>
+              <div className="truncate text-muted">{ROLE_LABELS[ctx.role]}</div>
+            </div>
+          </div>
           <form action={logoutAction}>
             <button className="text-xs text-muted hover:text-ink">Se déconnecter</button>
           </form>

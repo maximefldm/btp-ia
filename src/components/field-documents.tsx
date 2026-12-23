@@ -4,7 +4,7 @@ import { bytesFr } from "@/lib/format";
 import { fileGet, fileRemove, filePut, filesAll } from "@/lib/offline/store";
 import type { Snapshot } from "@/lib/offline/sync";
 
-const card = "rounded-[var(--radius-card)] border border-line bg-paper p-4";
+const card = "card p-4";
 const KIND: Record<string, string> = { plan: "Plan", file: "Document", contract: "Contrat", report: "Rapport" };
 
 /**

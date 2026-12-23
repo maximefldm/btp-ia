@@ -2,34 +2,42 @@
 /* Les skills de développement ne doivent pas ajouter de classes au CSS de l'app. */
 @source not "../../.claude";
 
-/* Identité BTP Pro : noir, gris, blanc, accent discret. */
+/* Identité BTP Pro : fond blanc, encre bleutée, accent bleu de plan, couleurs sourdes. */
 @theme {
-  --color-ink: #0b0b0c;
-  --color-ink-2: #2a2a2e;
-  --color-muted: #6b6b73;
-  --color-line: #e6e6e9;
-  --color-soft: #f5f5f7;
+  --color-ink: #131820;
+  --color-ink-2: #37404d;
+  --color-muted: #647082;
+  --color-line: #e5e9ef;
+  --color-line-2: #cfd7e1;
+  --color-soft: #f3f6f9;
+  --color-canvas: #f9fafc;
   --color-paper: #ffffff;
-  --color-accent: #2563eb;
-  --color-accent-soft: #eef3fe;
+  --color-accent: #2b5c94;
+  --color-accent-soft: #edf3f9;
   --color-ok: #15803d;
   --color-warn: #b45309;
   --color-danger: #b91c1c;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --radius-card: 14px;
+  --font-sans: var(--font-geist), -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius-card: 16px;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
 }
 body {
-  background: var(--color-soft);
+  background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
   letter-spacing: -0.005em;
 }
 h1, h2, h3 {
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+}
+.card {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  box-shadow: 0 1px 2px rgba(25, 40, 65, 0.04), 0 8px 24px -18px rgba(25, 40, 65, 0.22);
 }
 :focus-visible {
   outline: 2px solid var(--color-accent);
@@ -77,3 +85,5 @@ h1, h2, h3 {
     animation: none !important;
   }
 }
+/* Champs dont le cadre entier signale déjà le focus. */
+input.outline-none:focus-visible, textarea.outline-none:focus-visible { outline: none; }

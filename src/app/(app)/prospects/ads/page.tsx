@@ -36,7 +36,7 @@ export default async function AdsPage() {
       {can(ctx, "prospects.write") && (
         <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {AD_CHANNELS.map((c) => (
-            <Link key={c} href={`/prospects/ads/new?channel=${c}`} className="press rounded-[var(--radius-card)] border border-line bg-paper p-4 hover:bg-soft">
+            <Link key={c} href={`/prospects/ads/new?channel=${c}`} className="press card p-4 hover:bg-soft">
               <span className="flex items-center gap-2 text-sm font-medium"><BrandIcon brand={c as Brand} size={24} /> {AD_CHANNEL[c]}</span>
               <span className="mt-2 block text-xs text-muted">{WHEN[c]}</span>
               <span className="mt-2 block text-xs font-medium text-accent">Créer</span>

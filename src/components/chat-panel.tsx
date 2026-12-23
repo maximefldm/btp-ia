@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
+import { onAskAssistant, pageStarters, readPage } from "@/lib/assistant";
 import { VoiceButton } from "./voice-button";
 import clsx from "clsx";
 
@@ -16,7 +17,7 @@ const LABEL: Record<string, string> = { executed: "Fait", pending_approval: "À 
 const TEAM_STARTERS = ["Quelles sont mes tâches aujourd'hui ?", "Signale un problème sur mon chantier.", "Il me manque du matériel, prépare la demande."];
 const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
 
-export function ChatPanel({ inline = false, intro, team = false, starters = team ? TEAM_STARTERS : DEFAULT_STARTERS }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[] }) {
+export function ChatPanel({ inline = false, intro, team = false, starters }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[] }) {
   const [open, setOpen] = useState(inline);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -29,6 +30,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
   const opener = useRef<HTMLButtonElement>(null);
   const path = usePathname();
   const router = useRouter();
+  const suggestions = starters ?? (inline ? null : pageStarters(path)) ?? (team ? TEAM_STARTERS : DEFAULT_STARTERS);
   const end = useRef<HTMLDivElement>(null);
   // Les navigateurs récents renvoient une promesse depuis scrollIntoView : l'effet ne doit rien renvoyer.
   // Seule la liste des messages défile : l'assistant intégré à une page ne doit pas déplacer la page à l'ouverture.
@@ -45,19 +47,30 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
     (open ? field.current : opener.current)?.focus();
   }, [open, inline]);
 
-  async function send(e?: React.FormEvent) {
+  // Barre de l'accueil : la question ouvre le panneau et part tout de suite.
+  const ask = useRef<(text: string) => void>(() => {});
+  useEffect(() => {
+    ask.current = (text) => {
+      setOpen(true);
+      if (busy) setInput(text);
+      else void send(undefined, text);
+    };
+  });
+  useEffect(() => (inline ? undefined : onAskAssistant((t) => ask.current(t))), [inline]);
+
+  async function send(e?: React.FormEvent, direct?: string) {
     e?.preventDefault();
-    const typed = input.trim();
+    const typed = (direct ?? input).trim();
     if ((!typed && !attached.length) || busy || uploading) return;
     // Les pièces jointes sont désignées par leur identifiant : l'assistant les ouvre avec view_document.
     const message = [typed || "Analyse la pièce jointe.", ...attached.map((a) => `[Pièce jointe : ${a.name}, document ${a.id}]`)].join("\n");
-    setInput("");
+    if (direct === undefined) setInput("");
     setAttached([]);
     setMsgs((m) => [...m, { role: "user", content: [typed, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n") }]);
     setBusy(true);
     try {
       const siteId = path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1];
-      const res = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId, message, path, siteId }) });
+      const res = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId, message, path, siteId, page: inline ? undefined : readPage(path) }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Erreur");
       setConversationId(data.conversationId);
@@ -91,10 +104,10 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "h-[calc(100dvh-10rem)] rounded-[var(--radius-card)] border border-line" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles size={16} /> Assistant BTP Pro
+          <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP Pro
         </div>
         <div className="flex items-center gap-2">
           {msgs.length > 0 && (
@@ -112,8 +125,8 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-live="polite" aria-label="Conversation avec l'assistant" tabIndex={0}>
         {!msgs.length && (
           <div className="space-y-2 text-sm text-muted">
-            <p>{intro ?? "Donnez une consigne en français, je l'exécute dans les bons modules."}</p>
-            {starters.map((s) => (
+            <p>{intro ?? (inline || path === "/" ? "Donnez une consigne en français, je l'exécute dans les bons modules." : "Je vois la page que vous avez ouverte. Dites « ce devis », « ce chantier » ou « ici », je comprends de quoi vous parlez.")}</p>
+            {suggestions.map((s) => (
               <button key={s} onClick={() => setInput(s)} className="press block w-full rounded-lg border border-line px-3 py-2 text-left text-ink-2 hover:bg-soft">
                 {s}
               </button>
@@ -169,7 +182,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters = team
             }}
             rows={1}
             placeholder="Ex. Crée un chantier pour M. Bernard…"
-            className="max-h-40 flex-1 resize-none bg-transparent text-sm"
+            className="max-h-40 flex-1 resize-none bg-transparent text-sm outline-none"
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />

@@ -5,6 +5,7 @@ import { can } from "@/server/permissions";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { z } from "zod";
+import { PAGE_TEXT_MAX } from "@/lib/assistant";
 
 /** Durée maximale : l'assistant cesse d'appeler le modèle bien avant (MAX_RUN_MS). */
 export const maxDuration = 300;
@@ -14,6 +15,7 @@ const body = z.object({
   message: z.string().min(1).max(8000),
   path: z.string().max(300).optional(),
   siteId: z.uuid().optional(),
+  page: z.object({ title: z.string().max(300), text: z.string().max(PAGE_TEXT_MAX) }).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -27,7 +29,7 @@ export async function POST(req: NextRequest) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
   try {
-    const res = await chat(ctx, { conversationId: parsed.data.conversationId, message: parsed.data.message, page: { path: parsed.data.path, siteId: parsed.data.siteId } });
+    const res = await chat(ctx, { conversationId: parsed.data.conversationId, message: parsed.data.message, page: { path: parsed.data.path, siteId: parsed.data.siteId, ...parsed.data.page } });
     return NextResponse.json(res);
   } catch (e) {
     if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: e.code === "limit" ? 429 : 400 });

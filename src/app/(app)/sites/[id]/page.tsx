@@ -460,8 +460,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {staffDocs && (
-            <Card title="Plans dessinés" actions={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouveau plan</Link>}>
-              {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span></li>)}</ul> : <p className="text-sm text-muted">Plan, vue 3D, réseaux et métré à partir des dimensions.</p>}
+            <Card title="Plans et 3D" actions={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouveau plan</Link>}>
+              {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span> · <Link href={`/sites/drawings/${p.id}?vue=3d`} className="text-accent hover:underline">Voir en 3D</Link></li>)}</ul> : <p className="text-sm text-muted">Plan, vue 3D, réseaux et métré à partir des dimensions.</p>}
             </Card>
           )}
 

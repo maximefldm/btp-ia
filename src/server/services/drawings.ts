@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { siteDrawings, sites } from "../db/schema";
-import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, type DrawingData, type NetworkKind } from "@/lib/drawing";
+import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -63,6 +63,17 @@ export async function getDrawing(ctx: Ctx, id: string) {
     return r;
   });
 }
+
+/** Plans avec leur tracé, pour les vignettes. */
+export async function drawingGallery(ctx: Ctx) {
+  const rows = await listDrawings(ctx);
+  const shown = rows.slice(0, 60);
+  const data = shown.length ? await read(ctx, (tx) => tx.select({ id: siteDrawings.id, data: siteDrawings.data }).from(siteDrawings).where(inArray(siteDrawings.id, shown.map((r) => r.id)))) : [];
+  return shown.map((r) => ({ ...r, data: data.find((d) => d.id === r.id)?.data ?? EMPTY_DRAWING }));
+}
+
+/** Petite maison déjà dessinée, pour découvrir la 3D sans rien saisir. */
+export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison de 4 pièces", siteId: null, data: EXAMPLE_HOUSE });
 
 export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: string, expectedVersion?: number) {
   guard(ctx, "documents.write");

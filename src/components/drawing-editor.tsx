@@ -36,14 +36,14 @@ function Num({ label, value, min = 0, max = 100, unit = "m", onChange, disabled 
 
 type Tool = { net: string; what: "source" | "point" } | null;
 
-export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, children }: { id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
+export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, start3d = false, children }: { start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
   const [data, setData] = useState(initial);
   const [name, setName] = useState(initialName);
   const [site, setSite] = useState(siteId ?? "");
   const [version, setVersion] = useState(initialVersion);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<"rooms" | "openings" | "networks">("rooms");
-  const [mode, setMode] = useState<"2d" | "3d">("2d");
+  const [mode, setMode] = useState<"2d" | "3d">(start3d ? "3d" : "2d");
   const [sel, setSel] = useState<string | null>(initial.rooms[0]?.id ?? null);
   const [tool, setTool] = useState<Tool>(null);
   const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
@@ -239,7 +239,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       </div>
 
       <div className="space-y-4">
-        <fieldset disabled={!canWrite} className="space-y-3 rounded-[var(--radius-card)] border border-line bg-paper p-4">
+        <fieldset disabled={!canWrite} className="space-y-3 card p-4">
           <div role="group" aria-label="Que modifier" className="flex overflow-hidden rounded-md border border-line text-sm">
             {([["rooms", "Pièces"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-2 py-1.5", tab === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
           </div>
@@ -354,7 +354,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
           )}
         </fieldset>
 
-        <div className="space-y-2 rounded-[var(--radius-card)] border border-line bg-paper p-4">
+        <div className="space-y-2 card p-4">
           <label className="block"><span className="mb-1 block text-xs text-muted">Nom du plan</span><input className={box} disabled={!canWrite} maxLength={200} value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} /></label>
           <label className="block"><span className="mb-1 block text-xs text-muted">Chantier</span><select className={box} disabled={!canWrite} value={site} onChange={(e) => { setSite(e.target.value); setDirty(true); }}><option value="">— Aucun —</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           {dirty && <p className="text-xs text-warn">Enregistrez avant de faire le métré ou le PDF : ils partent du plan enregistré.</p>}

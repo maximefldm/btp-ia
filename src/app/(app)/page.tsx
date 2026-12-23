@@ -4,7 +4,8 @@ import { requireCtx } from "@/server/auth/session";
 import { overview } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { can } from "@/server/permissions";
-import { Badge, Card, Empty, LinkButton, PageHeader, Stat } from "@/components/ui";
+import { Avatar, Badge, Card, Empty, Stat } from "@/components/ui";
+import { HomeHero } from "@/components/home-hero";
 import { ActionForm } from "@/components/action-form";
 import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
 import { listAppointments, parisParts } from "@/server/services/appointments";
@@ -43,13 +44,22 @@ export default async function Dashboard() {
   const urgent = o.alerts.filter((a) => a.severity === 1);
   return (
     <>
-      <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })} actions={<>
-        {can(ctx, "sites.write") && <LinkButton href="/sites/new">Nouveau chantier</LinkButton>}
-        {can(ctx, "quotes.write") && <LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton>}
-      </>} />
+      <HomeHero
+        greeting={Number(parisParts(new Date()).time.slice(0, 2)) >= 18 ? "Bonsoir" : "Bonjour"}
+        name={ctx.userName.split(" ")[0]}
+        date={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })}
+        ai={can(ctx, "ai.use")}
+        questions={can(ctx, "finance.read") ? ["Quels chantiers sont en retard ?", "Quelles factures relancer ?", "Résume ma journée"] : ["Quelles sont mes tâches du jour ?", "Signaler un problème sur un chantier", "Il me manque du matériel"]}
+        links={[
+          ...(can(ctx, "quotes.write") ? [{ href: "/quotes/new", label: "Nouveau devis" }] : []),
+          ...(can(ctx, "sites.write") ? [{ href: "/sites/new", label: "Nouveau chantier" }] : []),
+          ...(can(ctx, "tasks.read") ? [{ href: "/planning", label: "Planning" }] : []),
+          ...(ctx.role !== "subcontractor" && can(ctx, "documents.read") ? [{ href: "/sites/drawings", label: "Plans et 3D" }] : []),
+        ]}
+      />
 
       {setup && setup.done < setup.total && (
-        <Link href="/setup" className="mb-4 flex items-center gap-3 rounded-[var(--radius-card)] border border-line bg-paper px-4 py-3 text-sm hover:bg-soft">
+        <Link href="/setup" className="mb-4 flex items-center gap-3 card px-4 py-3 text-sm hover:bg-soft">
           <span className="flex-1">
             <span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes. L&apos;assistant peut s&apos;en charger avec vous.
           </span>
@@ -67,18 +77,19 @@ export default async function Dashboard() {
         </Card>
       )}
 
-      {show("stats") && <div className={`mb-4 grid grid-cols-2 gap-3 ${series ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+      {show("stats") && <div className={`mb-4 grid grid-cols-2 gap-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2 ${series ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
         {series && cur && (
-          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={14} aria-hidden />} color={PALETTE.revenue} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
+          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={17} aria-hidden />} color={PALETTE.revenue} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
         )}
-        <Stat label="Chantiers actifs" icon={<HardHat size={14} aria-hidden />} color="#9a5f3e" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
-        <Stat label="Tâches du jour" icon={<ListTodo size={14} aria-hidden />} color="#4f5b8a" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
-        <Stat label="Alertes urgentes" icon={<AlertTriangle size={14} aria-hidden />} color={urgent.length ? PALETTE.danger : PALETTE.ok} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
-        <Stat label="Impayés en retard" icon={<Wallet size={14} aria-hidden />} color={o.unpaidInvoices.length ? PALETTE.danger : PALETTE.ok} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
+        <Stat label="Chantiers actifs" icon={<HardHat size={17} aria-hidden />} color="#9a5f3e" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
+        <Stat label="Tâches du jour" icon={<ListTodo size={17} aria-hidden />} color="#4f5b8a" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
+        <Stat label="Alertes urgentes" icon={<AlertTriangle size={17} aria-hidden />} color={urgent.length ? PALETTE.danger : PALETTE.ok} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
+        <Stat label="Impayés en retard" icon={<Wallet size={17} aria-hidden />} color={o.unpaidInvoices.length ? PALETTE.danger : PALETTE.ok} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
       </div>}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        {show("alerts") && <Card title="Alertes" className="lg:col-span-2">
+        <div className="space-y-4 lg:col-span-2">
+        {show("alerts") && <Card title="Alertes">
           {o.alerts.length ? (
             <ul className="divide-y divide-line">
               {o.alerts.map((a) => (
@@ -101,15 +112,7 @@ export default async function Dashboard() {
             <Empty>Aucune alerte ouverte.</Empty>
           )}
         </Card>}
-
-        {show("teams") && <Card title="Équipes aujourd'hui">
-          <div className="mb-2 text-xs font-medium text-muted">Absents</div>
-          {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="text-sm">{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
-          <div className="mb-2 mt-4 text-xs font-medium text-muted">Disponibles (sans chantier)</div>
-          {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="text-sm">{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
-        </Card>}
-
-        {show("sites") && <Card title="Chantiers en cours" className="lg:col-span-2" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
+        {show("sites") && <Card title="Chantiers en cours" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
           {o.activeSites.length ? (
             <ul className="divide-y divide-line">
               {o.activeSites.slice(0, 10).map((s) => (
@@ -134,7 +137,6 @@ export default async function Dashboard() {
             <Empty>Aucun chantier actif.</Empty>
           )}
         </Card>}
-
         {show("tasks") && <Card title="Tâches du jour" actions={<Link href="/planning" className="text-xs text-muted hover:text-ink">Planning</Link>}>
           {o.todayTasks.length ? (
             <ul className="space-y-2">
@@ -152,7 +154,36 @@ export default async function Dashboard() {
             <Empty>Rien de prévu aujourd&apos;hui.</Empty>
           )}
         </Card>}
-
+        {show("finance") && month && (
+          <Card title="Rentabilité du mois" actions={<Link href="/finance" className="text-xs text-muted hover:text-ink">Finances</Link>}>
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <dl className="grid min-w-56 flex-1 grid-cols-2 gap-2 text-sm">
+              <dt className="text-muted">Facturé HT</dt><dd className="text-right tabular-nums">{euros(month.invoicedHtCents)}</dd>
+              <dt className="text-muted">Encaissé</dt><dd className="text-right tabular-nums">{euros(month.collectedCents)}</dd>
+              <dt className="text-muted">Dépenses + MO</dt><dd className="text-right tabular-nums">{euros(month.expensesHtCents + month.laborCostCents)}</dd>
+              <dt className="font-medium">Marge sur facturé</dt><dd className={`text-right font-medium tabular-nums ${month.grossMarginOnInvoicedCents < 0 ? "text-danger" : ""}`}>{euros(month.grossMarginOnInvoicedCents)}</dd>
+            </dl>
+            {month.invoicedHtCents > 0 && (
+              <div className="mx-auto">
+                <Gauge ratio={(month.expensesHtCents + month.laborCostCents) / month.invoicedHtCents} label="coûts / facturé" />
+              </div>
+            )}
+            </div>
+            {series && (
+              <div className="mt-3">
+                <MonthBars height={130} data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
+              </div>
+            )}
+          </Card>
+        )}
+        </div>
+        <div className="space-y-4">
+        {show("teams") && <Card title="Équipes aujourd'hui">
+          <div className="mb-2 text-xs font-medium text-muted">Absents</div>
+          {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${a.firstName} ${a.lastName}`} size={28} />{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
+          <div className="mb-2 mt-4 text-xs font-medium text-muted">Disponibles (sans chantier)</div>
+          {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${w.firstName} ${w.lastName}`} size={28} />{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
+        </Card>}
         {show("appointments") && appts.length > 0 && (
           <Card title="Prochains rendez-vous" actions={<Link href="/planning/calendar" className="text-xs text-muted hover:text-ink">Calendrier</Link>}>
             <ul className="space-y-1.5 text-sm">
@@ -163,6 +194,24 @@ export default async function Dashboard() {
                 </li>
               ))}
             </ul>
+          </Card>
+        )}
+        {show("invoices") && o.unpaidInvoices.length > 0 && (
+          <Card title="Factures impayées">
+            {o.unpaidInvoices.map((i) => (
+              <Link key={i.id} href={`/invoices/${i.id}`} className="block py-1 text-sm hover:underline">
+                {i.number} · échue le {dateFr(i.dueDate)} · {euros(i.remaining)}
+              </Link>
+            ))}
+          </Card>
+        )}
+        {show("quotes") && o.quotesToFollow.length > 0 && (
+          <Card title="Devis à relancer">
+            {o.quotesToFollow.map((q) => (
+              <Link key={q.id} href={`/quotes/${q.id}`} className="block py-1 text-sm hover:underline">
+                {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+              </Link>
+            ))}
           </Card>
         )}
         {show("orders") && o.pendingOrders.length > 0 && (
@@ -176,45 +225,6 @@ export default async function Dashboard() {
                 </li>
               ))}
             </ul>
-          </Card>
-        )}
-        {show("finance") && month && (
-          <Card title="Rentabilité du mois" actions={<Link href="/finance" className="text-xs text-muted hover:text-ink">Finances</Link>}>
-            <dl className="grid grid-cols-2 gap-2 text-sm">
-              <dt className="text-muted">Facturé HT</dt><dd className="text-right tabular-nums">{euros(month.invoicedHtCents)}</dd>
-              <dt className="text-muted">Encaissé</dt><dd className="text-right tabular-nums">{euros(month.collectedCents)}</dd>
-              <dt className="text-muted">Dépenses + MO</dt><dd className="text-right tabular-nums">{euros(month.expensesHtCents + month.laborCostCents)}</dd>
-              <dt className="font-medium">Marge sur facturé</dt><dd className={`text-right font-medium tabular-nums ${month.grossMarginOnInvoicedCents < 0 ? "text-danger" : ""}`}>{euros(month.grossMarginOnInvoicedCents)}</dd>
-            </dl>
-            {month.invoicedHtCents > 0 && (
-              <div className="mt-3 flex justify-center">
-                <Gauge ratio={(month.expensesHtCents + month.laborCostCents) / month.invoicedHtCents} label="coûts / facturé" />
-              </div>
-            )}
-            {series && (
-              <div className="mt-3">
-                <MonthBars height={90} data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
-              </div>
-            )}
-          </Card>
-        )}
-
-        {show("quotes") && o.quotesToFollow.length > 0 && (
-          <Card title="Devis à relancer">
-            {o.quotesToFollow.map((q) => (
-              <Link key={q.id} href={`/quotes/${q.id}`} className="block py-1 text-sm hover:underline">
-                {q.number} · {q.title} · {euros(q.totalHtCents)} HT
-              </Link>
-            ))}
-          </Card>
-        )}
-        {show("invoices") && o.unpaidInvoices.length > 0 && (
-          <Card title="Factures impayées">
-            {o.unpaidInvoices.map((i) => (
-              <Link key={i.id} href={`/invoices/${i.id}`} className="block py-1 text-sm hover:underline">
-                {i.number} · échue le {dateFr(i.dueDate)} · {euros(i.remaining)}
-              </Link>
-            ))}
           </Card>
         )}
         {show("agents") && o.aiActivity.length > 0 && (
@@ -253,6 +263,7 @@ export default async function Dashboard() {
             </p>
           </Card>
         )}
+        </div>
       </div>
 
       <details className="mt-6 text-sm">
