@@ -1,4 +1,5 @@
 "use client";
+import { roundCents } from "@/lib/format";
 import { useId, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { Trash2 } from "lucide-react";
@@ -26,9 +27,9 @@ export function QuoteEditor({ initial = [], prices, vatExempt = false, defaultVa
   const totals = useMemo(() => {
     // Même calcul que le serveur : HT arrondi par ligne, TVA par taux.
     const byRate = new Map<number, number>();
-    for (const r of rows) byRate.set(r.vatRate, (byRate.get(r.vatRate) ?? 0) + Math.round(r.quantity * r.unitPriceCents));
+    for (const r of rows) byRate.set(r.vatRate, (byRate.get(r.vatRate) ?? 0) + roundCents(r.quantity * r.unitPriceCents));
     const ht = [...byRate.values()].reduce((s, v) => s + v, 0);
-    const vat = [...byRate].reduce((s, [rate, base]) => s + Math.round((base * rate) / 100), 0);
+    const vat = [...byRate].reduce((s, [rate, base]) => s + roundCents((base * rate) / 100), 0);
     return { ht, vat, ttc: ht + vat };
   }, [rows]);
 
@@ -80,7 +81,7 @@ export function QuoteEditor({ initial = [], prices, vatExempt = false, defaultVa
                 </select>
               </label>
             )}
-            <div className={clsx("self-end py-1.5 text-right text-sm font-medium tabular-nums sm:col-span-1 sm:self-auto sm:font-normal", vatExempt ? "col-span-5" : "col-span-3")}>{eur(Math.round(r.quantity * r.unitPriceCents))}</div>
+            <div className={clsx("self-end py-1.5 text-right text-sm font-medium tabular-nums sm:col-span-1 sm:self-auto sm:font-normal", vatExempt ? "col-span-5" : "col-span-3")}>{eur(roundCents(r.quantity * r.unitPriceCents))}</div>
             <button type="button" aria-label={`Supprimer la ligne ${i + 1}`} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} className="flex items-center justify-center self-end py-2 text-muted hover:text-danger sm:self-auto">
               <Trash2 size={16} aria-hidden />
             </button>

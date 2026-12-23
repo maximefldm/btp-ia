@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { getQuote } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, TextArea } from "@/components/ui";
@@ -12,7 +13,7 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ id
   const ctx = await requireCtx();
   if (ctx.role !== "client") redirect("/");
   const { id } = await params;
-  const { quote: q, totals } = await getQuote(ctx, id);
+  const { quote: q, totals } = await orNotFound(getQuote(ctx, id));
   if (q.status === "draft") redirect("/portal");
   return (
     <>

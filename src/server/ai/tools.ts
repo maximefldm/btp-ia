@@ -1,12 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { and, desc, eq, sql } from "drizzle-orm";
 import type { Ctx } from "../permissions";
 import { can } from "../permissions";
 import type { Permission } from "../permissions/catalog";
 import { PERMISSIONS } from "../permissions/catalog";
 import * as clientsSvc from "../services/clients";
 import * as sitesSvc from "../services/sites";
+import { listOpenAlerts, setAlertStatus } from "../services/alerts";
 import * as workersSvc from "../services/workers";
 import * as tasksSvc from "../services/tasks";
 import * as billing from "../services/billing";
@@ -35,8 +35,8 @@ import * as expertsSvc from "../services/experts";
 import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
-import { read, mutate, zDate, zId } from "../services/_base";
-import { aiMemories, alerts } from "../db/schema";
+import { mutate, zDate, zId } from "../services/_base";
+import { aiMemories } from "../db/schema";
 import { record } from "../events/record";
 import { AppError } from "../lib/errors";
 import { getInboxThread, listInbox, replyInbox } from "../services/inbox";
@@ -415,7 +415,7 @@ export const TOOLS: ToolDef[] = [
     agent: "monitoring",
     kind: "read",
     input: z.object({}),
-    run: (ctx) => read(ctx, (tx) => tx.select().from(alerts).where(eq(alerts.status, "open")).orderBy(alerts.severity, desc(alerts.lastSeenAt)).limit(50)),
+    run: (ctx) => listOpenAlerts(ctx),
   }),
   tool({
     name: "list_automations",
@@ -1524,11 +1524,7 @@ export const TOOLS: ToolDef[] = [
     kind: "write",
     input: z.object({ alertId: zId, status: z.enum(["resolved", "dismissed", "acknowledged"]) }),
     run: (ctx, i) =>
-      mutate(ctx, async (tx) => {
-        const [a] = await tx.update(alerts).set({ status: i.status, resolvedAt: i.status === "acknowledged" ? null : new Date() }).where(and(eq(alerts.id, i.alertId), sql`true`)).returning();
-        await record(tx, ctx, { type: "alert." + i.status, entityType: "alert", entityId: i.alertId, audit: true });
-        return a;
-      }),
+      setAlertStatus(ctx, i.alertId, i.status),
     summarize: () => "Mettre à jour une alerte",
   }),
 ];

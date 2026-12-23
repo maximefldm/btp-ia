@@ -59,7 +59,7 @@ export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png
 export const AUDIO_MIMES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
 
 /** Clients et sous-traitants ne voient que les documents explicitement partagés. */
-function visibilityScope(ctx: Ctx) {
+export function visibilityScope(ctx: Ctx) {
   if (ctx.role === "client") return eq(documents.visibility, "client");
   if (ctx.role === "subcontractor") return inArray(documents.visibility, ["shared", "client"]);
   return undefined;

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDocument, listDocuments, listFolders, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
@@ -21,7 +22,7 @@ export const maxDuration = 300;
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { doc, comments } = await getDocument(ctx, id);
+  const { doc, comments } = await orNotFound(getDocument(ctx, id));
   const folders = doc.siteId ? await listFolders(ctx, doc.siteId) : [];
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const url = `/api/documents/${doc.id}`;

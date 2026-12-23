@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listAbsences, listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
@@ -11,6 +12,7 @@ export const metadata = { title: "Équipes" };
 
 export default async function TeamPage() {
   const ctx = await requireCtx();
+  requirePage(ctx, "team.read");
   const today = new Date().toISOString().slice(0, 10);
   const [workers, absences] = await Promise.all([listWorkers(ctx), can(ctx, "absences.read") ? listAbsences(ctx, { from: today }) : Promise.resolve([])]);
   return (

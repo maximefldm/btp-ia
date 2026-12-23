@@ -1,4 +1,5 @@
 import "server-only";
+import { roundCents } from "@/lib/format";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -43,7 +44,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const exemptionCode = exempt ? `<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>` : "";
 
   const lines = d.lines.map((l, i) => {
-    const lineHt = Math.round(l.quantity * l.unitPriceCents) * sign;
+    const lineHt = roundCents(l.quantity * l.unitPriceCents) * sign;
     const rate = exempt ? 0 : l.vatRate;
     // Prix unitaire positif ; le signe passe par la quantité (remises, moins-values).
     const price = Math.abs(l.unitPriceCents);
@@ -54,7 +55,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const breakdown = exempt ? [{ rate: 0, baseCents: d.totals.totalHtCents }] : d.totals.vatBreakdown;
   const taxes = breakdown.map((b) => {
     const base = b.baseCents * sign;
-    const vat = exempt ? 0 : Math.round((b.baseCents * b.rate) / 100) * sign;
+    const vat = exempt ? 0 : roundCents((b.baseCents * b.rate) / 100) * sign;
     return `<ram:ApplicableTradeTax><ram:CalculatedAmount>${amt(vat)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${exemption}<ram:BasisAmount>${amt(base)}</ram:BasisAmount><ram:CategoryCode>${cat(b.rate)}</ram:CategoryCode>${exemptionCode}<ram:RateApplicablePercent>${exempt ? 0 : b.rate}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`;
   });
 

@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { absences, siteAssignments, sites, taskAssignees, tasks, timeEntries, workers } from "../db/schema";
-import { can, redact, requirePerm, type Ctx } from "../permissions";
+import { accessibleSiteIds, can, grantOf, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
@@ -53,6 +53,11 @@ export async function getWorker(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const [w] = await tx.select().from(workers).where(and(eq(workers.id, id), isNull(workers.deletedAt)));
     if (!w) throw notFound("Intervenant");
+    const mySites = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
+    const seen = (siteId: string | null) => !!siteId && (mySites === null || mySites.includes(siteId));
+    // Heures : les siennes, sinon celles que le droit « pointage » laisse voir (chantiers de son périmètre).
+    const time = grantOf(ctx, "time.read");
+    const timeSites = self ? null : time && time.scope !== "own" ? await accessibleSiteIds(tx, ctx, "time.read") : [];
     const [assignments, workerTasks, workerAbsences, entries] = await Promise.all([
       tx
         .select({ a: siteAssignments, site: { id: sites.id, name: sites.name, status: sites.status, startDate: sites.startDate, endDate: sites.endDate } })
@@ -65,13 +70,13 @@ export async function getWorker(ctx: Ctx, id: string) {
         .from(taskAssignees)
         .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
         .leftJoin(sites, eq(sites.id, tasks.siteId))
-        .where(and(eq(taskAssignees.workerId, id), isNull(tasks.deletedAt), sql`${tasks.status} not in ('validated','cancelled')`))
+        .where(and(eq(taskAssignees.workerId, id), isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} not in ('validated','cancelled')`))
         .orderBy(asc(tasks.dueDate)),
       // Absences : la personne elle-même ou quelqu'un qui a le droit de les voir (nature et motif sont sensibles).
       self || can(ctx, "absences.read") ? tx.select().from(absences).where(eq(absences.workerId, id)).orderBy(desc(absences.startDate)).limit(50) : [],
-      tx.select().from(timeEntries).where(eq(timeEntries.workerId, id)).orderBy(desc(timeEntries.startedAt)).limit(50),
+      tx.select().from(timeEntries).where(and(eq(timeEntries.workerId, id), siteFilter(timeEntries.siteId, timeSites))).orderBy(desc(timeEntries.startedAt)).limit(50),
     ]);
-    return { worker: hideCost(ctx, w), assignments, tasks: workerTasks, absences: workerAbsences, timeEntries: entries };
+    return { worker: hideCost(ctx, w), assignments: assignments.map((a) => ({ ...a, canOpenSite: seen(a.site.id) })), tasks: workerTasks, absences: workerAbsences, timeEntries: entries.map((t) => redact(ctx, t, { "field.worker.cost": ["hourlyCostCents"] })) };
   });
 }
 
@@ -150,7 +155,7 @@ export async function createAbsence(ctx: Ctx, input: z.input<typeof absenceInput
       type: "absence.created",
       entityType: "absence",
       entityId: a.id,
-      payload: { workerId: w.id, workerName: workerName(w), startDate: a.startDate, endDate: a.endDate, siteIds: impacted.sites.map((s) => s.id), taskIds: impacted.tasks.map((t) => t.id) },
+      payload: { workerId: w.id, workerName: workerName(w), startDate: a.startDate, endDate: a.endDate, siteIds: [...new Set([...impacted.sites.map((s) => s.id), ...impacted.tasks.flatMap((t) => t.siteId ?? [])])], taskIds: impacted.tasks.map((t) => t.id) },
     });
     return { absence: a, worker: workerName(w), impacted };
   });
@@ -174,10 +179,12 @@ export async function impactOfAbsence(tx: Parameters<Parameters<typeof read>[1]>
     .select({ id: tasks.id, title: tasks.title, siteId: tasks.siteId, dueDate: tasks.dueDate })
     .from(taskAssignees)
     .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+    .leftJoin(sites, eq(sites.id, tasks.siteId))
     .where(
       and(
         eq(taskAssignees.workerId, workerId),
         isNull(tasks.deletedAt),
+        isNull(sites.deletedAt),
         sql`${tasks.status} in ('todo','in_progress','blocked')`,
         sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= ${end}`,
         sql`coalesce(${tasks.dueDate}, ${tasks.startDate}) >= ${start}`,

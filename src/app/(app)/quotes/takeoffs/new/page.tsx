@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { searchPrices } from "@/server/services/billing";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
@@ -15,6 +16,7 @@ export const maxDuration = 300;
 
 export default async function NewTakeoff({ searchParams }: { searchParams: Promise<{ siteId?: string; plan?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "quotes.write");
   const { siteId, plan } = await searchParams;
   const [sites, prices] = await Promise.all([listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
   const fromPlan = can(ctx, "ai.use") && can(ctx, "documents.read");

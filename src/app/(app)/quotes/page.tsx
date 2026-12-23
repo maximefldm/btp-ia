@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listQuotes } from "@/server/services/billing";
@@ -12,6 +13,7 @@ export const metadata = { title: "Devis" };
 export default async function QuotesPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  requirePage(ctx, "quotes.read");
   const { status, q, page: pageParam } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
   const found = await listQuotes(ctx, { status, q, page });

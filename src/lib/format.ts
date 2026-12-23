@@ -1,3 +1,5 @@
+/** Arrondi au centime, symétrique : un avoir vaut exactement l'opposé de la facture (Math.round arrondit -0,5 vers 0). */
+export const roundCents = (n: number) => Math.sign(n) * Math.round(Math.abs(n)) || 0;
 export const euros = (cents: number | null | undefined) =>
   cents == null ? "—" : (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 

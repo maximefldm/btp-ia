@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getClient } from "@/server/services/clients";
 import { clientPermissions } from "@/server/services/contacts";
@@ -16,7 +17,7 @@ export const metadata = { title: "Client" };
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { client: c, sites, quotes, invoices } = await getClient(ctx, id);
+  const { client: c, sites, quotes, invoices } = await orNotFound(getClient(ctx, id));
   const contact = await clientPermissions(ctx, c);
   const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note").reduce((s, i) => s + i.totalTtcCents - i.paidCents - i.creditedCents, 0);
   return (

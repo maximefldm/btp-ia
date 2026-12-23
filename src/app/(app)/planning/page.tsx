@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listTasks } from "@/server/services/tasks";
 import { listAbsences, listWorkers } from "@/server/services/workers";
@@ -22,6 +23,7 @@ function monday(s?: string) {
 
 export default async function PlanningPage({ searchParams }: { searchParams: Promise<{ w?: string; mine?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "tasks.read");
   const { w, mine } = await searchParams;
   const start = monday(w);
   const days = Array.from({ length: 7 }, (_, i) => iso(new Date(start.getTime() + i * 86400000)));
@@ -64,7 +66,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
           today={iso(new Date())}
           onlyMine={onlyMine}
           canMove={can(ctx, "tasks.write")}
-          tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.siteId, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
+          tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.canOpenSite ? t.siteId : null, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
           absences={absences.filter((a) => a.a.status !== "rejected").map((a) => ({ workerId: a.a.workerId, startDate: a.a.startDate, endDate: a.a.endDate }))}
         />
       </Card>

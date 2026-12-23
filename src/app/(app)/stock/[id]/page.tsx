@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import QRCode from "qrcode";
 import { getStockItem, listSuppliers, qrTarget } from "@/server/services/stock";
@@ -15,8 +16,8 @@ const REASON: Record<string, string> = { in: "Entrée", out: "Sortie", adjustmen
 export default async function StockItemPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { item, supplierName, siteName, moves } = await getStockItem(ctx, id);
-  const sites = can(ctx, "sites.read") ? (await listSites(ctx, {})).filter((s) => !["done", "cancelled"].includes(s.status)) : [];
+  const { item, supplierName, siteName, moves } = await orNotFound(getStockItem(ctx, id));
+  const sites = can(ctx, "sites.read") ? (await listSites(ctx, {})).filter((s) => !["completed", "archived"].includes(s.status)) : [];
   const manager = ctx.grants.get("stock.write")?.scope === "all";
   const suppliers = manager ? await listSuppliers(ctx) : [];
   const siteOpts = sites.map((s) => ({ value: s.id, label: s.name }));

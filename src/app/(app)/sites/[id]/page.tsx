@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
@@ -45,7 +46,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const d = await getSite360(ctx, id);
+  const d = await orNotFound(getSite360(ctx, id));
   const s = d.site;
   const canWrite = can(ctx, "sites.write");
   const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];

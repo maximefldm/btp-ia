@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { dateFr } from "@/lib/format";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { expenses, invoices, simulations, tasks, timeEntries, workers } from "../db/schema";
+import { expenses, invoices, simulations, sites, tasks, timeEntries, workers } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
@@ -52,7 +52,8 @@ export async function baseline(ctx: Ctx) {
     const [backlog] = await tx
       .select({ hours: sql<number>`coalesce(sum(${tasks.estimatedHours}), 0)::float` })
       .from(tasks)
-      .where(and(isNull(tasks.deletedAt), sql`${tasks.status} in ('todo','in_progress','blocked')`, sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= current_date + 60`));
+      .leftJoin(sites, eq(sites.id, tasks.siteId))
+      .where(and(isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} in ('todo','in_progress','blocked')`, sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= current_date + 60`));
     const monthlyRevenue = Math.round(Number(rev.ht) / 3);
     const monthlyCosts = Math.round((Number(exp.ht) + Number(labor.cents)) / 3);
     return {

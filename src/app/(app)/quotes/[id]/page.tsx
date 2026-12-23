@@ -1,12 +1,13 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getQuote, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
-import { INVOICE_KIND, QUOTE_STATUS, dateFr, qtyFr, euros, invoiceStatus } from "@/lib/format";
+import { INVOICE_KIND, QUOTE_STATUS, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { createVariantAction } from "@/app/_actions/trades";
 import { emailReady } from "@/server/integrations/email";
 import { quoteEmailText } from "@/server/services/flows";
@@ -18,7 +19,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { quote: q, client, siteName, lines, invoices, totals } = await getQuote(ctx, id);
+  const { quote: q, client, siteName, lines, invoices, totals } = await orNotFound(getQuote(ctx, id));
   const editable = can(ctx, "quotes.write") && q.status !== "accepted";
   const canEmail = can(ctx, "quotes.send") && (await emailReady(ctx.companyId));
   const vatExempt = !!ctx.settings.legal?.vatExempt;
@@ -48,7 +49,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     <Td>{qtyFr(l.quantity)} {l.unit}</Td>
                     <Td className="tabular-nums">{euros(l.unitPriceCents)}</Td>
                     <Td>{l.vatRate} %</Td>
-                    <Td className="tabular-nums">{euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
+                    <Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td>
                   </tr>
                 ))}
               </Table>

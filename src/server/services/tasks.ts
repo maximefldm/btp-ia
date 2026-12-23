@@ -54,6 +54,7 @@ export async function listTasks(ctx: Ctx, f: TaskFilter = {}) {
       .where(
         and(
           isNull(tasks.deletedAt),
+          isNull(sites.deletedAt), // hors chantier, ou chantier non supprimé
           scope,
           f.siteId ? eq(tasks.siteId, f.siteId) : undefined,
           workerId ? sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${workerId})` : undefined,
@@ -64,6 +65,8 @@ export async function listTasks(ctx: Ctx, f: TaskFilter = {}) {
       )
       .orderBy(asc(tasks.dueDate), asc(tasks.priority))
       .limit(1000);
+    // Une tâche peut être confiée sur un chantier où la personne n'est pas affectée : le lien vers sa fiche serait refusé.
+    const mySites = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
     const taskIds = rows.map((r) => r.t.id);
     const [assignees, deps] = taskIds.length
       ? await Promise.all([
@@ -78,6 +81,7 @@ export async function listTasks(ctx: Ctx, f: TaskFilter = {}) {
     return rows.map((r) => ({
       ...r.t,
       siteName: r.siteName,
+      canOpenSite: !!r.t.siteId && (mySites === null || mySites.includes(r.t.siteId)),
       assignees: assignees.filter((a) => a.taskId === r.t.id).map((a) => ({ id: a.workerId, name: `${a.firstName} ${a.lastName}`.trim() })),
       dependsOnIds: deps.filter((d) => d.taskId === r.t.id).map((d) => d.dependsOnId),
     }));
@@ -133,6 +137,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
     const [t] = await tx.insert(tasks).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     await setAssignees(tx, ctx, t.id, assigneeIds);
     await setDependencies(tx, ctx, t.id, dependsOnIds);
+    if (t.siteId) await refreshSiteProgress(tx, t.siteId, true);
     await record(tx, ctx, { type: "task.created", entityType: "task", entityId: t.id, payload: { title: t.title, siteId: t.siteId, assigneeIds, dueDate: t.dueDate } });
     return { ...t, assigneeIds };
   });
@@ -145,7 +150,11 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     const before = await loadTaskForWrite(tx, ctx, id);
     if (expectedVersion !== undefined && expectedVersion !== before.version) throw new AppError("La tâche a été modifiée entre-temps", "conflict");
     if (data.siteId && data.siteId !== before.siteId) await assertSiteAccess(tx, ctx, "tasks.write", data.siteId);
+    const start = data.startDate !== undefined ? data.startDate : before.startDate;
+    const due = data.dueDate !== undefined ? data.dueDate : before.dueDate;
+    if (start && due && due < start) throw new AppError("L'échéance précède la date de début");
     const [t] = await tx.update(tasks).set({ ...data, version: before.version + 1 }).where(eq(tasks.id, id)).returning();
+    if (data.siteId !== undefined || data.estimatedHours !== undefined) for (const s of new Set([before.siteId, t.siteId])) if (s) await refreshSiteProgress(tx, s, true);
     if (assigneeIds) await setAssignees(tx, ctx, id, assigneeIds);
     if (dependsOnIds) await setDependencies(tx, ctx, id, dependsOnIds);
     const rescheduled = data.dueDate !== undefined && data.dueDate !== before.dueDate;
@@ -179,7 +188,7 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
       .set({
         status,
         blockedReason: status === "blocked" ? blockedReason : null,
-        completedAt: status === "done" ? new Date() : before.completedAt,
+        completedAt: status === "done" ? new Date() : status === "validated" ? (before.completedAt ?? new Date()) : null,
         validatedAt: status === "validated" ? new Date() : before.validatedAt,
         validatedBy: status === "validated" ? ctx.userId : before.validatedBy,
         version: before.version + 1,
@@ -187,7 +196,7 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
       .where(eq(tasks.id, id))
       .returning();
     await record(tx, ctx, { type: `task.${status}`, entityType: "task", entityId: id, payload: { title: t.title, siteId: t.siteId, blockedReason } });
-    if (t.siteId && [status, before.status].some((s) => s === "done" || s === "validated")) await refreshSiteProgress(tx, t.siteId);
+    if (t.siteId) await refreshSiteProgress(tx, t.siteId, ![status, before.status].some((s) => s === "done" || s === "validated"));
     // Tâche de reprise d'un défaut : terminée = défaut repris (à vérifier), rouverte = défaut de nouveau ouvert.
     const finished = status === "done" || status === "validated";
     await tx.update(siteDefects).set({ status: finished ? "fixed" : "open", fixedAt: finished ? new Date() : null }).where(and(eq(siteDefects.taskId, id), eq(siteDefects.status, finished ? "open" : "fixed")));
@@ -195,8 +204,9 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
   });
 }
 
-/** Avancement du chantier = part des tâches terminées (pondérée par heures estimées si renseignées), hors reprises de défauts. */
-export async function refreshSiteProgress(tx: Tx, siteId: string) {
+/** Avancement du chantier = part des tâches terminées (pondérée par heures estimées si renseignées), hors reprises de défauts.
+ * `onlyIfStarted` : tant qu'aucune tâche n'est finie, un avancement saisi à la main n'est pas remis à zéro. */
+export async function refreshSiteProgress(tx: Tx, siteId: string, onlyIfStarted = false) {
   const [r] = await tx
     .select({
       total: sql<number>`coalesce(sum(coalesce(${tasks.estimatedHours}, 1)), 0)::float`,
@@ -204,7 +214,7 @@ export async function refreshSiteProgress(tx: Tx, siteId: string) {
     })
     .from(tasks)
     .where(and(eq(tasks.siteId, siteId), isNull(tasks.deletedAt), sql`${tasks.status} <> 'cancelled'`, sql`not exists (select 1 from site_defects f where f.task_id = tasks.id)`));
-  if (r.total > 0) await tx.update(sites).set({ progress: Math.round((r.done / r.total) * 100) }).where(eq(sites.id, siteId));
+  if (r.total > 0 && (r.done > 0 || !onlyIfStarted)) await tx.update(sites).set({ progress: Math.round((r.done / r.total) * 100) }).where(eq(sites.id, siteId));
 }
 
 export async function deleteTask(ctx: Ctx, id: string) {
@@ -212,6 +222,7 @@ export async function deleteTask(ctx: Ctx, id: string) {
     const t = await loadTaskForWrite(tx, ctx, id);
     if (!can(ctx, "tasks.validate") && t.createdBy !== ctx.userId) throw forbidden("Seul le créateur ou un valideur peut supprimer cette tâche");
     await tx.update(tasks).set({ deletedAt: new Date() }).where(eq(tasks.id, id));
+    if (t.siteId) await refreshSiteProgress(tx, t.siteId, true);
     await record(tx, ctx, { type: "task.deleted", entityType: "task", entityId: id, payload: { title: t.title, siteId: t.siteId } });
     return { ok: true, title: t.title };
   });

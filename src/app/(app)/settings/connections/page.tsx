@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { listConnections } from "@/server/services/connections";
 import { providerReady, type Provider } from "@/server/integrations/connections";
@@ -52,6 +53,7 @@ function Disconnect({ p }: { p: Provider }) {
 
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "admin.settings");
   requirePerm(ctx, "admin.settings");
   const sp = await searchParams;
   const rows = await listConnections(ctx);

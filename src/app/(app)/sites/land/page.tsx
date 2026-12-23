@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listLandStudies } from "@/server/services/land";
 import { listSites } from "@/server/services/sites";
@@ -15,6 +16,7 @@ export const maxDuration = 120;
 export default async function LandPage({ searchParams }: { searchParams: Promise<{ siteId?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  requirePage(ctx, "quotes.read");
   const { siteId } = await searchParams;
   const [rows, sites] = await Promise.all([listLandStudies(ctx), listSites(ctx, {})]);
   const site = sites.find((s) => s.id === siteId);

@@ -32,7 +32,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
   const siteId = sp.site && /^[0-9a-f-]{36}$/.test(sp.site) ? sp.site : undefined;
 
   const [rows, current, sites] = await Promise.all([listTime(ctx, { from, to, siteId }), currentEntry(ctx), can(ctx, "sites.read") ? listSites(ctx, {}) : Promise.resolve([])]);
-  const activeSites = sites.filter((s) => !["done", "cancelled"].includes(s.status)).map((s) => ({ id: s.id, name: s.name }));
+  const activeSites = sites.filter((s) => !["completed", "archived"].includes(s.status)).map((s) => ({ id: s.id, name: s.name }));
   const writeScope = grantOf(ctx, "time.write")?.scope;
   const forOthers = writeScope === "all" || writeScope === "assigned";
   const workers = forOthers && can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];

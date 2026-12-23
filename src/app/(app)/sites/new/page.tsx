@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { clientChoices } from "@/server/services/clients";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
@@ -8,6 +9,7 @@ export const metadata = { title: "Nouveau chantier" };
 
 export default async function NewSite({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "sites.write");
   const { clientId } = await searchParams;
   const clients = await clientChoices(ctx);
   return (

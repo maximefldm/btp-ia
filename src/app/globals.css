@@ -56,6 +56,8 @@ h1, h2, h3 {
 /* Une grille ou une colonne ne s'élargit jamais au-delà de l'écran à cause d'un contenu long. */
 @layer base {
   .grid > *, .flex > main, .flex > section, .flex > input { min-width: 0; }
+  /* Texte libre (message, email, note) : un lien très long passe à la ligne. */
+  .whitespace-pre-wrap { overflow-wrap: anywhere; }
 }
 /* Téléphone : 16 px au minimum dans les champs, sinon iOS zoome la page à chaque saisie ; boutons assez hauts pour le doigt. */
 @media (pointer: coarse) {

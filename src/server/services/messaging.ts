@@ -9,7 +9,7 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zId, zOptText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
-import { AUDIO_MIMES, uploadDocument } from "./documents";
+import { AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
 
 /**
  * Canaux :
@@ -21,7 +21,7 @@ export const SITE_CHANNEL_KINDS = ["site", "subcontractors", "client"] as const;
 type SiteKind = (typeof SITE_CHANNEL_KINDS)[number];
 
 const isStaff = (ctx: Ctx) => ctx.role !== "client" && ctx.role !== "subcontractor";
-const siteKindsFor = (ctx: Ctx): SiteKind[] => (ctx.role === "client" ? ["client"] : ctx.role === "subcontractor" ? ["subcontractors"] : ["site", "subcontractors", "client"]);
+export const siteKindsFor = (ctx: Ctx): SiteKind[] => (ctx.role === "client" ? ["client"] : ctx.role === "subcontractor" ? ["subcontractors"] : ["site", "subcontractors", "client"]);
 
 async function visibleChannelFilter(tx: Tx, ctx: Ctx) {
   const siteIds = await accessibleSiteIds(tx, ctx, "messaging.read");
@@ -177,7 +177,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
     // Pièces jointes : documents existants du même chantier, visibles par l'auteur.
     let attachments: { documentId: string; name: string; mimeType: string }[] = [];
     if (d.documentIds.length) {
-      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt)));
+      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), visibilityScope(ctx)));
       if (docs.length !== d.documentIds.length || docs.some((x) => x.siteId !== channel.siteId)) throw forbidden("Pièce jointe invalide pour cette conversation");
       attachments = docs.map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType }));
     }

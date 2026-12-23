@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getPurchaseOrder } from "@/server/services/stock";
 import { ActionForm } from "@/components/action-form";
@@ -12,7 +13,7 @@ export const metadata = { title: "Commande" };
 export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { po, canOpenSite, supplier, siteName, lines } = await getPurchaseOrder(ctx, id);
+  const { po, canOpenSite, supplier, siteName, lines } = await orNotFound(getPurchaseOrder(ctx, id));
   const st = PO_STATUS_LABEL[po.status];
   const actions: { status: string; label: string; show: boolean; variant?: "secondary" | "danger" }[] = [
     { status: "approved", label: "Valider la demande", show: po.status === "requested" && can(ctx, "purchasing.approve") },

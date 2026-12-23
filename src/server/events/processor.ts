@@ -194,10 +194,13 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "task.done":
     case "task.validated":
     case "task.in_progress":
+    case "task.todo":
+    case "task.cancelled":
+    case "task.deleted":
       await resolveAlerts(tx, c, [`task_blocked:${ev.entityId}`]);
       break;
     case "site.workers_assigned": {
-      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: `Du ${dateFr(p.startDate as string)} au ${dateFr(p.endDate as string)}`, link: `/sites/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: p.startDate ? periodFr(p.startDate as string, p.endDate as string).replace(/^./, (l) => l.toUpperCase()) : undefined, link: `/sites/${ev.entityId}` }, actor);
       break;
     }
     case "absence.created": {
@@ -219,6 +222,9 @@ async function builtInReactions(tx: Tx, ev: Event) {
       }
       break;
     }
+    case "site.deleted":
+      await tx.update(alerts).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(alerts.companyId, c), eq(alerts.siteId, ev.entityId!), eq(alerts.status, "open")));
+      break;
     case "absence.deleted":
       await resolveAlerts(tx, c, [`absence_impact:${ev.entityId}`]);
       break;

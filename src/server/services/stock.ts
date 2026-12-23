@@ -143,6 +143,10 @@ export async function upsertStockItem(ctx: Ctx, input: z.input<typeof stockItemI
 
 const grantScope = (ctx: Ctx, perm: "stock.write") => ctx.grants.get(perm)?.scope;
 
+/** Quantités au millième : sans cela, 9,7 devient 9,700000000000001 et le dernier sac ne peut plus sortir. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const addQty = (delta: number) => sql`round((${stockItems.quantity} + ${delta})::numeric, 3)::double precision`;
+
 export const movementInput = z.object({
   stockItemId: zId,
   reason: z.enum(["in", "out", "adjustment", "transfer"]),
@@ -175,8 +179,8 @@ export async function moveStock(ctx: Ctx, input: z.input<typeof movementInput>) 
     if (d.reason !== "adjustment" && d.quantity <= 0) throw new AppError("Quantité positive attendue", "invalid");
     if (d.reason === "adjustment" && grantScope(ctx, "stock.write") !== "all") throw forbidden("Les ajustements d'inventaire sont réservés aux responsables");
     const delta = d.reason === "out" ? -d.quantity : d.quantity;
-    if (item.quantity + delta < 0) throw new AppError(`Stock insuffisant : ${item.quantity} ${item.unit} disponible(s)`, "conflict");
-    const [updated] = await tx.update(stockItems).set({ quantity: sql`${stockItems.quantity} + ${delta}`, updatedAt: new Date() }).where(eq(stockItems.id, item.id)).returning();
+    if (round3(item.quantity + delta) < 0) throw new AppError(`Stock insuffisant : ${item.quantity} ${item.unit} disponible(s)`, "conflict");
+    const [updated] = await tx.update(stockItems).set({ quantity: addQty(delta), updatedAt: new Date() }).where(eq(stockItems.id, item.id)).returning();
     await tx.insert(stockMovements).values({ companyId: ctx.companyId, stockItemId: item.id, siteId: d.siteId ?? null, delta, reason: d.reason, note: d.note, createdBy: ctx.userId });
     if (d.reason === "out" && d.siteId && item.unitCostCents) {
       await tx.insert(expenses).values({ companyId: ctx.companyId, siteId: d.siteId, supplierId: item.supplierId, category: "material", label: `${item.name} (stock) × ${d.quantity} ${item.unit}`, amountHtCents: Math.round(d.quantity * item.unitCostCents), spentOn: today(), notes: "Sortie de stock", createdBy: ctx.userId });
@@ -201,7 +205,7 @@ export const poInput = z.object({
     .max(200),
 });
 
-async function poScope(tx: Tx, ctx: Ctx) {
+export async function poScope(tx: Tx, ctx: Ctx) {
   const ids = await accessibleSiteIds(tx, ctx, "stock.read");
   return ids === null ? undefined : siteFilter(purchaseOrders.siteId, ids);
 }
@@ -324,10 +328,10 @@ export async function receivePurchaseOrder(ctx: Ctx, id: string, input: unknown)
       const l = lines.find((x) => x.id === r.lineId);
       if (!l) throw new AppError("Ligne inconnue", "invalid");
       if (l.receivedQuantity + r.quantity > l.quantity * 1.1) throw new AppError(`« ${l.label} » : quantité reçue supérieure à la commande`, "invalid");
-      await tx.update(purchaseOrderLines).set({ receivedQuantity: l.receivedQuantity + r.quantity }).where(eq(purchaseOrderLines.id, l.id));
-      l.receivedQuantity += r.quantity;
+      await tx.update(purchaseOrderLines).set({ receivedQuantity: round3(l.receivedQuantity + r.quantity) }).where(eq(purchaseOrderLines.id, l.id));
+      l.receivedQuantity = round3(l.receivedQuantity + r.quantity);
       if (l.stockItemId) {
-        await tx.update(stockItems).set({ quantity: sql`${stockItems.quantity} + ${r.quantity}`, ...(l.unitPriceCents ? { unitCostCents: l.unitPriceCents } : {}), updatedAt: new Date() }).where(eq(stockItems.id, l.stockItemId));
+        await tx.update(stockItems).set({ quantity: addQty(r.quantity), ...(l.unitPriceCents ? { unitCostCents: l.unitPriceCents } : {}), updatedAt: new Date() }).where(eq(stockItems.id, l.stockItemId));
         await tx.insert(stockMovements).values({ companyId: ctx.companyId, stockItemId: l.stockItemId, delta: r.quantity, reason: "delivery", note: `Commande ${po.number}`, createdBy: ctx.userId });
       } else if (po.siteId) {
         expenseCents += Math.round(r.quantity * l.unitPriceCents);

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { drawingGallery } from "@/server/services/drawings";
 import { listDocuments } from "@/server/services/documents";
@@ -18,6 +19,8 @@ export const metadata = { title: "Plans et 3D" };
 export default async function DrawingsPage({ searchParams }: { searchParams: Promise<{ siteId?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  if (ctx.role === "subcontractor") notFound();
+  requirePage(ctx, "documents.read");
   const { siteId } = await searchParams;
   const canWrite = can(ctx, "documents.write");
   const [rows, sites, models, surveys] = await Promise.all([drawingGallery(ctx), listSites(ctx, {}), listDocuments(ctx, { kind: "model", limit: 30 }), listDocuments(ctx, { kind: "survey", limit: 30 })]);

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { getConversation, listChannels, channelTitle } from "@/server/services/messaging";
 import { ActionForm } from "@/components/action-form";
 import { ChannelList } from "@/components/channel-list";
@@ -15,7 +16,7 @@ export const metadata = { title: "Conversation" };
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const conv = await getConversation(ctx, id);
+  const conv = await orNotFound(getConversation(ctx, id));
   const rows = await listChannels(ctx);
   const title = rows.find((r) => r.channel.id === id)?.title ?? channelTitle(conv.channel, conv.siteName);
   const canWrite = can(ctx, "messaging.write");
