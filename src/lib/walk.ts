@@ -17,6 +17,8 @@ export interface Walk {
   start: Spot;
   /** Direction du regard au départ, en radians. */
   yaw: number;
+  /** Regard vers le haut (positif) ou le bas, 0 par défaut. */
+  pitch?: number;
   /** Nom du lieu, affiché pendant la visite. */
   where?: (x: number, z: number) => string | null;
 }

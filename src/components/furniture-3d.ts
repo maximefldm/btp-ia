@@ -1,0 +1,626 @@
+import type * as T from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { def, type Item, type Room } from "@/lib/furniture";
+
+type Three = typeof T;
+
+// ---------- Matières ----------
+
+/** Suite pseudo-aléatoire fixe : la même maison a toujours le même aspect. */
+const random = (seed: number) => () => {
+  seed = (seed * 16807) % 2147483647;
+  return seed / 2147483647;
+};
+const shade = (hex: string, k: number) => `rgb(${[1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k)))).join()})`;
+
+type Paint = (g: CanvasRenderingContext2D, w: number, h: number, rnd: () => number) => void;
+const planks = (color: string, rows: number, cols: number, joint: number): Paint => (g, w, h, rnd) => {
+  const rh = h / rows, cw = w / cols;
+  for (let j = 0; j < rows; j++) {
+    const shift = ((j * 0.37) % 1) * cw;
+    for (let i = -1; i < cols; i++) {
+      const x = i * cw + shift, tone = 0.93 + rnd() * 0.13;
+      const veins = Array.from({ length: 14 }, () => [rnd(), rnd(), rnd()]);
+      // La lame qui dépasse à droite revient à gauche : le motif se répète sans raccord visible.
+      for (const at of i === -1 ? [x, x + w] : [x]) {
+        g.fillStyle = shade(color, tone);
+        g.fillRect(at, j * rh, cw, rh);
+        for (const [a, b, c] of veins) {
+          g.strokeStyle = `rgba(80,50,20,${0.03 + b * 0.06})`;
+          g.lineWidth = 0.6 + c * 1.6;
+          g.beginPath();
+          g.moveTo(at, (j + a) * rh);
+          g.bezierCurveTo(at + cw * 0.3, (j + a + (b - 0.5) * 0.12) * rh, at + cw * 0.7, (j + a + (c - 0.5) * 0.12) * rh, at + cw, (j + a) * rh);
+          g.stroke();
+        }
+        g.fillStyle = `rgba(50,30,15,${joint})`;
+        g.fillRect(at, j * rh, 1.5, rh);
+      }
+    }
+    g.fillStyle = `rgba(50,30,15,${joint})`;
+    g.fillRect(0, j * rh, w, 1.5);
+  }
+};
+const speckle = (g: CanvasRenderingContext2D, w: number, h: number, rnd: () => number, n: number, alpha: number, size: number) => {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${alpha * rnd()})` : `rgba(40,40,50,${alpha * rnd()})`;
+    g.fillRect(rnd() * w, rnd() * h, size * (0.5 + rnd()), size * (0.5 + rnd()));
+  }
+};
+const tiles = (color: string, joint: string, cols: number, rows: number, noise = 0.05): Paint => (g, w, h, rnd) => {
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    g.fillStyle = shade(color, 0.985 + rnd() * 0.03);
+    g.fillRect((i * w) / cols, (j * h) / rows, w / cols + 1, h / rows + 1);
+  }
+  speckle(g, w, h, rnd, 5000, noise, 5);
+  g.fillStyle = joint;
+  for (let i = 0; i < cols; i++) g.fillRect((i * w) / cols, 0, 2.5, h);
+  for (let j = 0; j < rows; j++) g.fillRect(0, (j * h) / rows, w, 2.5);
+};
+const plain = (color: string, n: number, alpha: number, size: number): Paint => (g, w, h, rnd) => {
+  g.fillStyle = color;
+  g.fillRect(0, 0, w, h);
+  speckle(g, w, h, rnd, n, alpha, size);
+};
+const weave = (color: string): Paint => (g, w, h, rnd) => {
+  plain(color, 9000, 0.07, 3)(g, w, h, rnd);
+  g.fillStyle = "rgba(0,0,0,0.05)";
+  for (let i = 0; i < w; i += 6) { g.fillRect(i, 0, 2, h); g.fillRect(0, i, w, 2); }
+};
+/** Motif, taille réelle du motif en mètres (largeur, hauteur), rugosité. */
+const TEXTURED = {
+  parquet: [planks("#b8946c", 8, 2, 0.35), 2.4, 1.12, 0.55],
+  tile: [tiles("#cbc6bc", "#a39d93", 2, 2), 1.2, 1.2, 0.35],
+  stone: [tiles("#a9acaf", "#86898c", 2, 2, 0.09), 1.2, 1.2, 0.4],
+  concrete: [plain("#b4b4b2", 9000, 0.06, 9), 2, 2, 0.85],
+  deck: [planks("#a47c56", 8, 1, 0.75), 2.4, 1.16, 0.8],
+  faience: [tiles("#e8ebea", "#bfc4c4", 2, 4, 0.02), 1.2, 1.2, 0.22],
+  oak: [planks("#b99772", 1, 1, 0), 1.6, 0.5, 0.55],
+  walnut: [planks("#7d5a3f", 1, 1, 0), 1.6, 0.5, 0.5],
+  sofa: [weave("#8b929b"), 0.35, 0.35, 0.95],
+  accent: [weave("#a9694f"), 0.35, 0.35, 0.95],
+  cream: [weave("#e6dfd3"), 0.35, 0.35, 0.95],
+  duvet: [weave("#a9b8c4"), 0.5, 0.5, 0.95],
+  rug: [weave("#d8cfc1"), 0.25, 0.25, 1],
+  grass: [plain("#93a878", 14000, 0.09, 5), 3, 3, 1],
+} satisfies Record<string, [Paint, number, number, number]>;
+const PLAIN = {
+  render: { color: "#e2ddd3", roughness: 0.95 },
+  cut: { color: "#4b5058", roughness: 0.9 },
+  ceiling: { color: "#ffffff", roughness: 1, emissive: "#ffffff", emissiveIntensity: 0.42 },
+  white: { color: "#efefec", roughness: 0.45 },
+  ceramic: { color: "#ffffff", roughness: 0.12 },
+  worktop: { color: "#46484c", roughness: 0.35 },
+  steel: { color: "#c9ccd0", roughness: 0.32, metalness: 0.9 },
+  chrome: { color: "#e6e9ec", roughness: 0.12, metalness: 1 },
+  mirror: { color: "#eef3f6", roughness: 0.04, metalness: 1 },
+  black: { color: "#202226", roughness: 0.5 },
+  screen: { color: "#0d0f13", roughness: 0.12 },
+  linen: { color: "#fbfaf7", roughness: 0.95 },
+  leaf: { color: "#5d8a55", roughness: 0.7, side: 2 as T.Side },
+  pot: { color: "#c9b7a3", roughness: 0.85 },
+  car: { color: "#5d7288", roughness: 0.25, metalness: 0.35 },
+  lamp: { color: "#fff6e3", emissive: "#ffe9c4", emissiveIntensity: 0.9 },
+  art1: { color: "#c98f62", roughness: 1 },
+  art2: { color: "#53708a", roughness: 1 },
+  book1: { color: "#8a4b3c", roughness: 0.9 },
+  book2: { color: "#3f5a6b", roughness: 0.9 },
+  book3: { color: "#d6c7a5", roughness: 0.9 },
+  glass: { color: "#cfe3ee", roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false },
+} satisfies Record<string, T.MeshStandardMaterialParameters>;
+export type Matter = keyof typeof TEXTURED | keyof typeof PLAIN;
+
+export class Matters {
+  private readonly made = new Map<Matter, T.MeshStandardMaterial>();
+  private readonly textures: T.Texture[] = [];
+  constructor(private readonly three: Three, private readonly sharp: number) {}
+  get(name: Matter): T.MeshStandardMaterial {
+    const old = this.made.get(name);
+    if (old) return old;
+    const { three } = this;
+    let m: T.MeshStandardMaterial;
+    if (name in TEXTURED) {
+      const [paint, w, h, roughness] = TEXTURED[name as keyof typeof TEXTURED];
+      const canvas = document.createElement("canvas");
+      canvas.width = 1024;
+      canvas.height = 512;
+      if (Math.abs(w - h) < 0.1) canvas.width = canvas.height = w > 1 ? 1024 : 256;
+      paint(canvas.getContext("2d")!, canvas.width, canvas.height, random(name.length * 7919 + 13));
+      const map = new three.CanvasTexture(canvas);
+      map.wrapS = map.wrapT = three.RepeatWrapping;
+      map.repeat.set(1 / w, 1 / h);
+      map.colorSpace = three.SRGBColorSpace;
+      map.anisotropy = this.sharp;
+      this.textures.push(map);
+      m = new three.MeshStandardMaterial({ map, roughness });
+    } else m = new three.MeshStandardMaterial(PLAIN[name as keyof typeof PLAIN]);
+    this.made.set(name, m);
+    return m;
+  }
+  keep<X extends T.Texture>(t: X): X { this.textures.push(t); return t; }
+  dispose() { for (const t of this.textures) t.dispose(); }
+}
+
+// ---------- Volumes, réunis par matière : quelques appels de dessin pour toute la maison ----------
+
+export class Pile {
+  private readonly parts = new Map<Matter, T.BufferGeometry[]>();
+  private readonly m: T.Matrix4;
+  constructor(readonly three: Three) { this.m = new three.Matrix4(); }
+  /** Pose les volumes suivants dans le repère d'un objet : x largeur, y profondeur (dos en négatif), z hauteur. */
+  at(x: number, y: number, z: number, degrees: number) {
+    this.m.makeRotationY((-degrees * Math.PI) / 180).setPosition(x, z, y);
+  }
+  add(matter: Matter, g: T.BufferGeometry) {
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (flat !== g) g.dispose();
+    // Motif à l'échelle réelle, dans le sens de la plus grande longueur de chaque face.
+    const p = flat.getAttribute("position"), n = flat.getAttribute("normal"), uv = new Float32Array(p.count * 2);
+    flat.computeBoundingBox();
+    const s = flat.boundingBox!.getSize(new this.three.Vector3());
+    for (let i = 0; i < p.count; i++) {
+      const [ax, ay, az] = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
+      let [u, v] = ay >= ax && ay >= az ? [p.getX(i), p.getZ(i)] : ax >= az ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)];
+      const [lu, lv] = ay >= ax && ay >= az ? [s.x, s.z] : ax >= az ? [s.z, s.y] : [s.x, s.y];
+      if (lv > lu) [u, v] = [v, u];
+      uv[i * 2] = u; uv[i * 2 + 1] = v;
+    }
+    for (const k of Object.keys(flat.attributes)) if (k !== "position" && k !== "normal") flat.deleteAttribute(k);
+    flat.setAttribute("uv", new this.three.BufferAttribute(uv, 2));
+    flat.applyMatrix4(this.m);
+    const list = this.parts.get(matter);
+    if (list) list.push(flat);
+    else this.parts.set(matter, [flat]);
+  }
+  /** Bloc : centre au sol (x, y), dessous z, dimensions, arrondi. */
+  box(matter: Matter, x: number, y: number, z: number, w: number, d: number, h: number, r = 0, tilt = 0, spin = 0) {
+    const k = Math.min(r, w / 2.01, d / 2.01, h / 2.01);
+    const g: T.BufferGeometry = k > 0.002 ? new RoundedBoxGeometry(w, h, d, k > 0.035 ? 2 : 1, k) : new this.three.BoxGeometry(w, h, d);
+    if (tilt) g.rotateX(tilt);
+    if (spin) g.rotateY(spin);
+    g.translate(x, z + h / 2, y);
+    this.add(matter, g);
+  }
+  /** Cylindre ou cône vertical, éventuellement ovale (`oval` : profondeur / largeur). */
+  tube(matter: Matter, x: number, y: number, z: number, r: number, h: number, top = r, oval = 1, sides = 20) {
+    const g = new this.three.CylinderGeometry(top, r, h, sides);
+    g.scale(1, 1, oval);
+    if (oval !== 1) g.computeVertexNormals();
+    g.translate(x, z + h / 2, y);
+    this.add(matter, g);
+  }
+  /** Cylindre couché : le long de x, ou face vers l'avant. */
+  rod(matter: Matter, x: number, y: number, z: number, r: number, l: number, along: "x" | "y" = "x", sides = 10) {
+    const g = new this.three.CylinderGeometry(r, r, l, sides);
+    if (along === "x") g.rotateZ(Math.PI / 2);
+    else g.rotateX(Math.PI / 2);
+    g.translate(x, z, y);
+    this.add(matter, g);
+  }
+  /** Volume tourné autour d'un axe vertical : suite de points [rayon, hauteur]. */
+  lathe(matter: Matter, x: number, y: number, z: number, profile: [number, number][], oval = 1) {
+    const g = new this.three.LatheGeometry(profile.map(([a, b]) => new this.three.Vector2(a, b)), 28);
+    g.scale(1, 1, oval);
+    g.computeVertexNormals();
+    g.translate(x, z, y);
+    this.add(matter, g);
+  }
+  meshes(matters: Matters, { cast = true } = {}): T.Mesh[] {
+    return [...this.parts].map(([k, list]) => {
+      const g = mergeGeometries(list);
+      list.forEach((x) => x.dispose());
+      const mesh = new this.three.Mesh(g, matters.get(k));
+      mesh.castShadow = cast && k !== "glass" && k !== "lamp";
+      mesh.receiveShadow = k !== "glass";
+      if (k === "glass") mesh.renderOrder = 1;
+      return mesh;
+    });
+  }
+}
+
+// ---------- Meubles ----------
+
+interface Around { /** Mur au ras du côté gauche ou droit. */ left: boolean; right: boolean; /** Fenêtre derrière : ni miroir ni crédence. */ window: boolean; ceiling: number }
+
+export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, around: Around) {
+  const { h, z: up = 0 } = def(i.kind);
+  const { w, d } = i;
+  const into = i.kind === "light" ? ceilingPile : p;
+  into.at(room.x + i.x, room.y + i.y, up, i.angle);
+  const back = -d / 2, front = d / 2, L = -w / 2, R = w / 2;
+  const legs = (m: Matter, lw: number, ld: number, lh: number, t = 0.04, cx = 0, cy = 0) => {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) p.box(m, cx + a * (lw / 2 - t / 2), cy + b * (ld / 2 - t / 2), 0, t, t, lh);
+  };
+  /** Façades : panneaux séparés par un joint, avec une poignée. */
+  const fronts = (m: Matter, z: number, height: number, cols: number, rows: number, handle: "bar" | "side" | "none" = "bar", face = front) => {
+    const cw = w / cols, rh = height / rows;
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const x = L + (c + 0.5) * cw;
+      p.box(m, x, face - 0.01, z + r * rh + 0.002, cw - 0.006, 0.02, rh - 0.006, 0.003);
+      if (handle === "bar") p.box("steel", x, face + 0.012, z + (r + 1) * rh - 0.05, Math.min(0.24, cw * 0.5), 0.012, 0.012);
+      if (handle === "side") p.box("steel", x + (c % 2 ? -1 : 1) * (cw / 2 - 0.04), face + 0.012, z + rh * 0.4, 0.012, 0.012, Math.min(0.3, rh * 0.3));
+    }
+  };
+  const chair = (x: number, y: number, turned: 1 | -1) => {
+    p.box("cream", x, y, 0.43, 0.42, 0.42, 0.05, 0.02);
+    p.box("cream", x, y - turned * 0.19, 0.5, 0.4, 0.035, 0.34, 0.015, turned * -0.1);
+    legs("oak", 0.4, 0.4, 0.43, 0.032, x, y);
+  };
+  const tap = (x: number, y: number, z: number, reach: number, height: number) => {
+    p.tube("chrome", x, y, z, 0.013, height, 0.013, 1, 10);
+    p.rod("chrome", x, y + reach / 2, z + height, 0.011, reach, "y");
+    p.tube("chrome", x, y + reach, z + height - 0.025, 0.011, 0.03, 0.011, 1, 10);
+  };
+  const kitchen = (body: () => void, top = true) => {
+    p.box("black", 0, back + (d - 0.08) / 2, 0, w, d - 0.1, 0.1);
+    p.box("white", 0, back + (d - 0.04) / 2, 0.1, w, d - 0.06, 0.78);
+    body();
+    if (top) p.box("worktop", 0, 0, 0.88, w, d, 0.04);
+    if (!around.window) p.box("faience", 0, back + 0.006, 0.92, w, 0.012, 0.53);
+  };
+  const cushions = (m: Matter, x0: number, x1: number, y0: number, y1: number, n: number) => {
+    const cw = (x1 - x0) / n;
+    for (let k = 0; k < n; k++) p.box(m, x0 + (k + 0.5) * cw, (y0 + y1) / 2, 0.28, cw - 0.01, y1 - y0, 0.17, 0.05);
+  };
+  const seat = (m: Matter, arm: number, n: number, pillow: Matter | null) => {
+    legs("walnut", w - 0.1, d - 0.1, 0.1, 0.05);
+    p.box(m, 0, 0, 0.09, w - 0.02, d - 0.04, 0.22, 0.04);
+    p.box(m, 0, back + 0.11, 0.2, w, 0.2, h - 0.28, 0.07);
+    for (const a of [-1, 1]) p.box(m, a * (w / 2 - arm / 2), 0.01, 0.09, arm, d - 0.03, 0.5, 0.06);
+    cushions(m, L + arm, R - arm, back + 0.2, front, n);
+    const cw = (w - 2 * arm) / n;
+    for (let k = 0; k < n; k++) p.box(m, L + arm + (k + 0.5) * cw, back + 0.29, 0.42, cw - 0.015, 0.17, 0.38, 0.07, -0.16);
+    if (pillow) for (const a of [-1, 1]) p.box(pillow, a * (w / 2 - arm - 0.24), back + 0.43, 0.44, 0.4, 0.12, 0.36, 0.055, -0.3, a * -0.25);
+  };
+  const lamp = (x: number, y: number, z: number) => {
+    p.tube("black", x, y, z, 0.06, 0.015);
+    p.tube("black", x, y, z, 0.01, 0.2, 0.01, 1, 8);
+    p.tube("lamp", x, y, z + 0.18, 0.12, 0.18, 0.085);
+  };
+
+  switch (i.kind) {
+    case "basin": case "basin2": case "handbasin": {
+      const small = i.kind === "handbasin";
+      p.box("oak", 0, -0.01, small ? 0.5 : 0.32, w - 0.02, d - 0.04, small ? 0.28 : 0.46, 0.006);
+      if (!small) fronts("oak", 0.33, 0.44, i.kind === "basin2" ? 2 : 1, 2, "bar", front - 0.015);
+      p.box("ceramic", 0, 0, 0.79, w, d, 0.035, 0.012);
+      const r = small ? 0.13 : 0.19, oval = small ? 0.7 : 0.82;
+      for (const x of i.kind === "basin2" ? [-w / 4, w / 4] : [0]) {
+        p.lathe("ceramic", x, 0.035, 0.82, [[0, 0.025], [r * 0.55, 0.03], [r * 0.88, 0.075], [r * 0.96, 0.12], [r, 0.12], [r * 0.95, 0.06], [r * 0.7, 0], [0, 0]], oval);
+        p.tube("chrome", x, 0.035, 0.844, 0.018, 0.004);
+        tap(x, back + 0.045, 0.82, small ? 0.08 : 0.13, 0.2);
+      }
+      if (!around.window) {
+        p.box("black", 0, back + 0.012, 1.1, w * 0.96, 0.02, small ? 0.6 : 0.8, 0.004);
+        p.box("mirror", 0, back + 0.022, 1.115, w * 0.96 - 0.03, 0.006, small ? 0.57 : 0.77);
+        if (!small) p.box("lamp", 0, back + 0.05, 1.94, w * 0.6, 0.04, 0.03, 0.01);
+      }
+      break;
+    }
+    case "wc": {
+      p.box("ceramic", 0, back + 0.085, 0.38, w * 0.98, 0.17, 0.42, 0.03);
+      p.box("ceramic", 0, back + 0.085, 0.79, w, 0.18, 0.025, 0.01);
+      p.tube("chrome", 0, back + 0.085, 0.815, 0.028, 0.008);
+      p.box("ceramic", 0, back + 0.16, 0, w * 0.55, 0.3, 0.38, 0.04);
+      const len = d - 0.17, cy = back + 0.17 + len / 2;
+      p.lathe("ceramic", 0, cy, 0, [[0.115, 0], [0.12, 0.12], [0.165, 0.3], [w * 0.48, 0.38], [w * 0.48, 0.4], [0, 0.4]], len / (w * 0.96));
+      p.tube("white", 0, cy, 0.4, w * 0.49, 0.03, w * 0.47, len / (w * 0.98), 28);
+      p.box("white", w / 2 + 0.12, back + 0.03, 0.62, 0.12, 0.012, 0.1);
+      p.rod("linen", w / 2 + 0.12, back + 0.085, 0.66, 0.05, 0.1, "x", 16);
+      break;
+    }
+    case "shower": {
+      p.box("ceramic", 0, 0, 0, w, d, 0.045, 0.015);
+      p.tube("chrome", 0, 0, 0.044, 0.05, 0.005);
+      p.tube("chrome", 0, back + 0.05, 0.95, 0.012, 1.15, 0.012, 1, 10);
+      p.rod("chrome", 0, back + 0.17, 2.1, 0.011, 0.26, "y");
+      p.tube("chrome", 0, back + 0.29, 2.065, 0.12, 0.015, 0.12, 1, 24);
+      p.rod("chrome", 0, back + 0.05, 1.05, 0.022, 0.26);
+      if (!around.left) p.box("glass", L + 0.01, 0, 0.045, 0.008, d, 1.95);
+      if (!around.right) p.box("glass", R - 0.01, 0, 0.045, 0.008, d, 1.95);
+      const side = around.left && !around.right ? 1 : -1;
+      p.box("glass", side * (w * 0.22), front - 0.01, 0.045, w * 0.54, 0.008, 1.95);
+      p.box("black", side * (w * 0.22), front - 0.01, 1.99, w * 0.54, 0.016, 0.02);
+      p.box("black", side * (w * 0.22 - w * 0.27), front - 0.01, 0.045, 0.014, 0.016, 1.95);
+      break;
+    }
+    case "bath": {
+      const t = 0.07;
+      p.box("white", 0, front - 0.02, 0, w, 0.03, h - 0.03);
+      if (!around.left) p.box("white", L + 0.02, 0, 0, 0.03, d, h - 0.03);
+      if (!around.right) p.box("white", R - 0.02, 0, 0, 0.03, d, h - 0.03);
+      p.box("ceramic", 0, 0, 0.1, w - 0.1, d - 0.1, 0.06, 0.02);
+      for (const a of [-1, 1]) {
+        p.box("ceramic", 0, a * (d / 2 - t / 2), 0.12, w, t, h - 0.12, 0.025);
+        p.box("ceramic", a * (w / 2 - t / 2), 0, 0.12, t, d, h - 0.12, 0.025);
+        p.box("ceramic", a * (w / 2 - t - 0.05), 0, 0.12, 0.16, d - 0.16, h - 0.2, 0.05, 0, 0);
+      }
+      p.tube("chrome", L + 0.1, 0, h - 0.02, 0.014, 0.16, 0.014, 1, 10);
+      p.rod("chrome", L + 0.17, 0, h + 0.13, 0.012, 0.15);
+      p.box("linen", w * 0.2, front - 0.03, h - 0.28, 0.42, 0.09, 0.3, 0.02);
+      break;
+    }
+    case "towel":
+      for (const a of [-1, 1]) p.box("white", a * (w / 2 - 0.02), 0.02, 0, 0.03, 0.03, h);
+      for (let k = 0; k < 14; k++) if (k % 5 !== 4) p.rod("white", 0, 0.02, 0.06 + (k * (h - 0.12)) / 13, 0.011, w - 0.04);
+      p.box("accent", 0, 0.04, h * 0.42, w * 0.7, 0.05, 0.42, 0.015);
+      break;
+    case "washer":
+      p.box("white", 0, -0.01, 0.01, w, d - 0.03, h - 0.01, 0.015);
+      p.rod("steel", 0, front - 0.02, 0.42, 0.19, 0.035, "y", 32);
+      p.rod("screen", 0, front - 0.01, 0.42, 0.155, 0.035, "y", 32);
+      p.box("black", w * 0.18, front - 0.024, 0.75, 0.2, 0.008, 0.055);
+      p.rod("steel", -w * 0.2, front - 0.02, 0.775, 0.028, 0.03, "y", 20);
+      break;
+    case "base":
+      kitchen(() => fronts("white", 0.1, 0.77, 1, 3));
+      break;
+    case "dishwasher":
+      kitchen(() => { fronts("steel", 0.1, 0.77, 1, 1, "none"); p.box("black", 0, front + 0.01, 0.76, w * 0.75, 0.016, 0.016); });
+      break;
+    case "sink": {
+      kitchen(() => fronts("white", 0.1, 0.77, 2, 1, "side"), false);
+      const bw = Math.min(0.5, w - 0.12), bd = 0.38, cy = 0.03;
+      p.box("worktop", 0, (back + cy - bd / 2) / 2, 0.88, w, cy - bd / 2 - back, 0.04);
+      p.box("worktop", 0, (front + cy + bd / 2) / 2, 0.88, w, front - cy - bd / 2, 0.04);
+      for (const a of [-1, 1]) {
+        p.box("worktop", a * (bw / 2 + (w - bw) / 4), cy, 0.88, (w - bw) / 2, bd, 0.04);
+        p.box("steel", a * (bw / 2 - 0.005), cy, 0.885, 0.01, bd, 0.038);
+        p.box("steel", 0, cy + a * (bd / 2 - 0.005), 0.885, bw, 0.01, 0.038);
+      }
+      p.box("steel", 0, cy, 0.879, bw, bd, 0.006);
+      p.tube("black", 0, cy, 0.885, 0.035, 0.002);
+      tap(0, back + 0.06, 0.92, 0.2, 0.3);
+      break;
+    }
+    case "hob":
+      kitchen(() => {
+        p.box("screen", 0, front - 0.008, 0.24, w - 0.01, 0.022, 0.5, 0.006);
+        p.box("steel", 0, front - 0.008, 0.75, w - 0.01, 0.022, 0.12, 0.003);
+        p.rod("steel", 0, front + 0.03, 0.7, 0.01, w * 0.75);
+        for (const a of [-0.18, -0.09, 0.09, 0.18]) p.rod("black", a, front + 0.012, 0.81, 0.016, 0.025, "y", 14);
+        fronts("white", 0.1, 0.13, 1, 1, "none");
+      });
+      p.box("screen", 0, 0.01, 0.92, w - 0.03, d - 0.12, 0.008, 0.003);
+      for (const a of [-1, 1]) for (const b of [-1, 1]) p.tube("cut", a * w * 0.22, 0.01 + b * d * 0.2, 0.9275, a * b > 0 ? 0.1 : 0.075, 0.0015, undefined, 1, 28);
+      break;
+    case "fridge":
+      p.box("steel", 0, -0.02, 0.02, w - 0.01, d - 0.05, h - 0.02, 0.01);
+      p.box("steel", 0, front - 0.02, 0.05, w - 0.01, 0.05, 0.62, 0.012);
+      p.box("steel", 0, front - 0.02, 0.68, w - 0.01, 0.05, h - 0.69, 0.012);
+      for (const [z, l] of [[0.4, 0.22], [0.78, 0.5]]) p.box("black", -w / 2 + 0.06, front + 0.018, z, 0.018, 0.02, l, 0.004);
+      break;
+    case "upper":
+      p.box("white", 0, -0.01, 0, w, d - 0.02, h, 0.004);
+      fronts("white", 0, h, 2, 1, "none");
+      break;
+    case "hood":
+      p.box("steel", 0, 0, 0, w, d, 0.06, 0.006);
+      p.box("steel", 0, back + 0.14, 0.05, 0.28, 0.27, Math.max(0.3, around.ceiling - up - 0.06));
+      break;
+    case "island":
+      p.box("black", 0, 0, 0, w - 0.14, d - 0.14, 0.1);
+      p.box("oak", 0, 0, 0.1, w - 0.08, d - 0.08, 0.78);
+      fronts("oak", 0.1, 0.77, 3, 2, "bar", front - 0.03);
+      p.box("worktop", 0, 0, 0.88, w, d, 0.04, 0.006);
+      p.lathe("ceramic", w * 0.2, 0, 0.92, [[0, 0.01], [0.09, 0.015], [0.15, 0.07], [0.155, 0.07], [0.07, 0], [0, 0]]);
+      break;
+    case "sofa": seat("sofa", 0.17, w > 1.9 ? 3 : 2, "accent"); break;
+    case "armchair": seat("accent", 0.14, 1, null); break;
+    case "corner": {
+      const s = 0.92, a = 0.17;
+      legs("walnut", w - 0.1, s - 0.1, 0.1, 0.05, 0, back + s / 2);
+      p.box("sofa", 0, back + s / 2, 0.09, w - 0.02, s - 0.04, 0.22, 0.04);
+      p.box("sofa", R - s / 2, 0, 0.09, s - 0.02, d - 0.04, 0.22, 0.04);
+      p.box("sofa", 0, back + 0.11, 0.2, w, 0.2, h - 0.28, 0.07);
+      p.box("sofa", R - 0.11, 0, 0.2, 0.2, d, h - 0.28, 0.07);
+      p.box("sofa", L + a / 2, back + s / 2, 0.09, a, s - 0.03, 0.5, 0.06);
+      cushions("sofa", L + a, R - s, back + 0.2, back + s, 2);
+      cushions("sofa", R - s, R - 0.2, back + 0.2, front, 1);
+      const cw = (w - s - a) / 2;
+      for (let k = 0; k < 2; k++) p.box("sofa", L + a + (k + 0.5) * cw, back + 0.29, 0.42, cw - 0.015, 0.17, 0.38, 0.07, -0.16);
+      for (const x of [L + a + 0.24, R - 0.5]) p.box("accent", x, back + 0.42, 0.44, 0.4, 0.12, 0.36, 0.055, -0.3);
+      break;
+    }
+    case "coffee":
+      p.box("oak", 0, 0, h - 0.045, w, d, 0.045, 0.015);
+      p.box("oak", 0, 0, 0.12, w - 0.12, d - 0.12, 0.02);
+      legs("black", w - 0.08, d - 0.08, h - 0.04, 0.03);
+      p.box("book2", -w * 0.2, 0.02, h, 0.26, 0.19, 0.025, 0.003, 0, 0.2);
+      p.box("book3", -w * 0.2, 0.02, h + 0.025, 0.22, 0.16, 0.02, 0.003, 0, -0.1);
+      p.lathe("ceramic", w * 0.24, -0.02, h, [[0.04, 0], [0.065, 0.06], [0.045, 0.15], [0.03, 0.18], [0.035, 0.2], [0, 0.17]]);
+      break;
+    case "tv":
+      legs("black", w - 0.1, d - 0.08, 0.12, 0.03);
+      p.box("oak", 0, -0.005, 0.12, w, d - 0.02, 0.33, 0.006);
+      fronts("oak", 0.13, 0.31, 3, 1, "none", front - 0.005);
+      p.box("black", 0, back + 0.12, 0.45, 0.4, 0.2, 0.012, 0.004);
+      p.box("black", 0, back + 0.09, 0.46, 0.06, 0.03, 0.12);
+      p.box("black", 0, back + 0.11, 0.53, Math.min(1.35, w * 0.8), 0.035, 0.76, 0.006);
+      p.box("screen", 0, back + 0.13, 0.54, Math.min(1.35, w * 0.8) - 0.02, 0.002, 0.74);
+      break;
+    case "table6": case "table4": {
+      const t = d - 0.85, n = i.kind === "table6" ? 3 : 2;
+      p.box("oak", 0, 0, 0.71, w, t, 0.04, 0.012);
+      legs("oak", w - 0.1, t - 0.1, 0.71, 0.06);
+      for (let k = 0; k < n; k++) for (const s of [1, -1] as const) chair(L + (w * (k + 0.5)) / n, -s * (d / 2 - 0.23), s);
+      p.lathe("ceramic", 0, 0, 0.75, [[0, 0.012], [0.08, 0.015], [0.15, 0.06], [0.155, 0.06], [0.07, 0], [0, 0]]);
+      for (const [x, y] of [[-0.04, 0.02], [0.05, 0.03], [0, -0.05]]) p.lathe("art1", x, y, 0.765, [[0, 0], [0.03, 0.01], [0.038, 0.035], [0.028, 0.062], [0, 0.068]]);
+      break;
+    }
+    case "shelf": case "rack": {
+      const m: Matter = i.kind === "shelf" ? "oak" : "steel", n = i.kind === "shelf" ? 6 : 5, t = i.kind === "shelf" ? 0.022 : 0.015;
+      if (i.kind === "shelf") {
+        for (const a of [-1, 1]) p.box(m, a * (w / 2 - t / 2), 0, 0, t, d, h);
+        p.box("white", 0, back + 0.005, 0.04, w - 0.02, 0.008, h - 0.05);
+      } else legs(m, w, d, h, 0.03);
+      const rnd = random(Math.round(w * 100) + 31), books: Matter[] = ["book1", "book2", "book3", "linen"], step = (h - 0.06) / (n - 1);
+      for (let k = 0; k < n; k++) {
+        const z = 0.04 + k * step;
+        p.box(m, 0, 0, z, w - 2 * t, d, t);
+        if (k === n - 1) break;
+        if (i.kind === "rack") {
+          for (let x = L + 0.06; x < R - 0.3; x += 0.34) if (rnd() > 0.25) p.box(rnd() > 0.5 ? "pot" : "book2", x + 0.15, 0, z + t, 0.29, d * 0.8, step * (0.45 + rnd() * 0.3), 0.006);
+        } else for (let x = L + 0.05; x < R - 0.08;) {
+          if (rnd() > 0.8) { x += 0.16; continue; }
+          const bw = 0.02 + rnd() * 0.025;
+          p.box(books[Math.floor(rnd() * 4)], x + bw / 2, back + 0.13, z + t, bw - 0.002, 0.17 + rnd() * 0.05, step * (0.55 + rnd() * 0.25));
+          x += bw;
+        }
+      }
+      break;
+    }
+    case "rug":
+      p.box("rug", 0, 0, 0.001, w, d, 0.01, 0.003);
+      for (const a of [-1, 1]) {
+        p.box("accent", 0, a * (d / 2 - 0.11), 0.004, w - 0.2, 0.02, 0.009);
+        p.box("accent", a * (w / 2 - 0.11), 0, 0.004, 0.02, d - 0.2, 0.009);
+      }
+      break;
+    case "bed": case "bed1": {
+      const n = i.kind === "bed" ? 2 : 1, body = d - 0.1;
+      p.box("sofa", 0, back + 0.045, 0.1, w, 0.09, h - 0.1, 0.03);
+      p.box("oak", 0, 0.05, 0.1, w, body, 0.18, 0.02);
+      legs("black", w - 0.1, d - 0.2, 0.12, 0.05);
+      p.box("linen", 0, 0.045, 0.26, w - 0.06, body - 0.04, 0.24, 0.05);
+      const from = back + 0.72, to = front - 0.01;
+      p.box("duvet", 0, (from + to) / 2, 0.27, w + 0.01, to - from, 0.29, 0.06);
+      p.box("linen", 0, from + 0.05, 0.3, w + 0.02, 0.26, 0.275, 0.05);
+      p.box("accent", 0, to - 0.34, 0.27, w + 0.03, 0.42, 0.305, 0.05);
+      const pw = (w - 0.16) / n;
+      for (let k = 0; k < n; k++) {
+        p.box("linen", L + 0.08 + (k + 0.5) * pw, back + 0.32, 0.49, pw - 0.06, 0.42, 0.15, 0.07, 0.18);
+        p.box("duvet", L + 0.08 + (k + 0.5) * pw, back + 0.44, 0.53, pw * 0.62, 0.12, 0.33, 0.055, -0.45);
+      }
+      break;
+    }
+    case "bedside":
+      legs("oak", w - 0.04, d - 0.04, 0.16, 0.03);
+      p.box("oak", 0, -0.005, 0.15, w, d - 0.02, h - 0.15, 0.008);
+      fronts("white", 0.17, h - 0.2, 1, 2, "bar", front - 0.005);
+      lamp(0, -0.02, h);
+      break;
+    case "wardrobe": {
+      p.box("white", 0, -0.02, 0, w, d - 0.05, h, 0.004);
+      const n = Math.max(2, Math.round(w / 0.55));
+      for (let k = 0; k < n; k++) {
+        const x = L + ((k + 0.5) * w) / n;
+        p.box(k % 2 ? "white" : "oak", x, front - 0.018, 0.06, w / n - 0.006, 0.022, h - 0.09, 0.003);
+        p.box("black", x + (k % 2 ? -1 : 1) * (w / n / 2 - 0.05), front, 0.9, 0.012, 0.018, 0.34);
+      }
+      break;
+    }
+    case "dresser": case "shoes":
+      legs("black", w - 0.06, d - 0.05, 0.12, 0.03);
+      p.box("oak", 0, -0.005, 0.12, w, d - 0.02, h - 0.12, 0.008);
+      fronts("white", 0.14, h - 0.18, i.kind === "dresser" ? 2 : 1, i.kind === "dresser" ? 3 : 2, "bar", front - 0.005);
+      p.lathe("pot", w * 0.3, 0, h, [[0.05, 0], [0.07, 0.07], [0.045, 0.16], [0.03, 0.2], [0.036, 0.22], [0, 0.18]]);
+      p.box("book2", -w * 0.25, 0, h, 0.2, 0.15, 0.03, 0.003, 0, 0.15);
+      break;
+    case "desk": {
+      const t = Math.min(0.6, d), cy = back + t / 2;
+      p.box("oak", 0, cy, h - 0.03, w, t, 0.03, 0.006);
+      legs("black", w - 0.04, t - 0.06, h - 0.03, 0.035, 0, cy);
+      p.box("black", 0, back + 0.14, h, 0.22, 0.16, 0.01, 0.003);
+      p.box("black", 0, back + 0.1, h, 0.04, 0.02, 0.2);
+      p.box("black", 0, back + 0.12, h + 0.12, 0.6, 0.025, 0.36, 0.005);
+      p.box("screen", 0, back + 0.134, h + 0.13, 0.585, 0.002, 0.34);
+      p.box("white", 0, back + 0.4, h, 0.42, 0.13, 0.014, 0.004);
+      lamp(-w / 2 + 0.16, back + 0.18, h);
+      const y = front - 0.26;
+      p.tube("black", 0, y, 0.05, 0.025, 0.38, 0.025, 1, 10);
+      for (const s of [0, 1, 2]) p.box("black", 0, y, 0.03, 0.5, 0.04, 0.03, 0.01, 0, (s * Math.PI) / 3);
+      p.box("sofa", 0, y, 0.42, 0.46, 0.44, 0.08, 0.035);
+      p.box("sofa", 0, y + 0.21, 0.56, 0.42, 0.06, 0.42, 0.028, 0.1);
+      break;
+    }
+    case "radiator": {
+      p.box("white", 0, -0.015, 0, w, 0.03, h, 0.006);
+      const n = Math.round(w / 0.07);
+      for (let k = 0; k < n; k++) p.box("white", L + ((k + 0.5) * w) / n, 0.022, 0.02, w / n - 0.014, 0.045, h - 0.04, 0.008);
+      p.tube("chrome", R + 0.03, 0, 0.04, 0.02, 0.09);
+      p.tube("white", R + 0.03, 0, -up, 0.008, up + 0.05, 0.008, 1, 8);
+      break;
+    }
+    case "socket":
+      p.box("white", 0, 0, 0, w, d * 0.6, h, 0.004);
+      p.rod("cut", 0, d * 0.2, h / 2, 0.019, 0.006, "y", 20);
+      break;
+    case "switch":
+      p.box("white", 0, 0, 0, w, d * 0.6, h, 0.004);
+      p.box("ceramic", 0, d * 0.3, h * 0.2, w * 0.6, 0.006, h * 0.6, 0.002);
+      break;
+    case "light":
+      into.tube("white", 0, 0, around.ceiling - 0.03, w / 2, 0.03, w / 2, 1, 32);
+      into.tube("lamp", 0, 0, around.ceiling - 0.075, w / 2 - 0.025, 0.045, w / 2 - 0.01, 1, 32);
+      break;
+    case "heater":
+      p.lathe("white", 0, 0, 0, [[0, 0], [w / 2 - 0.05, 0], [w / 2, 0.05], [w / 2, h - 0.05], [w / 2 - 0.05, h], [0, h]]);
+      for (const a of [-0.08, 0.08]) p.tube("steel", a, 0, -0.35, 0.011, 0.36, 0.011, 1, 8);
+      p.rod("cut", 0, front - 0.005, 0.3, 0.035, 0.02, "y", 20);
+      break;
+    case "panel":
+      p.box("white", 0, 0, 0, w, d, h, 0.012);
+      p.box("glass", 0, front + 0.002, 0.06, w - 0.06, 0.006, h - 0.12);
+      for (let r = 0; r < 3; r++) p.box("black", 0, front, 0.13 + r * 0.19, w - 0.1, 0.004, 0.07);
+      break;
+    case "plant": {
+      p.lathe("pot", 0, 0, 0, [[0, 0], [w * 0.27, 0], [w * 0.36, 0.32], [w * 0.32, 0.32], [0, 0.29]]);
+      const rnd = random(97);
+      for (let k = 0; k < 30; k++) {
+        const len = 0.42 + rnd() * 0.5, lean = 0.12 + (k / 30) * 0.75 + rnd() * 0.12;
+        const g = new p.three.PlaneGeometry(0.11, len, 2, 6), q = g.getAttribute("position");
+        for (let v = 0; v < q.count; v++) {
+          const t = q.getY(v) / len + 0.5;
+          q.setXYZ(v, q.getX(v) * Math.sin(Math.PI * Math.min(0.97, 0.06 + t * 0.94)), t * len, Math.abs(q.getX(v)) * 0.35 + t * t * len * 0.35);
+        }
+        g.computeVertexNormals();
+        g.rotateX(lean);
+        g.rotateY(k * 2.4);
+        g.translate(0, 0.3 + (1 - k / 30) * 0.18, 0);
+        // Les feuilles restent dans l'emprise dessinée sur le plan.
+        g.scale(Math.min(1, w / 0.75), 1, Math.min(1, w / 0.75));
+        p.add("leaf", g);
+      }
+      break;
+    }
+    case "art":
+      p.box("black", 0, 0, 0, w, 0.025, h, 0.003);
+      p.box("linen", 0, 0.012, 0.02, w - 0.04, 0.006, h - 0.04);
+      p.box("art2", -w * 0.12, 0.016, h * 0.18, w * 0.42, 0.003, h * 0.36);
+      p.box("art1", w * 0.14, 0.018, h * 0.36, w * 0.34, 0.003, h * 0.42);
+      p.rod("book3", -w * 0.16, 0.018, h * 0.68, h * 0.13, 0.004, "y", 28);
+      break;
+    case "car": {
+      const side = (pts: [number, number][], width: number, bevel: number) => {
+        const s = new p.three.Shape();
+        pts.forEach(([a, b], k) => (k ? s.lineTo(a * d, b) : s.moveTo(a * d, b)));
+        const g = new p.three.ExtrudeGeometry(s, { depth: width - 2 * bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3 });
+        g.rotateY(Math.PI / 2);
+        g.scale(1, 1, -1);
+        g.translate(-width / 2 + bevel, 0, 0);
+        const ix = g.getAttribute("position");
+        // Le retournement inverse les faces : on rétablit leur sens.
+        const a = ix.array as Float32Array;
+        for (let k = 0; k < a.length; k += 9) for (let c = 0; c < 3; c++) [a[k + 3 + c], a[k + 6 + c]] = [a[k + 6 + c], a[k + 3 + c]];
+        g.computeVertexNormals();
+        return g;
+      };
+      // Capot côté dos, comme sur le plan.
+      p.add("car", side([[-0.47, 0.32], [-0.46, 0.68], [-0.25, 0.86], [0.46, 0.9], [0.47, 0.34], [0.42, 0.24], [-0.42, 0.24]], w * 0.96, 0.06));
+      p.add("screen", side([[-0.2, 0.88], [-0.07, 1.32], [0.3, 1.36], [0.42, 0.92]], w * 0.82, 0.05));
+      p.box("car", 0, d * 0.115, 1.36, w * 0.72, d * 0.33, 0.06, 0.028);
+      for (const a of [-1, 1]) {
+        for (const b of [-0.3, 0.29]) {
+          p.rod("black", a * (w / 2 - 0.12), b * d, 0.32, 0.32, 0.22, "x", 28);
+          p.rod("steel", a * (w / 2 - 0.035), b * d, 0.32, 0.19, 0.06, "x", 20);
+        }
+        p.box("lamp", a * w * 0.33, back + 0.07, 0.6, 0.34, 0.08, 0.1, 0.02);
+        p.box("book1", a * w * 0.35, front - 0.09, 0.68, 0.28, 0.08, 0.12, 0.02);
+        p.box("car", a * (w / 2 - 0.02), -0.13 * d, 0.92, 0.16, 0.1, 0.12, 0.03);
+      }
+      break;
+    }
+  }
+}

@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { ThreeView, type View3D } from "./three-view";
+import { PlanItem, Swings } from "./plan-items";
 import { saveDrawingAction } from "@/app/_actions/trades";
 import { LIMITS, NETWORKS, SIDES, bounds, cm, drawingIssues, openingRect, placeRoom, roomQuantities, routeNetwork, snapRoom, wallBoxes, type DrawingData, type Network, type NetworkKind, type Opening, type Room, type Side } from "@/lib/drawing";
+import { FLOORS, FLOOR_TINT, GROUPS, ITEMS, WALLS, addItem, byLayer, def, finishes, furnitureNotes, keepIn, labelSpot, moveItem, refurnish, resizeItems, rotateItem, type FloorKind, type Item, type ItemKind, type WallKind } from "@/lib/furniture";
 
 const box = "w-full rounded-md border border-line bg-paper px-2 py-1.5 text-sm";
 const button = "press rounded-md border border-line bg-paper px-2.5 py-1.5 text-sm disabled:opacity-40";
@@ -34,6 +36,7 @@ function Num({ label, value, min = 0, max = 100, unit = "m", onChange, disabled 
   );
 }
 
+type Tab = "rooms" | "items" | "openings" | "networks";
 type Tool = { net: string; what: "source" | "point" } | null;
 
 export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, start3d = false, children }: { start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
@@ -42,14 +45,17 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   const [site, setSite] = useState(siteId ?? "");
   const [version, setVersion] = useState(initialVersion);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<"rooms" | "openings" | "networks">("rooms");
+  const [tab, setTab] = useState<Tab>("rooms");
   const [mode, setMode] = useState<"2d" | "3d">(start3d ? "3d" : "2d");
   const [sel, setSel] = useState<string | null>(initial.rooms[0]?.id ?? null);
   const [tool, setTool] = useState<Tool>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [furnished, setFurnished] = useState(true);
+  const [past, setPast] = useState<DrawingData[]>([]);
   const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
   const [saving, start] = useTransition();
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const drag = useRef<{ id: string; item: boolean; dx: number; dy: number; moved: boolean } | null>(null);
   const [view, setView] = useState<ReturnType<typeof bounds> | null>(null);
   const hatch = useId();
   const latest = useRef(data);
@@ -57,9 +63,22 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
     latest.current = data;
   }, [data]);
 
-  const change = (fn: (d: DrawingData) => DrawingData) => {
+  /** `quiet` : suite d'un même geste, une seule étape à annuler et pas de nouvel ameublement en chemin. */
+  const change = (fn: (d: DrawingData) => DrawingData, quiet = false) => {
     if (!canWrite) return;
-    setData(fn);
+    if (!quiet) setPast((l) => [...l.slice(-49), data]);
+    setData((d) => {
+      const n = fn(d);
+      return quiet || (n.rooms === d.rooms && n.openings === d.openings) ? n : refurnish(n);
+    });
+    setDirty(true);
+    setMsg(null);
+  };
+  const undo = () => {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setPast(past.slice(0, -1));
+    setData(last);
     setDirty(true);
     setMsg(null);
   };
@@ -82,10 +101,26 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
     });
 
   const room = data.rooms.find((r) => r.id === sel);
-  const setRoom = (rid: string, patch: Partial<Room>) => change((d) => ({ ...d, rooms: d.rooms.map((r) => (r.id === rid ? { ...r, ...patch } : r)) }));
+  const setRoom = (rid: string, patch: Partial<Room>, quiet = false) => change((d) => {
+    const old = d.rooms.find((r) => r.id === rid);
+    if (!old) return d;
+    const next = { ...old, ...patch };
+    return { ...d, rooms: d.rooms.map((r) => (r === old ? next : r)), items: resizeItems(old, next, d.items) };
+  }, quiet);
+  // Toucher à un meuble arrête l'ameublement automatique de sa pièce : ce que la personne a placé ne bouge plus.
+  const setItems = (rooms: string[], fn: (items: Item[]) => Item[], quiet = false) => change((d) => ({ ...d, rooms: d.rooms.some((r) => r.auto && rooms.includes(r.id)) ? d.rooms.map((r) => (rooms.includes(r.id) ? { ...r, auto: false } : r)) : d.rooms, items: fn(d.items) }), quiet);
+  const setItem = (next: Item, quiet = false) => {
+    const old = data.items.find((i) => i.id === next.id);
+    if (old) setItems([old.roomId, next.roomId], (l) => l.map((i) => (i.id === next.id ? next : i)), quiet);
+  };
+  const removeItem = (i: Item) => { setItems([i.roomId], (l) => l.filter((x) => x.id !== i.id)); setPick(null); };
+  const furnish = (ids: string[]) => { change((d) => ({ ...d, rooms: d.rooms.map((r) => (ids.includes(r.id) ? { ...r, auto: true } : r)) })); setPick(null); setFurnished(true); };
   const setOpening = (oid: string, patch: Partial<Opening>) => change((d) => ({ ...d, openings: d.openings.map((o) => (o.id === oid ? { ...o, ...patch } : o)) }));
   const setNet = (nid: string, patch: Partial<Network>) => change((d) => ({ ...d, networks: d.networks.map((n) => (n.id === nid ? { ...n, ...patch } : n)) }));
 
+  const chosen = data.items.find((i) => i.id === pick);
+  const shown = useMemo(() => (furnished ? byLayer(data.items) : []), [data.items, furnished]);
+  const notes = useMemo(() => furnitureNotes(data), [data]);
   const walls = useMemo(() => wallBoxes({ ...data, openings: [] }), [data]);
   const issues = useMemo(() => drawingIssues(data), [data]);
   const rooms = useMemo(() => data.rooms.map((r) => roomQuantities(data, r)), [data]);
@@ -94,9 +129,23 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   const pad = 0.9;
   const vb = { x: b.x0 - pad, y: b.y0 - pad, w: b.x1 - b.x0 + 2 * pad, h: b.y1 - b.y0 + 2 * pad };
   const unit = Math.max(vb.w, vb.h * 1.4) / 100; // taille des textes et repères, quelle que soit l'échelle
+  const labels = useMemo(() => data.rooms.map((r) => {
+    const size = Math.min(unit * 1.8, r.w / 5.5, r.d / 5);
+    return { size, ...labelSpot(furnished ? data : { ...data, items: [] }, r, size * Math.max(5.5, r.name.length * 0.58), size * 3.4) };
+  }), [data, furnished, unit]);
   const at = (e: React.PointerEvent) => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.current!.getScreenCTM()!.inverse());
     return { x: p.x, y: p.y };
+  };
+  const abs = (i: Item) => {
+    const r = data.rooms.find((x) => x.id === i.roomId);
+    return { x: (r?.x ?? 0) + i.x, y: (r?.y ?? 0) + i.y };
+  };
+  const drop = () => {
+    // Une pièce déplacée peut avoir gagné ou perdu une porte : les pièces automatiques se rangent à nouveau.
+    if (drag.current?.moved && !drag.current.item) setData(refurnish);
+    drag.current = null;
+    setView(null);
   };
   const place = (x: number, y: number) => {
     if (!tool) return;
@@ -109,7 +158,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   };
 
   const addRoom = () => {
-    const r: Room = { id: crypto.randomUUID(), name: `Pièce ${data.rooms.length + 1}`, w: 4, d: 3, ...placeRoom(data, 4, 3) };
+    const r: Room = { id: crypto.randomUUID(), name: `Pièce ${data.rooms.length + 1}`, w: 4, d: 3, auto: true, ...placeRoom(data, 4, 3) };
     change((d) => ({ ...d, rooms: [...d.rooms, r] }));
     setSel(r.id);
   };
@@ -122,7 +171,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   // La visite démarre dans la pièce choisie, sans reconstruire la vue à chaque choix.
   const startRoom = useRef(sel);
   useEffect(() => { startRoom.current = sel; }, [sel]);
-  const build = useCallback((v: View3D) => buildHouse(v, data, () => startRoom.current), [data]);
+  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? data : { ...data, items: [] }, () => startRoom.current), [data, furnished]);
   const total = (k: "floor" | "walls") => rooms.reduce((s, r) => s + r[k], 0);
 
   return (
@@ -133,11 +182,13 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
             {(["2d", "3d"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={clsx("px-3 py-1.5", mode === m ? "bg-ink text-white" : "bg-paper")}>{m === "2d" ? "Plan" : "Vue 3D"}</button>)}
           </div>
           {canWrite && <button type="button" onClick={save} disabled={saving || !dirty} className="press rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">{saving ? "…" : "Enregistrer"}</button>}
+          {canWrite && <button type="button" onClick={undo} disabled={!past.length} className={button}>Annuler</button>}
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={furnished} onChange={(e) => setFurnished(e.target.checked)} />Meubles</label>
           <p role="status" className={clsx("text-sm", msg?.error ? "text-danger" : "text-muted")}>{msg?.error ?? (dirty ? "Modifications non enregistrées" : msg?.ok ?? "")}</p>
         </div>
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
-          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
+          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
         ) : (
           <svg
             ref={svg}
@@ -152,18 +203,30 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
             }}
             onPointerMove={(e) => {
               const d = drag.current;
-              const r = d && data.rooms.find((x) => x.id === d.id);
-              if (!d || !r) return;
+              if (!d) return;
               const p = at(e);
-              const next = snapRoom(data, r, p.x - d.dx, p.y - d.dy);
-              if (next.x !== r.x || next.y !== r.y) setRoom(r.id, next);
+              if (d.item) {
+                const i = data.items.find((x) => x.id === d.id);
+                if (!i || (!d.moved && Math.hypot(p.x - d.dx - abs(i).x, p.y - d.dy - abs(i).y) < 0.04)) return;
+                const next = moveItem(data, i, p.x - d.dx, p.y - d.dy);
+                if (next.x === i.x && next.y === i.y && next.roomId === i.roomId && next.angle === i.angle) return;
+                setItem(next, d.moved);
+                if (next.roomId !== i.roomId) setSel(next.roomId);
+              } else {
+                const r = data.rooms.find((x) => x.id === d.id);
+                if (!r) return;
+                const next = snapRoom(data, r, p.x - d.dx, p.y - d.dy);
+                if (next.x === r.x && next.y === r.y) return;
+                setRoom(r.id, next, d.moved);
+              }
+              d.moved = true;
             }}
-            onPointerUp={() => { drag.current = null; setView(null); }}
-            onPointerCancel={() => { drag.current = null; setView(null); }}
+            onPointerUp={drop}
+            onPointerCancel={drop}
           >
             <defs><pattern id={hatch} width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#ececef" strokeWidth={unit / 12} /></pattern></defs>
             <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill={`url(#${hatch})`} />
-            {data.rooms.map((r, i) => (
+            {data.rooms.map((r) => (
               <g
                 key={r.id}
                 tabIndex={tool ? -1 : 0}
@@ -183,17 +246,13 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                   setSel(r.id);
                   if (!canWrite) return;
                   const p = at(e);
-                  drag.current = { id: r.id, dx: p.x - r.x, dy: p.y - r.y };
+                  drag.current = { id: r.id, item: false, moved: false, dx: p.x - r.x, dy: p.y - r.y };
                   setView(bounds(data));
                   svg.current?.setPointerCapture(e.pointerId);
                 }}
               >
-                <rect x={r.x} y={r.y} width={r.w} height={r.d} fill={sel === r.id ? "#eef3fe" : "#ffffff"} strokeWidth={unit / 4} />
-                <text x={r.x + r.w / 2} y={r.y + r.d / 2} textAnchor="middle" fontSize={Math.min(unit * 2, r.w / 5)} className="pointer-events-none fill-ink">
-                  <tspan fontWeight={600}>{r.name}</tspan>
-                  <tspan x={r.x + r.w / 2} dy="1.25em">{f(rooms[i].floor)} m²</tspan>
-                  <tspan x={r.x + r.w / 2} dy="1.25em" fontSize={Math.min(unit * 1.5, r.w / 6)} className="fill-muted">{f(r.w)} × {f(r.d)}</tspan>
-                </text>
+                <rect x={r.x} y={r.y} width={r.w} height={r.d} fill={FLOOR_TINT[finishes(r).floor]} strokeWidth={unit / 4} />
+                {sel === r.id && !tool && <rect x={r.x} y={r.y} width={r.w} height={r.d} fill="none" stroke="#2563eb" strokeWidth={unit / 3} className="pointer-events-none" />}
               </g>
             ))}
             <g className="pointer-events-none">
@@ -209,6 +268,55 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                   </g>
                 );
               })}
+              {shown.length > 0 && <Swings data={data} />}
+            </g>
+            {shown.map((i) => {
+              const r = data.rooms.find((x) => x.id === i.roomId);
+              if (!r) return null;
+              // Tapis, meubles hauts et plafonniers ne se prennent que dans l'onglet Meubles : ils couvrent les autres.
+              const grab = !tool && tab !== "networks" && (tab === "items" || !def(i.kind).layer);
+              return (
+                <g
+                  key={i.id}
+                  tabIndex={grab && tab === "items" ? 0 : -1}
+                  role="button"
+                  aria-pressed={pick === i.id}
+                  aria-label={`${def(i.kind).label}, ${r.name}. Flèches pour déplacer, R pour tourner, Suppr pour enlever.`}
+                  opacity={tab === "networks" ? 0.45 : 1}
+                  className={clsx("outline-none", grab ? canWrite && "cursor-move" : "pointer-events-none")}
+                  onFocus={() => { setPick(i.id); setSel(i.roomId); }}
+                  onKeyDown={(e) => {
+                    if (!canWrite) return;
+                    const mv = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, -0.05], ArrowDown: [0, 0.05] }[e.key];
+                    if (!mv && !["r", "R", "Delete", "Backspace"].includes(e.key)) return;
+                    e.preventDefault();
+                    if (mv) setItem(keepIn(r, { ...i, x: cm(i.x + mv[0]), y: cm(i.y + mv[1]) }));
+                    else if (e.key.toLowerCase() === "r") setItem(rotateItem(data, i));
+                    else removeItem(i);
+                  }}
+                  onPointerDown={(e) => {
+                    setPick(i.id);
+                    setSel(i.roomId);
+                    setTab("items");
+                    if (!canWrite) return;
+                    const p = at(e), c = abs(i);
+                    drag.current = { id: i.id, item: true, moved: false, dx: p.x - c.x, dy: p.y - c.y };
+                    setView(bounds(data));
+                    svg.current?.setPointerCapture(e.pointerId);
+                  }}
+                >
+                  <PlanItem item={i} room={r} active={pick === i.id && tab === "items"} />
+                </g>
+              );
+            })}
+            <g className="pointer-events-none">
+              {data.rooms.map((r, i) => (
+                <text key={r.id} x={labels[i].x} y={labels[i].y - labels[i].size * 0.75} textAnchor="middle" fontSize={labels[i].size} className="fill-ink" stroke={FLOOR_TINT[finishes(r).floor]} strokeWidth={labels[i].size * 0.28} strokeLinejoin="round" paintOrder="stroke">
+                  <tspan fontWeight={600}>{r.name}</tspan>
+                  <tspan x={labels[i].x} dy="1.2em">{f(rooms[i].floor)} m²</tspan>
+                  <tspan x={labels[i].x} dy="1.2em" fontSize={labels[i].size * 0.8} className="fill-muted">{f(r.w)} × {f(r.d)}</tspan>
+                </text>
+              ))}
               {routes.map(({ n, tree, star }) => {
                 const color = NETWORKS[n.kind].color;
                 return (
@@ -217,7 +325,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                     {n.points.map((p) => (
                       <g key={p.id}>
                         <circle cx={p.x} cy={p.y} r={unit * 0.9} fill={color} stroke="#fff" strokeWidth={unit / 5} />
-                        <text x={p.x} y={p.y - unit * 1.3} textAnchor="middle" fontSize={unit * 1.4} fill={color} stroke="#fff" strokeWidth={unit / 3} paintOrder="stroke">{p.label}</text>
+                        {tab === "networks" && <text x={p.x} y={p.y - unit * 1.3} textAnchor="middle" fontSize={unit * 1.4} fill={color} stroke="#fff" strokeWidth={unit / 3} paintOrder="stroke">{p.label}</text>}
                       </g>
                     ))}
                     {n.source && <rect x={n.source.x - unit} y={n.source.y - unit} width={unit * 2} height={unit * 2} fill={color} stroke="#fff" strokeWidth={unit / 5} />}
@@ -241,7 +349,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="space-y-4">
         <fieldset disabled={!canWrite} className="space-y-3 card p-4">
           <div role="group" aria-label="Que modifier" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {([["rooms", "Pièces"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-2 py-1.5", tab === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
+            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
           </div>
 
           {tab !== "networks" && data.rooms.length > 0 && (
@@ -264,7 +372,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                     <Num label="Position horizontale" value={room.x} min={-LIMITS.size} max={LIMITS.size} onChange={(x) => setRoom(room.id, { x })} />
                     <Num label="Position verticale" value={room.y} min={-LIMITS.size} max={LIMITS.size} onChange={(y) => setRoom(room.id, { y })} />
                   </div>
-                  <button type="button" className={clsx(button, "text-danger")} onClick={() => { change((d) => ({ ...d, rooms: d.rooms.filter((r) => r.id !== room.id), openings: d.openings.filter((o) => o.roomId !== room.id) })); setSel(null); }}>Supprimer la pièce</button>
+                  <button type="button" className={clsx(button, "text-danger")} onClick={() => { change((d) => ({ ...d, rooms: d.rooms.filter((r) => r.id !== room.id), openings: d.openings.filter((o) => o.roomId !== room.id), items: d.items.filter((i) => i.roomId !== room.id) })); setSel(null); }}>Supprimer la pièce</button>
                 </div>
               )}
               <button type="button" className={button} disabled={data.rooms.length >= LIMITS.rooms} onClick={addRoom}>+ Ajouter une pièce</button>
@@ -275,6 +383,47 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
               <p className="text-xs text-muted">Glissez une pièce pour la placer : elle s&apos;aimante à ses voisines. Deux pièces collées sans mur forment une pièce en L.</p>
             </>
           )}
+
+          {tab === "items" && (room ? (
+            <>
+              <label className="block"><span className="mb-1 block text-xs text-muted">Ajouter</span>
+                <select className={box} value="" disabled={data.items.length >= LIMITS.items} onChange={(e) => {
+                  const i = addItem(data, room, e.target.value as ItemKind, crypto.randomUUID());
+                  setItems([room.id], (l) => [...l, i]);
+                  setPick(i.id);
+                  setFurnished(true);
+                }}><option value="">Choisir un meuble ou un équipement…</option>{Object.entries(GROUPS).map(([g, l]) => <optgroup key={g} label={l}>{Object.entries(ITEMS).filter(([, v]) => v.group === g).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</optgroup>)}</select>
+              </label>
+              {chosen && chosen.roomId === room.id ? (
+                <div key={chosen.id} className="space-y-2 rounded-lg border border-line p-2.5">
+                  <p className="text-sm font-medium">{def(chosen.kind).label}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Num label="Largeur" value={chosen.w} min={0.01} max={10} onChange={(w) => setItem(keepIn(room, { ...chosen, w }))} />
+                    <Num label="Profondeur" value={chosen.d} min={0.01} max={10} onChange={(d) => setItem(keepIn(room, { ...chosen, d }))} />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={button} onClick={() => setItem(rotateItem(data, chosen))}>Tourner</button>
+                    <button type="button" className={button} disabled={data.items.length >= LIMITS.items} onClick={() => {
+                      const i = { ...addItem(data, room, chosen.kind, crypto.randomUUID()) };
+                      setItems([room.id], (l) => [...l, i]);
+                      setPick(i.id);
+                    }}>Dupliquer</button>
+                    <button type="button" className={clsx(button, "text-danger")} onClick={() => removeItem(chosen)}>Supprimer</button>
+                  </div>
+                </div>
+              ) : <p className="text-xs text-muted">Touchez un meuble pour le déplacer, le tourner ou le supprimer.</p>}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} onClick={() => furnish([room.id])}>Meubler la pièce</button>
+                <button type="button" className={button} onClick={() => furnish(data.rooms.map((r) => r.id))}>Tout meubler</button>
+                <button type="button" className={button} onClick={() => { setItems([room.id], (l) => l.filter((i) => i.roomId !== room.id)); setPick(null); }}>Vider la pièce</button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
+                <label className="block"><span className="mb-1 block text-xs text-muted">Sol</span><select className={box} value={finishes(room).floor} onChange={(e) => setRoom(room.id, { floor: e.target.value as FloorKind })}>{Object.entries(FLOORS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+                <label className="block"><span className="mb-1 block text-xs text-muted">Murs</span><select className={box} value={finishes(room).wall} onChange={(e) => setRoom(room.id, { paint: e.target.value as WallKind })}>{Object.entries(WALLS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              </div>
+              {notes.length > 0 && <ul className="space-y-0.5 text-xs text-warn">{notes.slice(0, 4).map((n) => <li key={n}>{n}</li>)}{notes.length > 4 && <li>et {notes.length - 4} autre(s)</li>}</ul>}
+            </>
+          ) : <p className="text-sm text-muted">Ajoutez d&apos;abord une pièce.</p>)}
 
           {tab === "openings" && (room ? (
             <>
@@ -363,86 +512,4 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       </div>
     </div>
   );
-}
-
-function buildHouse({ THREE, scene, fit, offerWalk }: View3D, d: DrawingData, startRoom: () => string | null) {
-  const group = new THREE.Group();
-  const outside = new THREE.Group(); // visible seulement de l'extérieur
-  const onFoot = new THREE.Group(); // visible seulement pendant la visite
-  onFoot.visible = false;
-  const solid: number[] = [];
-  const wall = new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.95 });
-  const edge = new THREE.LineBasicMaterial({ color: "#8a8a92" });
-  const add = (b: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }, material: InstanceType<typeof THREE.Material>, { outline = false, to = group, stops = false } = {}) => {
-    const g = new THREE.BoxGeometry(b.x1 - b.x0, b.z1 - b.z0, b.y1 - b.y0);
-    const mesh = new THREE.Mesh(g, material);
-    mesh.position.set((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2);
-    to.add(mesh);
-    if (stops) {
-      const p = g.getAttribute("position"), ix = g.getIndex()!;
-      for (let i = 0; i < ix.count; i++) solid.push(p.getX(ix.getX(i)) + mesh.position.x, p.getY(ix.getX(i)) + mesh.position.y, p.getZ(ix.getX(i)) + mesh.position.z);
-    }
-    if (outline) {
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g), edge);
-      lines.position.copy(mesh.position);
-      to.add(lines);
-    }
-  };
-  // 1 mm de recouvrement : sans lui, un trait clair apparaît entre deux blocs de mur.
-  const mm = 0.001;
-  for (const w of wallBoxes(d)) add({ x0: w.x0 - mm, x1: w.x1 + mm, y0: w.y0 - mm, y1: w.y1 + mm, z0: w.z0, z1: w.z1 }, wall, { stops: true });
-  const floor = new THREE.MeshStandardMaterial({ color: "#d8cbb8", roughness: 1 });
-  for (const r of d.rooms) add({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.d, z0: -0.05, z1: 0 }, floor, { outline: true });
-  const ceiling = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1 });
-  for (const r of d.rooms) add({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.d, z0: d.height, z1: d.height + 0.05 }, ceiling, { to: onFoot });
-  const glass = new THREE.MeshStandardMaterial({ color: "#9cc3e6", transparent: true, opacity: 0.45 });
-  const wood = new THREE.MeshStandardMaterial({ color: "#9b6b43" });
-  for (const o of d.openings) {
-    const r = openingRect(d, o);
-    if (!r) continue;
-    if (o.kind === "door") add({ ...r, z0: -0.05, z1: 0 }, floor); // seuil
-    const flat = o.side === "n" || o.side === "s";
-    const [cx, cy] = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2];
-    add({ x0: flat ? r.x0 : cx - 0.02, x1: flat ? r.x1 : cx + 0.02, y0: flat ? cy - 0.02 : r.y0, y1: flat ? cy + 0.02 : r.y1, z0: o.sill, z1: Math.min(o.sill + o.height, d.height) }, o.kind === "door" ? wood : glass, { to: o.kind === "door" ? outside : group, stops: o.kind === "window" });
-    if (o.kind === "door") {
-      // Porte ouverte pendant la visite : il ne reste que l'encadrement.
-      const [e, out, top] = [0.05, 0.015, Math.min(o.height, d.height)];
-      const frame = flat ? { ...r, y0: r.y0 - out, y1: r.y1 + out } : { ...r, x0: r.x0 - out, x1: r.x1 + out };
-      add({ ...frame, z0: top - e, z1: top }, wood, { to: onFoot });
-      for (const first of [true, false]) add({ ...frame, ...(flat ? (first ? { x1: r.x0 + e } : { x0: r.x1 - e }) : first ? { y1: r.y0 + e } : { y0: r.y1 - e }), z0: 0, z1: top }, wood, { to: onFoot });
-    }
-  }
-  // Réseaux au-dessus des murs pour rester visibles.
-  d.networks.forEach((n, i) => {
-    const m = new THREE.MeshStandardMaterial({ color: NETWORKS[n.kind].color });
-    const z = d.height + 0.05 + i * 0.05;
-    for (const s of routeNetwork(d, n)?.segments ?? []) add({ x0: s.x0 - 0.025, x1: s.x1 + 0.025, y0: s.y0 - 0.025, y1: s.y1 + 0.025, z0: z, z1: z + 0.05 }, m, { to: outside });
-  });
-  group.add(outside);
-  scene.add(group);
-  fit(new THREE.Box3().setFromObject(group));
-
-  const b = bounds(d), far = 60;
-  add({ x0: b.x0 - far, x1: b.x1 + far, y0: b.y0 - far, y1: b.y1 + far, z0: -0.2, z1: -0.06 }, new THREE.MeshStandardMaterial({ color: "#c9cfbf", roughness: 1 }), { to: onFoot });
-  scene.add(onFoot);
-  offerWalk({
-    enter: () => {
-      const r = d.rooms.find((x) => x.id === startRoom()) ?? d.rooms.reduce((a, x) => (x.w * x.d > a.w * a.d ? x : a));
-      outside.visible = false;
-      onFoot.visible = true;
-      // Dos au mur, face à la longueur de la pièce : on voit tout de suite le volume.
-      const wide = r.w >= r.d;
-      return {
-        triangles: new Float32Array(solid),
-        ground: 0,
-        start: { x: r.x + (wide ? Math.min(0.5, r.w / 2) : r.w / 2), y: 0, z: r.y + (wide ? r.d / 2 : r.d - Math.min(0.5, r.d / 2)) },
-        yaw: wide ? -Math.PI / 2 : 0,
-        where: (x, z) => d.rooms.find((o) => x >= o.x && x <= o.x + o.w && z >= o.y && z <= o.y + o.d)?.name ?? null,
-      };
-    },
-    leave: () => {
-      outside.visible = true;
-      onFoot.visible = false;
-    },
-  });
 }

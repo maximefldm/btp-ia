@@ -1,4 +1,5 @@
 import type { TakeoffItem } from "./takeoff";
+import { ITEMS, type FloorKind, type Item, type WallKind } from "./furniture";
 
 /**
  * Plan simple : pièces rectangulaires, ouvertures et réseaux. Longueurs en mètres, origine en haut à gauche.
@@ -6,7 +7,13 @@ import type { TakeoffItem } from "./takeoff";
  * Une pièce en L = deux pièces qui se touchent (aucun mur entre elles). Calculs partagés par l'écran, le serveur et le PDF.
  */
 export type Side = "n" | "s" | "w" | "e";
-export interface Room { id: string; name: string; x: number; y: number; w: number; d: number }
+export interface Room { id: string; name: string; x: number; y: number; w: number; d: number;
+  /** Ameublement automatique tant que la personne n'a pas touché aux meubles de la pièce. */
+  auto?: boolean;
+  /** Finitions choisies ; sinon elles suivent l'usage de la pièce. */
+  floor?: FloorKind;
+  paint?: WallKind;
+}
 export interface Opening { id: string; roomId: string; kind: "door" | "window"; side: Side; offset: number; width: number; height: number; sill: number }
 export type NetworkKind = "water_cold" | "water_hot" | "drain" | "electric" | "heating" | "vent";
 export interface NetPoint { id: string; label: string; x: number; y: number }
@@ -22,9 +29,9 @@ export interface Network {
   source: { x: number; y: number } | null;
   points: NetPoint[];
 }
-export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[] }
+export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[] }
 
-export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [] };
+export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
 const win = (id: string, roomId: string, side: Side, offset: number, width = 1.2): Opening => ({ id, roomId, kind: "window", side, offset, width, height: 1.25, sill: 0.9 });
 export const EXAMPLE_HOUSE: DrawingData = {
@@ -41,6 +48,7 @@ export const EXAMPLE_HOUSE: DrawingData = {
     win("f1", "sejour", "n", 0.8, 1.6), win("f2", "sejour", "n", 3.2, 1.6), win("f3", "cuisine", "n", 1, 1.4), win("f4", "cuisine", "e", 1.6), win("f5", "chambre", "s", 1.4, 1.4), win("f6", "bain", "e", 1.2, 0.8),
   ],
   networks: [],
+  items: [],
 };
 export const SIDES: Record<Side, string> = { n: "Haut", s: "Bas", w: "Gauche", e: "Droite" };
 export const NETWORKS: Record<NetworkKind, { label: string; source: string; color: string }> = {
@@ -51,7 +59,7 @@ export const NETWORKS: Record<NetworkKind, { label: string; source: string; colo
   heating: { label: "Chauffage", source: "Chaudière ou collecteur", color: "#a21caf" },
   vent: { label: "Ventilation", source: "Caisson de VMC", color: "#15803d" },
 };
-export const LIMITS = { rooms: 40, openings: 120, networks: 12, points: 40, size: 200 };
+export const LIMITS = { rooms: 40, openings: 120, networks: 12, points: 40, items: 400, size: 200 };
 
 const EPS = 0.001;
 export const cm = (n: number) => Math.round(n * 100) / 100;
@@ -332,6 +340,9 @@ export function drawingTakeoff(d: DrawingData): TakeoffItem[] {
     groups.set(key, (groups.get(key) ?? 0) + 1);
   }
   for (const [label, quantity] of groups) add({ kind: "count", label, values: { quantity }, unit: "u" });
+  const equipment = new Map<string, number>();
+  for (const i of d.items) if ("equip" in ITEMS[i.kind] && d.rooms.some((r) => r.id === i.roomId)) equipment.set(ITEMS[i.kind].label, (equipment.get(ITEMS[i.kind].label) ?? 0) + 1);
+  for (const [label, quantity] of equipment) add({ kind: "count", label, values: { quantity }, unit: "u", check: "Compté d'après les équipements posés sur le plan : vérifiez le nombre et le modèle" });
   for (const n of d.networks) {
     const route = routeNetwork(d, n);
     if (route && route.length > 0) add({ kind: "count", label: `${NETWORKS[n.kind].label} : longueur du réseau`, values: { quantity: route.length }, unit: "ml", check: `Tracé proposé, ${n.points.length} appareil(s) : confirmez le passage sur place` });
