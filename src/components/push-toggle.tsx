@@ -72,7 +72,7 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
   return (
     <div className="space-y-2 text-sm">
       {state === "loading" && <p className="text-muted">…</p>}
-      {state === "unsupported" && <p className="text-muted">Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d&apos;abord BTP Pro à l&apos;écran d&apos;accueil.</p>}
+      {state === "unsupported" && <p className="text-muted">Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d&apos;abord BTP IA à l&apos;écran d&apos;accueil.</p>}
       {state === "denied" && <p className="text-muted">Les notifications sont bloquées pour ce site dans les réglages du navigateur.</p>}
       {state === "off" && (
         <>

@@ -18,16 +18,58 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
-export function Card({ title, actions, children, className }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ title, icon, color, count, actions, children, className }: { title?: React.ReactNode; icon?: React.ReactNode; color?: string; count?: number; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={clsx("card p-4 sm:p-5", className)}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 className="text-[15px] font-semibold text-ink">{title}</h2>}
+          {title && (
+            <h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold text-ink">
+              {icon && <IconTile color={color}>{icon}</IconTile>}
+              <span className="min-w-0">{title}</span>
+              {count != null && <span className="rounded-full bg-soft px-2 py-0.5 text-xs font-semibold tabular-nums tracking-normal text-ink-2">{count}</span>}
+            </h2>
+          )}
           {actions}
         </div>
       )}
       {children}
+    </section>
+  );
+}
+
+/** Icône dans un carré teinté : le repère visuel d'une carte ou d'une ligne. */
+export function IconTile({ color = "#3f5f8a", children }: { color?: string; children: React.ReactNode }) {
+  return <span aria-hidden className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: `${color}17`, color }}>{children}</span>;
+}
+
+/** Phrase « Sujet : explication » dont le sujet ressort, pour parcourir une liste sans tout lire. */
+export function Lead({ children }: { children: string }) {
+  const i = children.indexOf(" : ");
+  if (i < 0) return <span className="font-semibold text-ink">{children}</span>;
+  const rest = children.slice(i + 3);
+  return <><span className="block font-semibold text-ink">{children.slice(0, i)}</span><span className="block text-[13px] text-ink-2">{rest[0].toUpperCase() + rest.slice(1)}</span></>;
+}
+
+export type KeyPoint = { tone: "red" | "amber" | "green"; title: React.ReactNode; detail?: React.ReactNode };
+const POINT = { red: "bg-danger", amber: "bg-[#c98a2b]", green: "bg-ok" };
+/** « À retenir » en haut d'une page chargée : un fait par ligne, le plus grave d'abord. */
+export function KeyPoints({ points, className }: { points: KeyPoint[]; className?: string }) {
+  if (!points.length) return null;
+  const order = { red: 0, amber: 1, green: 2 };
+  return (
+    <section aria-label="À retenir" className={clsx("card overflow-hidden", className)}>
+      <ul className="divide-y divide-line">
+        {[...points].sort((a, b) => order[a.tone] - order[b.tone]).map((p, i) => (
+          <li key={i} className="flex gap-3.5 px-4 py-3 sm:px-5">
+            <span aria-hidden className={clsx("w-1 shrink-0 rounded-full", POINT[p.tone])} />
+            <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+              <div className="font-semibold sm:w-72 sm:shrink-0">{p.title}</div>
+              {p.detail && <div className="text-sm text-ink-2">{p.detail}</div>}
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

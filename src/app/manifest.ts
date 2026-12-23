@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "BTP Pro",
-    short_name: "BTP Pro",
+    name: "BTP IA",
+    short_name: "BTP IA",
     description: "Gestion de chantiers, équipes, devis et factures",
     start_url: "/field",
     scope: "/",

@@ -27,7 +27,7 @@ export default async function NewTakeoff({ searchParams }: { searchParams: Promi
         <Card title="Depuis un plan" className="mb-4">
           <ActionForm action={takeoffFromPlanAction} submit="Lire le plan avec l'IA" className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
-              {plans.length > 0 && <Select label="Plan déjà dans BTP Pro" name="documentId" defaultValue={plan ?? ""} options={[{ value: "", label: "— Choisir —" }, ...plans.map((d) => ({ value: d.id, label: `${d.name}${d.siteName ? ` · ${d.siteName}` : ""}` }))]} />}
+              {plans.length > 0 && <Select label="Plan déjà dans BTP IA" name="documentId" defaultValue={plan ?? ""} options={[{ value: "", label: "— Choisir —" }, ...plans.map((d) => ({ value: d.id, label: `${d.name}${d.siteName ? ` · ${d.siteName}` : ""}` }))]} />}
               {can(ctx, "documents.write") && (
                 <label className="block text-sm">
                   <span className="mb-1 block text-xs font-medium text-ink-2">{plans.length > 0 ? "Ou nouveau plan" : "Plan"} (PDF 10 Mo, image 5 Mo)</span>
@@ -37,7 +37,7 @@ export default async function NewTakeoff({ searchParams }: { searchParams: Promi
               <Select label="Chantier" name="siteId" defaultValue={siteId ?? ""} options={siteOptions} />
               <Field label="Ouvrages à relever (facultatif)" name="request" maxLength={1000} placeholder="Cloisons et sols du rez-de-chaussée" />
             </div>
-            <p className="text-xs text-muted">L&apos;IA relève les cotes écrites, BTP Pro calcule les quantités. Comptez une à deux minutes. Chaque ouvrage est à vérifier avant de faire le devis.</p>
+            <p className="text-xs text-muted">L&apos;IA relève les cotes écrites, BTP IA calcule les quantités. Comptez une à deux minutes. Chaque ouvrage est à vérifier avant de faire le devis.</p>
           </ActionForm>
         </Card>
       )}

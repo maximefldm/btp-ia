@@ -82,7 +82,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   const pdf = await PDFDocument.create();
   pdf.setTitle(clean(`${TITLES[d.type]} ${d.number ?? ""} - ${d.company.name}`));
   pdf.setAuthor(clean(d.company.name));
-  pdf.setCreator("BTP Pro");
+  pdf.setCreator("BTP IA");
   // Polices intégrées (sous-ensemble) : exigé par PDF/A, donc par Factur-X.
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(fontFile("LiberationSans-Regular.ttf"), { subset: true });

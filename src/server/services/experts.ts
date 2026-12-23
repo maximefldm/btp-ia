@@ -13,7 +13,7 @@ import { sendEmail } from "../integrations/email";
 import { mutate, parse, read, zId, zText } from "./_base";
 
 /**
- * Dossier transmis à un bureau d'études, un géomètre… BTP Pro ne fait aucun calcul de structure : il prépare et envoie le dossier.
+ * Dossier transmis à un bureau d'études, un géomètre… BTP IA ne fait aucun calcul de structure : il prépare et envoie le dossier.
  * Le destinataire n'a pas de compte : il ouvre un lien personnel, valable 30 jours, limité aux documents choisis et révocable.
  */
 const DAYS = 30;

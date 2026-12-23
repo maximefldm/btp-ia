@@ -196,3 +196,34 @@ export const EXPERT_STATUS: Record<string, { label: string; tone: "gray" | "blue
 };
 
 export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };
+
+/** Historique d'un chantier : le journal garde des codes, l'écran affiche une phrase. */
+export const HISTORY_LABEL: Record<string, string> = {
+  "site.created": "Chantier créé",
+  "site.updated": "Fiche modifiée",
+  "site.status_changed": "Statut modifié",
+  "site.prepared_from_quote": "Chantier préparé depuis le devis",
+  "site.rescheduled": "Dates modifiées",
+  "site.auto_planned": "Tâches datées automatiquement",
+  "site.workers_assigned": "Équipe affectée",
+  "site.worker_unassigned": "Personne retirée de l'équipe",
+  "site.setup_updated": "Fiche de démarrage complétée",
+  "site.incident_reported": "Incident signalé",
+  "site.blocker_reported": "Blocage signalé",
+  "site.change_request_reported": "Demande du client notée",
+  "site.report_reported": "Compte rendu ajouté",
+  "site.note_reported": "Note ajoutée",
+  "site.event_resolved": "Point du journal résolu",
+  "site.archived": "Chantier archivé",
+  "site.deleted": "Chantier supprimé",
+  "site.restored": "Chantier rétabli",
+  "progress.suggested": "Avancement proposé d'après les photos",
+  "progress.applied": "Avancement confirmé",
+  "progress.dismissed": "Avancement proposé écarté",
+  "defect.suggested": "Défaut possible repéré sur une photo",
+  "photo.inspected": "Photo contrôlée",
+  "expert.prepared": "Dossier préparé pour un bureau d'études",
+  "expert.sent": "Dossier envoyé au bureau d'études",
+  "expert.answered": "Réponse du bureau d'études reçue",
+  "expert.revoked": "Lien du bureau d'études coupé",
+};

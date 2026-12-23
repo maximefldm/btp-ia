@@ -2,7 +2,7 @@
 /* Les skills de développement ne doivent pas ajouter de classes au CSS de l'app. */
 @source not "../../.claude";
 
-/* Identité BTP Pro : fond blanc, encre bleutée, accent bleu de plan, couleurs sourdes. */
+/* Identité BTP IA : fond blanc, encre bleutée, accent bleu de plan, couleurs sourdes. */
 @theme {
   --color-ink: #131820;
   --color-ink-2: #37404d;

@@ -63,7 +63,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-sm font-semibold text-white">{ctx.companyName.trim()[0]?.toUpperCase()}</span>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{ctx.companyName}</div>
-            <div className="text-xs text-muted">BTP Pro</div>
+            <div className="text-xs text-muted">BTP IA</div>
           </div>
         </div>
         <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">

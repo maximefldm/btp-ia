@@ -56,7 +56,7 @@ function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ad
     );
   }
   if (!admin) return <p className="mt-3 text-sm text-muted">Demandez au patron de relier le compte.</p>;
-  if (!providerReady(p).ok) return <p className="mt-3 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP Pro (validation de l&apos;application chez {p === "meta_ads" ? "Meta" : "Google"}). Vous pouvez déjà préparer vos publicités.</p>;
+  if (!providerReady(p).ok) return <p className="mt-3 rounded-lg bg-[#fdf5e8] px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (validation de l&apos;application chez {p === "meta_ads" ? "Meta" : "Google"}). Vous pouvez déjà préparer vos publicités.</p>;
   return (
     <>
       {c?.lastError && c.status === "error" && <p className="mt-3 text-sm text-danger">{c.lastError}</p>}
@@ -98,7 +98,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
           <AdAccount c={google} p="google_ads" admin={admin} label="Relier Google Ads" />
         </Card>
         <Card title={<Title brand="leboncoin">Leboncoin</Title>} actions={<Status c={lbc} />}>
-          <p className="text-sm text-muted">Leboncoin ne permet pas aux logiciels de déposer une annonce de services. BTP Pro prépare le texte, vous le déposez, et les réponses reçues par email deviennent des prospects. Vos alertes email Leboncoin alimentent aussi les <Link href="/prospects/requests" className="underline">annonces de travaux</Link>.</p>
+          <p className="text-sm text-muted">Leboncoin ne permet pas aux logiciels de déposer une annonce de services. BTP IA prépare le texte, vous le déposez, et les réponses reçues par email deviennent des prospects. Vos alertes email Leboncoin alimentent aussi les <Link href="/prospects/requests" className="underline">annonces de travaux</Link>.</p>
           {on(lbc) ? admin && <Disconnect p="leboncoin" /> : admin && (
             <ActionForm action={connectLeadEmailsAction} submit="Suivre les réponses Leboncoin" className="mt-1">
               <input type="hidden" name="provider" value="leboncoin" />

@@ -1,7 +1,7 @@
 # RGPD
 
 ## Qui est responsable
-- L'entreprise cliente est responsable de traitement pour ses clients, salariés et prospects. BTP Pro est son sous-traitant (art. 28).
+- L'entreprise cliente est responsable de traitement pour ses clients, salariés et prospects. BTP IA est son sous-traitant (art. 28).
 - L'éditeur est responsable de traitement pour ses propres clients (comptes, abonnements, support, prospection).
 
 ## Durées appliquées par `applyRetention` (chaque jour)

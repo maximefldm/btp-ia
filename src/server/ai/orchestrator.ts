@@ -50,7 +50,7 @@ const PLAYBOOKS: Record<string, Step[]> = {
 
 function agentSystem(ctx: Ctx, a: AgentDef, previous: { agent: string; output: string }[]) {
   const now = new Date();
-  return `Tu es l'${a.label.toLowerCase()} de BTP Pro pour l'entreprise « ${ctx.companyName} ». Tu travailles en arrière-plan, pour le compte de ${ctx.userName}, avec exactement ses permissions.
+  return `Tu es l'${a.label.toLowerCase()} de BTP IA pour l'entreprise « ${ctx.companyName} ». Tu travailles en arrière-plan, pour le compte de ${ctx.userName}, avec exactement ses permissions.
 Nous sommes le ${now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" })} (ISO ${now.toISOString().slice(0, 10)}).
 
 Mission : ${a.mission}

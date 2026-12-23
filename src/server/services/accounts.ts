@@ -99,7 +99,7 @@ export async function companiesOf(userId: string) {
 export async function startTotpSetup(userId: string, email: string) {
   const secret = generateSecret();
   await db.update(users).set({ totpSecretEnc: encrypt(secret), totpEnabled: false }).where(eq(users.id, userId));
-  return { secret, uri: generateURI({ issuer: "BTP Pro", label: email, secret }) };
+  return { secret, uri: generateURI({ issuer: "BTP IA", label: email, secret }) };
 }
 
 export async function verifyTotp(userId: string, token: string, enable = false) {

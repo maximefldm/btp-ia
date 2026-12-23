@@ -1,4 +1,4 @@
-# BTP Pro
+# BTP IA
 
 SaaS tout-en-un pour les entreprises du BTP, avec un assistant IA qui exécute réellement les actions.
 

@@ -4,7 +4,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-ink text-sm font-bold text-white">BP</div>
-          <p className="text-sm text-muted">BTP Pro</p>
+          <p className="text-sm text-muted">BTP IA</p>
         </div>
         <div className="card p-6">{children}</div>
       </div>

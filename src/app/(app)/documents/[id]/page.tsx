@@ -138,7 +138,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
                   {Array.from({ length: MAX_VARIANTS }, (_, i) => <TextArea key={i} label={i ? `Variante ${i + 1} (facultatif)` : "Résultat voulu"} name="request" required={!i} maxLength={600} rows={2} placeholder={["Enduit blanc cassé, volets bois, terrasse en pierre", "Bardage bois clair, menuiseries anthracite", "Pierres apparentes, volets gris"][i]} />)}
                   <p className="text-xs text-muted">Chaque image est payante et la photo est envoyée à Google, sans sa position GPS. Illustration non contractuelle.</p>
                 </ActionForm>
-              ) : <p className="text-sm text-muted">En attente d&apos;activation : le service d&apos;images n&apos;est pas encore relié à BTP Pro.</p>}
+              ) : <p className="text-sm text-muted">En attente d&apos;activation : le service d&apos;images n&apos;est pas encore relié à BTP IA.</p>}
             </Card>
           )}
           <Card title={`Commentaires (${comments.length})`}>

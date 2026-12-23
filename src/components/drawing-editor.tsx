@@ -498,7 +498,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                   setTool({ net: n.id, what: "source" });
                 }}><option value="">Choisir…</option>{Object.entries(NETWORKS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
               </label>
-              <p className="text-xs text-muted">BTP Pro cherche le trajet le plus court. Diamètres, sections et protections restent à fixer par le professionnel, selon les normes.</p>
+              <p className="text-xs text-muted">BTP IA cherche le trajet le plus court. Diamètres, sections et protections restent à fixer par le professionnel, selon les normes.</p>
             </>
           )}
         </fieldset>

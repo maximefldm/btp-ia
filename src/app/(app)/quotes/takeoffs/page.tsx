@@ -12,7 +12,7 @@ export default async function TakeoffsPage() {
   const rows = await listTakeoffs(ctx);
   return (
     <>
-      <PageHeader title="Métrés" subtitle="Entrez les dimensions, BTP Pro calcule les quantités et prépare le devis." actions={<><LinkButton href="/quotes">Devis</LinkButton>{can(ctx, "quotes.write") && <LinkButton href="/quotes/takeoffs/new" variant="primary">Nouveau métré</LinkButton>}</>} />
+      <PageHeader title="Métrés" subtitle="Entrez les dimensions, BTP IA calcule les quantités et prépare le devis." actions={<><LinkButton href="/quotes">Devis</LinkButton>{can(ctx, "quotes.write") && <LinkButton href="/quotes/takeoffs/new" variant="primary">Nouveau métré</LinkButton>}</>} />
       <Card>
         {rows.length ? (
           <Table head={["Nom", "Chantier", "Ouvrages", "Date", "Devis"]}>

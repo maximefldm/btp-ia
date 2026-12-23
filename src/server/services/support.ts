@@ -9,7 +9,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import { parse, read, zId, zText } from "./_base";
 
 /**
- * Côté entreprise : tickets vers l'équipe BTP Pro et décisions sur les demandes d'accès support.
+ * Côté entreprise : tickets vers l'équipe BTP IA et décisions sur les demandes d'accès support.
  * Requêtes bornées à l'entreprise par la RLS (read) et par un filtre explicite.
  */
 

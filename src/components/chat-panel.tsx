@@ -107,7 +107,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
     <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP Pro
+          <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP IA
         </div>
         <div className="flex items-center gap-2">
           {msgs.length > 0 && (
@@ -204,7 +204,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
           <Sparkles size={18} aria-hidden /> <span className="hidden sm:inline">Assistant</span>
         </button>
       )}
-      {open && <div role="dialog" aria-label="Assistant BTP Pro" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
+      {open && <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
     </>
   );
 }

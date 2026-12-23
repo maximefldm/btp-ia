@@ -12,7 +12,7 @@ export default async function SuspendedPage() {
   return (
     <>
       <h1 className="text-lg font-semibold">Compte entreprise suspendu</h1>
-      <p className="mt-2 text-sm text-muted">L&apos;accès à cette entreprise est suspendu. Vos données sont conservées. Le patron de l&apos;entreprise peut contacter l&apos;équipe BTP Pro pour rétablir l&apos;accès.</p>
+      <p className="mt-2 text-sm text-muted">L&apos;accès à cette entreprise est suspendu. Vos données sont conservées. Le patron de l&apos;entreprise peut contacter l&apos;équipe BTP IA pour rétablir l&apos;accès.</p>
       {others.length > 0 && (
         <form action={switchCompanyAction} className="mt-4 flex gap-2">
           <select name="companyId" aria-label="Autre entreprise" className="w-full rounded-lg border border-line bg-paper px-2 py-2 text-sm">

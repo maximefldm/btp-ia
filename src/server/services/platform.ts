@@ -28,7 +28,7 @@ import { MODULES } from "../permissions/catalog";
 import { parse, zId, zOptText, zText } from "./_base";
 
 /**
- * Administration SaaS (équipe BTP Pro). Hors périmètre entreprise : passe par le contexte système,
+ * Administration SaaS (équipe BTP IA). Hors périmètre entreprise : passe par le contexte système,
  * uniquement derrière requirePlatformAdmin. Chaque action est inscrite au journal d'audit de l'entreprise visée.
  * Les données métier d'une entreprise ne sont lisibles qu'avec un accès support accordé par son patron.
  */
@@ -317,7 +317,7 @@ export async function requestSupportAccess(admin: PlatformAdmin, input: z.input<
       );
     if (open) throw new AppError("Une demande est déjà en attente ou un accès est en cours pour cette entreprise", "conflict");
     const [g] = await tx.insert(supportAccessGrants).values({ companyId: d.companyId, adminUserId: admin.userId, reason: d.reason, durationHours: d.durationHours, ticketId: d.ticketId ?? null }).returning();
-    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP Pro demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/settings/support", priority: 1 });
+    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP IA demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/settings/support", priority: 1 });
     await audit(tx, admin, d.companyId, "platform.support_access_requested", { reason: d.reason, durationHours: d.durationHours }, { type: "support_access", id: g.id });
     return g;
   });

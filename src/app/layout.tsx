@@ -8,9 +8,9 @@ import { OfflineBoot } from "@/components/offline-boot";
 const geist = localFont({ src: "../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2", variable: "--font-geist", weight: "100 900", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "BTP Pro", template: "%s · BTP Pro" },
+  title: { default: "BTP IA", template: "%s · BTP IA" },
   description: "Le logiciel tout-en-un des entreprises du BTP, piloté par l'IA.",
-  appleWebApp: { capable: true, title: "BTP Pro", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "BTP IA", statusBarStyle: "default" },
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
 };
 export const viewport: Viewport = { themeColor: "#0b0b0c", width: "device-width", initialScale: 1 };

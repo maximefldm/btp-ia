@@ -1,4 +1,4 @@
-# Skills installés pour BTP Pro
+# Skills installés pour BTP IA
 
 Les dix premiers sont des copies figées, contrôlées le 2026-12-21 (SkillSpector 2.14.0 en mode statique, puis lecture des alertes). Pour mettre à jour : recopier depuis la source, relire le diff, changer le commit ci-dessous.
 
@@ -14,8 +14,8 @@ Les dix premiers sont des copies figées, contrôlées le 2026-12-21 (SkillSpect
 | diagnosing-bugs | Recherche méthodique d'un bug | mattpocock/skills (6634aff) |
 | tdd | Tests écrits d'abord, campagne finale seulement | mattpocock/skills (6634aff) |
 | show-me | Schémas du code, avec `/show-me` | humanlayer/skills (4d69d20) |
-| audit-securite | Recherche de failles en lecture seule, avant mise en production | Écrit pour BTP Pro, thèmes repris de trois ressources Codelynx (14 failles, 5 failles, Verrou) |
-| audit-vitesse | Revue de performance, du navigateur à la base | Écrit pour BTP Pro, thèmes repris des 31 règles de Codelynx |
+| audit-securite | Recherche de failles en lecture seule, avant mise en production | Écrit pour BTP IA, thèmes repris de trois ressources Codelynx (14 failles, 5 failles, Verrou) |
+| audit-vitesse | Revue de performance, du navigateur à la base | Écrit pour BTP IA, thèmes repris des 31 règles de Codelynx |
 
 Les règles de `BTP_Project/AGENTS.md` priment sur celles des skills :
 

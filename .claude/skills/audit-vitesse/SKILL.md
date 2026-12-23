@@ -1,9 +1,9 @@
 ---
 name: audit-vitesse
-description: Revue de performance de BTP Pro, du navigateur à la base de données. À utiliser quand l'app est lente, avant une mise en production, ou quand on demande d'accélérer un écran.
+description: Revue de performance de BTP IA, du navigateur à la base de données. À utiliser quand l'app est lente, avant une mise en production, ou quand on demande d'accélérer un écran.
 ---
 
-# Audit de vitesse BTP Pro
+# Audit de vitesse BTP IA
 
 Mesurer avant de proposer : écran concerné, durée, requête ou script en cause. Pour chaque point : appliqué, absent ou sans objet, avec le fichier et l'effet pour l'utilisateur. Classer les manques par gain, attendre la validation, puis corriger un point à la fois.
 

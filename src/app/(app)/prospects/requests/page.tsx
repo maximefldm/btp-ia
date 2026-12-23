@@ -36,7 +36,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   ];
   return (
     <>
-      <PageHeader title="Annonces de travaux" subtitle={<><Link href="/prospects" className="underline">Prospects</Link> · des gens cherchent une entreprise comme la vôtre : BTP Pro les repère et prépare la réponse.</>} actions={<LinkButton href="/prospects/channels">Canaux</LinkButton>} />
+      <PageHeader title="Annonces de travaux" subtitle={<><Link href="/prospects" className="underline">Prospects</Link> · des gens cherchent une entreprise comme la vôtre : BTP IA les repère et prépare la réponse.</>} actions={<LinkButton href="/prospects/channels">Canaux</LinkButton>} />
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Stat label="À traiter" value={n.open} />
         <Stat label="Répondues (30 jours)" value={n.answered} />

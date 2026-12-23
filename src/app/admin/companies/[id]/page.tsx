@@ -111,7 +111,7 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
             </ul>
           )}
         </Card>
-        <Card title="Actions de l'équipe BTP Pro">
+        <Card title="Actions de l'équipe BTP IA">
           {d.trail.length === 0 ? (
             <Empty>Aucune action enregistrée.</Empty>
           ) : (

@@ -77,7 +77,7 @@ async function buildSystem(ctx: Ctx, page?: OpenPage) {
   );
   const today = new Date();
   const dateFr = today.toLocaleDateString("fr-FR", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Europe/Paris" });
-  return `Tu es l'assistant de BTP Pro, le logiciel de gestion de l'entreprise « ${ctx.companyName} ». Tu travailles pour ${ctx.userName} (rôle : ${ROLE_LABELS[ctx.role]}).
+  return `Tu es l'assistant de BTP IA, le logiciel de gestion de l'entreprise « ${ctx.companyName} ». Tu travailles pour ${ctx.userName} (rôle : ${ROLE_LABELS[ctx.role]}).
 Nous sommes le ${dateFr} (ISO ${today.toISOString().slice(0, 10)}). Fuseau Europe/Paris.
 
 Tu pilotes réellement l'application grâce aux outils fournis. Méthode :

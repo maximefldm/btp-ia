@@ -26,7 +26,7 @@ export const automationInput = z.object({
 
 export async function listAutomations(ctx: Ctx) {
   requirePerm(ctx, "automations.read");
-  return read(ctx, (tx) => tx.select().from(automations).orderBy(desc(automations.createdAt)));
+  return read(ctx, (tx) => tx.select().from(automations).orderBy(desc(automations.createdAt), automations.name));
 }
 
 export async function listRuns(ctx: Ctx, automationId?: string) {
@@ -132,7 +132,7 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
 
 /**
  * Ajoute aux entreprises existantes les automatisations par défaut qui leur manquent (par nom)
- * et met à jour celles fournies par BTP Pro (system) sans toucher à leur activation ni aux automatisations créées par l'entreprise.
+ * et met à jour celles fournies par BTP IA (system) sans toucher à leur activation ni aux automatisations créées par l'entreprise.
  */
 export async function ensureDefaultAutomations(companyId: string, createdBy: string | null) {
   const { withSystem } = await import("../db");
@@ -178,18 +178,18 @@ export const BUILT_IN = {
     "Incident ou blocage signalé : alerte urgente au patron.",
     "Devis accepté ou refusé, facture payée : notification, relances arrêtées au paiement.",
     "Photo ou document ajouté : classé dans le bon dossier du chantier.",
-    "Message de chantier : analysé par l'agent (blocage, matériel manquant, demande du client) et action proposée.",
-    "Message client reçu (email, WhatsApp, SMS, appel) : client reconnu, patron prévenu, relances suspendues s'il a des factures en retard.",
+    "Message de chantier : l'agent y repère un blocage, du matériel manquant ou une demande, et propose une action.",
+    "Message client reçu : email, WhatsApp, SMS ou appel, client reconnu, patron prévenu, relances suspendues s'il a des factures en retard.",
   ],
   monitoring: [
-    "Factures en retard (J+7, J+14)",
+    "Factures en retard : à 7 puis 14 jours",
     "Devis sans réponse",
-    "Chantiers en retard ou qui démarrent sans équipe",
-    "Salarié prévu sur deux chantiers en même temps",
+    "Chantiers : en retard, ou qui démarrent sans équipe",
+    "Planning : salarié prévu sur deux chantiers en même temps",
     "Stock sous le seuil",
     "Livraison en retard",
-    "Budget de chantier consommé à 90 %",
-    "Pointage oublié (ouvert depuis plus de 14 h)",
+    "Budget de chantier : dès 90 % consommés",
+    "Pointage oublié : ouvert depuis plus de 14 h",
     "Dépense inhabituelle",
   ],
   agents: [
@@ -197,6 +197,6 @@ export const BUILT_IN = {
     "Facture en retard : l'agent finance prépare la relance.",
     "Budget dépassé : analyse de la rentabilité du chantier.",
     "Devis à relancer : message de relance préparé.",
-    "Brief quotidien du patron à l'heure choisie, rapports hebdomadaire et mensuel.",
+    "Comptes rendus au patron : brief quotidien à l'heure choisie, rapports hebdomadaire et mensuel.",
   ],
 };
