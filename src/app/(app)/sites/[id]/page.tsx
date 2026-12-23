@@ -43,11 +43,11 @@ export const maxDuration = 300;
 const EVENT_KIND: Record<string, string> = { incident: "Incident", blocker: "Blocage", change_request: "Demande client", report: "Compte rendu", note: "Note" };
 
 /** Une ligne de « Outils du chantier » : l'état en gras, l'action à droite, le détail seulement s'il existe. */
-function Tool({ icon, color, title, action, children }: { icon: React.ReactNode; color: string; title: string; action?: React.ReactNode; children?: React.ReactNode }) {
+function Tool({ icon, title, action, children }: { icon: React.ReactNode; title: string; action?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <li className="py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-2.5">
-        <IconTile color={color}>{icon}</IconTile>
+        <IconTile>{icon}</IconTile>
         <h3 className="min-w-0 flex-1 text-sm font-semibold tracking-normal">{title}</h3>
         {action}
       </div>
@@ -111,17 +111,17 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           </span>
         }
         stats={<>
-        <Stat label="Avancement" icon={<HardHat size={17} />} color="#9a5f3e" value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
-        <Stat label="Heures pointées" icon={<Clock size={17} />} color="#5f5a8a" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
+        <Stat label="Avancement" icon={<HardHat size={17} />} value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
+        <Stat label="Heures pointées" icon={<Clock size={17} />} value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
         {profit && hasQuote ? (
           <>
-            <Stat label="Marge prévue" icon={<Target size={17} />} color="#3f6585" value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
-            <Stat label="Marge réelle" icon={<Wallet size={17} />} color="#3f7a5a" value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
+            <Stat label="Marge prévue" icon={<Target size={17} />} value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
+            <Stat label="Marge réelle" icon={<Wallet size={17} />} value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
           </>
         ) : (
           <>
-            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} color="#3f7a5a" value={euros(profit.actual.totalCostCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
-            <Stat label="Équipe" icon={<UsersRound size={17} />} color="#3e6f78" value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
+            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} value={euros(profit.actual.totalCostCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
+            <Stat label="Équipe" icon={<UsersRound size={17} />} value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
           </>
         )}
         </>}
@@ -131,7 +131,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title="Tâches" count={d.tasks.length} icon={<ListChecks size={17} />} color="#9a5f3e">
+          <Card title="Tâches" count={d.tasks.length} icon={<ListChecks size={17} />}>
             {d.tasks.length ? (
               <ul className="divide-y divide-line">
                 {d.tasks.map((t) => (
@@ -194,7 +194,53 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          <Card title="Journal" icon={<NotebookPen size={17} />} color="#9a4a42">
+          {(d.quotes.length > 0 || d.invoices.length > 0 || d.expenses.length > 0) && (
+            <Card title="Devis, factures et dépenses" icon={<FileText size={17} />}>
+              <div className="divide-y divide-line">
+              {d.quotes.map((q) => (
+                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
+                  <span className="min-w-0 flex-1"><span className="font-semibold">{q.title}</span> <span className="block text-[13px] text-ink-2">Devis {q.number}</span></span>
+                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
+                  <Amount value={euros(q.totalHtCents)} unit="HT" />
+                </Link>
+              ))}
+              {d.invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
+                  <span className="min-w-0 flex-1 font-semibold">{i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"}</span>
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
+                  <Amount value={euros(i.totalTtcCents)} unit="TTC" />
+                </Link>
+              ))}
+              {d.expenses.map((e) => (
+                <div key={e.id} className="flex items-center gap-3 py-2">
+                  <span className="min-w-0 flex-1"><span className="font-semibold">{e.label}</span> <span className="block text-[13px] text-ink-2">Dépense du {dateFr(e.spentOn)}</span></span>
+                  <Amount value={euros(e.amountHtCents)} unit="HT" />
+                </div>
+              ))}
+              </div>
+            </Card>
+          )}
+
+          {schedule.length > 0 && (
+            <Card title="Échéancier de paiement" icon={<CalendarDays size={17} />}>
+              <ul className="space-y-1.5 text-sm">
+                {schedule.map((e) => (
+                  <li key={e.id} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <Badge tone={e.invoiceId ? "green" : e.dueDate && e.dueDate < new Date().toISOString().slice(0, 10) ? "red" : "amber"}>{e.invoiceId ? "Facturée" : "À facturer"}</Badge>
+                      {e.label}
+                    </span>
+                    <span className="text-right tabular-nums"><span className="font-semibold">{e.amountCents != null ? euros(e.amountCents) : ""}</span>{e.dueDate && <span className="block text-xs text-muted">{dateFr(e.dueDate)}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
+            </Card>
+          )}
+
+          {/* Les blocs encore vides tiennent à deux par ligne ; un bloc rempli reprend toute la largeur. */}
+          <div className="grid gap-4 sm:grid-flow-dense sm:grid-cols-2">
+          <Card title="Journal" className={d.events.length ? "sm:col-span-2" : undefined} icon={<NotebookPen size={17} />}>
             {d.events.length ? (
               <ul className="divide-y divide-line">
                 {d.events.map((e) => (
@@ -228,53 +274,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </ActionForm>
             </details>
           </Card>
-
-          {(d.quotes.length > 0 || d.invoices.length > 0 || d.expenses.length > 0) && (
-            <Card title="Devis, factures et dépenses" icon={<FileText size={17} />} color="#3f6585">
-              <div className="divide-y divide-line">
-              {d.quotes.map((q) => (
-                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
-                  <span className="min-w-0 flex-1"><span className="font-semibold">{q.title}</span> <span className="block text-[13px] text-ink-2">Devis {q.number}</span></span>
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
-                  <Amount value={euros(q.totalHtCents)} unit="HT" />
-                </Link>
-              ))}
-              {d.invoices.map((i) => (
-                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
-                  <span className="min-w-0 flex-1 font-semibold">{i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"}</span>
-                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
-                  <Amount value={euros(i.totalTtcCents)} unit="TTC" />
-                </Link>
-              ))}
-              {d.expenses.map((e) => (
-                <div key={e.id} className="flex items-center gap-3 py-2">
-                  <span className="min-w-0 flex-1"><span className="font-semibold">{e.label}</span> <span className="block text-[13px] text-ink-2">Dépense du {dateFr(e.spentOn)}</span></span>
-                  <Amount value={euros(e.amountHtCents)} unit="HT" />
-                </div>
-              ))}
-              </div>
-            </Card>
-          )}
-
-          {schedule.length > 0 && (
-            <Card title="Échéancier de paiement" icon={<CalendarDays size={17} />} color="#3f7a5a">
-              <ul className="space-y-1.5 text-sm">
-                {schedule.map((e) => (
-                  <li key={e.id} className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      <Badge tone={e.invoiceId ? "green" : e.dueDate && e.dueDate < new Date().toISOString().slice(0, 10) ? "red" : "amber"}>{e.invoiceId ? "Facturée" : "À facturer"}</Badge>
-                      {e.label}
-                    </span>
-                    <span className="text-right tabular-nums"><span className="font-semibold">{e.amountCents != null ? euros(e.amountCents) : ""}</span>{e.dueDate && <span className="block text-xs text-muted">{dateFr(e.dueDate)}</span>}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
-            </Card>
-          )}
-
           {canWrite && (
-            <Card title="Fiche de démarrage" icon={<ClipboardList size={17} />} color="#4f5b8a" actions={<span className="text-sm font-semibold tabular-nums">{SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length} / {SITE_SETUP_QUESTIONS.length}</span>}>
+            <Card title="Fiche de démarrage" icon={<ClipboardList size={17} />} actions={<span className="text-sm font-semibold tabular-nums">{SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length} / {SITE_SETUP_QUESTIONS.length}</span>}>
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-accent">Remplir ce que l&apos;équipe doit savoir</summary>
                 <ActionForm action={saveSiteSetupAction} className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -288,7 +289,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {can(ctx, "messaging.read") && (
-            <Card title="Conversations" icon={<MessageSquare size={17} />} color="#3f5f8a">
+            <Card title="Conversations" icon={<MessageSquare size={17} />}>
               <div className="flex flex-wrap gap-2">
                 {(ctx.role === "subcontractor" ? [["subcontractors", "Échanger avec l'équipe"]] : [["site", "Équipe"], ["subcontractors", "Sous-traitants"], ["client", "Client"]]).map(([kind, label]) => (
                   <ActionForm key={kind} action={openSiteChannelAction} submit={label} variant="secondary">
@@ -301,7 +302,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {canDocs && (
-            <Card title="Documents et photos" count={docs.length} icon={<FolderOpen size={17} />} color="#8a6d2f">
+            <Card title="Documents et photos" className={docs.length ? "sm:col-span-2" : undefined} count={docs.length} icon={<FolderOpen size={17} />}>
               {folders.length > 0 && docs.length > 0 && (
                 <p className="mb-3 flex flex-wrap gap-1.5 text-xs text-muted">
                   {folders
@@ -326,9 +327,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               )}
             </Card>
           )}
+          </div>
 
           {d.history.length > 0 && (
-            <Card title="Historique" count={d.history.length} icon={<History size={17} />} color="#6b7280">
+            <Card title="Historique" count={d.history.length} icon={<History size={17} />}>
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-accent">Voir qui a fait quoi</summary>
                 <ul className="mt-3 space-y-1.5 text-sm">
@@ -346,7 +348,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
         </div>
 
         <div className="space-y-4">
-          <Card title="Informations" icon={<Info size={17} />} color="#9a5f3e">
+          <Card title="Informations" icon={<Info size={17} />}>
             <dl className="space-y-2.5 text-sm [&_dd]:font-medium">
               <div>
                 <dt className="text-xs text-muted">Adresse</dt>
@@ -416,7 +418,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          <Card title="Équipe" count={d.team.length} icon={<UsersRound size={17} />} color="#3e7368">
+          <Card title="Équipe" count={d.team.length} icon={<UsersRound size={17} />}>
             {d.team.length ? (
               <ul className="space-y-1.5">
                 {d.team.map((m) => (
@@ -458,7 +460,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           </Card>
 
           {(d.appointments.length > 0 || can(ctx, "tasks.write")) && (
-            <Card title="Rendez-vous" icon={<CalendarDays size={17} />} color="#4f5b8a">
+            <Card title="Rendez-vous" icon={<CalendarDays size={17} />}>
               {d.appointments.map((a) => (
                 <div key={a.id} className="text-sm">
                   <span className="font-semibold">{dateTimeFr(a.startsAt)}</span> {a.title}
@@ -471,9 +473,9 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             </Card>
           )}
 
-          <Card title="Outils du chantier" icon={<Wrench size={17} />} color="#6b7280">
+          <Card title="Outils du chantier" icon={<Wrench size={17} />}>
             <ul className="divide-y divide-line">
-          <Tool icon={<ClipboardCheck size={17} />} color="#3e7368" title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>
+          <Tool icon={<ClipboardCheck size={17} />} title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>
             {defects.suggested + defects.open + defects.fixed + defects.verified === 0 ? (
               <p className="text-[13px] text-ink-2">Aucun défaut signalé</p>
             ) : (
@@ -487,7 +489,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           </Tool>
 
           {canWrite && canDocs && can(ctx, "ai.use") && (
-            <Tool icon={<Camera size={17} />} color="#5f5a8a" title="Avancement d'après les photos">
+            <Tool icon={<Camera size={17} />} title="Avancement d'après les photos">
               {estimate?.status === "suggested" ? (
                 <>
                   <p className="text-sm"><span className="font-semibold tabular-nums">{estimate.percent} %</span> <span className="text-muted">estimés le {dateFr(estimate.createdAt)}, contre {s.progress} % enregistrés</span></p>
@@ -523,19 +525,19 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {ctx.role !== "subcontractor" && can(ctx, "quotes.read") && (
-            <Tool icon={<MapPinned size={17} />} color="#8a6a4a" title="Étude du terrain" action={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className={toolLink}>Nouvelle étude</Link>}>
+            <Tool icon={<MapPinned size={17} />} title="Étude du terrain" action={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className={toolLink}>Nouvelle étude</Link>}>
               {lands.length ? <ul className="space-y-1 text-sm">{lands.map(({ s: l }) => <li key={l.id}><Link href={`/sites/land/${l.id}`} className="hover:underline">{l.address}</Link> <span className="text-xs text-muted">{dateFr(l.createdAt)}</span></li>)}</ul> : <p className="text-[13px] text-ink-2">Cadastre, urbanisme, risques, dénivelé</p>}
             </Tool>
           )}
 
           {staffDocs && (
-            <Tool icon={<Box size={17} />} color="#4a6b94" title="Plans et 3D" action={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className={toolLink}>Nouveau plan</Link>}>
+            <Tool icon={<Box size={17} />} title="Plans et 3D" action={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className={toolLink}>Nouveau plan</Link>}>
               {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span> · <Link href={`/sites/drawings/${p.id}?vue=3d`} className="text-accent hover:underline">Voir en 3D</Link></li>)}</ul> : <p className="text-[13px] text-ink-2">Aucun plan pour ce chantier</p>}
             </Tool>
           )}
 
           {staffDocs && canWrite && (
-            <Tool icon={<Ruler size={17} />} color="#3f6585" title="Bureau d'études">
+            <Tool icon={<Ruler size={17} />} title="Bureau d'études">
               {experts.length > 0 && (
                 <ul className="mb-3 divide-y divide-line">
                   {experts.map((e) => (

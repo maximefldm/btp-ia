@@ -58,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen">
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-white">Aller au contenu</a>
-      <aside className="side sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col border-r px-3 py-4 md:flex">
+      <aside className="dark-zone sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col px-3 py-4 md:flex">
         <div className="mb-4 flex items-center gap-2.5 px-1.5">
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-sm font-semibold text-white">{ctx.companyName.trim()[0]?.toUpperCase()}</span>
           <div className="min-w-0">
@@ -96,7 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="side sticky top-0 z-20 flex items-center justify-between border-b border-line px-4 py-2.5 md:hidden">
+        <header className="dark-zone sticky top-0 z-20 flex items-center justify-between border-b border-line px-4 py-2.5 md:hidden">
           <span className="text-sm font-semibold">{ctx.companyName}</span>
           <div className="flex items-center gap-2">
             {can(ctx, "ai.use") && <AssistantButton className="py-1.5" />}

@@ -7,7 +7,7 @@ import { cardIcon } from "./card-icon";
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
 export function PageHeader({ title, subtitle, actions, stats }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode }) {
   return (
-    <header className="page-head mb-5">
+    <header className="page-head dark-zone">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3.5">
         <PageIcon />
@@ -18,30 +18,27 @@ export function PageHeader({ title, subtitle, actions, stats }: { title: string;
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
-    {stats && <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">{stats}</div>}
+    {stats && <div className="stats mt-5 grid-cols-2 lg:grid-cols-4">{stats}</div>}
     </header>
   );
 }
 
-export function Card({ title, icon, color, count, actions, children, className }: { title?: React.ReactNode; icon?: React.ReactNode; color?: string; count?: number; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ title, icon, count, actions, children, className }: { title?: React.ReactNode; icon?: React.ReactNode; count?: number; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {
   if (typeof title === "string") {
     // « Heures (12) » : le nombre passe dans une pastille.
     const m = title.match(/^(.+) \((\d+)\)$/);
     if (m) [title, count] = [m[1], Number(m[2])];
-    if (!icon) {
-      const auto = cardIcon(title as string);
-      [icon, color] = [auto.icon, color ?? auto.color];
-    }
+    icon ??= cardIcon(title as string);
   }
   return (
     <section className={clsx("card p-4 sm:p-5", className)}>
       {(title || actions) && (
-        <div className="card-head flex flex-wrap items-center justify-between gap-2" style={{ "--c": color } as React.CSSProperties}>
+        <div className="card-head flex flex-wrap items-center justify-between gap-2">
           {title && (
             <h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold text-ink">
-              {icon && <IconTile color={color}>{icon}</IconTile>}
+              {icon && <IconTile>{icon}</IconTile>}
               <span className="min-w-0">{title}</span>
-              {count != null && <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold tabular-nums tracking-normal text-ink-2">{count}</span>}
+              {count != null && <span className="rounded-full bg-soft px-2 py-0.5 text-xs font-semibold tabular-nums tracking-normal text-ink-2">{count}</span>}
             </h2>
           )}
           {actions}
@@ -52,9 +49,9 @@ export function Card({ title, icon, color, count, actions, children, className }
   );
 }
 
-/** Icône dans un carré teinté : le repère visuel d'une carte ou d'une ligne. */
-export function IconTile({ color = "#3f5f8a", children }: { color?: string; children: React.ReactNode }) {
-  return <span aria-hidden className="tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ "--c": color } as React.CSSProperties}>{children}</span>;
+/** Icône dans un carré : le repère visuel d'une carte ou d'une ligne. */
+export function IconTile({ children }: { children: React.ReactNode }) {
+  return <span aria-hidden className="tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">{children}</span>;
 }
 
 /** Phrase « Sujet : explication » dont le sujet ressort, pour parcourir une liste sans tout lire. */
@@ -66,7 +63,7 @@ export function Lead({ children }: { children: string }) {
 }
 
 export type KeyPoint = { tone: "red" | "amber" | "green"; title: React.ReactNode; detail?: React.ReactNode };
-const POINT = { red: "bg-danger", amber: "bg-[#c98a2b]", green: "bg-ok" };
+const POINT = { red: "bg-danger", amber: "bg-[#d39a3a]", green: "bg-ok" };
 /** « À retenir » en haut d'une page chargée : un fait par ligne, le plus grave d'abord. */
 export function KeyPoints({ points, className }: { points: KeyPoint[]; className?: string }) {
   if (!points.length) return null;
@@ -90,7 +87,7 @@ export function KeyPoints({ points, className }: { points: KeyPoint[]; className
 
 const tones: Record<Tone, string> = {
   gray: "bg-soft text-ink-2 border-line",
-  blue: "bg-accent-soft text-accent border-[#d3e0ee]",
+  blue: "bg-ink text-white border-ink",
   green: "bg-[#ecf7ef] text-ok border-[#cfe9d6]",
   red: "bg-[#fdeeee] text-danger border-[#f6d2d2]",
   amber: "bg-[#fdf5e8] text-warn border-[#f3e1bf]",
@@ -103,7 +100,7 @@ type BtnProps = { variant?: "primary" | "secondary" | "ghost" | "danger"; classN
 const btn = (variant: BtnProps["variant"] = "secondary") =>
   clsx(
     "press inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50",
-    variant === "primary" && "bg-ink text-white hover:bg-ink-2",
+    variant === "primary" && "bg-ink text-white hover:opacity-85",
     variant === "secondary" && "border border-line bg-paper text-ink hover:bg-soft",
     variant === "ghost" && "text-ink-2 hover:bg-soft",
     variant === "danger" && "border border-[#f6d2d2] bg-paper text-danger hover:bg-[#fdeeee]",
@@ -177,16 +174,16 @@ export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg border border-dashed border-line-2 bg-canvas px-4 py-7 text-center text-sm text-muted">{children}</p>;
 }
 
-export function Stat({ label, value, hint, tone, icon, color, visual }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok"; icon?: React.ReactNode; color?: string; visual?: React.ReactNode }) {
+export function Stat({ label, value, hint, tone, icon, visual }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok"; icon?: React.ReactNode; visual?: React.ReactNode }) {
   return (
-    <div className="card stat p-4" style={{ "--c": color } as React.CSSProperties}>
+    <div className="card stat p-4">
       <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
         {icon && (
-          <IconTile color={color}>{icon}</IconTile>
+          <IconTile>{icon}</IconTile>
         )}
         {label}
       </div>
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-x-2 gap-y-1">
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
         <div className={clsx("text-[1.6rem] font-semibold leading-none tracking-tight tabular-nums", tone === "danger" && "text-danger", tone === "ok" && "text-ok")}>{value}</div>
         {visual && <div className="shrink-0">{visual}</div>}
       </div>
@@ -195,12 +192,10 @@ export function Stat({ label, value, hint, tone, icon, color, visual }: { label:
   );
 }
 
-/** Pastille aux initiales : une teinte sourde stable par personne. */
-const AVATARS = ["#3f5f8a", "#3e7368", "#8a6a4a", "#5f5a8a", "#83566a", "#3e6f78"];
+/** Pastille aux initiales. */
 export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
-  const c = AVATARS[[...name].reduce((s, ch) => s + ch.charCodeAt(0), 0) % AVATARS.length];
   return (
-    <span aria-hidden className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.36, background: `${c}1c`, color: c }}>
+    <span aria-hidden className="tile inline-flex shrink-0 items-center justify-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.36 }}>
       {name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("")}
     </span>
   );

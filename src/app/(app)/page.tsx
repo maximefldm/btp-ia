@@ -63,7 +63,7 @@ export default async function Dashboard() {
           <span className="flex-1">
             <span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes. L&apos;assistant peut s&apos;en charger avec vous.
           </span>
-          <span className="text-accent">Continuer</span>
+          <span className="font-semibold">Continuer →</span>
         </Link>
       )}
 
@@ -77,14 +77,14 @@ export default async function Dashboard() {
         </Card>
       )}
 
-      {show("stats") && <div className={`mb-4 grid grid-cols-2 gap-3 max-lg:[&>:last-child:nth-child(odd)]:col-span-2 ${series ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
+      {show("stats") && <div className={`stats mb-4 grid-cols-2 max-lg:[&>:last-child:nth-child(odd)]:col-span-2 ${series ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
         {series && cur && (
-          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={17} aria-hidden />} color={PALETTE.revenue} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
+          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={17} aria-hidden />} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
         )}
-        <Stat label="Chantiers actifs" icon={<HardHat size={17} aria-hidden />} color="#9a5f3e" value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
-        <Stat label="Tâches du jour" icon={<ListTodo size={17} aria-hidden />} color="#4f5b8a" value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
-        <Stat label="Alertes urgentes" icon={<AlertTriangle size={17} aria-hidden />} color={urgent.length ? PALETTE.danger : PALETTE.ok} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
-        <Stat label="Impayés en retard" icon={<Wallet size={17} aria-hidden />} color={o.unpaidInvoices.length ? PALETTE.danger : PALETTE.ok} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
+        <Stat label="Chantiers actifs" icon={<HardHat size={17} aria-hidden />} value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
+        <Stat label="Tâches du jour" icon={<ListTodo size={17} aria-hidden />} value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
+        <Stat label="Alertes urgentes" icon={<AlertTriangle size={17} aria-hidden />} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
+        <Stat label="Impayés en retard" icon={<Wallet size={17} aria-hidden />} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
       </div>}
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -96,9 +96,9 @@ export default async function Dashboard() {
                 <li key={a.id} className="flex items-start gap-3 py-2.5">
                   <Badge tone={a.severity === 1 ? "red" : a.severity === 2 ? "amber" : "gray"}>{a.severity === 1 ? "Urgent" : a.severity === 2 ? "Important" : "Info"}</Badge>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium">{a.title}</div>
-                    {a.body && <div className="text-xs text-muted">{a.body}</div>}
-                    {a.suggestion?.text && <div className="mt-1 text-xs text-accent">Suggestion : {a.suggestion.text}</div>}
+                    <div className="font-semibold">{a.title}</div>
+                    {a.body && <div className="text-[13px] text-ink-2">{a.body}</div>}
+                    {a.suggestion?.text && <div className="mt-1.5 border-l-2 border-brand pl-2.5 text-[13px]">{a.suggestion.text}</div>}
                   </div>
                   {a.siteId && (
                     <Link href={`/sites/${a.siteId}`} className="text-xs text-muted hover:text-ink">
@@ -119,8 +119,8 @@ export default async function Dashboard() {
                 <li key={s.id}>
                   <Link href={`/sites/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-soft">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{s.name}</div>
-                      <div className="text-xs text-muted">
+                      <div className="truncate font-semibold">{s.name}</div>
+                      <div className="text-[13px] text-ink-2">
                         {s.reference} · {s.city ?? "—"} · {datesFr(s.startDate, s.endDate)}
                       </div>
                     </div>
@@ -142,11 +142,11 @@ export default async function Dashboard() {
             <ul className="space-y-2">
               {o.todayTasks.slice(0, 12).map((t) => (
                 <li key={t.id} className="text-sm">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold">{t.title}</span>
                     <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
-                    <span className="truncate">{t.title}</span>
                   </div>
-                  <div className="text-xs text-muted">{t.siteName ?? "Hors chantier"} · échéance {dateFr(t.dueDate)}</div>
+                  <div className="text-[13px] text-ink-2">{t.siteName ?? "Hors chantier"} · échéance {dateFr(t.dueDate)}</div>
                 </li>
               ))}
             </ul>
@@ -179,9 +179,9 @@ export default async function Dashboard() {
         </div>
         <div className="space-y-4">
         {show("teams") && <Card title="Équipes aujourd'hui">
-          <div className="mb-2 text-xs font-medium text-muted">Absents</div>
+          <div className="mb-2 text-sm font-semibold">Absents</div>
           {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${a.firstName} ${a.lastName}`} size={28} />{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
-          <div className="mb-2 mt-4 text-xs font-medium text-muted">Disponibles (sans chantier)</div>
+          <div className="mb-2 mt-4 text-sm font-semibold">Disponibles</div>
           {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${w.firstName} ${w.lastName}`} size={28} />{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
         </Card>}
         {show("appointments") && appts.length > 0 && (
@@ -199,8 +199,9 @@ export default async function Dashboard() {
         {show("invoices") && o.unpaidInvoices.length > 0 && (
           <Card title="Factures impayées">
             {o.unpaidInvoices.map((i) => (
-              <Link key={i.id} href={`/invoices/${i.id}`} className="block py-1 text-sm hover:underline">
-                {i.number} · échue le {dateFr(i.dueDate)} · {euros(i.remaining)}
+              <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-1.5 text-sm hover:bg-soft">
+                <span className="min-w-0 flex-1"><span className="block font-semibold">{i.number}</span><span className="text-[13px] text-danger">échue le {dateFr(i.dueDate)}</span></span>
+                <span className="font-semibold tabular-nums">{euros(i.remaining)}</span>
               </Link>
             ))}
           </Card>
@@ -208,8 +209,9 @@ export default async function Dashboard() {
         {show("quotes") && o.quotesToFollow.length > 0 && (
           <Card title="Devis à relancer">
             {o.quotesToFollow.map((q) => (
-              <Link key={q.id} href={`/quotes/${q.id}`} className="block py-1 text-sm hover:underline">
-                {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+              <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-1.5 text-sm hover:bg-soft">
+                <span className="min-w-0 flex-1"><span className="block font-semibold">{q.title}</span><span className="text-[13px] text-ink-2">{q.number}</span></span>
+                <span className="font-semibold tabular-nums">{euros(q.totalHtCents)}</span>
               </Link>
             ))}
           </Card>

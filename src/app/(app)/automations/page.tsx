@@ -48,9 +48,9 @@ function Steps({ trigger, steps }: { trigger: string; steps: string[] }) {
   );
 }
 
-function Always({ title, icon, color, items, note }: { title: string; icon: React.ReactNode; color: string; items: string[]; note?: string }) {
+function Always({ title, icon, items, note }: { title: string; icon: React.ReactNode; items: string[]; note?: string }) {
   return (
-    <Card title={title} icon={icon} color={color}>
+    <Card title={title} icon={icon}>
       <ul className="space-y-2.5 text-sm">{items.map((x) => <li key={x}><Lead>{x}</Lead></li>)}</ul>
       {note && <p className="mt-3 border-t border-line pt-3 text-[13px] text-ink-2">{note}</p>}
     </Card>
@@ -67,14 +67,14 @@ export default async function AutomationsPage() {
         subtitle="Ce que BTP IA fait à votre place, sans que vous ayez à y penser."
         actions={can(ctx, "automations.write") ? <LinkButton href="/automations/edit">Nouvelle automatisation</LinkButton> : undefined}
         stats={<>
-        <Stat label="Exécutées en 7 jours" icon={<CheckCircle2 size={17} aria-hidden />} color={PALETTE.ok} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
-        <Stat label="Problèmes détectés" icon={<Radar size={17} aria-hidden />} color={PALETTE.warn} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
-        <Stat label="Tâches des agents IA" icon={<Bot size={17} aria-hidden />} color={PALETTE.revenue} value={act.agentTasks} />
-        <Stat label="Relances et messages" icon={<Bell size={17} aria-hidden />} color={PALETTE.collected} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
+        <Stat label="Exécutées en 7 jours" icon={<CheckCircle2 size={17} aria-hidden />} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
+        <Stat label="Problèmes détectés" icon={<Radar size={17} aria-hidden />} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
+        <Stat label="Tâches des agents IA" icon={<Bot size={17} aria-hidden />} value={act.agentTasks} />
+        <Stat label="Relances et messages" icon={<Bell size={17} aria-hidden />} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
         </>}
       />
       <div className="grid items-start gap-4 lg:grid-cols-3">
-        <Card title="Vos automatisations" icon={<Zap size={17} />} color="#8a6d2f" className="lg:col-span-2" actions={<span className="text-sm font-semibold text-ok">{autos.filter((a) => a.enabled).length} actives</span>}>
+        <Card title="Vos automatisations" icon={<Zap size={17} />} className="lg:col-span-2" actions={<span className="text-sm font-semibold text-ok">{autos.filter((a) => a.enabled).length} actives</span>}>
           {autos.length ? (
             <ul className="divide-y divide-line">
               {autos.map((a) => (
@@ -109,7 +109,7 @@ export default async function AutomationsPage() {
             </ul>
           ) : <Empty>Aucune automatisation.</Empty>}
         </Card>
-        <Card title="Dernières exécutions" icon={<History size={17} />} color="#6b7280">
+        <Card title="Dernières exécutions" icon={<History size={17} />}>
           {runs.length ? (
             <ul className="divide-y divide-line">
               {runs.map((r) => (
@@ -129,9 +129,9 @@ export default async function AutomationsPage() {
       </div>
       <h2 className="mb-3 mt-8 text-lg font-semibold">Toujours actif, sans rien régler</h2>
       <div className="grid items-start gap-4 lg:grid-cols-3">
-        <Always title="Réactions immédiates" icon={<Zap size={17} />} color="#3f5f8a" items={BUILT_IN.reactions} />
-        <Always title="Surveillance" icon={<ShieldCheck size={17} />} color="#3f7a5a" items={BUILT_IN.monitoring} note="Vérifié régulièrement, même application fermée." />
-        <Always title="Agents IA" icon={<Bot size={17} />} color="#5f5a8a" items={BUILT_IN.agents} note="Ce qui touche vos clients ou vos données attend votre accord, selon le niveau d'autonomie choisi dans Paramètres." />
+        <Always title="Réactions immédiates" icon={<Zap size={17} />} items={BUILT_IN.reactions} />
+        <Always title="Surveillance" icon={<ShieldCheck size={17} />} items={BUILT_IN.monitoring} note="Vérifié régulièrement, même application fermée." />
+        <Always title="Agents IA" icon={<Bot size={17} />} items={BUILT_IN.agents} note="Ce qui touche vos clients ou vos données attend votre accord, selon le niveau d'autonomie choisi dans Paramètres." />
       </div>
     </>
   );
