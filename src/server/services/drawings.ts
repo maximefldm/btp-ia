@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { siteDrawings, sites } from "../db/schema";
 import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
 import { FLOORS, ITEMS, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type WallKind } from "@/lib/furniture";
+import { readScan, scanToDrawing } from "@/lib/scan";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -124,6 +125,20 @@ export async function drawingFromRooms(ctx: Ctx, raw: z.input<typeof roomsInput>
   const data: DrawingData = { ...EMPTY_DRAWING, height: d.height, rooms: [], openings: [], networks: [], items: [] };
   d.rooms.forEach((r, i) => data.rooms.push({ id: `piece-${i + 1}`, name: r.name, w: cm(r.length), d: cm(r.width), ...placeRoom(data, r.length, r.width) }));
   return saveDrawing(ctx, { name: d.name, siteId: d.siteId, data: furnished(data) });
+}
+
+const scanInput = z.object({ name: zText(200), siteId: zId.nullish(), scan: z.string().max(5_000_000) });
+/** Plan tiré du scan d'une pièce (Apple RoomPlan). Les meubles repérés gardent leur place ; `notes` dit ce qui reste à vérifier. */
+export async function drawingFromScan(ctx: Ctx, raw: z.input<typeof scanInput>) {
+  const d = parse(scanInput, raw);
+  let boxes: ReturnType<typeof readScan> = null;
+  try {
+    boxes = readScan(JSON.parse(d.scan));
+  } catch {}
+  if (!boxes) throw new AppError("Ce fichier n'est pas un scan de pièce RoomPlan", "invalid");
+  const made = scanToDrawing(boxes);
+  if (!made) throw new AppError("Aucune pièce reconnue dans ce scan : il faut au moins trois murs", "invalid");
+  return { id: (await saveDrawing(ctx, { name: d.name, siteId: d.siteId, data: made.data })).id, notes: made.notes };
 }
 
 export function drawingSummary(data: DrawingData) {

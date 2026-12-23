@@ -15,7 +15,7 @@ import { decideEstimate } from "@/server/services/progress";
 import { MAX_UPLOAD_BYTES, getDocument, uploadDocument } from "@/server/services/documents";
 import { takeoffFromPlan } from "@/server/ai/plan";
 import { estimateProgress } from "@/server/ai/progress";
-import { createRenders } from "@/server/ai/render";
+import { createRenders, renderView } from "@/server/ai/render";
 import { AppError } from "@/server/lib/errors";
 import { num, str, type ActionState } from "@/lib/forms";
 import { dateFr } from "@/lib/format";
@@ -196,6 +196,27 @@ export async function createDrawingAction(_: ActionState, fd: FormData): Promise
   });
   if (res?.error) return res;
   redirect(`/sites/drawings/${id}`);
+}
+
+export async function importScanAction(input: { name: string; siteId: string | null; scan: string }): Promise<{ error?: string; id?: string; notes?: string[] }> {
+  const ctx = await requireCtx();
+  let made;
+  const res = await run(async () => {
+    made = await drawings.drawingFromScan(ctx, input);
+  });
+  return made ?? { error: res?.error ?? "Import impossible" };
+}
+
+/** Image réaliste d'une vue 3D. L'image revient aussi à l'écran : elle s'affiche même sans stockage en ligne. */
+export async function renderViewAction(fd: FormData): Promise<{ error?: string; id?: string; image?: string }> {
+  const ctx = await requireCtx();
+  let made;
+  const res = await run(async () => {
+    const photo = fd.get("photo");
+    if (!(photo instanceof File) || !photo.size || photo.size > 4_000_000) throw new AppError("Vue illisible", "invalid");
+    made = await renderView(ctx, { drawingId: str(fd, "drawingId") ?? "", wish: str(fd, "wish") }, new Uint8Array(await photo.arrayBuffer()));
+  });
+  return made ?? { error: res?.error ?? "Image impossible" };
 }
 
 export async function exampleDrawingAction(): Promise<ActionState> {
