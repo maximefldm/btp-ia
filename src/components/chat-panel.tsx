@@ -206,8 +206,9 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 const hasOwnAssistant = (path: string) => path === "/assistant" || path === "/setup";
 
 /** Bouton placé dans le menu (ordinateur) ou l'en-tête (téléphone) : il ne recouvre jamais la page. */
-export function AssistantButton({ className, label = "Assistant" }: { className?: string; label?: string }) {
-  if (hasOwnAssistant(usePathname())) return null;
+export function AssistantButton({ className, label = "Assistant", notOnHome }: { className?: string; label?: string; notOnHome?: boolean }) {
+  const path = usePathname();
+  if (hasOwnAssistant(path) || (notOnHome && path === "/")) return null;
   return (
     <button onClick={openAssistant} aria-label="Ouvrir l'assistant" className={clsx("press flex items-center justify-center gap-2 rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white", className)}>
       <Sparkles size={16} aria-hidden /> {label}

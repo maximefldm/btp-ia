@@ -8,6 +8,8 @@ import { unreadTotal } from "@/server/services/messaging";
 import { trustGroups } from "@/server/ai/executor";
 import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
+import Link from "next/link";
+import { Bell } from "lucide-react";
 import { Nav, type NavItem } from "@/components/nav";
 import { Avatar } from "@/components/ui";
 import { AssistantButton, ChatPanel } from "@/components/chat-panel";
@@ -56,12 +58,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
 
+  const initial = ctx.companyName.trim()[0]?.toUpperCase();
+
   return (
     <div className="flex min-h-screen">
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-white">Aller au contenu</a>
-      <aside className="dark-zone sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col px-3 py-4 md:flex">
+      <aside className="border-r border-line bg-side sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col px-3 py-4 md:flex">
         <div className="mb-4 flex items-center gap-2.5 px-1.5">
-          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-sm font-semibold text-white">{ctx.companyName.trim()[0]?.toUpperCase()}</span>
+          <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-ink text-sm font-semibold text-white">{initial}</span>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{ctx.companyName}</div>
             <div className="text-xs text-muted">BTP IA</div>
@@ -97,14 +101,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="dark-zone sticky top-0 z-20 flex items-center justify-between border-b border-line px-4 py-2.5 md:hidden">
-          <span className="text-sm font-semibold">{ctx.companyName}</span>
-          <div className="flex items-center gap-2">
-            {can(ctx, "ai.use") && <AssistantButton className="py-1.5" />}
-            <Nav items={items} mobile />
-          </div>
+        <header className="sticky top-0 z-20 flex items-center gap-2.5 border-b border-line bg-paper px-4 py-2 md:hidden">
+          <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink text-sm font-semibold text-white">{initial}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ctx.companyName}</span>
+          {can(ctx, "ai.use") && <AssistantButton notOnHome />}
+          <Link href="/notifications" aria-label={unread.n ? `Notifications, ${unread.n} non lues` : "Notifications"} className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line">
+            <Bell size={19} aria-hidden />
+            {unread.n > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-4.5 rounded-full bg-brand px-1 text-center text-[11px] font-semibold text-brand-ink">{unread.n}</span>}
+          </Link>
         </header>
-        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 md:px-8">{children}</main>
+        <Nav items={items} mobile />
+        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 md:px-8">{children}</main>
       </div>
       <LiveUpdates />
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}

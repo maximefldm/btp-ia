@@ -1,31 +1,40 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
-import { overview } from "@/server/services/dashboard";
+import { overview, recentNotifications } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { getProvider } from "@/server/ai/providers";
 import { speechConfigured } from "@/server/ai/speech";
 import { trustGroups } from "@/server/ai/executor";
 import { can } from "@/server/permissions";
 import { Avatar, Badge, Card, Empty, Stat } from "@/components/ui";
-import { HomeHero } from "@/components/home-hero";
+import { AskButton, HomeHero } from "@/components/home-hero";
+import { VoiceCommand } from "@/components/voice-command";
+import { siteForecasts } from "@/server/services/forecast";
+import { currentEntry } from "@/server/services/time";
+import { clockInAction } from "@/app/_actions/time";
+import { setTaskStatusAction } from "@/app/_actions/core";
 import { ActionForm } from "@/components/action-form";
 import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
 import { listAppointments, parisParts } from "@/server/services/appointments";
 import { monthlySeries, periodSummary } from "@/server/services/finance";
-import { Gauge, MonthBars, PALETTE, Progress, Sparkline, Trend, siteColor } from "@/components/charts";
-import { AlertTriangle, CircleDollarSign, HardHat, ListTodo, Wallet } from "lucide-react";
+import { AreaChart, Legend, PALETTE, Progress, Sparkline, Timeline, Trend } from "@/components/charts";
+import { Clock, Navigation } from "lucide-react";
 import { grantOf } from "@/server/permissions";
 import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { PendingAction } from "@/components/pending-actions";
-import { SITE_STATUS, TASK_STATUS, actionLabel, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
+import { TASK_STATUS, actionLabel, dateFr, dateTimeFr, euros } from "@/lib/format";
 import { autoActivity } from "@/server/services/automations";
 
 export const metadata = { title: "Centre de contrôle" };
 
-export default async function Dashboard() {
+/** Montants de synthèse : sans les centimes. */
+const euros0 = (cents: number) => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ mois?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  const { mois } = await searchParams;
   const prefs = await myPreferences(ctx);
   const hidden = new Set(prefs.dashboardHidden ?? []);
   const show = (k: string) => !hidden.has(k);
@@ -33,26 +42,85 @@ export default async function Dashboard() {
   const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 8)}01`;
   const fullFinance = grantOf(ctx, "finance.read")?.scope === "all";
-  const [o, setup, appts, month, series, auto] = await Promise.all([
+  const months = [3, 6, 12].find((n) => String(n) === mois) ?? 6;
+  const [o, setup, appts, month, series, auto, forecasts, recent, clock] = await Promise.all([
     overview(ctx),
     can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null),
     show("appointments") && can(ctx, "tasks.read") ? listAppointments(ctx, { from: today, to: in7 }) : Promise.resolve([]),
     show("finance") && fullFinance ? periodSummary(ctx, monthStart, today).catch(() => null) : Promise.resolve(null),
-    fullFinance ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null),
+    fullFinance ? monthlySeries(ctx, months).catch(() => null) : Promise.resolve(null),
     show("automations") && can(ctx, "automations.read") ? autoActivity(ctx, 7).catch(() => null) : Promise.resolve(null),
+    can(ctx, "sites.read") ? siteForecasts(ctx) : Promise.resolve([]),
+    recentNotifications(ctx),
+    can(ctx, "time.write") ? currentEntry(ctx) : Promise.resolve(null),
   ]);
-  const inv = series?.map((m) => m.invoicedHtCents) ?? [];
   const cur = series?.at(-1);
   const prev = series?.at(-2);
+  const hour = Number(parisParts(new Date()).time.slice(0, 2));
+  const canAsk = can(ctx, "ai.use");
+  const voice = canAsk ? { ready: !!getProvider(), server: speechConfigured(), leader: ctx.role === "owner", confidence: { groups: trustGroups(ctx), trust: ctx.trust } } : null;
+
+  // Un chantier est en retard s'il l'est déjà, ou si son rythme actuel le fait finir après la date prévue.
+  const lateDays = new Map(forecasts.filter((f) => ["late", "both"].includes(f.risk)).map((f) => [f.siteId, f.lateDays]));
+  const isLate = (id: string) => lateDays.has(id) || o.lateSites.some((s) => s.id === id);
+  const running = o.activeSites.filter((s) => s.status !== "paused");
+  const late = running.filter((s) => isLate(s.id));
   const urgent = o.alerts.filter((a) => a.severity === 1);
+  const unpaid = o.unpaidInvoices.reduce((n, i) => n + i.remaining, 0);
+  const oldest = o.unpaidInvoices[0]?.dueDate;
+  const daysLate = oldest ? Math.round((Date.parse(today) - Date.parse(oldest)) / 86_400_000) : 0;
+  const overdueTasks = o.todayTasks.filter((t) => t.dueDate && t.dueDate < today).length;
+  const mySite = ctx.workerId && !series ? (running.find((s) => s.status !== "planned" && (!s.startDate || s.startDate <= today) && (!s.endDate || s.endDate >= today)) ?? running[0]) : undefined;
+  const nextAppt = appts[0];
+
+  const brief = [
+    running.length > 0 && <b key="s">{late.length === 0 ? (running.length === 1 ? "Votre chantier est dans les temps." : `Vos ${running.length} chantiers sont dans les temps.`) : late.length === running.length ? (running.length === 1 ? "Votre chantier prend du retard." : `Vos ${running.length} chantiers prennent du retard.`) : `${running.length - late.length} chantier${running.length - late.length > 1 ? "s" : ""} sur ${running.length} dans les temps.`} </b>,
+    urgent.length > 0 && <span key="a">{urgent[0].title}{urgent.length > 1 ? ` et ${urgent.length - 1} autre${urgent.length > 2 ? "s" : ""} urgence${urgent.length > 2 ? "s" : ""}` : ""}. </span>,
+    unpaid > 0 && <span key="u"><b>{euros0(unpaid)}</b> attendent d&apos;être payés depuis {daysLate} jour{daysLate > 1 ? "s" : ""}.</span>,
+  ].filter(Boolean);
+
+  type Decision = { key: string; tone: "red" | "amber"; title: string; detail?: string | null; ask?: string; href?: string; label?: string };
+  const decisions: Decision[] = [
+    ...(show("alerts") ? o.alerts.filter((a) => a.severity <= 2).map((a) => ({ key: a.id, tone: a.severity === 1 ? ("red" as const) : ("amber" as const), title: a.title, detail: a.body, ask: a.suggestion?.text, href: a.siteId ? `/sites/${a.siteId}` : undefined, label: "Voir le chantier" })) : []),
+    ...(show("invoices") ? o.unpaidInvoices.map((i) => ({ key: i.id, tone: "red" as const, title: `Facture ${i.number} impayée`, detail: `${euros(i.remaining)}, échue le ${dateFr(i.dueDate)}`, href: `/invoices/${i.id}`, label: "Relancer" })) : []),
+    ...(show("orders") && can(ctx, "stock.write") ? o.pendingOrders.filter((p) => p.status === "requested" || p.status === "approved" || (p.expectedDate && p.expectedDate < o.date)).map((p) => ({ key: p.id, tone: "amber" as const, title: `Commande ${p.number}`, detail: p.status === "requested" ? "À valider" : p.status === "approved" ? "Validée, à passer au fournisseur" : `Livraison attendue le ${dateFr(p.expectedDate)}`, href: `/purchases/${p.id}`, label: "Ouvrir" })) : []),
+    ...(show("quotes") ? o.quotesToFollow.map((q) => ({ key: q.id, tone: "amber" as const, title: `Devis ${q.number} sans réponse`, detail: `${q.title}, ${euros(q.totalHtCents)} HT`, href: `/quotes/${q.id}`, label: "Relancer" })) : []),
+  ].sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "red" ? -1 : 1));
+  const pending = show("decisions") ? o.pendingActions : [];
+  const decisionList = (max: number) => (
+    <>
+      {pending.length > 0 && <div className="divide-y divide-line border-b border-line pb-1">{pending.map((p) => <PendingAction key={p.id} id={p.id} summary={p.summary} agent={p.agent} />)}</div>}
+      <ul className="divide-y divide-line">
+        {decisions.slice(0, max).map((d) => (
+          <li key={d.key} className="flex gap-3 py-3 first:pt-1 last:pb-0">
+            <span aria-hidden className={`w-1 shrink-0 rounded-full ${d.tone === "red" ? "bg-danger" : "bg-serie-2"}`} />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">{d.title}</div>
+              {d.detail && <div className="text-[13px] text-ink-2">{d.detail}</div>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {d.ask && canAsk && <AskButton text={d.ask}>Demander une solution</AskButton>}
+                {d.href && <Link href={d.href} className="press inline-flex items-center rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium hover:bg-soft">{d.label}</Link>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {max > 0 && decisions.length > max && <Link href="/notifications" className="mt-3 block text-[13px] text-muted hover:text-ink">et {decisions.length - max} de plus</Link>}
+    </>
+  );
+  const toDecide = pending.length + decisions.length;
+  const timeline = o.activeSites.slice(0, 8).map((s) => ({ id: s.id, name: s.name, detail: s.city ?? s.reference, href: `/sites/${s.id}`, start: s.startDate, end: s.endDate, progress: s.progress, late: isLate(s.id), note: lateDays.get(s.id) ? `${s.progress} %, ${lateDays.get(s.id)} j de retard prévus` : s.startDate && s.startDate > today ? `Débute le ${dateFr(s.startDate, { day: "numeric", month: "short" })}` : undefined }));
+  const activity = series ? [{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }] : [];
+  const cell = "block px-4 py-3";
+
   return (
     <>
       <HomeHero
-        greeting={Number(parisParts(new Date()).time.slice(0, 2)) >= 18 ? "Bonsoir" : "Bonjour"}
+        greeting={hour >= 18 ? "Bonsoir" : "Bonjour"}
         name={ctx.userName.split(" ")[0]}
         date={dateFr(o.date, { weekday: "long", day: "numeric", month: "long" })}
-        ai={can(ctx, "ai.use")}
-        voice={{ ready: !!getProvider(), server: speechConfigured(), leader: ctx.role === "owner", confidence: { groups: trustGroups(ctx), trust: ctx.trust } }}
+        brief={brief.length ? brief : "Rien d'urgent pour l'instant."}
+        ai={canAsk}
         questions={can(ctx, "finance.read") ? ["Quels chantiers sont en retard ?", "Quelles factures relancer ?", "Résume ma journée"] : ["Quelles sont mes tâches du jour ?", "Signaler un problème sur un chantier", "Il me manque du matériel"]}
         links={[
           ...(can(ctx, "quotes.write") ? [{ href: "/quotes/new", label: "Nouveau devis" }] : []),
@@ -63,216 +131,182 @@ export default async function Dashboard() {
       />
 
       {setup && setup.done < setup.total && (
-        <Link href="/setup" className="mb-4 flex items-center gap-3 card px-4 py-3 text-sm hover:bg-soft">
-          <span className="flex-1">
-            <span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes. L&apos;assistant peut s&apos;en charger avec vous.
-          </span>
-          <span className="font-semibold">Continuer →</span>
+        <Link href="/setup" className="card mb-4 flex items-center gap-3 px-4 py-3 text-sm hover:bg-soft">
+          <span className="min-w-0 flex-1"><span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes</span>
+          <Progress value={(setup.done / setup.total) * 100} className="hidden w-28 sm:block" label="Configuration" />
+          <span className="font-medium text-accent">Continuer</span>
         </Link>
       )}
 
-      {show("decisions") && o.pendingActions.length > 0 && (
-        <Card title={`Décisions à prendre (${o.pendingActions.length})`} className="mb-4 border-[#f3e1bf]">
-          <div className="divide-y divide-line">
-            {o.pendingActions.map((p) => (
-              <PendingAction key={p.id} id={p.id} summary={p.summary} agent={p.agent} />
-            ))}
-          </div>
+      {/* ---------- Téléphone : synthèse, puis ce qui vient d'arriver ---------- */}
+      <div className="space-y-4 pb-20 md:hidden">
+        {mySite && (
+          <section className="card p-4">
+            <p className="text-[13px] text-ink-2">Votre chantier</p>
+            <Link href={`/sites/${mySite.id}`} className="mt-0.5 block text-xl font-semibold leading-tight">{mySite.name}</Link>
+            <p className="mt-0.5 text-sm text-ink-2">{[mySite.address, mySite.city].filter(Boolean).join(", ") || mySite.reference}</p>
+            <div className="mt-3 flex items-center gap-3 text-sm tabular-nums"><Progress value={mySite.progress} color={isLate(mySite.id) ? PALETTE.danger : undefined} className="flex-1" />{mySite.progress} %</div>
+            <div className="mt-3.5 flex gap-2 [&>*]:flex-1">
+              {can(ctx, "time.write") && (clock ? (
+                <Link href="/time" className="press flex h-13 items-center justify-center gap-2 rounded-xl bg-ink font-semibold text-white"><Clock size={19} aria-hidden />Depuis {parisParts(clock.entry.startedAt).time}</Link>
+              ) : (
+                <ActionForm action={clockInAction} hideSubmit className="[&>div:last-child]:mt-0">
+                  <input type="hidden" name="siteId" value={mySite.id} />
+                  <button className="press flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-ink font-semibold text-white"><Clock size={19} aria-hidden />Je suis arrivé</button>
+                </ActionForm>
+              ))}
+              {mySite.address && <a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([mySite.address, mySite.postalCode, mySite.city].filter(Boolean).join(" "))}`} target="_blank" rel="noopener noreferrer" className="press flex h-13 items-center justify-center gap-2 rounded-xl border border-line-2 font-semibold"><Navigation size={18} aria-hidden />Y aller</a>}
+            </div>
+          </section>
+        )}
+
+        {show("stats") && !mySite && (
+          <section aria-label="Synthèse" className="card overflow-hidden [&_strong]:block [&_strong]:text-2xl [&_strong]:font-semibold [&_strong]:leading-tight [&_strong]:tracking-tight [&_strong]:tabular-nums">
+            {cur && series && (
+              <Link href="/finance" className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
+                <span><span className="text-[13px] text-ink-2">Facturé ce mois</span><strong className="text-[1.75rem]!">{euros0(cur.invoicedHtCents)}</strong><Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} /></span>
+                <Sparkline values={series.map((m) => m.invoicedHtCents)} width={132} height={56} label="Facturé HT sur 6 mois" />
+              </Link>
+            )}
+            <div className="grid grid-cols-2 divide-x divide-line">
+              <Link href="/sites" className={cell}><span className="text-[13px] text-ink-2">Chantiers en cours</span><strong>{running.length}</strong><span className={`text-xs ${late.length ? "font-medium text-danger" : running.length ? "text-ok" : "text-muted"}`}>{late.length ? `${late.length} en retard` : running.length ? "dans les temps" : "aucun affecté"}</span></Link>
+              {series ? (
+                <Link href="/invoices?overdue=1" className={cell}><span className="text-[13px] text-ink-2">Impayés</span><strong className={unpaid ? "text-danger" : ""}>{euros0(unpaid)}</strong><span className="text-xs text-muted">{unpaid ? `depuis ${daysLate} jours` : "rien en retard"}</span></Link>
+              ) : (
+                <Link href="/planning" className={cell}><span className="text-[13px] text-ink-2">Tâches du jour</span><strong>{o.todayTasks.length}</strong><span className="text-xs text-muted">{overdueTasks ? `${overdueTasks} en retard` : "à jour"}</span></Link>
+              )}
+            </div>
+            <div className="grid grid-cols-2 divide-x divide-line border-t border-line [&_strong]:text-lg!">
+              <Link href="/planning/calendar" className={cell}><span className="text-[13px] text-ink-2">Prochain rendez-vous</span><strong>{nextAppt ? `${parisParts(nextAppt.a.startsAt).day === today ? "Aujourd'hui" : dateFr(parisParts(nextAppt.a.startsAt).day, { weekday: "short", day: "numeric" })}, ${parisParts(nextAppt.a.startsAt).time}` : "Aucun"}</strong><span className="block truncate text-xs text-muted">{nextAppt?.a.title ?? "dans les 7 jours"}</span></Link>
+              <Link href="/team" className={cell}><span className="text-[13px] text-ink-2">Équipe</span><strong>{o.absentToday.length ? `${o.absentToday.length} absent${o.absentToday.length > 1 ? "s" : ""}` : "Au complet"}</strong><span className="block truncate text-xs text-muted">{o.absentToday.map((a) => a.firstName).join(", ") || (o.availableWorkers.length ? `${o.availableWorkers.length} disponible${o.availableWorkers.length > 1 ? "s" : ""}` : "aujourd'hui")}</span></Link>
+            </div>
+          </section>
+        )}
+
+        {mySite && show("tasks") && (
+          <Card title={`Mes tâches (${o.todayTasks.length})`}>
+            {o.todayTasks.length ? (
+              <ul className="divide-y divide-line">
+                {o.todayTasks.slice(0, 6).map((t) => (
+                  <li key={t.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <span className="min-w-0 flex-1"><span className="block font-semibold">{t.title}</span><span className={`text-[13px] ${t.dueDate && t.dueDate < today ? "text-danger" : "text-ink-2"}`}>à finir le {dateFr(t.dueDate, { day: "numeric", month: "long" })}</span></span>
+                    {can(ctx, "tasks.write") ? (
+                      <ActionForm action={setTaskStatusAction} hideSubmit className="shrink-0 [&>div:last-child]:mt-0"><input type="hidden" name="taskId" value={t.id} /><button name="status" value="done" className="press h-10 rounded-lg border border-line-2 px-3 text-sm font-medium">C&apos;est fait</button></ActionForm>
+                    ) : <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-ink-2">Rien de prévu aujourd&apos;hui.</p>}
+          </Card>
+        )}
+
+        {(mySite ? pending.length : toDecide) > 0 && <Card title={`À décider (${mySite ? pending.length : toDecide})`} icon={null}>{decisionList(mySite ? 0 : 3)}</Card>}
+
+        <Card title="Notifications" actions={<Link href="/notifications" className="text-[13px] text-muted">Tout voir</Link>}>
+          {recent.length ? (
+            <ul className="divide-y divide-line">
+              {recent.map((n) => (
+                <li key={n.id} className="flex items-start gap-2.5 py-2.5 first:pt-0 last:pb-0">
+                  <span aria-label={n.readAt ? undefined : "Non lu"} className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.readAt ? "bg-line-2" : "bg-brand"}`} />
+                  <Link href={n.link ?? "/notifications"} className="min-w-0 flex-1"><span className="block text-sm font-semibold">{n.title}</span>{n.body && <span className="line-clamp-2 text-[13px] text-ink-2">{n.body}</span>}</Link>
+                  <span className="shrink-0 text-xs text-muted">{parisParts(n.createdAt).day === today ? parisParts(n.createdAt).time : dateFr(n.createdAt, { day: "numeric", month: "short" })}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-ink-2">Rien de nouveau.</p>}
         </Card>
-      )}
+        {voice && <VoiceCommand {...voice} />}
+      </div>
 
-      {show("stats") && <div className={`stats mb-4 grid-cols-2 max-lg:[&>:last-child:nth-child(odd)]:col-span-2 ${series ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
-        {series && cur && (
-          <Stat label="Facturé ce mois" icon={<CircleDollarSign size={17} aria-hidden />} value={euros(cur.invoicedHtCents)} visual={<Sparkline values={inv} label="Facturé HT sur 6 mois" />} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />
+      {/* ---------- Ordinateur ---------- */}
+      <div className="hidden space-y-4 md:block">
+        {show("stats") && (
+          <div className={`stats grid-cols-2 ${series ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
+            {cur && <Stat label="Facturé ce mois" value={euros0(cur.invoicedHtCents)} hint={<Trend current={cur.invoicedHtCents} previous={prev?.invoicedHtCents ?? 0} />} />}
+            {month && <Stat label="Marge du mois" value={euros0(month.grossMarginOnInvoicedCents)} tone={month.grossMarginOnInvoicedCents < 0 ? "danger" : undefined} hint={month.invoicedHtCents > 0 ? `${Math.round((month.grossMarginOnInvoicedCents / month.invoicedHtCents) * 100)} % du facturé` : "rien de facturé"} />}
+            {series && <Stat label="Impayés en retard" value={euros0(unpaid)} tone={unpaid ? "danger" : undefined} hint={unpaid ? `${o.unpaidInvoices.length} facture${o.unpaidInvoices.length > 1 ? "s" : ""}, depuis ${daysLate} jours` : "aucune facture"} />}
+            <Stat label="Chantiers en cours" value={running.length} hint={late.length ? <span className="font-medium text-danger">{late.length} en retard</span> : running.length ? <span className="text-ok">dans les temps</span> : "aucun"} />
+            <Stat label="Tâches du jour" value={o.todayTasks.length} hint={overdueTasks ? <span className="font-medium text-danger">{overdueTasks} en retard</span> : "à jour"} />
+          </div>
         )}
-        <Stat label="Chantiers actifs" icon={<HardHat size={17} aria-hidden />} value={o.activeSites.length} hint={o.lateSites.length ? <span className="text-danger">{o.lateSites.length} en retard</span> : <span className="text-ok">aucun retard</span>} />
-        <Stat label="Tâches du jour" icon={<ListTodo size={17} aria-hidden />} value={o.todayTasks.length} visual={o.todayTasks.length ? <Progress className="w-16" value={(o.todayTasks.filter((t) => t.status === "done" || t.status === "validated").length / o.todayTasks.length) * 100} color={PALETTE.ok} label="Tâches du jour terminées" /> : undefined} hint={`${o.todayTasks.filter((t) => t.status === "blocked").length} bloquée(s)`} />
-        <Stat label="Alertes urgentes" icon={<AlertTriangle size={17} aria-hidden />} value={urgent.length} tone={urgent.length ? "danger" : "ok"} />
-        <Stat label="Impayés en retard" icon={<Wallet size={17} aria-hidden />} value={o.unpaidInvoices.length ? euros(o.unpaidInvoices.reduce((s, i) => s + i.remaining, 0)) : "0"} tone={o.unpaidInvoices.length ? "danger" : undefined} hint={`${o.unpaidInvoices.length} facture(s)`} />
-      </div>}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-        {show("alerts") && <Card title="Alertes">
-          {o.alerts.length ? (
-            <ul className="divide-y divide-line">
-              {o.alerts.map((a) => (
-                <li key={a.id} className="flex items-start gap-3 py-2.5">
-                  <Badge tone={a.severity === 1 ? "red" : a.severity === 2 ? "amber" : "gray"}>{a.severity === 1 ? "Urgent" : a.severity === 2 ? "Important" : "Info"}</Badge>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold">{a.title}</div>
-                    {a.body && <div className="text-[13px] text-ink-2">{a.body}</div>}
-                    {a.suggestion?.text && <div className="mt-1.5 border-l-2 border-brand pl-2.5 text-[13px]">{a.suggestion.text}</div>}
-                  </div>
-                  {a.siteId && (
-                    <Link href={`/sites/${a.siteId}`} className="text-xs text-muted hover:text-ink">
-                      Chantier →
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Aucune alerte ouverte.</Empty>
-          )}
-        </Card>}
-        {show("sites") && <Card title="Chantiers en cours" actions={<Link href="/sites" className="text-xs text-muted hover:text-ink">Tout voir</Link>}>
-          {o.activeSites.length ? (
-            <ul className="divide-y divide-line">
-              {o.activeSites.slice(0, 10).map((s) => (
-                <li key={s.id}>
-                  <Link href={`/sites/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-soft">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{s.name}</div>
-                      <div className="text-[13px] text-ink-2">
-                        {s.reference} · {s.city ?? "—"} · {datesFr(s.startDate, s.endDate)}
-                      </div>
-                    </div>
-                    <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted sm:flex">
-                      <Progress value={s.progress} color={siteColor(s)} />
-                      {s.progress} %
-                    </span>
-                    <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Aucun chantier actif.</Empty>
-          )}
-        </Card>}
-        {show("tasks") && <Card title="Tâches du jour" actions={<Link href="/planning" className="text-xs text-muted hover:text-ink">Planning</Link>}>
-          {o.todayTasks.length ? (
-            <ul className="space-y-2">
-              {o.todayTasks.slice(0, 12).map((t) => (
-                <li key={t.id} className="text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold">{t.title}</span>
-                    <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
-                  </div>
-                  <div className="text-[13px] text-ink-2">{t.siteName ?? "Hors chantier"} · échéance {dateFr(t.dueDate)}</div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>Rien de prévu aujourd&apos;hui.</Empty>
-          )}
-        </Card>}
-        {show("finance") && month && (
-          <Card title="Rentabilité du mois" actions={<Link href="/finance" className="text-xs text-muted hover:text-ink">Finances</Link>}>
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-            <dl className="grid min-w-56 flex-1 grid-cols-2 gap-2 text-sm">
-              <dt className="text-muted">Facturé HT</dt><dd className="text-right tabular-nums">{euros(month.invoicedHtCents)}</dd>
-              <dt className="text-muted">Encaissé</dt><dd className="text-right tabular-nums">{euros(month.collectedCents)}</dd>
-              <dt className="text-muted">Dépenses + MO</dt><dd className="text-right tabular-nums">{euros(month.expensesHtCents + month.laborCostCents)}</dd>
-              <dt className="font-medium">Marge sur facturé</dt><dd className={`text-right font-medium tabular-nums ${month.grossMarginOnInvoicedCents < 0 ? "text-danger" : ""}`}>{euros(month.grossMarginOnInvoicedCents)}</dd>
-            </dl>
-            {month.invoicedHtCents > 0 && (
-              <div className="mx-auto">
-                <Gauge ratio={(month.expensesHtCents + month.laborCostCents) / month.invoicedHtCents} label="coûts / facturé" />
-              </div>
+        <div className="grid items-start gap-4 lg:grid-cols-3">
+          <div className="space-y-4 lg:col-span-2">
+            {show("finance") && series && (
+              <Card title="Activité" icon={null} actions={
+                <nav aria-label="Période" className="flex rounded-lg bg-soft p-0.5 text-[13px]">
+                  {[3, 6, 12].map((n) => <Link key={n} href={n === 6 ? "/" : `/?mois=${n}`} scroll={false} aria-current={n === months ? "true" : undefined} className={`rounded-md px-2.5 py-1 ${n === months ? "bg-paper font-semibold shadow-sm" : "text-ink-2 hover:text-ink"}`}>{n === 12 ? "1 an" : `${n} mois`}</Link>)}
+                </nav>
+              }>
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div><span className="text-3xl font-semibold tracking-tight tabular-nums">{euros0(series.reduce((n, m) => n + m.invoicedHtCents, 0))}</span> <span className="text-sm text-ink-2">facturés, {euros0(series.reduce((n, m) => n + m.expensesHtCents, 0))} dépensés</span></div>
+                  <Legend series={activity} />
+                </div>
+                <AreaChart data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, exp: m.expensesHtCents } }))} series={activity} />
+              </Card>
             )}
-            </div>
-            {series && (
-              <div className="mt-3">
-                <MonthBars height={130} data={series.map((m) => ({ month: m.month, values: { inv: m.invoicedHtCents, exp: m.expensesHtCents } }))} series={[{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }]} />
-              </div>
+            {show("sites") && (
+              <Card title="Chantiers" icon={null} actions={<Link href="/planning/gantt" className="text-[13px] text-muted hover:text-ink">Planning détaillé</Link>}>
+                {timeline.some((t) => t.start || t.end) ? (
+                  <><Timeline rows={timeline} today={today} /><p className="mt-3 text-xs text-muted">La partie pleine est le travail fait. En rouge, les chantiers qui finiront en retard au rythme actuel.</p></>
+                ) : <Empty>{o.activeSites.length ? "Donnez des dates à vos chantiers pour les voir ici." : "Aucun chantier actif."}</Empty>}
+              </Card>
             )}
-          </Card>
-        )}
-        </div>
-        <div className="space-y-4">
-        {show("teams") && <Card title="Équipes aujourd'hui">
-          <div className="mb-2 text-sm font-semibold">Absents</div>
-          {o.absentToday.length ? o.absentToday.map((a) => <div key={a.workerId} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${a.firstName} ${a.lastName}`} size={28} />{a.firstName} {a.lastName}</div>) : <div className="text-sm text-muted">Personne</div>}
-          <div className="mb-2 mt-4 text-sm font-semibold">Disponibles</div>
-          {o.availableWorkers.length ? o.availableWorkers.map((w) => <div key={w.id} className="flex items-center gap-2.5 py-1 text-sm"><Avatar name={`${w.firstName} ${w.lastName}`} size={28} />{w.firstName} {w.lastName}</div>) : <div className="text-sm text-muted">Aucun</div>}
-        </Card>}
-        {show("appointments") && appts.length > 0 && (
-          <Card title="Prochains rendez-vous" actions={<Link href="/planning/calendar" className="text-xs text-muted hover:text-ink">Calendrier</Link>}>
-            <ul className="space-y-1.5 text-sm">
-              {appts.slice(0, 8).map(({ a, siteName }) => (
-                <li key={a.id}>
-                  <span className="text-muted">{dateFr(parisParts(a.startsAt).day, { weekday: "short", day: "2-digit", month: "2-digit" })} {parisParts(a.startsAt).time}</span> · {a.title}
-                  {siteName && <span className="text-xs text-muted"> · {siteName}</span>}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        {show("invoices") && o.unpaidInvoices.length > 0 && (
-          <Card title="Factures impayées">
-            {o.unpaidInvoices.map((i) => (
-              <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-1.5 text-sm hover:bg-soft">
-                <span className="min-w-0 flex-1"><span className="block font-semibold">{i.number}</span><span className="text-[13px] text-danger">échue le {dateFr(i.dueDate)}</span></span>
-                <span className="font-semibold tabular-nums">{euros(i.remaining)}</span>
-              </Link>
-            ))}
-          </Card>
-        )}
-        {show("quotes") && o.quotesToFollow.length > 0 && (
-          <Card title="Devis à relancer">
-            {o.quotesToFollow.map((q) => (
-              <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-1.5 text-sm hover:bg-soft">
-                <span className="min-w-0 flex-1"><span className="block font-semibold">{q.title}</span><span className="text-[13px] text-ink-2">{q.number}</span></span>
-                <span className="font-semibold tabular-nums">{euros(q.totalHtCents)}</span>
-              </Link>
-            ))}
-          </Card>
-        )}
-        {show("orders") && o.pendingOrders.length > 0 && (
-          <Card title="Commandes et livraisons" actions={<Link href="/purchases" className="text-xs text-muted hover:text-ink">Commandes</Link>}>
-            <ul className="space-y-1 text-sm">
-              {o.pendingOrders.slice(0, 8).map((po) => (
-                <li key={po.id}>
-                  <Link href={`/purchases/${po.id}`} className="hover:underline">{po.number}</Link>
-                  <span className="text-xs text-muted"> · {po.status === "requested" ? "à valider" : po.status === "approved" ? "à passer" : `livraison ${po.expectedDate ? `le ${dateFr(po.expectedDate)}` : "sans date"}`}</span>
-                  {po.expectedDate && po.expectedDate < o.date && ["ordered", "partially_delivered"].includes(po.status) && <Badge tone="red">En retard</Badge>}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        {show("agents") && o.aiActivity.length > 0 && (
-          <Card title="Activité des agents IA">
-            <ul className="space-y-1 text-xs">
-              {o.aiActivity.map((a) => (
-                <li key={a.id} className="flex gap-2">
-                  <span className="text-muted">{dateTimeFr(a.createdAt)}</span>
-                  <span>{actionLabel(a.action)}</span>
-                  {a.agent && <span className="text-muted">({a.agent})</span>}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        {show("automations") && auto && (
-          <Card title="Fait automatiquement (7 derniers jours)">
-            <div className="mb-3 grid grid-cols-3 gap-2 text-center">
-              <div><div className="text-lg font-semibold">{auto.runsDone}</div><div className="text-xs text-muted">automatisations</div></div>
-              <div><div className="text-lg font-semibold">{auto.alerts}</div><div className="text-xs text-muted">alertes levées</div></div>
-              <div><div className="text-lg font-semibold">{auto.agentTasks + auto.other}</div><div className="text-xs text-muted">actions des agents</div></div>
-            </div>
-            {auto.toApprove > 0 && <p className="mb-2 text-xs text-[#8a6d2f]">{auto.toApprove} en attente de votre validation</p>}
-            <ul className="space-y-1 text-xs">
-              {auto.recent.map((r) => (
-                <li key={r.id} className="flex gap-2">
-                  <span className="text-muted">{dateTimeFr(r.createdAt)}</span>
-                  <span className="flex-1">{r.name}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs text-muted">
-              {o.activeAutomations.length} automatisations actives
-              {auto.monitorAt ? ` · dernière surveillance ${dateTimeFr(auto.monitorAt)}` : ""} ·{" "}
-              <Link href="/automations" className="text-accent hover:underline">tout voir</Link>
-            </p>
-          </Card>
-        )}
+            {show("tasks") && (
+              <Card title={`Tâches du jour (${o.todayTasks.length})`} actions={<Link href="/planning" className="text-[13px] text-muted hover:text-ink">Planning</Link>}>
+                {o.todayTasks.length ? (
+                  <ul className="divide-y divide-line">
+                    {o.todayTasks.slice(0, 8).map((t) => (
+                      <li key={t.id} className="flex items-center gap-3 py-2 text-sm first:pt-0 last:pb-0">
+                        <span className="min-w-0 flex-1"><span className="font-semibold">{t.title}</span> <span className="text-ink-2">· {t.siteName ?? "Hors chantier"}</span></span>
+                        <span className={`text-[13px] tabular-nums ${t.dueDate && t.dueDate < today ? "font-medium text-danger" : "text-ink-2"}`}>{dateFr(t.dueDate, { day: "numeric", month: "short" })}</span>
+                        <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-ink-2">Rien de prévu aujourd&apos;hui.</p>}
+              </Card>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <Card title={toDecide ? `À décider (${toDecide})` : "À décider"} icon={null}>{toDecide ? decisionList(4) : <p className="text-sm text-ink-2">Rien n&apos;attend votre décision.</p>}</Card>
+            {show("appointments") && appts.length > 0 && (
+              <Card title="Prochains rendez-vous" actions={<Link href="/planning/calendar" className="text-[13px] text-muted hover:text-ink">Calendrier</Link>}>
+                <ul className="divide-y divide-line text-sm">
+                  {appts.slice(0, 5).map(({ a, siteName }) => (
+                    <li key={a.id} className="flex gap-3 py-2 first:pt-0 last:pb-0"><span className="w-20 shrink-0 text-ink-2">{dateFr(parisParts(a.startsAt).day, { weekday: "short", day: "numeric" })}<span className="block text-xs">{parisParts(a.startsAt).time}</span></span><span className="min-w-0"><span className="font-semibold">{a.title}</span>{siteName && <span className="block text-[13px] text-ink-2">{siteName}</span>}</span></li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            {show("teams") && can(ctx, "team.read") && (
+              <Card title="Équipe aujourd'hui" actions={<Link href="/planning/load" className="text-[13px] text-muted hover:text-ink">Charge</Link>}>
+                {o.absentToday.length + o.availableWorkers.length ? (
+                  <ul className="divide-y divide-line text-sm">
+                    {[...o.absentToday.map((w) => ({ id: w.workerId, name: `${w.firstName} ${w.lastName}`, off: true })), ...o.availableWorkers.slice(0, 6).map((w) => ({ id: w.id, name: `${w.firstName} ${w.lastName}`, off: false }))].map((w) => (
+                      <li key={w.id} className="flex items-center gap-2.5 py-2 first:pt-0 last:pb-0"><Avatar name={w.name} size={30} /><span className="flex-1 font-medium">{w.name}</span><Badge tone={w.off ? "red" : "green"}>{w.off ? "Absent" : "Disponible"}</Badge></li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-ink-2">Tout le monde est affecté à un chantier.</p>}
+              </Card>
+            )}
+            {show("automations") && auto && (
+              <Card title="Fait pour vous cette semaine" actions={<Link href="/automations" className="text-[13px] text-muted hover:text-ink">Voir</Link>}>
+                <p className="text-sm text-ink-2"><b className="font-semibold text-ink">{auto.runsDone + auto.alerts + auto.agentTasks + auto.other}</b> actions automatiques{auto.toApprove > 0 && <>, <b className="font-semibold text-warn">{auto.toApprove} à valider</b></>}</p>
+                {auto.recent.length > 0 && <ul className="mt-2 space-y-1 text-[13px]">{auto.recent.slice(0, 3).map((r) => <li key={r.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{r.name}</span><span className="text-muted">{dateTimeFr(r.createdAt)}</span></li>)}</ul>}
+              </Card>
+            )}
+            {show("agents") && o.aiActivity.length > 0 && (
+              <Card title="Activité des agents IA">
+                <ul className="space-y-1 text-[13px]">{o.aiActivity.slice(0, 5).map((a) => <li key={a.id} className="flex gap-2"><span className="min-w-0 flex-1 truncate">{actionLabel(a.action)}</span><span className="text-muted">{dateTimeFr(a.createdAt)}</span></li>)}</ul>
+              </Card>
+            )}
+          </div>
         </div>
       </div>
 
-      <details className="mt-6 text-sm">
+      <details className="mt-6 hidden text-sm md:block">
         <summary className="cursor-pointer text-muted">Personnaliser ce tableau de bord</summary>
         <ActionForm action={saveDashboardLayoutAction} className="mt-3 grid gap-2 sm:grid-cols-3">
           {DASHBOARD_WIDGETS.map((w) => (

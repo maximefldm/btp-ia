@@ -7,7 +7,7 @@ import { cardIcon } from "./card-icon";
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
 export function PageHeader({ title, subtitle, actions, stats }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode }) {
   return (
-    <header className="page-head dark-zone">
+    <header className="page-head">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3.5">
         <PageIcon />
@@ -28,7 +28,7 @@ export function Card({ title, icon, count, actions, children, className }: { tit
     // « Heures (12) » : le nombre passe dans une pastille.
     const m = title.match(/^(.+) \((\d+)\)$/);
     if (m) [title, count] = [m[1], Number(m[2])];
-    icon ??= cardIcon(title as string);
+    if (icon === undefined) icon = cardIcon(title as string);
   }
   return (
     <section className={clsx("card p-4 sm:p-5", className)}>
@@ -87,7 +87,7 @@ export function KeyPoints({ points, className }: { points: KeyPoint[]; className
 
 const tones: Record<Tone, string> = {
   gray: "bg-soft text-ink-2 border-line",
-  blue: "bg-ink text-white border-ink",
+  blue: "bg-accent-soft text-accent border-[#d3e0ee]",
   green: "bg-[#ecf7ef] text-ok border-[#cfe9d6]",
   red: "bg-[#fdeeee] text-danger border-[#f6d2d2]",
   amber: "bg-[#fdf5e8] text-warn border-[#f3e1bf]",

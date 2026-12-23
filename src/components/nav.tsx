@@ -24,6 +24,8 @@ export function PageIcon() {
     </span>
   );
 }
+/** Onglets du bas sur téléphone, dans l'ordre ; les quatre premiers auxquels la personne a droit. */
+const TABS = [["/portal", "Accueil"], ["/", "Accueil"], ["/sites", "Chantiers"], ["/planning", "Planning"], ["/messages", "Messages"], ["/notifications", "Alertes"], ["/settings/security", "Compte"]] as const;
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number; group?: string };
 
 export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
@@ -43,11 +45,11 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
             href={it.href}
             onClick={() => menu.current?.close()}
             aria-current={active(it.href) ? "page" : undefined}
-            className={clsx("press flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm", active(it.href) ? "nav-on font-semibold text-ink" : "text-ink-2 hover:bg-soft")}
+            className={clsx("press flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm", active(it.href) ? "nav-on font-semibold" : "text-ink-2 hover:bg-soft")}
           >
-            <Icon size={18} strokeWidth={1.8} className="shrink-0 text-muted" aria-hidden />
+            <Icon size={18} strokeWidth={1.8} className={clsx("shrink-0", !active(it.href) && "text-muted")} aria-hidden />
             <span className="flex-1">{it.label}</span>
-            {it.badge ? <span className="rounded-full bg-brand px-1.5 text-[11px] font-semibold text-[#121315]">{it.badge}</span> : null}
+            {it.badge ? <span className="rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-ink">{it.badge}</span> : null}
           </Link>
           </Fragment>
         );
@@ -55,17 +57,31 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
     </nav>
   );
   if (!mobile) return list;
+  const tabs = TABS.flatMap((t) => items.find((i) => i.href === t[0]) ? [{ ...items.find((i) => i.href === t[0])!, label: t[1] }] : []).slice(0, 4);
   // <dialog> natif : Échap, piège de focus et retour du focus sur le bouton gérés par le navigateur.
   return (
     <>
-      <button onClick={() => menu.current?.showModal()} aria-label="Menu" aria-haspopup="dialog" className="press rounded-md p-1.5">
-        <Menu size={20} aria-hidden />
-      </button>
+      <nav aria-label="Onglets" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+        {tabs.map((t) => {
+          const Icon = ICONS[t.icon];
+          return (
+            <Link key={t.href} href={t.href} aria-current={active(t.href) ? "page" : undefined} className={clsx("press relative flex h-15 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px]", active(t.href) ? "font-semibold text-accent" : "text-ink-2")}>
+              <Icon size={22} strokeWidth={active(t.href) ? 2.2 : 1.8} aria-hidden />
+              {t.label}
+              {t.badge ? <span className="absolute left-1/2 top-1 ml-1 min-w-4 rounded-full bg-brand px-1 text-center text-[10px] font-semibold text-brand-ink">{t.badge}</span> : null}
+            </Link>
+          );
+        })}
+        <button onClick={() => menu.current?.showModal()} aria-haspopup="dialog" className="press flex h-15 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] text-ink-2">
+          <Menu size={22} strokeWidth={1.8} aria-hidden />
+          Menu
+        </button>
+      </nav>
       <dialog
         ref={menu}
         aria-label="Menu"
         onClick={(e) => e.target === e.currentTarget && menu.current?.close()}
-        className="m-0 ml-auto h-dvh max-h-none w-64 max-w-none overflow-y-auto overscroll-contain bg-night text-ink backdrop:bg-black/50"
+        className="m-0 ml-auto h-dvh max-h-none w-64 max-w-none overflow-y-auto overscroll-contain bg-paper text-ink backdrop:bg-black/50"
       >
         <div className="min-h-full p-4">
           <button onClick={() => menu.current?.close()} aria-label="Fermer" className="mb-3 rounded-md p-1.5">

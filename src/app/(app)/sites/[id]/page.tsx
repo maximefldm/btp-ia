@@ -12,7 +12,7 @@ import { listLandStudies } from "@/server/services/land";
 import { listDrawings } from "@/server/services/drawings";
 import { listExpertRequests } from "@/server/services/experts";
 import { autoPlanAction, decideEstimateAction, estimateProgressAction, expertStatusAction, sendToExpertAction } from "@/app/_actions/trades";
-import { Gauge, Progress, siteColor } from "@/components/charts";
+import { Legend, Measure, PALETTE, Progress, Timeline, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
@@ -83,6 +83,13 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   const isOpen = (t: { status: string }) => !["done", "validated", "cancelled"].includes(t.status);
   const lateTasks = d.tasks.filter((t) => isOpen(t) && t.dueDate && t.dueDate < today);
+  const datedTasks = d.tasks.filter((t) => t.status !== "cancelled" && (t.startDate || t.dueDate)).sort((a, b) => (a.startDate ?? a.dueDate!).localeCompare(b.startDate ?? b.dueDate!)).slice(0, 12).map((t) => {
+    const done = ["done", "validated"].includes(t.status);
+    const late = isOpen(t) && !!t.dueDate && t.dueDate < today;
+    return { id: t.id, name: t.title, start: t.startDate, end: t.dueDate, progress: done ? 100 : 0, late, note: late ? "En retard" : TASK_STATUS[t.status]?.label };
+  });
+  const costs = profit?.actual.totalCostCents ?? 0;
+  const costParts = profit ? [{ label: "Main-d'œuvre", value: profit.actual.laborCents, color: PALETTE.revenue }, { label: "Achats et dépenses", value: profit.actual.expensesCents, color: PALETTE.expenses }] : [];
   const hasQuote = profit?.planned.marginRate != null;
   // Une phrase de prévision par risque : ce qui va bien n'a pas besoin d'une ligne.
   const points: KeyPoint[] = [
@@ -116,11 +123,11 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
         {profit && hasQuote ? (
           <>
             <Stat label="Marge prévue" icon={<Target size={17} />} value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
-            <Stat label="Marge réelle" icon={<Wallet size={17} />} value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
+            <Stat label="Marge réelle" icon={<Wallet size={17} />} value={euros(profit.actual.marginCents)} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
           </>
         ) : (
           <>
-            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} value={euros(profit.actual.totalCostCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
+            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} value={euros(profit.actual.totalCostCents)} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
             <Stat label="Équipe" icon={<UsersRound size={17} />} value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
           </>
         )}
@@ -131,6 +138,25 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {(datedTasks.length > 1 || profit) && (
+            <Card title="Où en est le chantier" icon={null}>
+              <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+                <div>
+                  <div className="mb-2 flex items-baseline justify-between text-sm"><span className="font-semibold">Travaux</span><span className="tabular-nums text-ink-2">{s.progress} % faits</span></div>
+                  <Measure label={`${s.progress} % faits${forecast ? `, ${forecast.expectedProgress} % attendus aujourd'hui` : ""}`} max={100} parts={[{ label: "Fait", value: s.progress, color: siteColor(s) }]} mark={forecast?.expectedProgress} markLabel={forecast ? `attendu : ${forecast.expectedProgress} %` : undefined} />
+                </div>
+                {profit && costs > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-baseline justify-between text-sm"><span className="font-semibold">Coûts</span><span className="tabular-nums text-ink-2">{euros(costs)}</span></div>
+                    <Measure label={costParts.map((c) => `${c.label} ${euros(c.value)}`).join(", ")} max={Math.max(costs, s.budgetCents ?? 0)} parts={costParts} mark={s.budgetCents} markLabel={s.budgetCents ? `budget : ${euros(s.budgetCents)}` : undefined} />
+                    <div className="mt-2.5"><Legend series={costParts} /></div>
+                  </div>
+                )}
+              </div>
+              {datedTasks.length > 1 && <div className="mt-6"><Timeline fit today={today} rows={datedTasks} /></div>}
+            </Card>
+          )}
+
           <Card title="Tâches" count={d.tasks.length} icon={<ListChecks size={17} />}>
             {d.tasks.length ? (
               <ul className="divide-y divide-line">

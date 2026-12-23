@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, alerts, auditLogs, automations, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { aiPendingActions, alerts, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
@@ -13,7 +13,7 @@ export async function overview(ctx: Ctx) {
     const siteIds = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
     const activeSites = can(ctx, "sites.read")
       ? await tx
-          .select({ id: sites.id, name: sites.name, reference: sites.reference, status: sites.status, progress: sites.progress, startDate: sites.startDate, endDate: sites.endDate, city: sites.city })
+          .select({ id: sites.id, name: sites.name, reference: sites.reference, status: sites.status, progress: sites.progress, startDate: sites.startDate, endDate: sites.endDate, city: sites.city, address: sites.address, postalCode: sites.postalCode })
           .from(sites)
           .where(and(isNull(sites.deletedAt), siteFilter(sites.id, siteIds), sql`${sites.status} in ('planned','in_progress','delayed','paused')`))
           .orderBy(asc(sites.startDate))
@@ -24,7 +24,7 @@ export async function overview(ctx: Ctx) {
     const taskScope = can(ctx, "tasks.read") ? await accessibleSiteIds(tx, ctx, "tasks.read") : [];
     const todayTasks = can(ctx, "tasks.read")
       ? await tx
-          .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate, siteId: tasks.siteId, siteName: sites.name, priority: tasks.priority })
+          .select({ id: tasks.id, title: tasks.title, status: tasks.status, startDate: tasks.startDate, dueDate: tasks.dueDate, siteId: tasks.siteId, siteName: sites.name, priority: tasks.priority })
           .from(tasks)
           .leftJoin(sites, eq(sites.id, tasks.siteId))
           .where(
@@ -96,6 +96,10 @@ export async function overview(ctx: Ctx) {
     return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, alerts: openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
   });
 }
+
+/** Dernières notifications de la personne, les non lues d'abord : synthèse de l'accueil sur téléphone. */
+export const recentNotifications = (ctx: Ctx, limit = 4) =>
+  read(ctx, (tx) => tx.select({ id: notifications.id, title: notifications.title, body: notifications.body, link: notifications.link, readAt: notifications.readAt, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, ctx.userId)).orderBy(sql`${notifications.readAt} is not null`, desc(notifications.createdAt)).limit(limit));
 
 /** Simulation d'un décalage : aucune écriture, uniquement l'analyse des conséquences. */
 export async function simulateShift(ctx: Ctx, siteId: string, days: number) {

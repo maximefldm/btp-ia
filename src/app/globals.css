@@ -2,22 +2,27 @@
 /* Les skills de développement ne doivent pas ajouter de classes au CSS de l'app. */
 @source not "../../.claude";
 
-/* Identité BTP IA, « noir et blanc premium » : menu et bandeaux presque noirs, fond gris neutre, cartes blanches.
-   Une seule couleur, l'orange de chantier (brand), réservée aux repères. Vert, ambre et rouge ne servent qu'aux états. */
-@theme {
-  --color-ink: #121315;
-  --color-ink-2: #3a3c40;
-  --color-muted: #64666b;
-  --color-line: #e2e2e3;
-  --color-line-2: #c8c8ca;
-  --color-soft: #f1f1f2;
-  --color-canvas: #ebebec;
-  --color-track: #e2e2df;
+/* Couleurs de BTP IA : TOUT se règle dans ce bloc, l'app entière suit (menu, boutons, graphiques).
+   Interface sobre ; ce sont les graphiques (serie-*) qui portent la couleur. Vert, ambre et rouge : états seulement. */
+@theme static {
+  --color-ink: #131820;
+  --color-ink-2: #37404d;
+  --color-muted: #5f6a7a;
+  --color-line: #e4e7ec;
+  --color-line-2: #cdd3db;
+  --color-soft: #f2f4f6;
+  --color-canvas: #f3f4f6;
+  --color-track: #e6e9ee;
   --color-paper: #ffffff;
-  --color-accent: #121315;
-  --color-accent-soft: #ededea;
-  --color-brand: #ee7623;
-  --color-night: #0b0c0e;
+  --color-side: #ffffff;
+  --color-accent: #2b5c94;
+  --color-accent-soft: #eaf1f8;
+  --color-brand: #2b5c94;
+  --color-brand-ink: #ffffff;
+  --color-serie-1: #2f6fb5;
+  --color-serie-2: #e08a3e;
+  --color-serie-3: #3d9a74;
+  --color-serie-4: #98a2b0;
   --color-ok: #17743a;
   --color-warn: #a15c07;
   --color-danger: #b91c1c;
@@ -37,7 +42,7 @@ body {
 h1, h2, h3 {
   letter-spacing: -0.025em;
 }
-.card {
+@utility card {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
   background: var(--color-paper);
@@ -92,41 +97,20 @@ h1, h2, h3 {
 /* Champs dont le cadre entier signale déjà le focus. */
 input.outline-none:focus-visible, textarea.outline-none:focus-visible { outline: none; }
 
-/* Icône dans un carré : neutre dans les cartes, orange sur les fonds noirs. */
-.tile { background: var(--color-soft); color: var(--color-ink); }
+/* Icône dans un carré. */
+.tile { background: var(--color-accent-soft); color: var(--color-accent); }
 .card-head { margin-bottom: 0.875rem; }
-/* Liens dans le texte : noirs, reconnaissables à leur soulignement. */
-a.text-accent { text-decoration: underline; text-decoration-color: var(--color-line-2); text-underline-offset: 3px; }
-a.text-accent:hover, summary.text-accent:hover { text-decoration: underline; text-decoration-color: var(--color-brand); text-underline-offset: 3px; }
+a.text-accent:hover, summary.text-accent:hover { text-decoration: underline; text-underline-offset: 3px; }
 summary::marker { color: var(--color-brand); }
 
 /* Chiffres clés : une seule plaque, des filets entre les cases. */
 .stats { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-line); }
 .stats > .stat { border: 0; border-radius: 0; box-shadow: none; }
 
-/* Fonds noirs : les couleurs du thème s'inversent, les composants restent les mêmes. */
-.dark-zone {
-  --color-ink: #ffffff; --color-ink-2: #d3d3d0; --color-muted: #a0a19f; --color-line: #2a2c2f; --color-line-2: #45484c;
-  --color-soft: #1f2124; --color-canvas: #17181b; --color-paper: #17181b; --color-track: #34363a; --color-accent: #ffffff;
-  --color-danger: #ff8a80; --color-ok: #7fd6a0; --color-warn: #f0bd6a;
-  background: var(--color-night);
-  color: #fff;
-}
-.dark-zone .tile { background: #232528; color: var(--color-brand); }
-.dark-zone .badge { background: #232528; border-color: transparent; }
-.dark-zone .bg-ink { background: #fff; color: #121315; }
-.dark-zone select option { color: #121315; }
-/* Zone claire posée sur un fond noir (champ de saisie, écran vocal). */
-.light-zone {
-  --color-ink: #121315; --color-ink-2: #3a3c40; --color-muted: #64666b; --color-line: #e2e2e3; --color-line-2: #c8c8ca; --color-soft: #f1f1f2; --color-canvas: #ebebec; --color-paper: #ffffff; --color-track: #e2e2df; --color-accent: #121315; --color-danger: #b91c1c; --color-ok: #17743a; --color-warn: #a15c07;
-  color: var(--color-ink);
-}
-.dark-zone .light-zone .bg-ink { background: var(--color-ink); color: #fff; }
-.nav-on { background: #232528; }
-.nav-on svg { color: var(--color-brand); }
+.nav-on { background: var(--color-accent-soft); color: var(--color-accent); }
+.nav-on svg { color: inherit; }
+.page-head { margin-bottom: 1.25rem; }
 
-.page-head { margin-bottom: 1.25rem; border-radius: calc(var(--radius-card) + 2px); padding: 1.125rem; }
-@media (min-width: 640px) { .page-head { padding: 1.5rem; } }
 /* Listes : le sujet de chaque ligne (première colonne) et les montants ressortent, le reste se lit ensuite. */
 tbody td:first-child { font-weight: 600; }
 tbody td.tabular-nums { font-weight: 500; }
