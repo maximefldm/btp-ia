@@ -60,7 +60,7 @@ export function ActionForm({
             {state.error}
           </p>
         )}
-        <p role="status" className="text-sm text-ok">{state?.ok && !state.error ? state.ok : null}</p>
+        <p role="status" className="min-w-0 text-sm text-ok [overflow-wrap:anywhere]">{state?.ok && !state.error ? state.ok : null}</p>
       </div>
     </form>
   );

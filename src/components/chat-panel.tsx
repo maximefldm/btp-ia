@@ -1,24 +1,27 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
 import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
 import { onAskAssistant, pageStarters, readPage } from "@/lib/assistant";
 import { VoiceButton } from "./voice-button";
+import { AssistantActions, type AssistantAction } from "./assistant-actions";
+import { AssistantTrustForm } from "./assistant-trust";
+import type { AssistantTrust, TrustKey } from "@/lib/assistant-trust";
 import clsx from "clsx";
 
-type Action = { status: string; tool: string; summary?: string; error?: string; pendingActionId?: string };
-type Msg = { role: "user" | "assistant"; content: string; actions?: Action[] };
-
-const LABEL: Record<string, string> = { executed: "Fait", pending_approval: "À valider", proposed: "Proposé", error: "Échec" };
+type Msg = { role: "user" | "assistant"; content: string; actions?: AssistantAction[] };
+/** Réglage de confiance : `trust` absent = première ouverture, la personne choisit d'abord. */
+export type TrustProps = { groups: TrustKey[]; trust?: AssistantTrust };
 
 /** Chatbot accessible depuis toutes les pages ; garde le contexte de la page ouverte. */
 /** Salariés : pas de questions sur l'argent ou les absences des autres. */
 const TEAM_STARTERS = ["Quelles sont mes tâches aujourd'hui ?", "Signale un problème sur mon chantier.", "Il me manque du matériel, prépare la demande."];
 const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
 
-export function ChatPanel({ inline = false, intro, team = false, starters }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[] }) {
+export function ChatPanel({ inline = false, intro, team = false, starters, confidence }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[]; confidence?: TrustProps }) {
   const [open, setOpen] = useState(inline);
+  const [chosen, setChosen] = useState(false);
+  const mustChoose = !!confidence?.groups.length && !confidence.trust && !chosen;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -52,7 +55,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
   useEffect(() => {
     ask.current = (text) => {
       setOpen(true);
-      if (busy) setInput(text);
+      if (busy || mustChoose) setInput(text);
       else void send(undefined, text);
     };
   });
@@ -61,7 +64,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
   async function send(e?: React.FormEvent, direct?: string) {
     e?.preventDefault();
     const typed = (direct ?? input).trim();
-    if ((!typed && !attached.length) || busy || uploading) return;
+    if ((!typed && !attached.length) || busy || uploading || mustChoose) return;
     // Les pièces jointes sont désignées par leur identifiant : l'assistant les ouvre avec view_document.
     const message = [typed || "Analyse la pièce jointe.", ...attached.map((a) => `[Pièce jointe : ${a.name}, document ${a.id}]`)].join("\n");
     if (direct === undefined) setInput("");
@@ -74,7 +77,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Erreur");
       setConversationId(data.conversationId);
-      const actions: Action[] = (data.actions ?? []).filter((a: Action) => a.status !== "executed" || !a.tool.startsWith("search_") && !a.tool.startsWith("get_") && !a.tool.startsWith("list_"));
+      const actions: AssistantAction[] = data.actions ?? [];
       setMsgs((m) => [...m, { role: "assistant", content: data.reply || "(pas de réponse)", actions }]);
       if (actions.length) router.refresh();
     } catch (err) {
@@ -123,7 +126,14 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
         </div>
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-live="polite" aria-label="Conversation avec l'assistant" tabIndex={0}>
-        {!msgs.length && (
+        {mustChoose && (
+          <div>
+            <h2 className="mb-1 text-lg font-semibold">Que peut-il faire seul ?</h2>
+            <p className="mb-3 text-sm text-ink-2">Vous pourrez changer d&apos;avis dans Paramètres, Assistant.</p>
+            <AssistantTrustForm groups={confidence!.groups} submit="C'est parti" onSaved={() => setChosen(true)} />
+          </div>
+        )}
+        {!mustChoose && !msgs.length && (
           <div className="space-y-2 text-sm text-muted">
             <p>{intro ?? (inline || path === "/" ? "Donnez une consigne en français, je l'exécute dans les bons modules." : "Je vois la page que vous avez ouverte. Dites « ce devis », « ce chantier » ou « ici », je comprends de quoi vous parlez.")}</p>
             {suggestions.map((s) => (
@@ -137,19 +147,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
           <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-white" : "")}>
             <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
             {m.actions?.length ? (
-              <ul className="mt-2 space-y-1">
-                {m.actions.map((a, j) => (
-                  <li key={j} className="flex items-center gap-2 rounded-md bg-soft px-2 py-1 text-xs">
-                    <span className={clsx("font-medium", a.status === "executed" && "text-ok", a.status === "error" && "text-danger", a.status === "pending_approval" && "text-warn")}>{LABEL[a.status] ?? a.status}</span>
-                    <span className="text-ink-2">{a.summary ?? a.error ?? a.tool}</span>
-                    {a.status === "pending_approval" && (
-                      <Link href="/" className="ml-auto text-accent">
-                        Valider
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <AssistantActions actions={m.actions} conversationId={conversationId!} />
             ) : null}
           </div>
         ))}
@@ -186,7 +184,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters }: { i
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
-          <button type="submit" disabled={busy || uploading || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
+          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
             <ArrowUp size={16} />
           </button>
         </div>
