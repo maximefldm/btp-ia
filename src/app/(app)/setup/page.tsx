@@ -25,6 +25,14 @@ export default async function SetupPage() {
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_420px]">
         <div className="space-y-4">
+          <Card title="Commencer tout de suite">
+            <p className="mb-3 text-sm text-muted">Le plus rapide pour découvrir BTP Pro : faites un vrai devis. Le client se crée en même temps.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/quotes/new" className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">Faire mon premier devis</Link>
+              <Link href="/sites/new" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Ajouter un chantier</Link>
+              <Link href="/" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Voir l&apos;accueil</Link>
+            </div>
+          </Card>
           <Card title="Votre progression">
             <ol className="divide-y divide-line">
               {st.steps.map((s) => (

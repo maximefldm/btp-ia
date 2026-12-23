@@ -1,5 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
-import { listClients } from "@/server/services/clients";
+import { clientChoices } from "@/server/services/clients";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createSiteAction } from "@/app/_actions/core";
@@ -9,7 +9,7 @@ export const metadata = { title: "Nouveau chantier" };
 export default async function NewSite({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
   const ctx = await requireCtx();
   const { clientId } = await searchParams;
-  const clients = await listClients(ctx, { limit: 500 });
+  const clients = await clientChoices(ctx);
   return (
     <>
       <PageHeader title="Nouveau chantier" subtitle="Le dossier documentaire et le canal de discussion du chantier sont créés automatiquement." />

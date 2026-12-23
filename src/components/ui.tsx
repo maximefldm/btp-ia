@@ -96,6 +96,23 @@ export function Select({ label, name, options, className, ...rest }: { label: st
   );
 }
 
+/** Précédent / Suivant sous une liste, en gardant les filtres. */
+export function Pager({ path, params, page, more }: { path: string; params: Record<string, string | undefined>; page: number; more: boolean }) {
+  if (page === 1 && !more) return null;
+  const href = (p: number) => {
+    const q = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
+    if (p > 1) q.set("page", String(p));
+    return q.size ? `${path}?${q}` : path;
+  };
+  return (
+    <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-2 text-sm">
+      {page > 1 ? <LinkButton href={href(page - 1)}>Précédent</LinkButton> : <span />}
+      <span className="text-muted">Page {page}</span>
+      {more ? <LinkButton href={href(page + 1)}>Suivant</LinkButton> : <span />}
+    </nav>
+  );
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{children}</p>;
 }

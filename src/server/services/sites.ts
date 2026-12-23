@@ -29,7 +29,7 @@ import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilt
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { geocode, unambiguous } from "../lib/geocode";
-import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
+import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
 export const DEFAULT_SITE_FOLDERS = ["Plans", "Photos", "Devis", "Factures", "Contrats", "Comptes rendus", "Documents administratifs"];
@@ -60,8 +60,10 @@ function checkDates(d: { startDate?: string | null; endDate?: string | null }) {
   if (d.startDate && d.endDate && d.endDate < d.startDate) throw new AppError("La date de fin précède la date de début");
 }
 
-export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; includeArchived?: boolean } = {}) {
+export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; includeArchived?: boolean; page?: number } = {}) {
   requirePerm(ctx, "sites.read");
+  const w = pageWindow(opts.page, 500);
+  const closed = sql`${sites.status} in ('done', 'cancelled', 'archived')`;
   return read(ctx, async (tx) => {
     const ids = await accessibleSiteIds(tx, ctx, "sites.read");
     const q = opts.q?.trim();
@@ -78,8 +80,10 @@ export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; c
           q ? or(ilike(sites.name, `%${q}%`), ilike(sites.reference, `%${q}%`), ilike(sites.address, `%${q}%`), ilike(sites.city, `%${q}%`), ilike(clients.name, `%${q}%`)) : undefined,
         ),
       )
-      .orderBy(asc(sites.startDate), desc(sites.createdAt))
-      .limit(500);
+      // Chantiers ouverts d'abord (par date de début), puis les terminés du plus récent au plus ancien.
+      .orderBy(closed, sql`case when not (${closed}) then ${sites.startDate} end`, desc(sites.startDate), desc(sites.createdAt), asc(sites.id))
+      .limit(w.limit)
+      .offset(w.offset);
     return rows.map((r) => ({ ...redact(ctx, r.site, { "field.site.budget": ["budgetCents"] }), clientName: r.clientName }));
   });
 }

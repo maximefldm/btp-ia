@@ -6,7 +6,7 @@ import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from 
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { clientInput, insertClient, type ClientInput } from "./clients";
-import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial } from "./_base";
+import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
 // ---------- Calculs ----------
@@ -113,8 +113,9 @@ async function quoteScope(tx: Tx, ctx: Ctx) {
   return or(ids.length ? inArray(quotes.siteId, ids) : sql`false`, clientCond);
 }
 
-export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; q?: string } = {}) {
+export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; q?: string; page?: number } = {}) {
   requirePerm(ctx, "quotes.read");
+  const w = pageWindow(opts.page, 500);
   return read(ctx, async (tx) => {
     const scope = await quoteScope(tx, ctx);
     return tx
@@ -133,8 +134,9 @@ export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: s
           opts.q ? or(ilike(quotes.title, `%${opts.q}%`), ilike(quotes.number, `%${opts.q}%`), ilike(clients.name, `%${opts.q}%`)) : undefined,
         ),
       )
-      .orderBy(desc(quotes.createdAt))
-      .limit(500);
+      .orderBy(desc(quotes.createdAt), asc(quotes.id))
+      .limit(w.limit)
+      .offset(w.offset);
   });
 }
 
@@ -368,8 +370,10 @@ async function invoiceScope(tx: Tx, ctx: Ctx) {
   return or(ids.length ? inArray(invoices.siteId, ids) : sql`false`, clientCond);
 }
 
-export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; overdue?: boolean } = {}) {
+export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; overdue?: boolean; q?: string; page?: number } = {}) {
   requirePerm(ctx, "invoices.read");
+  const w = pageWindow(opts.page, 500);
+  const q = opts.q?.trim();
   return read(ctx, async (tx) => {
     const scope = await invoiceScope(tx, ctx);
     return tx
@@ -385,10 +389,12 @@ export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?:
           opts.clientId ? eq(invoices.clientId, opts.clientId) : undefined,
           opts.siteId ? eq(invoices.siteId, opts.siteId) : undefined,
           opts.overdue ? sql`${invoiceOpen} and ${invoices.dueDate} < current_date` : undefined,
+          q ? or(ilike(invoices.title, `%${q}%`), ilike(invoices.number, `%${q}%`), ilike(clients.name, `%${q}%`)) : undefined,
         ),
       )
-      .orderBy(desc(invoices.createdAt))
-      .limit(500);
+      .orderBy(desc(invoices.createdAt), asc(invoices.id))
+      .limit(w.limit)
+      .offset(w.offset);
   });
 }
 

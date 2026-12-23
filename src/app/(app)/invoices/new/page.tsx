@@ -1,6 +1,6 @@
 import { requireCtx } from "@/server/auth/session";
 import { requirePerm } from "@/server/permissions";
-import { listClients } from "@/server/services/clients";
+import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
@@ -15,7 +15,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
   const ctx = await requireCtx();
   requirePerm(ctx, "invoices.write");
   const { clientId } = await searchParams;
-  const [clients, sites, prices] = await Promise.all([listClients(ctx, { limit: 500 }), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
+  const [clients, sites, prices] = await Promise.all([clientChoices(ctx), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
   return (
     <>
       <PageHeader title="Nouvelle facture" subtitle="Enregistrée en brouillon : vous la relisez avant de l'émettre." />

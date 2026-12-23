@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listQuotes, searchPrices } from "@/server/services/billing";
-import { listClients } from "@/server/services/clients";
+import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
 import { getTakeoff } from "@/server/services/takeoffs";
 import { ActionForm } from "@/components/action-form";
@@ -20,7 +20,7 @@ export default async function TakeoffPage({ params }: { params: Promise<{ id: st
   const [sites, prices, clients, drafts] = await Promise.all([
     listSites(ctx, {}),
     searchPrices(ctx, undefined, 500),
-    write && can(ctx, "clients.read") ? listClients(ctx, { limit: 500 }) : Promise.resolve([]),
+    write && can(ctx, "clients.read") ? clientChoices(ctx) : Promise.resolve([]),
     write ? listQuotes(ctx, { status: "draft" }) : Promise.resolve([]),
   ]);
   const toCheck = t.items.filter((i) => i.check).length;
