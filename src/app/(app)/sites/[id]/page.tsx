@@ -21,7 +21,7 @@ import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
-import { Box, Camera, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
@@ -110,23 +110,22 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             </span>
           </span>
         }
-      />
-
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Avancement" value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
-        <Stat label="Heures pointées" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
+        stats={<>
+        <Stat label="Avancement" icon={<HardHat size={17} />} color="#9a5f3e" value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
+        <Stat label="Heures pointées" icon={<Clock size={17} />} color="#5f5a8a" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
         {profit && hasQuote ? (
           <>
-            <Stat label="Marge prévue" value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
-            <Stat label="Marge réelle" value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
+            <Stat label="Marge prévue" icon={<Target size={17} />} color="#3f6585" value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
+            <Stat label="Marge réelle" icon={<Wallet size={17} />} color="#3f7a5a" value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
           </>
         ) : (
           <>
-            {profit && <Stat label="Coûts engagés" value={euros(profit.actual.totalCostCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
-            <Stat label="Équipe" value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
+            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} color="#3f7a5a" value={euros(profit.actual.totalCostCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
+            <Stat label="Équipe" icon={<UsersRound size={17} />} color="#3e6f78" value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
           </>
         )}
-      </div>
+        </>}
+      />
 
       <KeyPoints points={points} className="mb-4" />
 

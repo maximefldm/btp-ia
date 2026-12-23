@@ -2,15 +2,16 @@
 /* Les skills de développement ne doivent pas ajouter de classes au CSS de l'app. */
 @source not "../../.claude";
 
-/* Identité BTP IA : fond blanc, encre bleutée, accent bleu de plan, couleurs sourdes. */
+/* Identité BTP IA : fond gris-bleu, cartes blanches à en-tête teinté, encre bleutée, accent bleu de plan, couleurs sourdes. */
 @theme {
   --color-ink: #131820;
   --color-ink-2: #37404d;
-  --color-muted: #647082;
-  --color-line: #e5e9ef;
-  --color-line-2: #cfd7e1;
-  --color-soft: #f3f6f9;
-  --color-canvas: #f9fafc;
+  --color-muted: #566273;
+  --color-line: #dce3eb;
+  --color-line-2: #c3cdd9;
+  --color-soft: #eef2f7;
+  --color-canvas: #e6ecf3;
+  --color-track: #dfe5ec;
   --color-paper: #ffffff;
   --color-accent: #2b5c94;
   --color-accent-soft: #edf3f9;
@@ -87,3 +88,21 @@ h1, h2, h3 {
 }
 /* Champs dont le cadre entier signale déjà le focus. */
 input.outline-none:focus-visible, textarea.outline-none:focus-visible { outline: none; }
+
+/* Teintes par sujet : --c porte la couleur du module, sourde par construction. */
+.tile { background: color-mix(in srgb, var(--c, #3f5f8a) 14%, white); color: var(--c, #3f5f8a); }
+.tile-on { background: var(--c); color: #fff; }
+.nav-on { background: #fff; box-shadow: 0 1px 2px rgba(25, 40, 65, 0.12); }
+.stat { background: color-mix(in srgb, var(--c, #3f5f8a) 9%, white); border-color: color-mix(in srgb, var(--c, #3f5f8a) 22%, white); }
+.stat .tile { background: color-mix(in srgb, var(--c, #3f5f8a) 20%, white); }
+.card-head {
+  margin: -1rem -1rem 0.875rem;
+  padding: 0.625rem 1rem;
+  border-radius: calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--c, #3f5f8a) 18%, white);
+  background: color-mix(in srgb, var(--c, #3f5f8a) 10%, white);
+}
+@media (min-width: 640px) { .card-head { margin: -1.25rem -1.25rem 1rem; padding: 0.75rem 1.25rem; } }
+.side dialog { background: #d6e0eb; }
+.side { background: #d6e0eb; border-color: #c3d0de; --color-line: #bccad9; --color-soft: #e4ebf3; --color-muted: #4b5a6d; }
+.card-head .tile { background: #fff; }

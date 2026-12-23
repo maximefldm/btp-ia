@@ -25,7 +25,7 @@ export function PageIcon() {
   if (!icon) return null;
   const Icon = ICONS[icon];
   return (
-    <span aria-hidden className="mt-0.5 hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:inline-flex" style={{ background: `${COLORS[icon]}17`, color: COLORS[icon] }}>
+    <span aria-hidden className="tile mt-0.5 hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:inline-flex" style={{ "--c": COLORS[icon] } as React.CSSProperties}>
       <Icon size={22} strokeWidth={1.8} />
     </span>
   );
@@ -49,10 +49,10 @@ export function Nav({ items, mobile }: { items: NavItem[]; mobile?: boolean }) {
             href={it.href}
             onClick={() => menu.current?.close()}
             aria-current={active(it.href) ? "page" : undefined}
-            className={clsx("press flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm", active(it.href) ? "font-semibold text-ink" : "text-ink-2 hover:bg-soft")}
-            style={active(it.href) ? { background: `${COLORS[it.icon]}14` } : undefined}
+            className={clsx("press flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm", active(it.href) ? "nav-on font-semibold text-ink" : "text-ink-2 hover:bg-soft")}
+            style={{ "--c": COLORS[it.icon] } as React.CSSProperties}
           >
-            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={active(it.href) ? { background: COLORS[it.icon], color: "#fff" } : { background: `${COLORS[it.icon]}12`, color: COLORS[it.icon] }}>
+            <span className={clsx("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md", active(it.href) ? "tile-on" : "tile")}>
               <Icon size={15} strokeWidth={2} aria-hidden />
             </span>
             <span className="flex-1">{it.label}</span>

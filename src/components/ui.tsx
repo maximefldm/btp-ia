@@ -3,9 +3,11 @@ import clsx from "clsx";
 import type { Tone } from "@/lib/format";
 import { PageIcon } from "./nav";
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
+/** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
+export function PageHeader({ title, subtitle, actions, stats }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <header className="page-head mb-5">
+    <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3.5">
         <PageIcon />
         <div className="min-w-0">
@@ -15,6 +17,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
+    {stats && <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">{stats}</div>}
+    </header>
   );
 }
 
@@ -22,12 +26,12 @@ export function Card({ title, icon, color, count, actions, children, className }
   return (
     <section className={clsx("card p-4 sm:p-5", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="card-head flex flex-wrap items-center justify-between gap-2" style={{ "--c": color } as React.CSSProperties}>
           {title && (
             <h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold text-ink">
               {icon && <IconTile color={color}>{icon}</IconTile>}
               <span className="min-w-0">{title}</span>
-              {count != null && <span className="rounded-full bg-soft px-2 py-0.5 text-xs font-semibold tabular-nums tracking-normal text-ink-2">{count}</span>}
+              {count != null && <span className="rounded-full bg-paper px-2 py-0.5 text-xs font-semibold tabular-nums tracking-normal text-ink-2">{count}</span>}
             </h2>
           )}
           {actions}
@@ -40,7 +44,7 @@ export function Card({ title, icon, color, count, actions, children, className }
 
 /** Icône dans un carré teinté : le repère visuel d'une carte ou d'une ligne. */
 export function IconTile({ color = "#3f5f8a", children }: { color?: string; children: React.ReactNode }) {
-  return <span aria-hidden className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: `${color}17`, color }}>{children}</span>;
+  return <span aria-hidden className="tile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ "--c": color } as React.CSSProperties}>{children}</span>;
 }
 
 /** Phrase « Sujet : explication » dont le sujet ressort, pour parcourir une liste sans tout lire. */
@@ -82,7 +86,7 @@ const tones: Record<Tone, string> = {
   amber: "bg-[#fdf5e8] text-warn border-[#f3e1bf]",
 };
 export function Badge({ tone = "gray", children }: { tone?: Tone; children: React.ReactNode }) {
-  return <span className={clsx("inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", tones[tone])}>{children}</span>;
+  return <span className={clsx("badge inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", tones[tone])}>{children}</span>;
 }
 
 type BtnProps = { variant?: "primary" | "secondary" | "ghost" | "danger"; className?: string; children: React.ReactNode };
@@ -165,12 +169,10 @@ export function Empty({ children }: { children: React.ReactNode }) {
 
 export function Stat({ label, value, hint, tone, icon, color, visual }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "danger" | "ok"; icon?: React.ReactNode; color?: string; visual?: React.ReactNode }) {
   return (
-    <div className="card p-4">
+    <div className="card stat p-4" style={{ "--c": color } as React.CSSProperties}>
       <div className="flex items-center gap-2.5 text-[13px] text-ink-2">
         {icon && (
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={color ? { background: `${color}17`, color } : undefined}>
-            {icon}
-          </span>
+          <IconTile color={color}>{icon}</IconTile>
         )}
         {label}
       </div>

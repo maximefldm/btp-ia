@@ -66,14 +66,13 @@ export default async function AutomationsPage() {
         title="Automatisations"
         subtitle="Ce que BTP IA fait à votre place, sans que vous ayez à y penser."
         actions={can(ctx, "automations.write") ? <LinkButton href="/automations/edit">Nouvelle automatisation</LinkButton> : undefined}
+        stats={<>
+        <Stat label="Exécutées en 7 jours" icon={<CheckCircle2 size={17} aria-hidden />} color={PALETTE.ok} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
+        <Stat label="Problèmes détectés" icon={<Radar size={17} aria-hidden />} color={PALETTE.warn} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
+        <Stat label="Tâches des agents IA" icon={<Bot size={17} aria-hidden />} color={PALETTE.revenue} value={act.agentTasks} />
+        <Stat label="Relances et messages" icon={<Bell size={17} aria-hidden />} color={PALETTE.collected} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
+        </>}
       />
-      <p className="mb-2 text-sm font-semibold">Ces 7 derniers jours</p>
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Automatisations exécutées" icon={<CheckCircle2 size={14} aria-hidden />} color={PALETTE.ok} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
-        <Stat label="Problèmes détectés" icon={<Radar size={14} aria-hidden />} color={PALETTE.warn} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
-        <Stat label="Tâches des agents IA" icon={<Bot size={14} aria-hidden />} color={PALETTE.revenue} value={act.agentTasks} />
-        <Stat label="Relances et messages" icon={<Bell size={14} aria-hidden />} color={PALETTE.collected} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
-      </div>
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card title="Vos automatisations" icon={<Zap size={17} />} color="#8a6d2f" className="lg:col-span-2" actions={<span className="text-sm font-semibold text-ok">{autos.filter((a) => a.enabled).length} actives</span>}>
           {autos.length ? (

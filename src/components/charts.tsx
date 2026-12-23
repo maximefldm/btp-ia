@@ -47,7 +47,7 @@ export function Progress({ value, color, label, className }: { value: number; co
   const v = Math.max(0, Math.min(100, Math.round(value)));
   const c = color ?? (v >= 100 ? PALETTE.ok : PALETTE.revenue);
   return (
-    <div className={`h-1.5 overflow-hidden rounded-full bg-[#eceef2] ${className ?? "w-20"}`} role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? `Avancement ${v} %`}>
+    <div className={`h-1.5 overflow-hidden rounded-full bg-track ${className ?? "w-20"}`} role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100} aria-label={label ?? `Avancement ${v} %`}>
       <div className="h-full rounded-full" style={{ width: `${v}%`, background: c }} />
     </div>
   );
@@ -71,10 +71,10 @@ export function Gauge({ ratio, label, size = 120 }: { ratio: number | null; labe
   const pct = ratio == null ? "—" : `${Math.round(ratio * 100)} %`;
   return (
     <svg width={size} height={size / 2 + 18} viewBox={`0 0 ${size} ${size / 2 + 18}`} role="img" aria-label={`${label} : ${pct}`}>
-      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`} fill="none" stroke="#eceef2" strokeWidth={10} strokeLinecap="round" />
+      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`} fill="none" stroke="var(--color-track)" strokeWidth={10} strokeLinecap="round" />
       {v > 0 && <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`} fill="none" stroke={color} strokeWidth={10} strokeLinecap="round" />}
-      <text x={cx} y={cy - 4} textAnchor="middle" fontSize={size / 6} fontWeight={600} fill="#0b0b0c">{pct}</text>
-      <text x={cx} y={cy + 14} textAnchor="middle" fontSize={10} fill="#6b6b73">{label}</text>
+      <text x={cx} y={cy - 4} textAnchor="middle" fontSize={size / 6} fontWeight={600} fill="currentColor">{pct}</text>
+      <text x={cx} y={cy + 14} textAnchor="middle" fontSize={10} fill="var(--color-muted)">{label}</text>
     </svg>
   );
 }
@@ -134,7 +134,7 @@ export function SplitBar({ parts }: { parts: { label: string; value: number; col
   if (!total) return null;
   return (
     <div>
-      <div className="flex h-2 overflow-hidden rounded-full bg-[#eceef2]" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(", ")}>
+      <div className="flex h-2 overflow-hidden rounded-full bg-track" role="img" aria-label={parts.map((p) => `${p.label} ${p.value}`).join(", ")}>
         {parts.filter((p) => p.value > 0).map((p) => (
           <div key={p.label} style={{ width: `${(p.value / total) * 100}%`, background: p.color }} />
         ))}
