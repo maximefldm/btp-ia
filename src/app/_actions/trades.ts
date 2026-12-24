@@ -16,6 +16,8 @@ import { MAX_UPLOAD_BYTES, getDocument, uploadDocument } from "@/server/services
 import { takeoffFromPlan } from "@/server/ai/plan";
 import { estimateProgress } from "@/server/ai/progress";
 import { createRenders, renderView } from "@/server/ai/render";
+import * as renders from "@/server/services/renders";
+import type { RenderKind, RenderView } from "@/lib/renders";
 import { AppError } from "@/server/lib/errors";
 import { num, str, type ActionState } from "@/lib/forms";
 import { dateFr } from "@/lib/format";
@@ -303,4 +305,36 @@ export async function quantitiesToTakeoffAction(input: { documentId: string; ite
     }, undefined, doc.id)).id;
   });
   return { ...res, id };
+}
+
+/* ---------- Images, visites 360° et films calculés sur serveur ---------- */
+
+export async function startRenderAction(fd: FormData): Promise<{ error?: string }> {
+  const ctx = await requireCtx();
+  const res = await run(async () => {
+    const scene = fd.get("scene");
+    if (!(scene instanceof File) || !scene.size || scene.size > 4_000_000) throw new AppError("Plan trop chargé pour une image réaliste : retirez quelques meubles", "invalid");
+    let stops: never;
+    try {
+      stops = JSON.parse(str(fd, "stops") ?? "[]") as never;
+    } catch {
+      throw new AppError("Demande illisible", "invalid");
+    }
+    await renders.startRender(ctx, { drawingId: str(fd, "drawingId") ?? "", kind: (str(fd, "kind") ?? "") as RenderKind, stops }, new Uint8Array(await scene.arrayBuffer()));
+  });
+  return { error: res?.error };
+}
+export async function listRendersAction(drawingId: string): Promise<RenderView[]> {
+  const ctx = await requireCtx();
+  return renders.listRenders(ctx, drawingId).catch((e) => { if (!(e instanceof AppError)) console.error("[rendus]", e); return []; });
+}
+export async function shareRenderAction(id: string): Promise<{ error?: string; url?: string }> {
+  const ctx = await requireCtx();
+  let url: string | undefined;
+  const res = await run(async () => { url = await renders.shareRender(ctx, id); });
+  return { url, error: res?.error };
+}
+export async function deleteRenderAction(id: string): Promise<{ error?: string }> {
+  const ctx = await requireCtx();
+  return { error: (await run(() => renders.deleteRender(ctx, id)))?.error };
 }

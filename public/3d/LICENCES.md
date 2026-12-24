@@ -20,3 +20,12 @@ Tout vient de Poly Haven (polyhaven.com), sous licence CC0 : usage commercial pe
 | laine*.webp | poly_wool_herringbone |
 | tapis*.webp | curly_teddy_natural |
 | jardin*.webp | suburban_garden |
+| suspension.glb | modern_ceiling_lamp_01 |
+| vase.glb, vase-haut.glb | ceramic_vase_04, ceramic_vase_01 |
+| poires.glb, planche.glb, coupe.glb | food_pears_asian_01, wooden_cutting_board, wooden_bowl_01 |
+| plante-basse.glb | potted_plant_02 |
+| lounge.glb | mid_century_lounge_chair |
+
+Canapés et lits (canape-*.glb, lit-*.glb) : faits par nous, tissus simulés avec render/tissus.py.
+
+Le serveur d'images télécharge les mêmes modèles en haute définition, plus quelques objets du quotidien (liste dans render/matieres.py), sous la même licence.

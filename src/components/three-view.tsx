@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { Eye } from "./scene-file";
 import { EYE, WalkWorld, type Walk } from "@/lib/walk";
 
 export interface View3D {
@@ -36,11 +37,12 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
  * Vue 3D (axe Y vers le haut). `build` remplit la scène et peut rendre une fonction de nettoyage.
  * La bibliothèque n'est chargée qu'à l'ouverture d'une vue 3D. `build` doit être stable (useCallback).
  */
-export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
+export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto, eye: () => Eye | null) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const stick = useRef({ x: 0, y: 0 });
   const walk = useRef<{ start: () => boolean; stop: () => void; go: () => void } | null>(null);
   const shoot = useRef<TakePhoto | null>(null);
+  const eye = useRef<(() => Eye) | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canWalk, setCanWalk] = useState(false);
@@ -141,6 +143,10 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         camera.updateProjectionMatrix();
         controls.update();
         draw();
+      };
+      eye.current = () => {
+        const p = camera.getWorldPosition(new three.Vector3()), to = camera.getWorldDirection(new three.Vector3()).multiplyScalar(2).add(p);
+        return { position: p.toArray(), look: to.toArray(), fov: camera.fov, aspect: camera.aspect, inside: onFoot };
       };
       shoot.current = async (width) => {
         const { clientWidth: w, clientHeight: h } = canvas, gl = renderer.getContext(), max = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number, 8192);
@@ -308,7 +314,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
     });
     return () => {
       stop = true;
-      shoot.current = null;
+      shoot.current = eye.current = null;
       setReady(false);
       clean();
       clean = () => {};
@@ -340,7 +346,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
             {note && <p role="status" className="w-fit rounded-md bg-paper/90 px-2 py-1 text-xs text-ink-2">{note}</p>}
           </div>
           <div className="flex w-full flex-wrap items-start justify-end gap-2 *:pointer-events-auto">
-            {tools && ready && tools((width) => (shoot.current ? shoot.current(width) : Promise.reject(new Error("photo"))))}
+            {tools && ready && tools((width) => (shoot.current ? shoot.current(width) : Promise.reject(new Error("photo"))), () => eye.current?.() ?? null)}
             {walking && <button type="button" className={button} onClick={() => setFull(!full)}>{full ? "Réduire" : "Plein écran"}</button>}
             {canWalk && <button type="button" className={button} onClick={walking ? leave : enter}>{walking ? "Quitter la visite" : "Visiter à pied"}</button>}
           </div>

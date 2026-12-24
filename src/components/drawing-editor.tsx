@@ -40,7 +40,7 @@ function Num({ label, value, min = 0, max = 100, unit = "m", onChange, disabled 
 type Tab = "rooms" | "items" | "openings" | "networks";
 type Tool = { net: string; what: "source" | "point" } | null;
 
-export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, start3d = false, children }: { /** Images réalistes par IA activées. */ renders?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
+export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, server = false, start3d = false, children }: { /** Images réalistes par IA activées. */ renders?: boolean; /** Serveur d'images relié. */ server?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
   const [data, setData] = useState(initial);
   const [name, setName] = useState(initialName);
   const [site, setSite] = useState(siteId ?? "");
@@ -189,7 +189,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
         </div>
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
-          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo) => <HouseTools photo={photo} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} />} /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
+          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
         ) : (
           <svg
             ref={svg}
