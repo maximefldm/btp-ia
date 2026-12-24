@@ -34,6 +34,7 @@ export const drawingData = z.object({
   // Absent : plan d'avant les meubles, ou page ouverte avant leur arrivée.
   items: z.array(z.object({ id: z.string().trim().min(1).max(90), roomId: key, kind: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]), x: pos, y: pos, angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]), w: zM(0.01, 10), d: zM(0.01, 10) })).max(LIMITS.items).optional(),
   style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]).optional(),
+  evening: z.boolean().optional(),
 });
 const input = z.object({ name: zText(200), siteId: zId.nullish().transform((v) => v ?? null), data: drawingData });
 

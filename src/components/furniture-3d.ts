@@ -384,7 +384,8 @@ export class Pile {
     return [...this.parts].map(([k, list]) => {
       let g = mergeGeometries(list);
       // Grandes faces découpées : la lumière est calculée aux sommets.
-      if (fine && !k.startsWith("model:")) g = new TessellateModifier(fine, 5).modify(g);
+      // Assez de passes pour finir le découpage : arrêté en route, il laisse des fentes d'un pixel entre triangles voisins.
+      if (fine && !k.startsWith("model:")) g = new TessellateModifier(fine, 16).modify(g);
       list.forEach((x) => x.dispose());
       const mesh = new this.three.Mesh(g, matters.get(k));
       mesh.castShadow = cast && k !== "glass" && k !== "lamp";

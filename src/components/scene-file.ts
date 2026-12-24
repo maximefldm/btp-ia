@@ -42,7 +42,7 @@ export async function sceneFile(d: DrawingData, kind: RenderKind, eye: Eye | nul
     }
   };
   [h.all, h.outside, ...h.own.values()].forEach((p) => pile(p));
-  [h.onFoot, h.slab].forEach((p) => pile(p, true));
+  [h.onFoot, h.slab, h.cover].forEach((p) => pile(p, true));
   for (const p of h.panels) {
     // Plafond à 5 mm sous la dalle : deux surfaces confondues donneraient une tache noire.
     const c = p.corners.map(([x, y, z]) => new three.Vector3(x, p.matter === "ceiling" ? z - 0.005 : z, y)), n = c[1].clone().sub(c[0]).cross(c[2].clone().sub(c[0])).normalize(), ix = [0, 1, 2, 0, 2, 3];

@@ -29,7 +29,7 @@ export interface Network {
   source: { x: number; y: number } | null;
   points: NetPoint[];
 }
-export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind }
+export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind; /** La vue 3D s'ouvre le soir, lampes allumées ; absent : de jour. */ evening?: boolean }
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
@@ -39,8 +39,10 @@ const put = (roomId: string, list: [ItemKind, x: number, y: number, angle: Item[
 export const EXAMPLE_HOUSE: DrawingData = {
   height: 2.6,
   wall: 0.25,
+  style: "metal",
+  evening: true,
   rooms: [
-    { id: "vie", name: "Séjour et cuisine", x: 0, y: 4.25, w: 10, d: 6.2, floor: "parquet", paint: "white" },
+    { id: "vie", name: "Séjour et cuisine", x: 0, y: 4.25, w: 10, d: 6.2, floor: "parquet", paint: "warm" },
     { id: "suite", name: "Suite parentale", x: 0, y: 0, w: 4.6, d: 4, paint: "warm" },
     { id: "entree", name: "Entrée", x: 4.85, y: 0, w: 1.7, d: 4, auto: true, floor: "parquet" },
     { id: "bain", name: "Salle de bains", x: 6.8, y: 0, w: 3.2, d: 4, auto: true },
@@ -57,7 +59,7 @@ export const EXAMPLE_HOUSE: DrawingData = {
       ["island", 8.1, 2.15, 0, 2.4, 1], ["table6", 8, 4.6, 0, 2, 1.8],
       ["rug", 2.45, 3.1, 90, 3.3, 2.6], ["corner", 3.7, 3.1, 90, 2.8, 1.75], ["coffee", 1.95, 2.95, 90, 1.15, 0.65], ["armchair", 1.75, 1.2, 0, 0.85, 0.88], ["tv", 0.21, 3.1, 270, 1.7, 0.42],
       ["floorlamp", 2.65, 0.75, 0, 0.35, 0.35], ["plant", 0.42, 0.45, 0, 0.6, 0.6], ["sideboard", 4, 0.26, 0, 1.6, 0.5], ["art", 4, 0.02, 0, 0.58, 0.04], ["plant", 9.6, 5.8, 0, 0.5, 0.5],
-      ["art", 1.5, 0.02, 0, 1.2, 0.04], ["pouf", 1.85, 4.3, 0, 0.65, 0.65], ["basket", 0.18, 4.6, 270, 0.75, 0.36],
+      ["art", 1.5, 0.02, 0, 1.2, 0.04], ["art", 9.98, 1.75, 90, 1.2, 0.04], ["pouf", 1.85, 4.3, 0, 0.65, 0.65], ["basket", 0.18, 4.6, 270, 0.75, 0.36],
       ...[[1, 1.4], [2.6, 1.4], [4.2, 1.4], [1, 4.9], [2.6, 4.9], [4.2, 4.9], [6.9, 1.15], [8.1, 1.15], [9.3, 1.15]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
     ]),
     ...put("suite", [
@@ -101,6 +103,19 @@ export function openingRect(d: DrawingData, o: Opening): Rect | null {
 }
 
 export interface Box extends Rect { z0: number; z1: number }
+/** Emprise du toit : pièces couvertes, murs compris, avec un débord. En blocs qui ne se chevauchent pas. */
+export function roofRects(d: DrawingData, covered: (r: Room) => boolean, over = 0.4): Rect[] {
+  const all = d.rooms.filter(covered).map((r) => roomRect(r, d.wall + over));
+  const xs = uniq(all.flatMap((r) => [r.x0, r.x1])), ys = uniq(all.flatMap((r) => [r.y0, r.y1])), out: Rect[] = [];
+  for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
+    if (!all.some((r) => inside(r, (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2))) continue;
+    const last = out.at(-1);
+    if (last && last.y0 === ys[j] && last.x1 === xs[i]) last.x1 = xs[i + 1];
+    else out.push({ x0: xs[i], x1: xs[i + 1], y0: ys[j], y1: ys[j + 1] });
+  }
+  return out;
+}
+
 /** Murs découpés en blocs, ouvertures comprises (allège dessous, linteau dessus). */
 export function wallBoxes(d: DrawingData): Box[] {
   const holes = d.openings.flatMap((o) => {

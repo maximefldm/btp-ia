@@ -175,8 +175,8 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   const startRoom = useRef(sel);
   useEffect(() => { startRoom.current = sel; }, [sel]);
   // Jour ou soir : la vue change de lumière sans être reconstruite.
-  const [evening, setEvening] = useState(false);
-  const hour = useRef<Hour>({ evening: false });
+  const [evening, setEvening] = useState(!!initial.evening);
+  const hour = useRef<Hour>({ evening });
   const light = (on: boolean) => { setEvening(on); hour.current.evening = on; hour.current.changed?.(); };
   const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? data : { ...data, items: [] }, () => startRoom.current, hour.current), [data, furnished]);
   const total = (k: "floor" | "walls") => rooms.reduce((s, r) => s + r[k], 0);

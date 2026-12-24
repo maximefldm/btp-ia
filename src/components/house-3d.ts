@@ -20,7 +20,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   await matters.load(d.items.map((i) => i.kind));
   const phone = matchMedia("(pointer: coarse)").matches;
   const light = new Daylight(THREE, phone ? 5 : 9, phone ? 40 : 128, phone ? 3e6 : 20e6);
-  const { own, all, outside, onFoot, mask, slab, panels, solid, dark } = assemble(THREE, d, matters.models);
+  const { own, all, outside, onFoot, mask, slab, cover, panels, solid, dark } = assemble(THREE, d, matters.models);
   const house = new THREE.Group(), out = new THREE.Group(), foot = new THREE.Group();
   const lay = ({ matter, corners, uv, ao, room, roof, shade }: Panel) => {
     const paint = matter.startsWith("paint:") ? matter.slice(6) : null;
@@ -89,6 +89,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   shadow.position.set(mid.x, -0.052, mid.z);
   shadow.receiveShadow = true;
   add(foot, onFoot, "", true);
+  add(foot, cover, "", true);
   // Vrai jardin photographié tout autour, posé au sol.
   const garden = new GroundedSkybox(matters.photo(phone ? "jardin-2k" : "jardin", 1, true), 2.6, 70);
   garden.position.set(mid.x, 2.6 - 0.07, mid.z);
@@ -130,8 +131,19 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   type State = { walking: boolean; evening: boolean };
   const name = (s: State) => `${s.walking}${s.evening}`, looks = new Map<string, Look | "busy" | "failed">(), echoes = { day: new Map<string, Echo>(), night: new Map<string, Echo>() };
   const now: State = { walking: false, evening: hour.evening };
-  const SUN = { over: [3.4, 3.1, 2.7], foot: [9, 8.2, 7] } as const, SKY: [number, number, number][] = [[0.95, 1.1, 1.35], [1.5, 1.55, 1.6], [0.48, 0.5, 0.42]], DUSK: [number, number, number][] = [[0.018, 0.028, 0.07], [0.03, 0.042, 0.085], [0.004, 0.005, 0.008]];
-  const relight = ({ walking, evening }: State = now) => {
+  const SUN = { over: [3.4, 3.1, 2.7], foot: [9, 8.2, 7] } as const, SKY: [number, number, number][] = [[0.95, 1.1, 1.35], [1.5, 1.55, 1.6], [0.48, 0.5, 0.42]], DUSK: [number, number, number][] = [[0.026, 0.034, 0.06], [0.036, 0.045, 0.074], [0.004, 0.005, 0.008]];
+  // Pose, et tout ce qui doit garder la même clarté à l'image quand elle change. Dehors, elle baisse en s'éloignant de la porte, comme l'œil s'habitue.
+  let base = 1, outdoors = 0;
+  const expose = (s: State = now, far = outdoors) => {
+    const { walking, evening } = s, real = typeof looks.get(name(s)) === "object", pose = walking && real ? base * (evening ? 0.4 : OPEN_AIR / base) ** far : base;
+    renderer.toneMappingExposure = pose;
+    scene.background = evening ? (walking ? dusk : deep).clone().multiplyScalar(1 / pose) : walking ? blue : day;
+    lit.color.setRGB(1.5 / pose, 1.16 / pose, 0.78 / pose);
+    // Dehors est bien plus lumineux que dedans : le jardin est assombri pour rester lisible par la fenêtre.
+    if (evening) garden.material.color.setRGB(0.075 / pose, 0.12 / pose, 0.25 / pose);
+    else garden.material.color.setScalar(real ? 2 / pose : 0.95);
+  };
+  const relight = ({ walking, evening }: State = now, far = outdoors) => {
     const look = looks.get(name({ walking, evening })), real = typeof look === "object";
     const power = walking ? SUN.foot : SUN.over;
     if (real) sun.color.setRGB(look.white[0], (power[1] / power[0]) * look.white[1], (power[2] / power[0]) * look.white[2]);
@@ -141,15 +153,10 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
     scene.environmentIntensity = evening && !walking ? 0.1 : walking ? 0.5 : 0.45;
     // Le soir, la pose se règle sur les pièces éclairées, comme un appareil photo.
     const seen = real && evening ? [...look.mean].filter(([id]) => id) : [], shine = seen.length ? seen.reduce((s, [, e]) => s + Math.log(e + 0.02), 0) / seen.length : 0;
-    const pose = real ? (evening ? Math.min(12, Math.max(0.6, EVENING / Math.exp(shine))) : walking ? 4.8 : 0.78) : 1;
-    renderer.toneMappingExposure = pose;
-    scene.background = evening ? (walking ? dusk : deep).clone().multiplyScalar(1 / pose) : walking ? blue : day;
-    lit.color.setRGB(1.5 / pose, 1.16 / pose, 0.78 / pose);
+    base = real ? (evening ? Math.min(12, Math.max(0.6, EVENING / Math.exp(shine))) : walking ? 4.8 : 0.78) : 1;
+    expose({ walking, evening }, far);
     night.forEach((g) => { g.visible = evening; });
     (shadow.material as T.ShadowMaterial).opacity = evening ? 0 : 0.16;
-    // Dehors est bien plus lumineux que dedans : le jardin est assombri pour rester lisible par la fenêtre.
-    if (evening) garden.material.color.setRGB(0.075 / pose, 0.12 / pose, 0.25 / pose);
-    else garden.material.color.setScalar(real ? 0.42 : 0.95);
     renderer.shadowMap.needsUpdate = true;
     if (real) light.show(look, walking ? echoes[evening ? "night" : "day"] : new Map());
     v.draw();
@@ -167,7 +174,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
       looks.set(id, look);
       if (roof) {
         // Reflets : la pièce éclairée est photographiée depuis son centre.
-        relight(state);
+        relight(state, 0);
         for (const r of d.rooms) {
           const cube = new THREE.WebGLCubeRenderTarget(phone ? 128 : 256, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.05, 200, cube);
           eye.position.set(r.x + r.w / 2, 1.5, r.y + r.d / 2);
@@ -213,10 +220,16 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
         start: { x, y: 0, z: y },
         yaw,
         pitch,
-        where: (px, pz) => d.rooms.find((o) => px >= o.x && px <= o.x + o.w && pz >= o.y && pz <= o.y + o.d)?.name ?? null,
+        where: (px, pz) => {
+          const far = Math.min(...d.rooms.map((o) => Math.hypot(Math.max(o.x - px, 0, px - o.x - o.w), Math.max(o.y - pz, 0, pz - o.y - o.d)))) - d.wall;
+          outdoors = Math.min(1, Math.max(0, far / 2.5));
+          expose();
+          return d.rooms.find((o) => px >= o.x && px <= o.x + o.w && pz >= o.y && pz <= o.y + o.d)?.name ?? (far > 0 ? "Jardin" : null);
+        },
       };
     },
     leave: () => {
+      outdoors = 0;
       out.visible = shadow.visible = true;
       foot.visible = false;
     },
@@ -231,6 +244,8 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
 
 /** Éclairement moyen visé le soir, une fois la pose réglée. */
 const EVENING = 1.9;
+/** Pose de jour dans le jardin. */
+const OPEN_AIR = 0.9;
 
 /** Départ de la visite : dans la pièce ou sur le pas d'une porte, là où l'on voit le plus de meubles d'un coup d'œil. */
 export function standing(d: DrawingData, r: Room) {

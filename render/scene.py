@@ -384,7 +384,7 @@ def world(s, assets, inside, evening=False):
         im.image = bpy.data.images.load(os.path.join(assets, "jardin.hdr"), check_existing=True)
         turn.inputs["Rotation"].default_value = (0, 0, GARDEN)
         t.links.new(at.outputs["Generated"], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], sky.inputs[0])
-        sky.inputs[1].default_value = 1.0
+        sky.inputs[1].default_value = 0.6
         if evening:
             sky.inputs[0].default_value, sky.inputs[1].default_value = DUSK, 0.12
             t.links.remove(sky.inputs[0].links[0])
@@ -436,12 +436,12 @@ def garden(s, head, assets):
     im.image = bpy.data.images.load(os.path.join(assets, "jardin.hdr"), check_existing=True)
     # Pelouse arrosée, et dehors moins éblouissant, comme un photographe équilibre ses poses.
     fresh.inputs["Hue"].default_value, fresh.inputs["Saturation"].default_value, fresh.inputs["Value"].default_value = 0.535, 1.35, 0.72
-    em.inputs[1].default_value = 1.0
+    em.inputs[1].default_value = 2.0
     if head.get("evening"):
         fresh.inputs["Saturation"].default_value = 0.6
         blue = t.nodes.new("ShaderNodeMix")
-        blue.data_type, blue.blend_type, blue.inputs[0].default_value, blue.inputs[7].default_value = "RGBA", "MULTIPLY", 1, DUSK
-        em.inputs[1].default_value = 0.24
+        blue.data_type, blue.blend_type, blue.inputs[0].default_value, blue.inputs[7].default_value = "RGBA", "MULTIPLY", 1, (0.2, 0.3, 0.56, 1)
+        em.inputs[1].default_value = 0.2
     t.links.new(geo.outputs["Position"], sub.inputs[0]), t.links.new(sub.outputs[0], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], fresh.inputs["Color"]), t.links.new(fresh.outputs[0], em.inputs[0]), t.links.new(em.outputs[0], out.inputs[0])
     if head.get("evening"):
         t.links.new(fresh.outputs[0], blue.inputs[6]), t.links.new(blue.outputs[2], em.inputs[0])
@@ -452,9 +452,10 @@ def garden(s, head, assets):
     return o
 
 
-def shine(bulb, group):
-    """Partie lumineuse d'un luminaire allumé : elle éclaire vraiment la pièce."""
+def shine(bulb, group, boost):
+    """Partie lumineuse d'un luminaire allumé : elle éclaire vraiment la pièce. Rend le réglage de sa clarté à l'image."""
     shape, x, y, z, r, h, power, _ = bulb
+    power *= boost
     b = bmesh.new()
     if shape == "globe":
         bmesh.ops.create_uvsphere(b, u_segments=32, v_segments=16, radius=r)
@@ -479,30 +480,40 @@ def shine(bulb, group):
     m.use_nodes = True
     t = m.node_tree
     t.nodes.clear()
-    # À l'image, un verre lumineux un peu plus sombre au bord ; pour la pièce, toute sa puissance.
-    path, em, seen, edge, k, mix, out = (t.nodes.new("ShaderNode" + n) for n in ("LightPath", "Emission", "Emission", "LayerWeight", "MapRange", "MixShader", "OutputMaterial"))
-    warm = (1, 0.7, 0.41, 1)
-    full = power / (math.pi * area)
-    em.inputs[0].default_value, em.inputs[1].default_value = warm, full
-    seen.inputs[0].default_value = (1, 0.8, 0.56, 1)
+    # Pour la pièce, toute la puissance ; à l'image, la clarté que garderait un photographe (voir `glow`) : plus vive au cœur, plus douce aux bords.
+    path, em, seen, edge, k, at, axes, up, dim, mix, out = (t.nodes.new("ShaderNode" + n) for n in ("LightPath", "Emission", "Emission", "LayerWeight", "MapRange", "TexCoord", "SeparateXYZ", "FloatCurve", "Math", "MixShader", "OutputMaterial"))
+    em.inputs[0].default_value, em.inputs[1].default_value = (1, 0.7, 0.41, 1), power / (math.pi * area)
+    seen.inputs[0].default_value = (1, 0.7, 0.4, 1)
     edge.inputs[0].default_value = 0.5
-    k.inputs["To Min"].default_value, k.inputs["To Max"].default_value = min(full, 2), min(full, 2) * 0.55
-    t.links.new(edge.outputs["Facing"], k.inputs["Value"]), t.links.new(k.outputs[0], seen.inputs[1])
+    k.inputs["To Min"].default_value, k.inputs["To Max"].default_value = 1, 0.45
+    # Abat-jour : l'ampoule est au milieu de la hauteur.
+    curve = up.mapping.curves[0].points
+    curve[0].location, curve[1].location = (0, 0.5), (1, 0.4)
+    curve.new(0.5, 1)
+    up.mapping.update()
+    dim.operation = "MULTIPLY"
+    level = t.nodes.new("ShaderNodeMath")
+    level.operation = "MULTIPLY"
+    t.links.new(at.outputs["Generated"], axes.inputs[0]), t.links.new(edge.outputs["Facing"], k.inputs["Value"]), t.links.new(k.outputs[0], dim.inputs[0])
+    dim.inputs[1].default_value = 1
+    if shape == "drum":
+        t.links.new(axes.outputs["Z"], up.inputs["Value"]), t.links.new(up.outputs[0], dim.inputs[1])
+    t.links.new(dim.outputs[0], level.inputs[0]), t.links.new(level.outputs[0], seen.inputs[1])
     t.links.new(path.outputs["Is Camera Ray"], mix.inputs[0]), t.links.new(em.outputs[0], mix.inputs[1]), t.links.new(seen.outputs[0], mix.inputs[2]), t.links.new(mix.outputs[0], out.inputs[0])
     me.materials.append(m)
     o = link(bpy.data.objects.new("ampoule", me), group)
     o.location = P((x, y, z))
+    return level.inputs[1]
 
 
 def lights(s, head, roof):
     data = bpy.data.lights.new("soleil", "SUN")
     evening = head.get("evening", False)
-    data.energy, data.angle, data.color = 0 if evening else 4.2, math.radians(0.8), (1, 0.93, 0.84)
-    if evening:
-        for b in head["bulbs"]:
-            shine(b, roof if b[7] else s.collection)
+    data.energy, data.angle, data.color = 0 if evening else 5.5, math.radians(0.8), (1, 0.9, 0.77)
+    # De jour aussi, les lampes restent allumées, comme sur une photo de magazine : elles comptent moins que le soleil mais réchauffent les coins.
+    glows = [shine(b, roof if b[7] else s.collection, 1 if evening else 2) for b in head.get("bulbs", [])]
     sun = link(bpy.data.objects.new("soleil", data), s.collection)
-    for x, y, z, r in [] if evening else head["lamps"]:
+    for x, y, z, r in [] if head.get("bulbs") else head["lamps"]:
         a = bpy.data.lights.new("plafonnier", "AREA")
         a.shape, a.size, a.energy, a.color = "DISK", r * 2, 5, (1, 0.82, 0.64)
         o = link(bpy.data.objects.new("plafonnier", a), roof)
@@ -519,7 +530,7 @@ def lights(s, head, roof):
         o.location = P(((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2))
         inward = P(((0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0))[side])
         o.rotation_euler = inward.to_track_quat("-Z", "Z").to_euler()
-    return sun
+    return sun, glows
 
 
 def engine(s, samples, noise):
@@ -585,8 +596,8 @@ def hour(head, position, look):
     out = Vector(((0, -1), (0, 1), (-1, 0), (1, 0))[side])
     along = Vector((-out.y, out.x))
     to = Vector((look[0] - at[0], look[2] - at[1]))
-    h = (out - along * (0.75 if to.dot(along) > 0 else -0.75)).normalized() * math.cos(math.radians(36))
-    return Vector((h.x, -h.y, math.sin(math.radians(36))))
+    h = (out - along * (0.75 if to.dot(along) > 0 else -0.75)).normalized() * math.cos(math.radians(27))
+    return Vector((h.x, -h.y, math.sin(math.radians(27))))
 
 
 def develop(path, seed, film):
@@ -645,7 +656,7 @@ def main():
     head = read(a.scene)
     os.makedirs(a.out, exist_ok=True)
     s, house, roof = build(head, a.assets, a.sewn)
-    sun = lights(s, head, roof)
+    sun, glows = lights(s, head, roof)
     lawn = garden(s, head, a.assets)
     ground = bpy.data.meshes.new("sol")
     ground.from_pydata([(-200, -200, -0.06), (200, -200, -0.06), (200, 200, -0.06), (-200, 200, -0.06)], [], [(0, 1, 2, 3)])
@@ -665,7 +676,7 @@ def main():
     if evening:
         # Entre le blanc des lampes et le bleu du dehors, comme une photo d'intérieur prise à la tombée du jour.
         s.view_settings.white_balance_temperature = 5100
-    level = 0.15 if evening else 0.28
+    level, night = 0.15 if evening else 0.28, 0
     r = s.render
     r.image_settings.file_format, r.image_settings.quality = "JPEG", 94
 
@@ -674,6 +685,11 @@ def main():
         roof.hide_render = lawn.hide_render = not inside
         ground.hide_render = inside
         world(s, a.assets, inside, evening)
+
+    def expose_for(room):
+        s.view_settings.exposure = expose(s, level) - night if room else (2.5 if evening else 0.1)
+        for g in glows:
+            g.default_value = 3.4 / 2 ** s.view_settings.exposure
 
     def shoot(name, seed=None):
         t0 = time.time()
@@ -688,11 +704,14 @@ def main():
         e = head["eye"]
         scene_for(e["inside"], e["position"], e["look"])
         cam.data.angle = math.radians(e["fov"])
+        x, _, y = e["position"]
+        if evening and not any(r[0] - 0.3 <= x <= r[2] + 0.3 and r[1] - 0.3 <= y <= r[3] + 0.3 for r in head["rooms"]):
+            night = 1.1  # Du jardin, la nuit reste la nuit : ce sont les fenêtres qui éclairent.
         w = a.width or q["w"]
         # Format 3:2 ou 2:3, celui de la vue la plus proche.
         r.resolution_x, r.resolution_y = (w, round(w * 2 / 3)) if e["aspect"] >= 1 else (round(w * 2 / 3), w)
         aim(cam, e["position"], e["look"], e["inside"])
-        s.view_settings.exposure = expose(s, level) if e["inside"] else (2.5 if evening else 0.1)
+        expose_for(e["inside"])
         shoot("image.jpg", 1 if e["inside"] else None)
     elif kind == "visit":
         scene_for(True)
@@ -703,7 +722,7 @@ def main():
             if i % parts != part or (a.only is not None and i != a.only):
                 continue
             aim(cam, stop["at"], [stop["at"][0], stop["at"][1], stop["at"][2] - 1])
-            s.view_settings.exposure = expose(s, level)
+            expose_for(True)
             shoot(f"piece-{i}.jpg")
     else:
         w = a.width or q["fw"]
@@ -720,7 +739,7 @@ def main():
             scene_for(room, shot["from"], shot["lookFrom"])
             cam.data.angle = math.radians(shot["fov"])
             aim(cam, shot["from"], shot["lookFrom"], room)
-            s.view_settings.exposure = expose(s, level) if room else (2.5 if evening else 0.1)
+            expose_for(room)
             cam.animation_data_clear()
             for f in range(n):
                 follow(cam, shot, f / (n - 1), f / q["fps"], room)
