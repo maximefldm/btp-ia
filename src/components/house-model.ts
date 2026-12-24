@@ -97,7 +97,8 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
           if (z1 - z0 < 0.002) continue;
           const at = (u: number, z: number): [number, number, number] => (flat ? [start + u, line + inward * 0.006, z] : [line + inward * 0.006, start + u, z]);
           // 1 mm de recouvrement entre deux panneaux, pour la même raison que les murs.
-          const [p, q] = [Math.max(0, a - mm), Math.min(len, b + mm)];
+          // Sauf sur le serveur d'images, où deux surfaces confondues donnent un trait noir.
+          const lap = record ? 0 : mm, [p, q] = [Math.max(0, a - lap), Math.min(len, b + lap)];
           const order: [number, number][] = s === "n" || s === "e" ? [[p, z0], [q, z0], [q, z1], [p, z1]] : [[q, z0], [p, z0], [p, z1], [q, z1]];
           plane(wall === "tile" ? "faience" : `paint:${PAINT[wall]}`, order.map(([u, z]) => at(u, z)), order, order.map(([u, z]) => [u / len, z / d.height]), r.id);
         }
