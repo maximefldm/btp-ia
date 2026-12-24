@@ -1,12 +1,13 @@
 """Serveur d'images sur Modal : une carte graphique s'allume pour un calcul, puis s'éteint. Aucun coût entre deux demandes.
 
+Publié par .github/workflows/serveur-images.yml (étapes : BTP_Project/RENDU_SERVEUR.md). À la main :
+
     pip install modal && modal token new
     modal secret create btp-images RENDER_SECRET=<une longue clé au hasard>
     modal deploy render/modal_app.py
-
-L'adresse affichée va dans RENDER_URL de l'application, avec la même clé dans RENDER_SECRET.
 """
 import os
+import subprocess
 
 import modal
 
@@ -15,6 +16,12 @@ PARTS = {"photo": 1, "visit": 2, "film": 8}
 app = modal.App("btp-images")
 disk = modal.Volume.from_name("btp-images", create_if_missing=True, version=2)
 here = os.path.dirname(os.path.abspath(__file__))
+
+
+def run(*command):
+    subprocess.run(["python", *command], check=True)
+
+
 # Matières, modèles et tissus sont préparés une fois, à la construction.
 image = (
     modal.Image.debian_slim(python_version="3.13")
@@ -22,7 +29,8 @@ image = (
     .pip_install("bpy==5.3.1", "pillow")
     .env({"JOBS": "/disk/jobs", "ASSETS": "/assets", "SEWN": "/tissus", "PYTHONPATH": "/render"})
     .add_local_dir(here, "/render", copy=True, ignore=["__pycache__"])
-    .run_commands("python /render/matieres.py /assets 4k", "python /render/tissus.py /tissus/", timeout=3600)
+    .run_function(run, args=("/render/matieres.py", "/assets", "4k"), cpu=2, memory=4096)
+    .run_function(run, args=("/render/tissus.py", "/tissus/"), cpu=8, memory=16384)
 )
 common = dict(image=image, volumes={"/disk": disk}, secrets=[modal.Secret.from_name("btp-images")])
 

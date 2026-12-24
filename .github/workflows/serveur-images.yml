@@ -1,0 +1,56 @@
+name: Serveur d'images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-kl8es5]
+    paths: [render/**, .github/workflows/serveur-images.yml]
+
+permissions:
+  contents: read
+
+concurrency: serveur-images
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+      BTP_REGION: ${{ vars.BTP_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Vérifier les clés
+        id: cles
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$RENDER_SECRET" ]; then
+            echo "::notice title=En attente::Il manque MODAL_TOKEN_ID, MODAL_TOKEN_SECRET ou RENDER_SECRET dans les secrets du dépôt"
+          elif [ ${#RENDER_SECRET} -lt 24 ]; then
+            echo "::error::RENDER_SECRET doit faire au moins 24 caractères"
+            exit 1
+          else
+            echo "pret=oui" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publier
+        if: steps.cles.outputs.pret == 'oui'
+        run: |
+          pip install --quiet modal==1.7.1
+          python -c 'import json, os; json.dump({"RENDER_SECRET": os.environ["RENDER_SECRET"]}, open(os.environ["RUNNER_TEMP"] + "/cle.json", "w"))'
+          modal secret create btp-images --from-json "$RUNNER_TEMP/cle.json" --force > /dev/null
+          modal deploy render/modal_app.py
+          url=$(python -c 'import modal; print(modal.Function.from_name("btp-images", "web").get_web_url())')
+          echo "RENDER_URL=$url" >> "$GITHUB_ENV"
+          echo "::notice title=Adresse du serveur (RENDER_URL)::$url"
+      - name: Image d'essai
+        if: steps.cles.outputs.pret == 'oui'
+        run: python render/essai.py "$RUNNER_TEMP/essai.jpg"
+      - uses: actions/upload-artifact@v4
+        if: steps.cles.outputs.pret == 'oui'
+        with:
+          name: image-essai
+          path: ${{ runner.temp }}/essai.jpg
