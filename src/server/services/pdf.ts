@@ -40,6 +40,7 @@ export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean } =
     siteName: q.siteName,
     lines: q.lines,
     totals: q.totals,
+    reverseCharge: q.quote.reverseCharge,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
     draft: q.quote.status === "draft" && !opts.final, // final : exemplaire envoyé au client
   });
@@ -67,6 +68,9 @@ export async function invoicePdf(ctx: Ctx, id: string) {
     siteName: r.siteName,
     lines: r.lines,
     totals: r.totals,
+    reverseCharge: inv.reverseCharge,
+    retentionCents: inv.retentionCents,
+    progress: inv.progress,
     paidCents: inv.paidCents || undefined,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
     draft: inv.status === "draft",

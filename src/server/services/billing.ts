@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { companies, clients, invoiceLines, invoiceOverdue, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -40,7 +40,8 @@ export function computeTotals(lines: { quantity: number; unitPriceCents: number;
 }
 
 /** Franchise en base (art. 293 B) : aucune TVA, quel que soit le taux saisi. Sinon l'application afficherait un TTC différent du PDF. */
-const lineVat = (ctx: Ctx, rate: number | null | undefined) => (ctx.settings.legal?.vatExempt ? 0 : (rate ?? ctx.settings.defaultVatRate ?? 20));
+/** Autoliquidation (sous-traitance, art. 283-2 nonies du CGI) : la TVA est due par le donneur d'ordre. */
+export const lineVat = (ctx: Ctx, rate: number | null | undefined, reverseCharge = false) => (ctx.settings.legal?.vatExempt || reverseCharge ? 0 : (rate ?? ctx.settings.defaultVatRate ?? 20));
 
 // ---------- Base de prix ----------
 
@@ -103,6 +104,7 @@ export const quoteInput = z.object({
   issueDate: zDate.nullish(),
   validUntil: zDate.nullish(),
   notes: zOptText(10000),
+  reverseCharge: z.boolean().default(false),
   lines: z.array(lineInput).max(1000).default([]),
 });
 
@@ -164,8 +166,15 @@ export async function getQuote(ctx: Ctx, id: string) {
   });
 }
 
-async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLineInput[]) {
-  const lines = input.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
+/** L'autoliquidation ne vaut qu'entre professionnels assujettis : jamais pour un particulier, ni en franchise de TVA. */
+export async function assertReverseCharge(tx: Tx, ctx: Ctx, clientId: string) {
+  if (ctx.settings.legal?.vatExempt) throw new AppError("Vous êtes en franchise de TVA : l'autoliquidation ne s'applique pas", "invalid");
+  const [c] = await tx.select({ kind: clients.kind }).from(clients).where(eq(clients.id, clientId));
+  if (c?.kind !== "company") throw new AppError("L'autoliquidation concerne la sous-traitance pour une entreprise : ce client est enregistré comme particulier", "invalid");
+}
+
+async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLineInput[], reverseCharge: boolean) {
+  const lines = input.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate, reverseCharge) }));
   await tx.delete(quoteLines).where(eq(quoteLines.quoteId, quoteId));
   if (lines.length) {
     await tx.insert(quoteLines).values(
@@ -209,11 +218,12 @@ async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteIn
   const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
   if (!c) throw notFound("Client");
   if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
+  if (data.reverseCharge) await assertReverseCharge(tx, ctx, data.clientId);
   const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
   const issueDate = data.issueDate ?? today();
   const validUntil = data.validUntil ?? new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10);
   const [q] = await tx.insert(quotes).values({ ...data, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
-  const totals = await writeQuoteLines(tx, ctx, q.id, lines);
+  const totals = await writeQuoteLines(tx, ctx, q.id, lines, q.reverseCharge);
   await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents } });
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return { ...q, ...totals, linesNeedingReview: flagged };
@@ -227,7 +237,15 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
     if (!before) throw notFound("Devis");
     if (before.status === "accepted") throw new AppError("Un devis accepté n'est plus modifiable : créez un avenant", "conflict");
     const [q] = await tx.update(quotes).set({ ...data, version: before.version + 1 }).where(eq(quotes.id, id)).returning();
-    const totals = lines ? await writeQuoteLines(tx, ctx, id, lines) : null;
+    if (q.reverseCharge) await assertReverseCharge(tx, ctx, q.clientId);
+    // Case cochée ou décochée sans renvoyer les lignes : la TVA de chaque ligne suit.
+    let rows: QuoteLineInput[] | null = lines ?? null;
+    if (q.reverseCharge !== before.reverseCharge) {
+      rows ??= (await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, id)).orderBy(asc(quoteLines.position))) as QuoteLineInput[];
+      // Les taux d'origine ne sont plus connus (0 % pendant l'autoliquidation) : on repart du taux habituel.
+      if (!q.reverseCharge) rows = rows.map((l) => ({ ...l, vatRate: l.vatRate || (ctx.settings.defaultVatRate ?? 20) }));
+    }
+    const totals = rows ? await writeQuoteLines(tx, ctx, id, rows, q.reverseCharge) : null;
     await record(tx, ctx, { type: "quote.updated", entityType: "quote", entityId: id, payload: { changes: Object.keys(data), linesChanged: !!lines } });
     return { ...q, ...(totals ?? {}) };
   });
@@ -261,9 +279,9 @@ export async function createQuoteVariant(ctx: Ctx, quoteId: string, label: strin
     const issueDate = today();
     const [q] = await tx
       .insert(quotes)
-      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
+      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, reverseCharge: src.reverseCharge, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
       .returning();
-    const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[]);
+    const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[], q.reverseCharge);
     await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents, variantOf: src.id, variantLabel } });
     return { ...q, ...totals };
   });
@@ -360,6 +378,7 @@ export const invoiceInput = z.object({
   title: zText(300),
   dueDate: zDate.nullish(),
   notes: zOptText(10000),
+  reverseCharge: z.boolean().default(false),
   lines: z.array(lineInput).min(1).max(1000),
 });
 
@@ -388,7 +407,7 @@ export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?:
           opts.status ? eq(invoices.status, opts.status) : undefined,
           opts.clientId ? eq(invoices.clientId, opts.clientId) : undefined,
           opts.siteId ? eq(invoices.siteId, opts.siteId) : undefined,
-          opts.overdue ? sql`${invoiceOpen} and ${invoices.dueDate} < current_date` : undefined,
+          opts.overdue ? invoiceOverdue : undefined,
           q ? or(ilike(invoices.title, `%${q}%`), ilike(invoices.number, `%${q}%`), ilike(clients.name, `%${q}%`)) : undefined,
         ),
       )
@@ -421,10 +440,11 @@ export async function getInvoice(ctx: Ctx, id: string) {
 export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput>) {
   requirePerm(ctx, "invoices.write");
   const { lines: raw, ...data } = parse(invoiceInput, input);
-  const lines = raw.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
+  const lines = raw.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate, data.reverseCharge) }));
   return mutate(ctx, async (tx) => {
     const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
     if (!c) throw notFound("Client");
+    if (data.reverseCharge) await assertReverseCharge(tx, ctx, data.clientId);
     if (data.siteId) await assertSiteAccess(tx, ctx, "invoices.write", data.siteId);
     const t = computeTotals(lines);
     const [inv] = await tx
@@ -447,6 +467,7 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
     const qLines = await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.position));
     // Jamais plus que le devis : une facture totale ou finale par devis, acomptes déduits. Une facture annulée par avoir ne compte plus.
     const existing = await tx.select().from(invoices).where(and(eq(invoices.quoteId, quoteId), ne(invoices.kind, "credit_note"), ne(invoices.status, "cancelled")));
+    if (existing.some((i) => i.kind === "progress")) throw new AppError("Ce devis est facturé par situations de travaux : continuez avec une nouvelle situation, jusqu'à 100 %.", "conflict");
     const full = existing.find((i) => i.kind !== "deposit");
     if (full) throw new AppError(`Ce devis est déjà facturé (${full.number ?? "brouillon en cours"}). Pour corriger, faites un avoir ou supprimez le brouillon.`, "conflict");
     const deposited = existing.filter((i) => i.kind === "deposit");
@@ -478,12 +499,12 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
       }
       title = `${opts.kind === "final" ? "Facture finale" : "Facture"} – ${q.title}`;
     }
-    lines = lines.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
+    lines = lines.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate, q.reverseCharge) }));
     const t = computeTotals(lines);
     const due = new Date(Date.now() + (ctx.settings.paymentTermsDays ?? 30) * 86400000).toISOString().slice(0, 10);
     const [inv] = await tx
       .insert(invoices)
-      .values({ companyId: ctx.companyId, kind: opts.kind, clientId: q.clientId, siteId: q.siteId, quoteId, title, dueDate: due, createdBy: ctx.userId, totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents })
+      .values({ companyId: ctx.companyId, kind: opts.kind, clientId: q.clientId, siteId: q.siteId, quoteId, title, reverseCharge: q.reverseCharge, dueDate: due, createdBy: ctx.userId, totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents })
       .returning();
     await tx.insert(invoiceLines).values(lines.map((l, i) => ({ companyId: ctx.companyId, invoiceId: inv.id, position: i, label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate })));
     await record(tx, ctx, { type: "invoice.created", entityType: "invoice", entityId: inv.id, payload: { quoteId, kind: opts.kind, totalTtcCents: inv.totalTtcCents } });
@@ -498,6 +519,12 @@ export async function issueInvoice(ctx: Ctx, id: string) {
     const [before] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
     if (!before) throw notFound("Facture");
     if (before.status !== "draft") throw new AppError("Facture déjà émise", "conflict");
+    if (before.reverseCharge) {
+      const [c] = await tx.select({ siret: clients.siret, vat: clients.vatNumber }).from(clients).where(eq(clients.id, before.clientId));
+      if (!c?.siret && !c?.vat) throw new AppError("Autoliquidation : indiquez le SIRET ou le n° de TVA du client sur sa fiche avant d'émettre la facture", "invalid");
+      const [me] = await tx.select({ vat: companies.vatNumber }).from(companies).where(eq(companies.id, ctx.companyId));
+      if (!me?.vat) throw new AppError("Autoliquidation : votre n° de TVA doit figurer sur la facture. Ajoutez-le dans Réglages, Entreprise", "invalid");
+    }
     const prefix = before.kind === "credit_note" ? "AV" : (ctx.settings.invoicePrefix ?? "FA");
     const number = await nextNumber(tx, ctx.companyId, before.kind === "credit_note" ? "credit_note" : "invoice", prefix);
     const issueDate = today();
@@ -559,7 +586,7 @@ export async function createCreditNote(ctx: Ctx, invoiceId: string, opts: { amou
     if (prev.ht - t.totalHtCents > orig.totalHtCents) throw new AppError(prev.ht ? "Avec les avoirs déjà préparés, le montant de la facture serait dépassé" : "L'avoir dépasse le montant de la facture");
     const [cn] = await tx
       .insert(invoices)
-      .values({ companyId: ctx.companyId, kind: "credit_note", clientId: orig.clientId, siteId: orig.siteId, quoteId: orig.quoteId, creditedInvoiceId: orig.id, title: `Avoir – ${opts.reason}`.slice(0, 300), notes: opts.reason, createdBy: ctx.userId, totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents })
+      .values({ companyId: ctx.companyId, kind: "credit_note", clientId: orig.clientId, siteId: orig.siteId, quoteId: orig.quoteId, creditedInvoiceId: orig.id, reverseCharge: orig.reverseCharge, title: `Avoir – ${opts.reason}`.slice(0, 300), notes: opts.reason, createdBy: ctx.userId, totalHtCents: t.totalHtCents, totalVatCents: t.totalVatCents, totalTtcCents: t.totalTtcCents })
       .returning();
     await tx.insert(invoiceLines).values(lines.map((l, i) => ({ ...l, companyId: ctx.companyId, invoiceId: cn.id, position: i })));
     await record(tx, ctx, { type: "invoice.credit_note_created", entityType: "invoice", entityId: cn.id, payload: { creditedInvoiceId: orig.id, totalTtcCents: cn.totalTtcCents } });

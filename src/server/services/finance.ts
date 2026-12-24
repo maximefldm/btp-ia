@@ -151,28 +151,6 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
 }
 
 /** Prévision de trésorerie simple : encaissements attendus (échéances) moins dépenses récurrentes estimées. */
-export async function cashForecast(ctx: Ctx, days = 60) {
-  requirePerm(ctx, "finance.read");
-  return read(ctx, async (tx) => {
-    const until = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-    const expected = await tx
-      .select({ dueDate: invoices.dueDate, amount: invoiceDue, number: invoices.number })
-      .from(invoices)
-      .where(and(invoiceOpen, lte(invoices.dueDate, until)))
-      .orderBy(invoices.dueDate);
-    const [avg] = await tx
-      .select({ monthly: sql<number>`coalesce(sum(${expenses.amountHtCents}) / 3.0, 0)::float` })
-      .from(expenses)
-      .where(sql`${expenses.spentOn} >= current_date - interval '90 days'`);
-    return {
-      horizonDays: days,
-      expectedInflows: expected,
-      expectedInflowCents: expected.reduce((s, e) => s + e.amount, 0),
-      estimatedOutflowCents: Math.round((avg.monthly * days) / 30),
-      assumptions: ["Encaissements = factures émises non soldées selon leur échéance", "Décaissements = moyenne mensuelle des dépenses des 90 derniers jours"],
-    };
-  });
-}
 
 /**
  * Séries mensuelles (6 derniers mois par défaut, mois en cours inclus) pour les mini-courbes et graphiques :

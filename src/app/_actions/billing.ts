@@ -23,7 +23,7 @@ export async function createQuoteAction(_: ActionState, fd: FormData): Promise<A
   const ctx = await requireCtx();
   let id = "";
   const res = await run(async () => {
-    const quote = { siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), lines: parseLines(fd) };
+    const quote = { siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), reverseCharge: fd.get("reverseCharge") === "1", lines: parseLines(fd) };
     const clientId = str(fd, "clientId") ?? "";
     id = (await (clientId === "new"
       ? billing.createQuoteForNewClient(ctx, { name: str(fd, "newName") ?? "", phone: str(fd, "newPhone"), email: str(fd, "newEmail"), address: str(fd, "newAddress"), postalCode: str(fd, "newPostalCode"), city: str(fd, "newCity") }, quote)
@@ -35,7 +35,7 @@ export async function createQuoteAction(_: ActionState, fd: FormData): Promise<A
 
 export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  return run(async () => void (await billing.updateQuote(ctx, str(fd, "id") ?? "", { title: str(fd, "title") ?? undefined, notes: str(fd, "notes"), lines: parseLines(fd) })));
+  return run(async () => void (await billing.updateQuote(ctx, str(fd, "id") ?? "", { title: str(fd, "title") ?? undefined, notes: str(fd, "notes"), reverseCharge: fd.has("reverseChargeShown") ? fd.get("reverseCharge") === "1" : undefined, lines: parseLines(fd) })));
 }
 
 export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -63,7 +63,7 @@ export async function createInvoiceAction(_: ActionState, fd: FormData): Promise
   const ctx = await requireCtx();
   let id = "";
   const res = await run(async () => {
-    id = (await billing.createInvoice(ctx, { clientId: str(fd, "clientId") ?? "", siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", dueDate: str(fd, "dueDate"), notes: str(fd, "notes"), lines: parseLines(fd) })).id;
+    id = (await billing.createInvoice(ctx, { clientId: str(fd, "clientId") ?? "", siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", dueDate: str(fd, "dueDate"), notes: str(fd, "notes"), reverseCharge: fd.get("reverseCharge") === "1", lines: parseLines(fd) })).id;
   });
   if (res?.error) return res;
   redirect(`/invoices/${id}`);

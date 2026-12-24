@@ -11,7 +11,7 @@ import type { BillingPdfInput } from "./billing-pdf";
  * La transmission à l'administration passera par une plateforme agréée (PA), qui accepte ce format.
  */
 
-const TYPE_CODE: Partial<Record<BillingPdfInput["type"], string>> = { invoice: "380", final: "380", deposit: "386", credit_note: "381" };
+const TYPE_CODE: Partial<Record<BillingPdfInput["type"], string>> = { invoice: "380", final: "380", progress: "380", deposit: "386", credit_note: "381" };
 export const facturxSupported = (d: BillingPdfInput) => !d.draft && !!d.number && !!TYPE_CODE[d.type] && !!d.company.siret;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
@@ -38,9 +38,10 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const exempt = !!d.company.legal.vatExempt;
   // Un avoir est exprimé en montants positifs avec le code 381.
   const sign = d.type === "credit_note" && d.totals.totalHtCents < 0 ? -1 : 1;
-  const cat = (rate: number) => (exempt ? "E" : rate === 0 ? "Z" : "S");
-  const exemption = exempt ? `<ram:ExemptionReason>TVA non applicable, art. 293 B du CGI</ram:ExemptionReason>` : "";
-  const exemptionCode = exempt ? `<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>` : "";
+  const reverse = !exempt && !!d.reverseCharge;
+  const cat = (rate: number) => (exempt ? "E" : reverse ? "AE" : rate === 0 ? "Z" : "S");
+  const exemption = exempt ? `<ram:ExemptionReason>TVA non applicable, art. 293 B du CGI</ram:ExemptionReason>` : reverse ? `<ram:ExemptionReason>AUTOLIQUIDATION DE TVA, art. 283-2 nonies du CGI</ram:ExemptionReason>` : "";
+  const exemptionCode = exempt ? `<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>` : reverse ? `<ram:ExemptionReasonCode>VATEX-FR-AE</ram:ExemptionReasonCode>` : "";
 
   const lines = d.lines.map((l, i) => {
     const lineHt = Math.round(l.quantity * l.unitPriceCents) * sign;
@@ -66,10 +67,13 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const buyerId = d.client.siret?.replace(/\s/g, "").slice(0, 9);
   const notes = [d.title, d.company.legal.latePenaltyRate ? `Pénalités de retard : ${d.company.legal.latePenaltyRate}. Indemnité forfaitaire pour frais de recouvrement : 40 €.` : null, d.company.legal.insurer ? `Assurance décennale : ${d.company.legal.insurer}${d.company.legal.insurancePolicy ? `, police ${d.company.legal.insurancePolicy}` : ""}.` : null].filter(Boolean) as string[];
 
+  // Norme XP Z12-014, cas n° 26 : la retenue reste dans le montant à payer, une note ABU « clause de réserve » la signale.
+  const retention = d.retentionCents ? `<ram:IncludedNote><ram:Content>Clause de réserve : retenue de garantie de ${amt(d.retentionCents)} EUR, comprise dans le total TTC, à verser un an après la réception des travaux.</ram:Content><ram:SubjectCode>ABU</ram:SubjectCode></ram:IncludedNote>` : "";
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100">
 <rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
-<rsm:ExchangedDocument><ram:ID>${esc(d.number!)}</ram:ID><ram:TypeCode>${TYPE_CODE[d.type]}</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">${day(d.issueDate!)}</udt:DateTimeString></ram:IssueDateTime>${notes.map((n) => `<ram:IncludedNote><ram:Content>${esc(n)}</ram:Content></ram:IncludedNote>`).join("")}</rsm:ExchangedDocument>
+<rsm:ExchangedDocument><ram:ID>${esc(d.number!)}</ram:ID><ram:TypeCode>${TYPE_CODE[d.type]}</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">${day(d.issueDate!)}</udt:DateTimeString></ram:IssueDateTime>${notes.map((n) => `<ram:IncludedNote><ram:Content>${esc(n)}</ram:Content></ram:IncludedNote>`).join("")}${retention}</rsm:ExchangedDocument>
 <rsm:SupplyChainTradeTransaction>
 ${lines.join("\n")}
 <ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>${esc(d.company.name)}</ram:Name><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${esc(siren)}</ram:ID></ram:SpecifiedLegalOrganization>${address(seller.line, seller.postcode, seller.city)}${d.company.email ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${esc(d.company.email)}</ram:URIID></ram:URIUniversalCommunication>` : ""}${d.company.vatNumber && !exempt ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${esc(d.company.vatNumber.replace(/\s/g, ""))}</ram:ID></ram:SpecifiedTaxRegistration>` : `<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">${esc((d.company.siret ?? "").replace(/\s/g, ""))}</ram:ID></ram:SpecifiedTaxRegistration>`}</ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>${esc(d.client.name)}</ram:Name>${buyerId ? `<ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${esc(buyerId)}</ram:ID></ram:SpecifiedLegalOrganization>` : ""}${address(d.client.address ?? "", d.client.postalCode ?? "", d.client.city ?? "")}${d.client.email ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${esc(d.client.email)}</ram:URIID></ram:URIUniversalCommunication>` : ""}${d.client.vatNumber ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${esc(d.client.vatNumber)}</ram:ID></ram:SpecifiedTaxRegistration>` : ""}</ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>

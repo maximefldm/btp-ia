@@ -85,12 +85,22 @@ export interface CompanySettings {
   legal?: CompanyLegal;
   /** Agents d'arrière-plan : activés par défaut, nombre maximal d'exécutions par 24 h. */
   agents?: { enabled?: boolean; dailyLimit?: number };
+  /** Prévision de trésorerie : solde de départ et charges que l'application ne peut pas deviner. */
+  cash?: CashSettings;
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
   autoInspectPhotos?: boolean;
   /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */
   retention?: Partial<Record<RetentionKey, number>>;
   /** Fermeture demandée : effacement complet à cette date (AAAA-MM-JJ), annulable avant. */
   closure?: { eraseOn: string; requestedBy: string } | null;
+}
+
+export interface CashSettings {
+  balanceCents: number;
+  balanceOn: string; // AAAA-MM-JJ
+  payrollCents?: number | null; // salaires et cotisations par mois ; vide = estimé d'après les pointages
+  fixed: { label: string; cents: number; day: number }[]; // charges fixes mensuelles TTC
+  vat: "monthly" | "quarterly" | "none";
 }
 
 export interface JobSearch {

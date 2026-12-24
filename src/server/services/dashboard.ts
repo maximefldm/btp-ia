@@ -1,9 +1,10 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, alerts, auditLogs, automations, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { aiPendingActions, alerts, auditLogs, automations, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
+import { cashAlertScope } from "./cash";
 import { findConflicts } from "./sites";
 
 /** Centre de contrôle : données hiérarchisées, filtrées selon le rôle et les permissions. */
@@ -43,10 +44,10 @@ export async function overview(ctx: Ctx) {
     const [unpaid, quotesToFollow, openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
-            .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, clientId: invoices.clientId })
+            .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, clientId: invoices.clientId })
             .from(invoices)
-            .where(sql`${invoiceOpen} and ${invoices.dueDate} < current_date`)
-            .orderBy(asc(invoices.dueDate))
+            .where(invoiceOverdue)
+            .orderBy(asc(invoiceDueSince))
             .limit(20)
         : [],
       can(ctx, "quotes.send")
@@ -60,7 +61,7 @@ export async function overview(ctx: Ctx) {
       tx
         .select()
         .from(alerts)
-        .where(and(eq(alerts.status, "open"), siteIds === null ? undefined : or(can(ctx, "finance.read") ? isNull(alerts.siteId) : undefined, siteFilter(alerts.siteId, siteIds))))
+        .where(and(eq(alerts.status, "open"), cashAlertScope(ctx), siteIds === null ? undefined : or(can(ctx, "finance.read") ? isNull(alerts.siteId) : undefined, siteFilter(alerts.siteId, siteIds))))
         .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
         .limit(30),
       tx.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, ctx.userId), eq(aiPendingActions.status, "pending"))).orderBy(desc(aiPendingActions.createdAt)).limit(20),

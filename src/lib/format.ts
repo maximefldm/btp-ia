@@ -56,7 +56,7 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 /** Un avoir n'est pas « payé » : il est déduit de la facture d'origine ou rendu au client. */
 export const invoiceStatus = (i: { kind: string; status: string }): { label: string; tone: Tone } =>
   i.kind === "credit_note" && i.status !== "draft" ? (i.status === "paid" ? { label: "Soldé", tone: "green" } : { label: "À rembourser", tone: "amber" }) : INVOICE_STATUS[i.status] ?? { label: i.status, tone: "gray" };
-export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", final: "Facture finale", credit_note: "Avoir" };
+export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", progress: "Situation", final: "Facture finale", credit_note: "Avoir" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
 
