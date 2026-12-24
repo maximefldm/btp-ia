@@ -16,12 +16,15 @@ Seuls les volumes de la maison partent au serveur : ni nom, ni adresse, ni donn�
 
 ## Mettre en service (compte à créer par FLORENCE)
 
-1. Créer un compte sur modal.com et fixer un plafond de dépense dans l'espace de travail.
-2. Sur un ordinateur : `pip install modal`, `modal token new`, puis `modal secret create btp-images RENDER_SECRET=<longue clé au hasard>`.
-3. `modal deploy render/modal_app.py` : la première fois, le serveur télécharge ses matières et fabrique ses tissus.
-4. Dans Vercel : `RENDER_URL` (adresse affichée) et la même `RENDER_SECRET`. Les boutons apparaissent.
+1. Créer un compte sur modal.com (une carte bancaire est demandée), puis fixer le budget à 30 $ dans Settings > Usage & Billing.
+2. Dans Modal, Settings > API Tokens : créer un jeton (deux valeurs, `ak-…` et `as-…`).
+3. Dans GitHub, Settings > Secrets and variables > Actions, créer trois secrets : `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`, et `RENDER_SECRET` (mot de passe au hasard d'au moins 32 lettres et chiffres).
+4. Dans GitHub, Actions > Serveur d'images > Run workflow. Le serveur s'installe, calcule une image d'essai et affiche son adresse, la durée et le coût.
+5. Dans Vercel : `RENDER_URL` (cette adresse) et la même `RENDER_SECRET`, puis redéployer. Les boutons apparaissent.
 
-Europe : `BTP_REGION=eu` avant le déploiement (Modal majore le prix, × 1,15 à 1,75 selon la zone).
+Ensuite, chaque changement dans `render/` republie le serveur (une image d'essai à chaque fois).
+
+Europe : variable GitHub `BTP_REGION` = `eu` (Modal majore le prix, × 1,15 à 1,75 selon la zone).
 Autre machine NVIDIA (Scaleway, RunPod, poste à soi) : `render/serveur.py`, même contrat.
 
 ## Plafonds
