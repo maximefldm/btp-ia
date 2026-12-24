@@ -84,7 +84,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   shadow.position.set(mid.x, -0.052, mid.z);
   shadow.receiveShadow = true;
   add(foot, onFoot, "", true);
-  // Vrai jardin photographié tout autour, posé au sol. Tourné pour montrer les massifs plutôt que les constructions.
+  // Vrai jardin photographié tout autour, posé au sol.
   const garden = new GroundedSkybox(matters.photo(phone ? "jardin-2k" : "jardin", 1, true), 2.6, 70);
   garden.position.set(mid.x, 2.6 - 0.07, mid.z);
   garden.rotation.y = -0.7;

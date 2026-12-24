@@ -32,27 +32,29 @@ QUALITY = {
 # Matières photographiées : fichier, taille réelle (m), veines dans l'autre sens, teinte, relief, rugosité, velouté.
 PHOTO = {
     "parquet": dict(file="parquet", size=1.7, relief=0.6, gloss=0.85),
-    "oak": dict(file="chene", size=1.83, turn=True, relief=0.5, gloss=0.9, bevel=0.0015),
-    "walnut": dict(file="chene", size=1.83, turn=True, tint="#8f6d55", relief=0.5, gloss=0.9, bevel=0.0015),
+    "oak": dict(file="chene", size=1, turn=True, relief=0.4, gloss=0.9, bevel=0.0012),
+    "walnut": dict(file="chene", size=1, turn=True, tint="#8a6249", relief=0.4, gloss=0.9, bevel=0.0012),
+    "marble": dict(file="marbre", size=1.7, rough=0.09, bevel=0.0015),
     "deck": dict(file="terrasse", size=1.8, relief=1, gloss=0.9, gain=1.9, sat=0.45),
     "concrete": dict(file="beton", size=2, tint="#f2f4f8", relief=0.4, rough=0.7),
-    "sofa": dict(file="laine", size=0.27, tint="#8d949d", cloth=True, relief=0.8),
-    "accent": dict(file="laine", size=0.27, tint="#b0694a", cloth=True, relief=0.8),
+    "sofa": dict(file="laine", size=0.27, tint="#b5ada0", cloth=True, relief=0.8),
+    "accent": dict(file="laine", size=0.27, tint="#94836f", cloth=True, relief=0.8),
     "cream": dict(file="lin", size=0.27, tint="#efe8dc", cloth=True, relief=0.7),
-    "duvet": dict(file="lin", size=0.27, tint="#aebdc9", cloth=True, relief=0.5),
+    "duvet": dict(file="lin", size=0.27, tint="#d9d3c7", cloth=True, relief=0.5),
     "linen": dict(file="lin", size=0.27, tint="#ffffff", cloth=True, relief=0.4),
-    "curtain": dict(file="lin", size=0.27, tint="#efe8db", cloth=True, relief=0.6, through=0.45),
-    "rug": dict(file="tapis", size=0.5, tint="#eee9e2", cloth=True, relief=1.4, sat=0.35),
+    "curtain": dict(file="lin", size=0.27, tint="#f4efe7", cloth=True, relief=0.6, through=0.6),
+    "rug": dict(file="laine", size=0.27, tint="#e9e3da", cloth=True, relief=1.2),
 }
 PLAIN = {
     "render": dict(color="#e2ddd3", rough=0.95), "cut": dict(color="#4b5058", rough=0.9), "ceiling": dict(color="#f4f3f0", rough=1),
+    "lacquer": dict(color="#d3ccc0", rough=0.5, bevel=0.0015), "frame": dict(color="#2a2c2f", rough=0.42, metal=0.3, bevel=0.0012),
     "white": dict(color="#ecebe7", rough=0.38, bevel=0.0018), "ceramic": dict(color="#f4f4f2", rough=0.06, coat=0.5, bevel=0.003), "worktop": dict(color="#3b3d41", rough=0.28, bevel=0.002, grain=True),
     "steel": dict(color="#c9ccd0", rough=0.27, metal=1, bevel=0.0015), "chrome": dict(color="#e6e9ec", rough=0.05, metal=1), "mirror": dict(color="#f2f5f6", rough=0.0, metal=1),
     "black": dict(color="#1b1d20", rough=0.42, bevel=0.0015), "screen": dict(color="#08090b", rough=0.06, coat=1), "leaf": dict(color="#5d8a55", rough=0.6), "pot": dict(color="#c9b7a3", rough=0.8),
-    "car": dict(color="#4d6379", rough=0.3, metal=0.6, coat=1), "art1": dict(color="#c98f62", rough=1), "art2": dict(color="#53708a", rough=1),
+    "car": dict(color="#4d6379", rough=0.3, metal=0.6, coat=1), "art1": dict(color="#b98f68", rough=1), "art2": dict(color="#53708a", rough=1),
     "book1": dict(color="#8a4b3c", rough=0.8), "book2": dict(color="#3f5a6b", rough=0.8), "book3": dict(color="#d6c7a5", rough=0.85),
 }
-TILES = {"tile": ("#cbc6bc", "#a39d93", 0.6, 0.6, 0.22), "stone": ("#a0a3a6", "#7d8083", 0.6, 0.6, 0.3), "faience": ("#eceeed", "#c3c7c7", 0.6, 0.3, 0.09)}
+TILES = {"tile": ("#cdc6ba", "#aaa296", 0.6, 0.6, 0.24), "stone": ("#a0a3a6", "#7d8083", 0.6, 0.6, 0.3), "faience": ("#e4dfd6", "#c5bfb4", 1.2, 0.6, 0.16)}
 
 
 class Matters:
@@ -152,10 +154,12 @@ class Matters:
             if o and o.get("turn"):
                 place.inputs["Rotation"].default_value = (0, 0, math.pi / 2)
             link(uv.outputs["UV"], place.inputs["Vector"])
-            relief = self.image(t, file + "-relief.jpg", False)
-            link(place.outputs[0], relief.inputs["Vector"])
-            bump = node("ShaderNodeNormalMap", Strength=o["relief"] if o else 0.28)
-            link(relief.outputs[0], bump.inputs["Color"])
+            bump = None
+            if not o or "relief" in o:
+                relief = self.image(t, file + "-relief.jpg", False)
+                link(place.outputs[0], relief.inputs["Vector"])
+                bump = node("ShaderNodeNormalMap", Strength=o["relief"] if o else 0.28)
+                link(relief.outputs[0], bump.inputs["Color"])
             if not o:
                 p.inputs["Base Color"].default_value = (*srgb(name[6:]), 1)
                 p.inputs["Roughness"].default_value = 0.78
@@ -191,7 +195,7 @@ class Matters:
                 p.inputs["Sheen Weight"].default_value = 0.35
                 p.inputs["Sheen Roughness"].default_value = 0.4
                 p.inputs["Specular IOR Level"].default_value = 0.15
-            relief = bump.outputs[0]
+            relief = bump and bump.outputs[0]
             if o.get("cloth") and file != "tapis":
                 # Un vrai tissu n'est jamais tendu : légers creux, trame un peu irrégulière.
                 where = t.nodes.new("ShaderNodeTexCoord")
@@ -298,11 +302,10 @@ def build(head, assets, sewn):
 
 
 def fibres(rug, seed, group):
-    """Tapis à poils courts : des fibres une par une, et un liseré tissé dans une autre couleur."""
+    """Tapis à poils courts : des fibres une par une."""
     x, y, w, d, angle = rug
     rng, n = np.random.default_rng(seed), int(min(900_000, w * d * 150_000))
     u, v = rng.uniform(-w / 2, w / 2, n), rng.uniform(-d / 2, d / 2, n)
-    edge = np.minimum(w / 2 - np.abs(u), d / 2 - np.abs(v))
     a = math.radians(angle)
     # Repère du plan (y vers le bas), puis celui de Blender.
     px, py = x + u * math.cos(a) - v * math.sin(a), y + u * math.sin(a) + v * math.cos(a)
@@ -316,8 +319,9 @@ def fibres(rug, seed, group):
     c.add_curves([3] * n)
     c.position_data.foreach_set("vector", pts.ravel())
     c.attributes.new("radius", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.array([0.0013, 0.0012, 0.0007], dtype=np.float32), n))
-    line = np.abs(edge - 0.11) < 0.011
-    color = np.where(line[:, None], np.array(srgb("#a85a3c")), np.array(srgb("#d9d2c6"))) * rng.uniform(0.78, 1.1, (n, 1))
+    # Laine écrue, avec les nuances d'un tissage à la main.
+    band = 1 + 0.05 * np.sin(v * 55 + np.sin(u * 3)) + 0.04 * np.sin(v * 17)
+    color = np.array(srgb("#d8d0c3")) * (rng.uniform(0.8, 1.1, n) * band)[:, None]
     c.attributes.new("teinte", "FLOAT_COLOR", "CURVE").data.foreach_set("color", np.concatenate([color, np.ones((n, 1))], 1).astype(np.float32).ravel())
     m = bpy.data.materials.new("fibres")
     m.use_nodes = True
@@ -332,9 +336,9 @@ def fibres(rug, seed, group):
 
 def load(name, assets, sewn, matters):
     name, _, only = name.partition("#")
-    own = os.path.join(sewn, name + ".glb")
+    own, bought = os.path.join(sewn, name + ".glb"), os.path.join(assets, name, name + ".glb")
     before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=own if os.path.exists(own) else os.path.join(assets, name, name + ".gltf"))
+    bpy.ops.import_scene.gltf(filepath=next((f for f in (own, bought) if os.path.exists(f)), bought[:-3] + "gltf"))
     bpy.context.view_layer.update()
     new = [o for o in bpy.data.objects if o not in before]
     parts = [(o.data, o.matrix_world.copy()) for o in new if o.type == "MESH" and o.name.split(".")[0].endswith(only)]
@@ -382,7 +386,7 @@ def world(s, assets, inside):
     t.links.new(sky.outputs[0], out.inputs[0])
 
 
-GARDEN = math.pi - 0.7 - math.pi / 2
+GARDEN = math.pi / 2
 
 
 def garden(s, head, assets):
@@ -409,13 +413,15 @@ def garden(s, head, assets):
     m.use_nodes = True
     t = m.node_tree
     t.nodes.clear()
-    geo, sub, turn, im, em, out = (t.nodes.new("ShaderNode" + k) for k in ("NewGeometry", "VectorMath", "Mapping", "TexEnvironment", "Emission", "OutputMaterial"))
+    geo, sub, turn, im, fresh, em, out = (t.nodes.new("ShaderNode" + k) for k in ("NewGeometry", "VectorMath", "Mapping", "TexEnvironment", "HueSaturation", "Emission", "OutputMaterial"))
     sub.operation = "SUBTRACT"
     sub.inputs[1].default_value = mid + Vector((0, 0, high - 0.07))
     turn.inputs["Rotation"].default_value = (0, 0, GARDEN)
     im.image = bpy.data.images.load(os.path.join(assets, "jardin.hdr"), check_existing=True)
+    # Pelouse arrosée, et dehors moins éblouissant, comme un photographe équilibre ses poses.
+    fresh.inputs["Hue"].default_value, fresh.inputs["Saturation"].default_value, fresh.inputs["Value"].default_value = 0.535, 1.35, 0.72
     em.inputs[1].default_value = 1.0
-    t.links.new(geo.outputs["Position"], sub.inputs[0]), t.links.new(sub.outputs[0], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], em.inputs[0]), t.links.new(em.outputs[0], out.inputs[0])
+    t.links.new(geo.outputs["Position"], sub.inputs[0]), t.links.new(sub.outputs[0], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], fresh.inputs["Color"]), t.links.new(fresh.outputs[0], em.inputs[0]), t.links.new(em.outputs[0], out.inputs[0])
     me.materials.append(m)
     o = link(bpy.data.objects.new("jardin", me), s.collection)
     # Seulement vu : l'éclairage vient du ciel, mieux échantillonné.
@@ -530,7 +536,7 @@ def develop(path, seed, film):
     Image.fromarray(np.clip(px + 0.5, 0, 255).astype(np.uint8)).save(path, quality=95, subsampling=0)
 
 
-def expose(s, target=0.24):
+def expose(s, target=0.28):
     """Mesure la scène comme un appareil photo : petite image, puis réglage de l'exposition."""
     r, c = s.render, s.cycles
     kept = (r.resolution_x, r.resolution_y, c.samples, r.image_settings.file_format, r.filepath, c.use_denoising, s.view_settings.exposure)

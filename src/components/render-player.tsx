@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
+import { ModelCredit } from "./model-credit";
 import { RENDERS, type RenderKind, type RenderStop } from "@/lib/renders";
 
 /** Montre une image, une visite 360° ou un film calculé par le serveur d'images. */
@@ -14,7 +15,7 @@ export function RenderPlayer({ kind, files, stops, base }: { kind: RenderKind; f
       )}
       {kind === "film" && <video src={src("film.mp4")} poster={files.includes("affiche.jpg") ? src("affiche.jpg") : undefined} controls playsInline preload="metadata" className="mx-auto max-h-[78vh] w-full rounded-lg bg-ink" />}
       {kind === "visit" && <Panorama stops={stops.filter((_, i) => files.includes(`piece-${i}.jpg`))} src={(i) => src(files.filter((f) => f.startsWith("piece-")).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6)))[i])} />}
-      <figcaption className="text-xs text-muted">Image de synthèse d&apos;un projet, sans valeur contractuelle.</figcaption>
+      <figcaption className="text-xs text-muted">Image de synthèse d&apos;un projet, sans valeur contractuelle. <ModelCredit /></figcaption>
     </figure>
   );
 }

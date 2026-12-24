@@ -80,7 +80,7 @@ export async function drawingGallery(ctx: Ctx) {
 const furnished = (d: DrawingData) => refurnish({ ...d, rooms: d.rooms.map((r) => ({ ...r, auto: true })) });
 
 /** Petite maison déjà dessinée, pour découvrir la 3D sans rien saisir. */
-export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison de 4 pièces", siteId: null, data: furnished(EXAMPLE_HOUSE) });
+export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison contemporaine", siteId: null, data: refurnish(EXAMPLE_HOUSE) });
 
 export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: string, expectedVersion?: number) {
   guard(ctx, "documents.write");

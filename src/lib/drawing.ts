@@ -1,5 +1,5 @@
 import type { TakeoffItem } from "./takeoff";
-import { ITEMS, type FloorKind, type Item, type WallKind } from "./furniture";
+import { ITEMS, type FloorKind, type Item, type ItemKind, type WallKind } from "./furniture";
 
 /**
  * Plan simple : pièces rectangulaires, ouvertures et réseaux. Longueurs en mètres, origine en haut à gauche.
@@ -33,22 +33,36 @@ export interface DrawingData { height: number; wall: number; rooms: Room[]; open
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
-const win = (id: string, roomId: string, side: Side, offset: number, width = 1.2): Opening => ({ id, roomId, kind: "window", side, offset, width, height: 1.25, sill: 0.9 });
+const bay = (id: string, roomId: string, side: Side, offset: number, width: number, sill = 0): Opening => ({ id, roomId, kind: "window", side, offset, width, height: 2.3 - sill, sill });
+const put = (roomId: string, list: [ItemKind, x: number, y: number, angle: Item["angle"], w: number, d: number][]): Item[] => list.map(([kind, x, y, angle, w, d], i) => ({ id: `${roomId}:${i + 1}`, roomId, kind, x, y, angle, w, d }));
+/** Maison contemporaine : grande pièce de vie ouverte sur le jardin, suite parentale, salle d'eau. */
 export const EXAMPLE_HOUSE: DrawingData = {
-  height: 2.5,
-  wall: 0.2,
+  height: 2.6,
+  wall: 0.25,
   rooms: [
-    { id: "sejour", name: "Séjour", x: 0, y: 0, w: 5.4, d: 4.4 },
-    { id: "cuisine", name: "Cuisine", x: 5.6, y: 0, w: 3.4, d: 4.4 },
-    { id: "chambre", name: "Chambre", x: 0, y: 4.6, w: 4.2, d: 3.4 },
-    { id: "bain", name: "Salle de bains", x: 4.4, y: 4.6, w: 4.6, d: 3.4 },
+    { id: "vie", name: "Séjour et cuisine", x: 0, y: 4.25, w: 10, d: 6.2, floor: "parquet", paint: "white" },
+    { id: "suite", name: "Suite parentale", x: 0, y: 0, w: 4.6, d: 4, paint: "warm" },
+    { id: "entree", name: "Entrée", x: 4.85, y: 0, w: 1.7, d: 4, auto: true, floor: "parquet" },
+    { id: "bain", name: "Salle de bains", x: 6.8, y: 0, w: 3.2, d: 4, auto: true },
   ],
   openings: [
-    door("entree", "sejour", "w", 1.6, 0.93), door("p1", "sejour", "e", 1.6, 1.4), door("p2", "sejour", "s", 1.4), door("p3", "cuisine", "s", 1.2),
-    win("f1", "sejour", "n", 0.8, 1.6), win("f2", "sejour", "n", 3.2, 1.6), win("f3", "cuisine", "n", 1, 1.4), win("f4", "cuisine", "e", 1.6), win("f5", "chambre", "s", 1.4, 1.4), win("f6", "bain", "e", 1.2, 0.8),
+    door("porte", "entree", "n", 0.35, 0.93), door("p1", "entree", "w", 2.7), door("p2", "entree", "e", 2.7), door("p3", "entree", "s", 0.4),
+    bay("b1", "vie", "s", 0.6, 2.8), bay("b2", "vie", "s", 3.9, 2.4), bay("b3", "vie", "s", 6.9, 2.6), bay("b4", "vie", "e", 3, 2.4), bay("b5", "suite", "w", 0.8, 2.4), bay("b6", "bain", "n", 0.9, 1.2, 1.1),
   ],
   networks: [],
-  items: [],
+  items: [
+    ...put("vie", [
+      ["fridge", 6.6, 0.33, 0, 0.6, 0.66], ["base", 7.2, 0.31, 0, 0.6, 0.62], ["sink", 7.9, 0.31, 0, 0.8, 0.62], ["dishwasher", 8.6, 0.31, 0, 0.6, 0.62], ["hob", 9.2, 0.31, 0, 0.6, 0.62], ["base", 9.75, 0.31, 0, 0.5, 0.62],
+      ["upper", 7.2, 0.175, 0, 0.6, 0.35], ["upper", 7.9, 0.175, 0, 0.8, 0.35], ["upper", 8.6, 0.175, 0, 0.6, 0.35], ["hood", 9.2, 0.225, 0, 0.6, 0.45],
+      ["island", 8.1, 2.15, 0, 2.4, 1], ["table6", 8, 4.6, 0, 2, 1.8],
+      ["rug", 2.45, 3.1, 90, 3.3, 2.6], ["corner", 3.7, 3.1, 90, 2.8, 1.75], ["coffee", 1.95, 2.95, 90, 1.15, 0.65], ["armchair", 1.75, 1.2, 0, 0.85, 0.88], ["tv", 0.21, 3.1, 270, 1.7, 0.42],
+      ["floorlamp", 2.65, 0.75, 0, 0.35, 0.35], ["plant", 0.42, 0.45, 0, 0.6, 0.6], ["sideboard", 4, 0.26, 0, 1.6, 0.5], ["art", 4, 0.02, 0, 0.58, 0.04], ["plant", 9.6, 5.8, 0, 0.5, 0.5],
+    ]),
+    ...put("suite", [
+      ["rug", 2.3, 1.95, 90, 1.8, 2.9], ["bed", 2.3, 1.09, 0, 1.7, 2.17], ["bedside", 1.1, 0.23, 0, 0.5, 0.44], ["bedside", 3.5, 0.23, 0, 0.5, 0.44], ["art", 2.3, 0.02, 0, 1.2, 0.04],
+      ["wardrobe", 1.5, 3.7, 180, 2.6, 0.6], ["dresser", 4.37, 1.75, 90, 1, 0.45], ["armchair", 0.75, 2.75, 270, 0.82, 0.82],
+    ]),
+  ],
 };
 export const SIDES: Record<Side, string> = { n: "Haut", s: "Bas", w: "Gauche", e: "Droite" };
 export const NETWORKS: Record<NetworkKind, { label: string; source: string; color: string }> = {

@@ -137,15 +137,15 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
         part(all, m, a0, a1, u, v, z0, z0 + k, rd), part(all, m, a0, a1, u, v, z1 - k, z1, rd);
         part(all, m, a0, a0 + k, u, v, z0 + k, z1 - k, rd), part(all, m, a1 - k, a1, u, v, z0 + k, z1 - k, rd);
       };
-      ring("white", 0, len, o.sill, top, 0.045, -0.035, 0.03);
+      ring("frame", 0, len, o.sill, top, 0.045, -0.035, 0.03);
       for (let k = 0; k < n; k++) {
         const [a0, a1, z0, z1] = [0.04 + k * w + 0.0015, 0.04 + (k + 1) * w - 0.0015, o.sill + 0.04, top - 0.04];
-        ring("white", a0, a1, z0, z1, f, -0.02, 0.048, 0.004);
+        ring("frame", a0, a1, z0, z1, f, -0.02, 0.048, 0.004);
         ring("black", a0 + f, a1 - f, z0 + f, z1 - f, 0.004, 0, 0.024);
         part(all, "glass", a0 + f, a1 - f, 0.006, 0.018, z0 + f, z1 - f);
       }
       const at = 0.04 + w * (n > 1 ? Math.floor(n / 2) : 1) + (n > 1 ? f / 2 : -f / 2), mid = o.sill + (top - o.sill) * 0.45;
-      const grip = (a: number, t0: number, t1: number, z0: number, z1: number) => part(all, "steel", at - a, at + a, Math.min(t0 * inw, t1 * inw), Math.max(t0 * inw, t1 * inw), z0, z1, 0.004);
+      const grip = (a: number, t0: number, t1: number, z0: number, z1: number) => part(all, "black", at - a, at + a, Math.min(t0 * inw, t1 * inw), Math.max(t0 * inw, t1 * inw), z0, z1, 0.004);
       grip(0.013, 0.048, 0.057, mid - 0.035, mid + 0.035), grip(0.007, 0.057, 0.088, mid - 0.007, mid + 0.007), grip(0.008, 0.08, 0.094, mid - 0.115, mid + 0.008);
       if (o.sill > 0.2) part(all, "white", -0.03, len + 0.03, -half - 0.03, half + 0.03, o.sill - 0.012, o.sill + 0.012);
       stops({ ...r, z0: 0, z1: d.height });
@@ -171,20 +171,15 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
     // Fermée, elle rentre de son épaisseur dans le mur.
     const [ix, iy] = closed ? [s.open[0] - s.hinge[0], s.open[1] - s.hinge[1]].map((v) => (v / s.leaf) * 0.022) : [0, 0];
     all.at(s.hinge[0] + dx / 2 - ix, s.hinge[1] + dy / 2 - iy, 0, (Math.atan2(dy, dx) * 180) / Math.PI);
-    // Montants, traverses et panneaux en creux ; béquille sur rosace et paumelles.
-    const w = s.leaf - 0.03, stile = Math.min(0.11, w / 4), rails = [[0.01, 0.2], [0.98, 1.1], [h - 0.12, h + 0.01]];
-    for (const t of [-1, 1]) all.box("white", (t * (w - stile)) / 2, 0, 0.01, stile, 0.04, h, 0.002);
-    for (const [z0, z1] of rails) all.box("white", 0, 0, z0, w - stile * 2, 0.04, z1 - z0, 0.002);
-    for (const [z0, z1] of [[0.2, 0.98], [1.1, h - 0.12]]) if (z1 - z0 > 0.1) {
-      all.box("white", 0, 0, z0 - 0.002, w - stile * 2 + 0.004, 0.018, z1 - z0 + 0.004);
-      all.box("white", 0, 0, z0 + 0.035, w - stile * 2 - 0.07, 0.032, z1 - z0 - 0.07, 0.007);
-    }
+    // Porte à peindre lisse, béquille noire sur rosace et paumelles.
+    const w = s.leaf - 0.03;
+    all.box("white", 0, 0, 0.01, w, 0.04, h, 0.002);
     for (const t of [-1, 1]) {
-      all.rod("steel", w / 2 - 0.055, t * 0.024, 1.03, 0.026, 0.008, "y", 24);
-      all.rod("steel", w / 2 - 0.055, t * 0.045, 1.03, 0.009, 0.05, "y", 14);
-      all.rod("steel", w / 2 - 0.11, t * 0.066, 1.03, 0.0095, 0.13, "x", 14);
+      all.rod("black", w / 2 - 0.055, t * 0.024, 1.03, 0.026, 0.008, "y", 24);
+      all.rod("black", w / 2 - 0.055, t * 0.045, 1.03, 0.009, 0.05, "y", 14);
+      all.rod("black", w / 2 - 0.11, t * 0.066, 1.03, 0.0095, 0.13, "x", 14);
     }
-    for (const z of [0.2, h - 0.25]) all.tube("steel", -w / 2 - 0.006, 0.02, z, 0.008, 0.1, 0.008, 1, 10);
+    for (const z of [0.2, h - 0.25]) all.tube("black", -w / 2 - 0.006, 0.02, z, 0.008, 0.1, 0.008, 1, 10);
   }
   return { own, all, outside, onFoot, mask, slab, panels, solid, dark };
 }
