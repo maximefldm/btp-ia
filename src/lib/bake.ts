@@ -191,7 +191,8 @@ export function trace(scene: BakeScene, tracer: Tracer, from: number, to: number
       const cx = L[l] - x, cy = L[l + 1] - y, cz = L[l + 2] - z, far = Math.hypot(cx, cy, cz);
       if (far > 12 || cx * nx + cy * ny + cz * nz <= 0) continue;
       let seen = 0;
-      const M = 8;
+      // Beaucoup de lampes le soir : moins de rayons vers chacune, leurs ombres se mélangent.
+      const M = L.length > 42 ? 4 : 8;
       for (let m = 0; m < M; m++) {
         // Disque horizontal : ombres douces.
         const g = L[l + 3] * Math.sqrt((m + 0.5) / M), a = 2 * Math.PI * ((m * 0.618033989 + spin) % 1), qx = cx + g * Math.cos(a), qz = cz + g * Math.sin(a), len = Math.hypot(qx, cy, qz);

@@ -15,7 +15,7 @@ const TABLE = 1 / 50;
  * ou toute la maison en maquette (`roomId` null). Matières simples : le téléphone éclaire lui-même la scène.
  */
 export async function arModel(three: Three, d: DrawingData, roomId: string | null) {
-  const matters = new Matters(three, 4), pile = new Pile(three, matters.models), group = new three.Group();
+  const matters = new Matters(three, 4, undefined, d.style), pile = new Pile(three, matters.models), group = new three.Group();
   await matters.load(d.items.filter((i) => roomId == null || i.roomId === roomId).map((i) => i.kind));
   const rooms = d.rooms.filter((r) => roomId == null || r.id === roomId);
   const paint = (hex: string) => new three.MeshStandardMaterial({ color: hex, roughness: 0.92 }), painted = new Map<string, Pile>();

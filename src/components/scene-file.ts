@@ -1,4 +1,5 @@
 import { Matters, type Pile } from "./furniture-3d";
+import { STYLE_3D } from "./styles-3d";
 import { standing } from "./house-3d";
 import { assemble } from "./house-model";
 import { bounds, openingRect, type DrawingData, type Room } from "@/lib/drawing";
@@ -16,9 +17,9 @@ const inside = (r: Room) => !roomUses(r.name).includes("outside");
  * Fichier envoyé au serveur d'images (render/scene.py) : volumes, noms des matières et des modèles, lampes, points de vue.
  * Aucune donnée du chantier ni du client n'y figure. Les photos de matières et les modèles fins sont déjà sur le serveur.
  */
-export async function sceneFile(d: DrawingData, kind: RenderKind, eye: Eye | null): Promise<{ file: Blob; stops: RenderStop[] }> {
+export async function sceneFile(d: DrawingData, kind: RenderKind, eye: Eye | null, evening = false): Promise<{ file: Blob; stops: RenderStop[] }> {
   const three = await import("three");
-  const matters = new Matters(three, 1);
+  const matters = new Matters(three, 1, undefined, d.style);
   await matters.load(d.items.map((i) => i.kind));
   const b = bounds(d), rooms = d.rooms.filter(inside), stops = rooms.map((r) => middle(d, r));
   // Portes fermées pour le film ; ailleurs, seulement celles qui boucheraient la vue.
@@ -48,11 +49,12 @@ export async function sceneFile(d: DrawingData, kind: RenderKind, eye: Eye | nul
     keep(p.matter, new Float32Array(ix.flatMap((i) => c[i].toArray())), new Float32Array(ix.flatMap(() => n.toArray())), new Float32Array(ix.flatMap((i) => p.uv[i])), p.roof);
   }
   matters.dispose();
+  const bulbs = [...[...h.own.values()].flatMap((p) => p.bulbs.map((b) => [b, false] as const)), ...h.onFoot.bulbs.map((b) => [b, true] as const)].map(([b, roof]) => [b.shape, b.x, b.y, b.z, b.r, b.h, b.power, roof]);
 
   const lamps = d.items.filter((i) => i.kind === "light").map((i) => { const r = d.rooms.find((x) => x.id === i.roomId)!; return [r.x + i.x, d.height - 0.09, r.y + i.y, i.w / 2]; });
   const rugs = d.items.filter((i) => i.kind === "rug").map((i) => { const r = d.rooms.find((x) => x.id === i.roomId)!; return [r.x + i.x, r.y + i.y, i.w, i.d, i.angle]; });
   const head = JSON.stringify({
-    version: 1, windows: d.openings.filter((o) => o.kind === "window").flatMap((o) => { const r = openingRect(d, o); return r ? [[r.x0, r.y0, r.x1, r.y1, o.sill, Math.min(d.height, o.sill + o.height), "nswe".indexOf(o.side)]] : []; }), kind, height: d.height, bounds: [b.x0, b.y0, b.x1, b.y1], meshes, placed, lamps, rugs, eye, stops, rooms: rooms.map((r) => [r.x, r.y, r.x + r.w, r.y + r.d]),
+    version: 1, evening, bulbs, tones: STYLE_3D[d.style ?? "modern"].tones, windows: d.openings.filter((o) => o.kind === "window").flatMap((o) => { const r = openingRect(d, o); return r ? [[r.x0, r.y0, r.x1, r.y1, o.sill, Math.min(d.height, o.sill + o.height), "nswe".indexOf(o.side)]] : []; }), kind, height: d.height, bounds: [b.x0, b.y0, b.x1, b.y1], meshes, placed, lamps, rugs, eye, stops, rooms: rooms.map((r) => [r.x, r.y, r.x + r.w, r.y + r.d]),
     shots: kind === "film" ? [outsideShot(d), ...rooms.filter((r) => r.w * r.d >= 3).map((r) => roomShot(d, r))] : [],
   });
   const bytes = new TextEncoder().encode(head), length = new DataView(new ArrayBuffer(4));

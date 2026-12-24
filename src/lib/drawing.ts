@@ -1,5 +1,5 @@
 import type { TakeoffItem } from "./takeoff";
-import { ITEMS, type FloorKind, type Item, type ItemKind, type WallKind } from "./furniture";
+import { ITEMS, type FloorKind, type Item, type ItemKind, type StyleKind, type WallKind } from "./furniture";
 
 /**
  * Plan simple : pièces rectangulaires, ouvertures et réseaux. Longueurs en mètres, origine en haut à gauche.
@@ -29,7 +29,7 @@ export interface Network {
   source: { x: number; y: number } | null;
   points: NetPoint[];
 }
-export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[] }
+export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind }
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
@@ -57,10 +57,14 @@ export const EXAMPLE_HOUSE: DrawingData = {
       ["island", 8.1, 2.15, 0, 2.4, 1], ["table6", 8, 4.6, 0, 2, 1.8],
       ["rug", 2.45, 3.1, 90, 3.3, 2.6], ["corner", 3.7, 3.1, 90, 2.8, 1.75], ["coffee", 1.95, 2.95, 90, 1.15, 0.65], ["armchair", 1.75, 1.2, 0, 0.85, 0.88], ["tv", 0.21, 3.1, 270, 1.7, 0.42],
       ["floorlamp", 2.65, 0.75, 0, 0.35, 0.35], ["plant", 0.42, 0.45, 0, 0.6, 0.6], ["sideboard", 4, 0.26, 0, 1.6, 0.5], ["art", 4, 0.02, 0, 0.58, 0.04], ["plant", 9.6, 5.8, 0, 0.5, 0.5],
+      ["art", 1.5, 0.02, 0, 1.2, 0.04], ["pouf", 1.85, 4.3, 0, 0.65, 0.65], ["basket", 0.18, 4.6, 270, 0.75, 0.36],
+      ...[[1, 1.4], [2.6, 1.4], [4.2, 1.4], [1, 4.9], [2.6, 4.9], [4.2, 4.9], [6.9, 1.15], [8.1, 1.15], [9.3, 1.15]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
     ]),
     ...put("suite", [
       ["rug", 2.3, 1.95, 90, 1.8, 2.9], ["bed", 2.3, 1.09, 0, 1.7, 2.17], ["bedside", 1.1, 0.23, 0, 0.5, 0.44], ["bedside", 3.5, 0.23, 0, 0.5, 0.44], ["art", 2.3, 0.02, 0, 1.2, 0.04],
       ["wardrobe", 1.5, 3.7, 180, 2.6, 0.6], ["dresser", 4.37, 1.75, 90, 1, 0.45], ["armchair", 0.75, 2.75, 270, 0.82, 0.82],
+      ["mirror", 4.58, 1.75, 90, 0.7, 0.04], ["basket", 3.35, 3.82, 180, 0.75, 0.36],
+      ...[[1.1, 2.9], [3.5, 2.9]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
     ]),
   ],
 };
