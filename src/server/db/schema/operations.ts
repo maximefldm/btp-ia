@@ -3,6 +3,7 @@ import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_
 import { sites } from "./core";
 import type { LandResult } from "@/lib/land";
 import type { DrawingData } from "@/lib/drawing";
+import type { RenderKind, RenderStop } from "@/lib/renders";
 
 // ---------- Fournisseurs, matériel, stocks, commandes ----------
 
@@ -351,4 +352,27 @@ export const syncMutations = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("sync_mutations_uq").on(t.companyId, t.clientMutationId)],
+);
+
+/** Images, visites 360° et films calculés par le serveur d'images. Les fichiers restent sur ce serveur ; `cost_micros` suit la dépense. */
+export const renderJobs = pgTable(
+  "render_jobs",
+  {
+    id: id(),
+    companyId: companyId(),
+    drawingId: uuid("drawing_id").notNull().references(() => siteDrawings.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<RenderKind>().notNull(),
+    status: text("status").notNull().default("queued"), // queued | running | done | failed
+    /** Pièces de la visite 360°, dans l'ordre des fichiers piece-0.jpg, piece-1.jpg… */
+    stops: jsonb("stops").$type<RenderStop[]>().notNull().default([]),
+    files: jsonb("files").$type<string[]>().notNull().default([]),
+    seconds: integer("seconds").notNull().default(0),
+    /** Estimation à la demande, puis coût réel. En millionièmes de dollar. */
+    costMicros: integer("cost_micros").notNull(),
+    tokenHash: text("token_hash"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("render_jobs_drawing_idx").on(t.companyId, t.drawingId, t.createdAt), index("render_jobs_created_idx").on(t.createdAt), uniqueIndex("render_jobs_token_uq").on(t.tokenHash)],
 );
