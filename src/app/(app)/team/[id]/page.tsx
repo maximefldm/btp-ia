@@ -6,7 +6,7 @@ import { getWorker } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
 import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
-import { ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
+import { ABSENCE_STATUS, ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
 
@@ -35,7 +35,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
         </Card>
         <Card title="Absences">
           {absences.length ? absences.map((a) => (
-            <div key={a.id} className="py-1 text-sm">{ABSENCE_TYPE[a.type]} · {dateFr(a.startDate)} → {dateFr(a.endDate)} {a.reason && <span className="text-muted">({a.reason})</span>}</div>
+            <div key={a.id} className="py-1 text-sm">{ABSENCE_TYPE[a.type]} · {dateFr(a.startDate)} → {dateFr(a.endDate)} {a.reason && <span className="text-muted">({a.reason})</span>} {a.status !== "approved" && <Badge tone={ABSENCE_STATUS[a.status]?.tone}>{ABSENCE_STATUS[a.status]?.label}</Badge>}</div>
           )) : <Empty>Aucune absence.</Empty>}
         </Card>
         <Card title="Derniers pointages">

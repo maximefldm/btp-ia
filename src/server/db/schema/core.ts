@@ -178,6 +178,9 @@ export const absences = pgTable(
     endDate: date("end_date").notNull(),
     reason: text("reason"),
     status: text("status").notNull().default("approved"), // requested | approved | rejected
+    decidedBy: uuid("decided_by"),
+    decidedAt: ts("decided_at"),
+    decisionNote: text("decision_note"),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -198,7 +201,7 @@ export const timeEntries = pgTable(
     endedAt: ts("ended_at"),
     breakMinutes: integer("break_minutes").notNull().default(0),
     note: text("note"),
-    status: text("status").notNull().default("pending"), // pending | validated | rejected
+    status: text("status").notNull().default("pending"), // pending | to_confirm (arrêté automatiquement, fin estimée) | validated | rejected
     validatedBy: uuid("validated_by"),
     // Coût horaire figé au moment du pointage (rentabilité historique fiable)
     hourlyCostCents: integer("hourly_cost_cents"),

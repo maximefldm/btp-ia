@@ -341,7 +341,7 @@ export async function findConflicts(tx: Tx, workerIds: string[], start: string, 
     .select()
     .from(absences)
     .where(and(inArray(absences.workerId, workerIds), sql`${absences.startDate} <= ${end}`, sql`${absences.endDate} >= ${start}`, sql`${absences.status} <> 'rejected'`));
-  abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `Absent ${periodFr(a.startDate, a.endDate)}` }));
+  abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `${a.status === "requested" ? "Absence demandée" : "Absent"} ${periodFr(a.startDate, a.endDate)}` }));
   const other = await tx
     .select({ a: siteAssignments, name: sites.name })
     .from(siteAssignments)

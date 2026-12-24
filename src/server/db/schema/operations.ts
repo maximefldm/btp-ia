@@ -65,6 +65,7 @@ export const stockMovements = pgTable(
     delta: doublePrecision("delta").notNull(),
     reason: text("reason").notNull(), // in | out | adjustment | delivery | transfer
     note: text("note"),
+    costCents: integer("cost_cents"), // coût compté au chantier (négatif pour un retour) ; vide avant la migration 0028
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
   },
@@ -79,7 +80,7 @@ export const purchaseOrders = pgTable(
     number: text("number").notNull(),
     supplierId: uuid("supplier_id").notNull().references(() => suppliers.id),
     siteId: uuid("site_id").references(() => sites.id),
-    // draft | requested | approved | ordered | partially_delivered | delivered | cancelled
+    // draft | requested | approved | ordered | partially_delivered | delivered | closed (reste abandonné) | cancelled
     status: text("status").notNull().default("draft"),
     expectedDate: date("expected_date"),
     deliveredAt: ts("delivered_at"),
@@ -277,6 +278,7 @@ export const documentComments = pgTable("document_comments", {
   documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull(),
   body: text("body").notNull(),
+  visibility: text("visibility").notNull().default("internal"), // internal (équipe) | shared (toutes les personnes qui voient le document)
   createdAt: createdAt(),
 });
 

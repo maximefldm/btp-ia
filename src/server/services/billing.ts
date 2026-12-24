@@ -1,12 +1,12 @@
 import "server-only";
-import { roundCents } from "@/lib/format";
+import { dateFr, quoteExpired, roundCents } from "@/lib/format";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { clients, domainEvents, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
-import { AppError, notFound } from "../lib/errors";
+import { AppError, forbidden, notFound } from "../lib/errors";
 import { clientInput, insertClient, type ClientInput } from "./clients";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
@@ -293,6 +293,7 @@ export async function compareQuoteVariants(ctx: Ctx, quoteId: string) {
       number: q.number,
       label: q.variantLabel ?? "Base",
       status: q.status,
+      validUntil: q.validUntil,
       totalHtCents: q.totalHtCents,
       totalTtcCents: q.totalTtcCents,
       marginCents: showCost ? q.totalHtCents - q.estimatedCostCents : null,
@@ -330,6 +331,9 @@ export async function setQuoteStatus(
       if (!ok.length || !["accepted", "refused"].includes(status) || before.status !== "sent") throw new AppError("Action impossible sur ce devis", "forbidden");
       if (status === "accepted" && !signature?.name.trim()) throw new AppError("Indiquez votre nom pour accepter le devis", "invalid");
     }
+    const late = quoteExpired(before);
+    if (late && ctx.role === "client" && status === "accepted") throw new AppError(`Ce devis n'est plus valable depuis le ${dateFr(before.validUntil)} : demandez sa mise à jour`, "conflict");
+    if (late && status === "sent") throw new AppError("La date de validité est dépassée : prolongez le devis avant de l'envoyer", "conflict");
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
     if (status === "sent" || status === "accepted") {
@@ -352,10 +356,52 @@ export async function setQuoteStatus(
       })
       .where(eq(quotes.id, id))
       .returning();
-    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", pdfSha256: signature?.pdfSha256 } });
+    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", ...(late && status === "accepted" ? { afterExpiry: true } : {}), pdfSha256: signature?.pdfSha256 } });
     return q;
   });
 }
+
+/** Repousse la date de validité, aux mêmes prix. Pour changer un prix, on modifie les lignes du devis. */
+export async function extendQuote(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "quotes.send");
+  const d = parse(z.object({ id: zId, validUntil: zDate }), input);
+  if (d.validUntil < today()) throw new AppError("Choisissez une date à venir", "invalid");
+  return mutate(ctx, async (tx) => {
+    const [before] = await tx.select().from(quotes).where(and(eq(quotes.id, d.id), isNull(quotes.deletedAt), await quoteScope(tx, ctx, "quotes.send"))).for("update");
+    if (!before) throw notFound("Devis");
+    if (before.status === "accepted") throw new AppError("Ce devis est déjà accepté", "conflict");
+    const [q] = await tx
+      .update(quotes)
+      .set({ validUntil: d.validUntil, status: before.status === "expired" ? "sent" : before.status, version: before.version + 1 })
+      .where(eq(quotes.id, d.id))
+      .returning();
+    await record(tx, ctx, { type: "quote.extended", entityType: "quote", entityId: q.id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, from: before.validUntil, validUntil: q.validUntil, sent: q.status === "sent" } });
+    return q;
+  });
+}
+
+/** Le client demande la mise à jour d'un devis expiré, une fois par semaine au plus. */
+export async function requestQuoteRenewal(ctx: Ctx, id: string) {
+  requirePerm(ctx, "quotes.read");
+  if (ctx.role !== "client") throw forbidden();
+  return mutate(ctx, async (tx) => {
+    const [q] = await tx.select().from(quotes).where(and(eq(quotes.id, parse(zId, id)), isNull(quotes.deletedAt), await quoteScope(tx, ctx))).for("update");
+    if (!q || q.status === "draft") throw notFound("Devis");
+    if (q.status !== "expired" && !(q.status === "sent" && quoteExpired(q))) throw new AppError("Ce devis est toujours valable", "conflict");
+    if (await renewalAsked(tx, q.id)) throw new AppError("Votre demande est déjà transmise à l'entreprise", "conflict");
+    await record(tx, ctx, { type: "quote.renewal_requested", entityType: "quote", entityId: q.id, payload: { number: q.number, title: q.title, clientId: q.clientId, siteId: q.siteId } });
+  });
+}
+
+async function renewalAsked(tx: Tx, quoteId: string) {
+  const [e] = await tx
+    .select({ id: domainEvents.id })
+    .from(domainEvents)
+    .where(and(eq(domainEvents.entityId, quoteId), eq(domainEvents.type, "quote.renewal_requested"), sql`${domainEvents.createdAt} > now() - interval '7 days'`))
+    .limit(1);
+  return !!e;
+}
+export const quoteRenewalAsked = (ctx: Ctx, quoteId: string) => read(ctx, (tx) => renewalAsked(tx, quoteId));
 
 // ---------- Factures ----------
 

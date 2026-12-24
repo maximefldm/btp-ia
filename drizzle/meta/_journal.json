@@ -197,6 +197,13 @@
       "when": 1798061395157,
       "tag": "0027_bouton_vocal",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798106441974,
+      "tag": "0028_sept_manques",
+      "breakpoints": true
     }
   ]
 }

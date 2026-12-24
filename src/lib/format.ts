@@ -58,6 +58,16 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 /** Un avoir n'est pas « payé » : il est déduit de la facture d'origine ou rendu au client. */
 export const invoiceStatus = (i: { kind: string; status: string }): { label: string; tone: Tone } =>
   i.kind === "credit_note" && i.status !== "draft" ? (i.status === "paid" ? { label: "Soldé", tone: "green" } : { label: "À rembourser", tone: "amber" }) : INVOICE_STATUS[i.status] ?? { label: i.status, tone: "gray" };
+/** Devis envoyé dont la date de validité est passée (le jour indiqué compte encore). */
+export const quoteExpired = (q: { status: string; validUntil: string | null }) =>
+  ["draft", "sent", "refused", "expired"].includes(q.status) && !!q.validUntil && q.validUntil < new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+export const quoteStatus = (q: { status: string; validUntil: string | null }): { label: string; tone: Tone } =>
+  q.status === "sent" && quoteExpired(q) ? { label: "Validité dépassée", tone: "amber" } : QUOTE_STATUS[q.status] ?? { label: q.status, tone: "gray" };
+export const ABSENCE_STATUS: Record<string, { label: string; tone: Tone }> = {
+  requested: { label: "En attente", tone: "amber" },
+  approved: { label: "Acceptée", tone: "green" },
+  rejected: { label: "Refusée", tone: "red" },
+};
 export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", final: "Facture finale", credit_note: "Avoir" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
@@ -69,6 +79,7 @@ export const PO_STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
   ordered: { label: "Commandée", tone: "blue" },
   partially_delivered: { label: "Livrée en partie", tone: "amber" },
   delivered: { label: "Livrée", tone: "green" },
+  closed: { label: "Clôturée, reste annulé", tone: "gray" },
   cancelled: { label: "Annulée", tone: "gray" },
 };
 
@@ -129,6 +140,15 @@ export const fmtMetric = (m: { value: number; unit: string }) =>
           : String(m.value);
 
 const ACTION_EXACT: Record<string, string> = {
+  "absence.requested": "Absence demandée",
+  "absence.approved": "Absence acceptée",
+  "absence.rejected": "Absence refusée",
+  "time.auto_closed": "Pointage oublié, arrêté automatiquement",
+  "time.confirmed": "Heure de fin confirmée",
+  "quote.extended": "Devis prolongé",
+  "quote.renewal_requested": "Mise à jour du devis demandée par le client",
+  "purchase_order.closed": "Commande clôturée, reste annulé",
+  "purchase_order.reopened": "Commande rouverte",
   "ai.action_proposed": "Action proposée par l'IA, en attente de validation",
   "ai.action_executed": "Action exécutée par l'IA",
   "ai.action_rejected": "Action de l'IA refusée",

@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
 import { compareQuoteVariants } from "@/server/services/billing";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
-import { QUOTE_STATUS, euros } from "@/lib/format";
+import { quoteStatus, euros } from "@/lib/format";
 
 export const metadata = { title: "Comparer les variantes" };
 
@@ -28,7 +28,7 @@ export default async function ComparePage({ params }: { params: Promise<{ id: st
                 <th key={v.id} scope="col" className="px-3 py-2 text-right font-medium">
                   <Link href={`/quotes/${v.id}`} className="hover:underline">{v.label}</Link>
                   <div className="text-xs font-normal text-muted">{v.number}</div>
-                  <Badge tone={QUOTE_STATUS[v.status]?.tone}>{QUOTE_STATUS[v.status]?.label}</Badge>
+                  <Badge tone={quoteStatus(v).tone}>{quoteStatus(v).label}</Badge>
                 </th>
               ))}
             </tr>

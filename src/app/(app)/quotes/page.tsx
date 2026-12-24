@@ -6,7 +6,7 @@ import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listQuotes } from "@/server/services/billing";
 import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
-import { QUOTE_STATUS, dateFr, euros } from "@/lib/format";
+import { QUOTE_STATUS, quoteStatus, dateFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Devis" };
 
@@ -40,7 +40,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
                 <Td>{siteName ?? "—"}</Td>
                 <Td>{dateFr(qt.issueDate)}</Td>
                 <Td className="tabular-nums">{euros(qt.totalHtCents)}</Td>
-                <Td><Badge tone={QUOTE_STATUS[qt.status]?.tone}>{QUOTE_STATUS[qt.status]?.label}</Badge></Td>
+                <Td><Badge tone={quoteStatus(qt).tone}>{quoteStatus(qt).label}</Badge></Td>
               </tr>
             ))}
           </Table>

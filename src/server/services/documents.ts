@@ -58,6 +58,8 @@ const OFFICE: Record<string, string> = {
 export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "audio/webm", "audio/mp4", "audio/ogg", "video/mp4", "video/webm"]);
 export const AUDIO_MIMES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
 
+const outsider = (ctx: Ctx) => ctx.role === "client" || ctx.role === "subcontractor";
+
 /** Clients et sous-traitants ne voient que les documents explicitement partagés. */
 export function visibilityScope(ctx: Ctx) {
   if (ctx.role === "client") return eq(documents.visibility, "client");
@@ -286,10 +288,10 @@ export async function getDocument(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const doc = await loadDoc(tx, ctx, id, "documents.read");
     const comments = await tx
-      .select({ id: documentComments.id, body: documentComments.body, createdAt: documentComments.createdAt, author: users.name })
+      .select({ id: documentComments.id, body: documentComments.body, visibility: documentComments.visibility, createdAt: documentComments.createdAt, author: users.name })
       .from(documentComments)
       .leftJoin(users, eq(users.id, documentComments.userId))
-      .where(eq(documentComments.documentId, id))
+      .where(and(eq(documentComments.documentId, id), outsider(ctx) ? eq(documentComments.visibility, "shared") : undefined))
       .orderBy(asc(documentComments.createdAt));
     return { doc, comments };
   });
@@ -351,10 +353,12 @@ export async function deleteDocument(ctx: Ctx, id: string) {
 
 export async function addDocumentComment(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "documents.read");
-  const d = parse(z.object({ documentId: zId, body: zText(4000) }), input);
+  const d = parse(z.object({ documentId: zId, body: zText(4000), visibility: z.enum(["internal", "shared"]).default("internal") }), input);
   return mutate(ctx, async (tx) => {
     const doc = await loadDoc(tx, ctx, d.documentId, "documents.read");
-    const [c] = await tx.insert(documentComments).values({ companyId: ctx.companyId, documentId: d.documentId, userId: ctx.userId, body: d.body }).returning();
+    // Client et sous-traitant : toujours partagé. Équipe : interne, sauf choix contraire sur un document déjà partagé.
+    const visibility = outsider(ctx) ? "shared" : doc.visibility === "internal" ? "internal" : d.visibility;
+    const [c] = await tx.insert(documentComments).values({ companyId: ctx.companyId, documentId: d.documentId, userId: ctx.userId, body: d.body, visibility }).returning();
     await record(tx, ctx, { type: "document.commented", entityType: "document", entityId: d.documentId, payload: { siteId: doc.siteId, name: doc.name } });
     return c;
   });

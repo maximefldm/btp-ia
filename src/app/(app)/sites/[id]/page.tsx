@@ -22,7 +22,7 @@ import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
-import { EXPERT_KINDS, EXPERT_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
+import { EXPERT_KINDS, EXPERT_STATUS, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
   addSiteEventAction,
@@ -232,7 +232,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             <Card title="Devis, factures et dépenses">
               {d.quotes.map((q) => (
                 <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge> Devis {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge> Devis {q.number} · {q.title} · {euros(q.totalHtCents)} HT
                 </Link>
               ))}
               {d.invoices.map((i) => (

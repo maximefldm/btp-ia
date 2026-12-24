@@ -2,23 +2,26 @@ import Link from "next/link";
 import { addDays, format, parseISO, startOfWeek } from "date-fns";
 import { requireCtx } from "@/server/auth/session";
 import { can, grantOf } from "@/server/permissions";
-import { currentEntry, listTime, totalsByWorker } from "@/server/services/time";
+import { MAX_SHIFT_HOURS, currentEntry, listTime, parisDay, timeToConfirm, totalsByWorker } from "@/server/services/time";
 import { listSites } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
+import { ShiftTimes } from "@/components/shift-times";
 import { ClockInForm } from "@/components/clock-in";
 import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td } from "@/components/ui";
-import { clockInAction, clockOutAction, deleteTimeAction, recordTimeAction, reviewTimeAction } from "@/app/_actions/time";
+import { clockInAction, clockOutAction, confirmTimeAction, deleteTimeAction, recordTimeAction, reviewTimeAction } from "@/app/_actions/time";
 import { dateFr } from "@/lib/format";
 
 export const metadata = { title: "Pointage" };
 
-const STATUS: Record<string, { label: string; tone: "gray" | "green" | "red" }> = {
+const STATUS: Record<string, { label: string; tone: "gray" | "green" | "red" | "amber" }> = {
   pending: { label: "À valider", tone: "gray" },
+  to_confirm: { label: "À confirmer", tone: "amber" },
   validated: { label: "Validé", tone: "green" },
   rejected: { label: "Refusé", tone: "red" },
 };
 const hm = (d: Date) => d.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+const plusOne = (a: Date, b: Date) => parisDay(a).day !== parisDay(b).day;
 const h = (n: number) => `${n.toFixed(2).replace(".", ",")} h`;
 
 export default async function TimePage({ searchParams }: { searchParams: Promise<{ week?: string; site?: string }> }) {
@@ -31,7 +34,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
   const to = format(addDays(monday, 6), "yyyy-MM-dd");
   const siteId = sp.site && /^[0-9a-f-]{36}$/.test(sp.site) ? sp.site : undefined;
 
-  const [rows, current, sites] = await Promise.all([listTime(ctx, { from, to, siteId }), currentEntry(ctx), can(ctx, "sites.read") ? listSites(ctx, {}) : Promise.resolve([])]);
+  const [rows, current, toConfirm, sites] = await Promise.all([listTime(ctx, { from, to, siteId }), currentEntry(ctx), timeToConfirm(ctx), can(ctx, "sites.read") ? listSites(ctx, {}) : Promise.resolve([])]);
   const activeSites = sites.filter((s) => !["completed", "archived"].includes(s.status)).map((s) => ({ id: s.id, name: s.name }));
   const writeScope = grantOf(ctx, "time.write")?.scope;
   const forOthers = writeScope === "all" || writeScope === "assigned";
@@ -67,6 +70,25 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          {toConfirm.length > 0 && (
+            <Card title="Heure de fin à confirmer">
+              <p className="mb-2 text-sm">Ces pointages n&apos;ont pas été terminés. Ils ont été arrêtés à une heure estimée : indiquez l&apos;heure réelle.</p>
+              <ul className="divide-y divide-line">
+                {toConfirm.map((t) => (
+                  <li key={t.id} className="py-3 last:pb-0">
+                    <p className="mb-2 text-sm">
+                      <strong>{t.mine ? "Vous" : t.workerName}</strong>, {dateFr(t.startedAt, { weekday: "long", day: "2-digit", month: "2-digit" })} à partir de {hm(t.startedAt)}
+                      {t.siteName && <> · {t.siteName}</>}
+                    </p>
+                    <ActionForm action={confirmTimeAction} submit="Confirmer">
+                      <input type="hidden" name="id" value={t.id} />
+                      <ShiftTimes start={hm(t.startedAt)} end={hm(t.endedAt)} pause={String(t.breakMinutes)} max={MAX_SHIFT_HOURS} />
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           {canReview && pending.length > 0 && (
             <p className="rounded-lg border border-line bg-soft px-3 py-2 text-sm">{pending.length} pointage(s) à valider cette semaine.</p>
           )}
@@ -86,6 +108,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
                       <Td>{r.siteName ?? "—"}</Td>
                       <Td>
                         {hm(r.entry.startedAt)} – {r.entry.endedAt ? hm(r.entry.endedAt) : "en cours"}
+                        {r.entry.endedAt && plusOne(r.entry.startedAt, r.entry.endedAt) && <span className="text-xs text-muted" title="Fin le lendemain"> (+1 j)</span>}
                         {r.entry.breakMinutes ? <span className="text-xs text-muted"> · pause {r.entry.breakMinutes} min</span> : null}
                         {r.entry.latitude != null && <span className="text-xs text-muted"> · GPS</span>}
                       </Td>
@@ -149,12 +172,8 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
                   <Select label="Personne" name="workerId" defaultValue={ctx.workerId ?? ""} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
                 )}
                 <Select label="Chantier" name="siteId" options={activeSites.map((s) => ({ value: s.id, label: s.name }))} />
-                <Field label="Date" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} />
-                <div className="grid grid-cols-3 gap-2">
-                  <Field label="Début" name="start" type="time" required defaultValue="08:00" />
-                  <Field label="Fin" name="end" type="time" required defaultValue="17:00" />
-                  <Field label="Pause (min)" name="breakMinutes" type="number" min={0} max={600} defaultValue="60" />
-                </div>
+                <Field label="Date du début" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} />
+                <ShiftTimes max={MAX_SHIFT_HOURS} />
                 <Field label="Note" name="note" maxLength={500} />
               </ActionForm>
             </Card>

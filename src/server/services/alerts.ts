@@ -12,6 +12,7 @@ import { mutate, read } from "./_base";
 const NEEDS: Record<string, Permission> = {
   invoice_overdue: "invoices.read",
   quote_followup: "quotes.read",
+  quote_renewal: "quotes.read",
   budget: "field.site.budget",
   cost_risk: "field.site.budget",
   expense_unusual: "expenses.read",

@@ -3,18 +3,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useRef } from "react";
 import clsx from "clsx";
-import { Bell, Box, Calendar, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
+import { Bell, Box, Calendar, CalendarOff, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
 
-const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box };
+const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, calendarOff: CalendarOff, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box };
 /** Une couleur par module : repérage rapide dans le menu, sans changer le fond blanc. */
 const COLORS: Record<keyof typeof ICONS, string> = {
-  home: "#3f5f8a", sparkles: "#5f5a8a", hardhat: "#9a5f3e", users: "#3e6f78", calendar: "#4f5b8a", team: "#3e7368",
+  home: "#3f5f8a", sparkles: "#5f5a8a", hardhat: "#9a5f3e", users: "#3e6f78", calendar: "#4f5b8a", calendarOff: "#83566a", team: "#3e7368",
   file: "#3f6585", receipt: "#3f7a5a", chart: "#3f7a5a", bolt: "#8a6d2f", bell: "#9a4a42", settings: "#6b7280",
   folder: "#8a6d2f", clock: "#5f5a8a", message: "#3f5f8a", package: "#8a6a4a", smartphone: "#5b6573", target: "#83566a", scale: "#3e6f6a", inbox: "#3f6f8a", cube: "#4a6b94",
 };
 /** Module de chaque adresse, la plus précise d'abord. */
 const PAGES: [string, keyof typeof ICONS][] = [
-  ["/sites/drawings", "cube"], ["/sites", "hardhat"], ["/assistant", "sparkles"], ["/agents", "sparkles"], ["/setup", "settings"], ["/clients", "users"], ["/planning", "calendar"], ["/team", "team"],
+  ["/sites/drawings", "cube"], ["/sites", "hardhat"], ["/assistant", "sparkles"], ["/agents", "sparkles"], ["/setup", "settings"], ["/clients", "users"], ["/planning", "calendar"], ["/team/absences", "calendarOff"], ["/team", "team"],
   ["/quotes", "file"], ["/invoices", "receipt"], ["/finance", "chart"], ["/simulations", "scale"], ["/automations", "bolt"], ["/notifications", "bell"], ["/settings", "settings"], ["/documents", "folder"],
   ["/time", "clock"], ["/messages", "message"], ["/stock", "package"], ["/purchases", "package"], ["/field", "smartphone"], ["/prospects", "target"], ["/inbox", "inbox"],
 ];

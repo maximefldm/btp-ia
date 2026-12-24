@@ -9,6 +9,7 @@ import { trustGroups } from "@/server/ai/executor";
 import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
 import { Nav, type NavItem } from "@/components/nav";
+import { pendingAbsenceCount } from "@/server/services/workers";
 import { Avatar } from "@/components/ui";
 import { ChatPanel } from "@/components/chat-panel";
 import { LiveUpdates } from "@/components/live-updates";
@@ -16,11 +17,12 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread], unreadMessages, unreadInbox] = await Promise.all([
+  const [companies, [unread], unreadMessages, unreadInbox, pendingAbs] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
     unreadTotal(ctx).catch(() => 0),
     unreadInboxCount(ctx).catch(() => 0),
+    pendingAbsenceCount(ctx).catch(() => 0),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
   // Portail client : espace dédié, sans les modules internes de l'entreprise.
@@ -37,6 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
     can(ctx, "tasks.read") && { group: "Chantiers", href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { group: "Chantiers", href: "/team", label: "Équipes", icon: "team" },
+    can(ctx, "absences.read") && { group: "Chantiers", href: "/team/absences", label: "Absences", icon: "calendarOff", badge: pendingAbs || undefined },
     can(ctx, "time.read") && { group: "Chantiers", href: "/time", label: "Pointage", icon: "clock" },
     { group: "Chantiers", href: "/field", label: "Terrain", icon: "smartphone" },
     can(ctx, "documents.read") && { group: "Chantiers", href: "/documents", label: "Documents", icon: "folder" },

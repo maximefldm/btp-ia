@@ -2,22 +2,21 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
-import { listAbsences, listWorkers } from "@/server/services/workers";
+import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td } from "@/components/ui";
-import { ABSENCE_TYPE, dateFr, euros } from "@/lib/format";
-import { createAbsenceAction, createWorkerAction, deleteAbsenceAction } from "@/app/_actions/core";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
+import { euros } from "@/lib/format";
+import { createWorkerAction } from "@/app/_actions/core";
 
 export const metadata = { title: "Équipes" };
 
 export default async function TeamPage() {
   const ctx = await requireCtx();
   requirePage(ctx, "team.read");
-  const today = new Date().toISOString().slice(0, 10);
-  const [workers, absences] = await Promise.all([listWorkers(ctx), can(ctx, "absences.read") ? listAbsences(ctx, { from: today }) : Promise.resolve([])]);
+  const workers = await listWorkers(ctx);
   return (
     <>
-      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} />
+      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} actions={can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           {workers.length ? (
@@ -45,36 +44,6 @@ export default async function TeamPage() {
           )}
         </Card>
         <div className="space-y-4">
-          {can(ctx, "absences.write") && workers.length > 0 && (
-            <Card title="Enregistrer une absence">
-              <ActionForm action={createAbsenceAction} className="space-y-3">
-                <Select label="Intervenant" name="workerId" options={workers.filter((w) => w.active).map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
-                <Select label="Type" name="type" options={Object.entries(ABSENCE_TYPE).map(([value, label]) => ({ value, label }))} />
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="Du" name="startDate" type="date" required />
-                  <Field label="Au" name="endDate" type="date" />
-                </div>
-                <Field label="Motif" name="reason" />
-              </ActionForm>
-            </Card>
-          )}
-          {absences.length > 0 && (
-            <Card title="Absences à venir">
-              {absences.map((a) => (
-                <div key={a.a.id} className="flex items-center gap-2 py-1 text-sm">
-                  <span className="flex-1">
-                    {a.firstName} {a.lastName} · {ABSENCE_TYPE[a.a.type]} · {dateFr(a.a.startDate)} → {dateFr(a.a.endDate)}
-                  </span>
-                  {can(ctx, "absences.write") && (
-                    <ActionForm action={deleteAbsenceAction} hideSubmit>
-                      <input type="hidden" name="id" value={a.a.id} />
-                      <button className="text-xs text-muted hover:text-danger">Annuler</button>
-                    </ActionForm>
-                  )}
-                </div>
-              ))}
-            </Card>
-          )}
           {can(ctx, "team.write") && (
             <Card title="Ajouter un intervenant">
               <ActionForm action={createWorkerAction} submit="Ajouter" className="space-y-3">

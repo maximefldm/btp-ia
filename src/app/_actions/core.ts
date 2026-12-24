@@ -175,9 +175,19 @@ export async function createAbsenceAction(_: ActionState, fd: FormData): Promise
   const ctx = await requireCtx();
   return run(async () => {
     const start = str(fd, "startDate") ?? "";
-    const r = await workers.createAbsence(ctx, { workerId: str(fd, "workerId") ?? "", type: (str(fd, "type") ?? "absence") as "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    const r = await workers.createAbsence(ctx, { workerId: str(fd, "workerId") ?? ctx.workerId ?? "", type: (str(fd, "type") ?? "absence") as "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    if (r.absence.status === "requested") return "Demande envoyée. Vous serez prévenu de la réponse.";
     const n = r.impacted.sites.length + r.impacted.tasks.length;
     return n ? `Absence enregistrée. Impact : ${r.impacted.sites.map((s) => s.name).join(", ") || "—"} ; ${r.impacted.tasks.length} tâche(s). Une alerte a été créée.` : "Absence enregistrée, aucun chantier impacté";
+  });
+}
+
+export async function decideAbsenceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const approve = str(fd, "decision") === "approve";
+    const r = await workers.decideAbsence(ctx, { id: str(fd, "id"), approve, note: str(fd, "note") });
+    return `Absence de ${r.worker} ${approve ? "acceptée" : "refusée"}`;
   });
 }
 

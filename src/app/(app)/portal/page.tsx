@@ -7,7 +7,7 @@ import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { DocumentList } from "@/components/documents";
 import { ActionForm } from "@/components/action-form";
 import { openSiteChannelAction } from "@/app/_actions/messaging";
-import { INVOICE_KIND, QUOTE_STATUS, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
+import { INVOICE_KIND, quoteExpired, quoteStatus, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 
 export const metadata = { title: "Mon espace" };
 
@@ -27,10 +27,10 @@ export default async function PortalPage() {
             {toSign.map((q) => (
               <li key={q.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1">
-                  {q.title} · {euros(q.totalTtcCents)} TTC{q.validUntil && ` · valable jusqu'au ${dateFr(q.validUntil)}`}
+                  {q.title} · {euros(q.totalTtcCents)} TTC{q.validUntil && ` · ${quoteExpired(q) ? "n'est plus valable depuis le" : "valable jusqu'au"} ${dateFr(q.validUntil)}`}
                 </span>
                 <Link href={`/portal/quotes/${q.id}`} className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">
-                  Consulter et répondre
+                  {quoteExpired(q) ? "Demander une mise à jour" : "Consulter et répondre"}
                 </Link>
               </li>
             ))}
@@ -90,7 +90,7 @@ export default async function PortalPage() {
                   <Link href={`/portal/quotes/${q.id}`} className="flex-1 hover:underline">
                     {q.number} · {q.title} · {euros(q.totalTtcCents)} TTC
                   </Link>
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
                 </li>
               ))}
             </ul>

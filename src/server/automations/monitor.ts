@@ -5,6 +5,7 @@ import { withSystem } from "../db";
 import { alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
+import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
 
 const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR")} €`;
 
@@ -187,16 +188,25 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "defect", severity: d.severity === 1 ? 1 : 2, title: `Défaut ${d.severity === 1 ? "grave" : "non repris à temps"} : ${d.title}`, body: `Chantier « ${d.siteName} »`, siteId: d.siteId, entityType: "site", entityId: d.siteId, suggestion: { text: `Organise la reprise du défaut « ${d.title} » sur le chantier « ${d.siteName} ».` } });
     }
 
-    // Pointages restés ouverts plus de 14 h : oubli probable de « Terminer ».
-    const openTime = await tx
-      .select({ id: timeEntries.id, workerId: timeEntries.workerId, siteId: timeEntries.siteId, first: workers.firstName, last: workers.lastName })
+    // Pointages oubliés : arrêtés à l'heure habituelle de la personne, puis signalés tant que l'heure réelle manque.
+    const forgotten = await tx
+      .select()
+      .from(timeEntries)
+      .where(and(eq(timeEntries.companyId, companyId), isNull(timeEntries.endedAt), sql`${timeEntries.startedAt} < now() - make_interval(hours => ${MAX_SHIFT_HOURS})`))
+      .for("update", { skipLocked: true });
+    for (const t of forgotten) {
+      const e = await closeForgotten(tx, t);
+      if (e) await tx.insert(domainEvents).values({ companyId, type: "time.auto_closed", entityType: "time_entry", entityId: e.id, payload: { workerId: e.workerId, siteId: e.siteId, startedAt: e.startedAt.toISOString() }, actorKind: "system" });
+    }
+    const unconfirmed = await tx
+      .select({ id: timeEntries.id, siteId: timeEntries.siteId, startedAt: timeEntries.startedAt, first: workers.firstName, last: workers.lastName })
       .from(timeEntries)
       .innerJoin(workers, eq(workers.id, timeEntries.workerId))
-      .where(and(eq(timeEntries.companyId, companyId), isNull(timeEntries.endedAt), sql`${timeEntries.startedAt} < now() - interval '14 hours'`));
-    for (const t of openTime) {
+      .where(and(eq(timeEntries.companyId, companyId), eq(timeEntries.status, "to_confirm")));
+    for (const t of unconfirmed) {
       const key = `time_open:${t.id}`;
       track(key, "time_open");
-      await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Pointage de ${t.first} ${t.last} ouvert depuis plus de 14 h`, body: "Oubli probable : corrigez les heures avant validation.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
+      await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Heure de fin à confirmer : ${t.first} ${t.last}, le ${dateFr(t.startedAt)}`, body: "Pointage oublié, arrêté automatiquement à une heure estimée. Confirmez l'heure réelle dans Pointage.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
     }
 
     // Dépenses inhabituelles (7 derniers jours) : plus de 3 fois la médiane de leur catégorie sur 6 mois (au moins 5 dépenses comparables).

@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
-import { getQuote } from "@/server/services/billing";
+import { getQuote, quoteRenewalAsked } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, TextArea } from "@/components/ui";
-import { decideQuoteAction } from "@/app/_actions/portal";
-import { QUOTE_STATUS, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { decideQuoteAction, renewQuoteAction } from "@/app/_actions/portal";
+import { quoteExpired, quoteStatus, dateFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Devis" };
 
@@ -15,13 +15,15 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ id
   const { id } = await params;
   const { quote: q, totals } = await orNotFound(getQuote(ctx, id));
   if (q.status === "draft") redirect("/portal");
+  const late = q.status === "expired" || (q.status === "sent" && quoteExpired(q));
+  const asked = late && (await quoteRenewalAsked(ctx, q.id));
   return (
     <>
       <PageHeader
         title={`Devis ${q.number}`}
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
-            <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
+            <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
             {q.title} · {euros(totals.totalTtcCents)} TTC{q.validUntil && ` · valable jusqu'au ${dateFr(q.validUntil)}`}
           </span>
         }
@@ -36,7 +38,18 @@ export default async function PortalQuotePage({ params }: { params: Promise<{ id
           <iframe src={`/api/quotes/${q.id}/pdf`} title={`Devis ${q.number}`} className="h-[75vh] w-full rounded-lg border border-line" />
         </Card>
         <div className="space-y-4">
-          {q.status === "sent" ? (
+          {late ? (
+            <Card title="Ce devis n'est plus valable">
+              <p className="text-sm">Sa date de validité est passée le {dateFr(q.validUntil)}. L&apos;entreprise peut le mettre à jour, avec les mêmes prix ou des prix révisés.</p>
+              {asked ? (
+                <p className="mt-3 text-sm font-medium text-ok">Votre demande est transmise à l&apos;entreprise.</p>
+              ) : (
+                <ActionForm action={renewQuoteAction} submit="Demander une mise à jour">
+                  <input type="hidden" name="id" value={q.id} />
+                </ActionForm>
+              )}
+            </Card>
+          ) : q.status === "sent" ? (
             <>
               <Card title="Accepter le devis">
                 <ActionForm action={decideQuoteAction} submit="Accepter et signer">
