@@ -16,6 +16,7 @@ import { deliverPendingPush } from "../services/push";
 import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
+import { tidyRenders } from "../services/renders";
 import { refreshEInvoiceStatuses } from "../services/connections";
 
 /**
@@ -34,6 +35,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "messages", every: 4 * MIN, run: analyzeMessages },
   { name: "photos", every: 4 * MIN, run: inspectNewPhotos },
   { name: "agents", every: 4 * MIN, run: orchestrateAlerts },
+  { name: "renders", every: 4 * MIN, run: tidyRenders },
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
   { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },

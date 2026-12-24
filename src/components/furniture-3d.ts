@@ -50,6 +50,7 @@ const PHOTO = {
   cream: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#efe8dc", relief: 1, roughness: 1 },
   duvet: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#aebdc9", relief: 1, roughness: 1 },
   linen: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#ffffff", relief: 0.8, roughness: 1 },
+  curtain: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#e4dccd", relief: 0.8, roughness: 1 },
   rug: { file: "tapis", size: 0.5, tint: [0.814, 0.648, 0.498], color: "#eee9e2", relief: 1.4, roughness: 1 },
 } satisfies Record<string, { file: string; /** Taille réelle de la photo, en mètres. */ size: number; /** Veines dans l'autre sens. */ turn?: boolean; tint: [number, number, number]; color?: string; relief: number; gloss?: boolean; roughness: number }>;
 const PLAIN = {
@@ -77,10 +78,13 @@ const PLAIN = {
 } satisfies Record<string, T.MeshStandardMaterialParameters>;
 export type Matter = keyof typeof TEXTURED | keyof typeof PHOTO | keyof typeof PLAIN | `model:${string}`;
 
-// ---------- Modèles 3D détaillés (Poly Haven, CC0) ----------
+// ---------- Modèles 3D détaillés : Poly Haven (CC0), et tissus simulés par render/tissus.py ----------
 
-export type Model = "fauteuil" | "table-basse" | "meuble-tv" | "plante" | "chaise" | "chevet" | "succulente";
-const USES: Partial<Record<ItemKind, Model[]>> = { armchair: ["fauteuil"], coffee: ["table-basse", "succulente"], tv: ["meuble-tv", "succulente"], plant: ["plante"], table6: ["chaise"], table4: ["chaise"], bedside: ["chevet"], shelf: ["succulente"], dresser: ["succulente"] };
+/** Taille réelle en mètres (largeur, profondeur) des modèles faits maison, tissu qui dépasse non compris. */
+const SEWN = { "canape-3": [2.2, 0.95], "canape-2": [1.65, 0.95], "canape-angle": [2.6, 1.6], "lit-160": [1.66, 2.09], "lit-90": [0.96, 2.09] } as const;
+export type Model = "fauteuil" | "lounge" | "table-basse" | "meuble-tv" | "plante" | "plante-basse" | "chaise" | "chevet" | "succulente" | "suspension" | "vase" | "vase-haut" | "poires" | "planche" | "coupe" | keyof typeof SEWN;
+const table: Model[] = ["chaise", "suspension", "coupe", "vase"];
+const USES: Partial<Record<ItemKind, Model[]>> = { armchair: ["fauteuil", "lounge"], coffee: ["table-basse", "succulente"], tv: ["meuble-tv", "vase"], plant: ["plante"], table6: table, table4: table, bedside: ["chevet"], dresser: ["vase-haut"], shoes: ["vase"], base: ["planche", "poires"], island: ["coupe", "suspension"], desk: ["plante-basse"], shelf: ["succulente", "vase"], sofa: ["canape-3", "canape-2"], corner: ["canape-angle"], bed: ["lit-160"], bed1: ["lit-90"] };
 interface Loaded { parts: { geometry: T.BufferGeometry; matter: Matter }[]; size: T.Vector3 }
 
 export class Matters {
@@ -99,18 +103,21 @@ export class Matters {
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js"), loader = new GLTFLoader();
     await Promise.all(names.map(async (name) => {
       try {
-        const { scene } = await loader.loadAsync(`/3d/${name}.glb`), box = new this.three.Box3().setFromObject(scene), parts: Loaded["parts"] = [];
-        const shift = new this.three.Matrix4().makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+        const { scene } = await loader.loadAsync(`/3d/${name}.glb`), sewn = name in SEWN ? SEWN[name as keyof typeof SEWN] : null, box = new this.three.Box3().setFromObject(scene), parts: Loaded["parts"] = [];
+        const shift = sewn ? new this.three.Matrix4() : new this.three.Matrix4().makeTranslation(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
         scene.updateMatrixWorld(true);
         scene.traverse((o) => {
           const mesh = o as T.Mesh;
           if (!mesh.isMesh) return;
+          // Un tissu fait maison prend la matière de l'app qui porte son nom.
+          if (sewn) return void parts.push({ geometry: mesh.geometry.applyMatrix4(mesh.matrixWorld), matter: (mesh.material as T.Material).name as Matter });
           const material = mesh.material as T.MeshStandardMaterial, matter: Matter = `model:${name}/${material.name}`;
           for (const t of [material.map, material.normalMap, material.roughnessMap]) if (t) { t.anisotropy = this.sharp; this.textures.push(t); }
+          if (material.name.includes("globe")) Object.assign(material, { emissive: new this.three.Color("#ffe9c4"), emissiveIntensity: 0.8 });
           this.made.set(matter, material);
           parts.push({ geometry: mesh.geometry.applyMatrix4(mesh.matrixWorld).applyMatrix4(shift), matter });
         });
-        this.models.set(name, { parts, size: box.getSize(new this.three.Vector3()) });
+        this.models.set(name, { parts, size: box.getSize(new this.three.Vector3()).setX(sewn?.[0] ?? box.max.x - box.min.x).setZ(sewn?.[1] ?? box.max.z - box.min.z) });
       } catch (e) {
         console.error("[3d]", name, e);
       }
@@ -185,16 +192,19 @@ export class Matters {
 export class Pile {
   private readonly parts = new Map<Matter, T.BufferGeometry[]>();
   private readonly m: T.Matrix4;
-  constructor(readonly three: Three, private readonly models?: Matters["models"]) { this.m = new three.Matrix4(); }
+  /** Avec `record` : modèles posés, nom et matrice, sans recopier leur volume. */
+  readonly placed: { name: string; matrix: number[] }[] = [];
+  private count = 0;
+  constructor(readonly three: Three, private readonly models?: Matters["models"], readonly record = false) { this.m = new three.Matrix4(); }
   /** Pose les volumes suivants dans le repère d'un objet : x largeur, y profondeur (dos en négatif), z hauteur. */
   at(x: number, y: number, z: number, degrees: number) {
     this.m.makeRotationY((-degrees * Math.PI) / 180).setPosition(x, z, y);
   }
-  add(matter: Matter, g: T.BufferGeometry) {
+  add(matter: Matter, g: T.BufferGeometry, own = matter.startsWith("model:")) {
     const flat = g.index ? g.toNonIndexed() : g;
     if (flat !== g) g.dispose();
     // Un modèle garde son propre placage.
-    if (matter.startsWith("model:")) {
+    if (own) {
       for (const k of Object.keys(flat.attributes)) if (!["position", "normal", "uv"].includes(k)) flat.deleteAttribute(k);
       return this.push(matter, flat);
     }
@@ -225,8 +235,14 @@ export class Pile {
     if (!m) return false;
     const turned = degrees % 180 !== 0, sx = (turned ? d : w) / m.size.x, sz = (turned ? w : d) / m.size.z;
     const at = new this.three.Matrix4().makeRotationY((degrees * Math.PI) / 180).setPosition(x, z, y).scale(new this.three.Vector3(sx, h == null ? (sx + sz) / 2 : h / m.size.y, sz));
-    for (const p of m.parts) this.add(p.matter, p.geometry.clone().applyMatrix4(at));
+    if (this.record) { this.placed.push({ name, matrix: this.m.clone().multiply(at).toArray() }); return true; }
+    for (const p of m.parts) this.add(p.matter, p.geometry.clone().applyMatrix4(at), true);
     return true;
+  }
+  /** Petit objet du quotidien, à sa taille réelle, présent seulement sur le serveur d'images (render/matieres.py). `nom#partie` : un seul objet d'un lot. */
+  extra(name: string, x: number, y: number, z: number, degrees = 0) {
+    if (this.record) this.placed.push({ name, matrix: this.m.clone().multiply(new this.three.Matrix4().makeRotationY((degrees * Math.PI) / 180).setPosition(x, z, y)).toArray() });
+    return this.record;
   }
   /** Coussin rebondi. `puff` : hauteur du bombé. */
   puff(matter: Matter, x: number, y: number, z: number, w: number, d: number, h: number, { r = 0.05, puff = 0.03, tilt = 0, spin = 0 } = {}) {
@@ -249,8 +265,31 @@ export class Pile {
     soft.translate(x, z + h / 2, y);
     this.add(matter, soft);
   }
+  /** Rideau plissé, tendu le long de x : tissu fermé sur lui-même, plis plus ouverts en bas. */
+  drape(matter: Matter, x0: number, x1: number, y: number, z0: number, z1: number, seed = 0) {
+    const w = x1 - x0, folds = Math.max(2, Math.round(w / 0.075)), nx = folds * 8, nz = 14, t = 0.0025, pos: number[] = [], uv: number[] = [], ix: number[] = [];
+    const deep = (u: number, v: number) => (0.016 + 0.014 * (1 - v)) * Math.sin(u * folds * 2 * Math.PI + 0.5 * Math.sin(u * 7 + seed) + 0.35 * Math.sin(v * 3 + u * 5 + seed)) + 0.008 * Math.sin(u * 9 + seed + v * 2) * (1 - v);
+    for (const s of [1, -1]) for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      const [u, v] = [i / nx, j / nz];
+      pos.push(x0 + u * w, z0 + v * (z1 - z0), y + deep(u, v) + s * t);
+      uv.push(u * w * 1.9, v * (z1 - z0));
+    }
+    const row = nx + 1, back = row * (nz + 1);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const [a, b, c, d] = [j * row + i, j * row + i + 1, (j + 1) * row + i + 1, (j + 1) * row + i];
+      ix.push(a, b, c, a, c, d, back + a, back + c, back + b, back + a, back + d, back + c);
+    }
+    const g = new this.three.BufferGeometry();
+    g.setAttribute("position", new this.three.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new this.three.Float32BufferAttribute(uv, 2));
+    g.setIndex(ix);
+    g.computeVertexNormals();
+    this.add(matter, g, true);
+  }
   /** Bloc : centre au sol (x, y), dessous z, dimensions, arrondi. */
   box(matter: Matter, x: number, y: number, z: number, w: number, d: number, h: number, r = 0, tilt = 0, spin = 0) {
+    // Serveur d'images : deux faces exactement confondues y donnent une tache noire. Chaque bloc grossit d'un rien différent.
+    if (this.record) { const e = (++this.count % 9) * 0.0001; w += e; d += e; h += e; }
     const k = Math.min(r, w / 2.01, d / 2.01, h / 2.01);
     const g: T.BufferGeometry = k > 0.002 ? new RoundedBoxGeometry(w, h, d, k > 0.035 ? 2 : 1, k) : new this.three.BoxGeometry(w, h, d);
     if (tilt) g.rotateX(tilt);
@@ -362,6 +401,14 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
     p.tube("lamp", x, y, z + 0.18, 0.12, 0.18, 0.085);
   };
 
+  /** Suspension au-dessus d'une table, câble compris. */
+  const pendant = (x: number, y: number, top: number) => {
+    const bottom = top + 0.78, m = around.ceiling - bottom;
+    if (m < 0.4) return;
+    ceilingPile.at(room.x + i.x, room.y + i.y, 0, i.angle);
+    ceilingPile.model("suspension", x, y, bottom, 0.36, 0.36, m);
+  };
+
   switch (i.kind) {
     case "basin": case "basin2": case "handbasin": {
       const small = i.kind === "handbasin";
@@ -373,6 +420,12 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
         p.lathe("ceramic", x, 0.035, 0.82, [[0, 0.025], [r * 0.55, 0.03], [r * 0.88, 0.075], [r * 0.96, 0.12], [r, 0.12], [r * 0.95, 0.06], [r * 0.7, 0], [0, 0]], oval);
         p.tube("chrome", x, 0.035, 0.844, 0.018, 0.004);
         tap(x, back + 0.045, 0.82, small ? 0.08 : 0.13, 0.2);
+      }
+      if (!small) {
+        const x = w / 2 - 0.07;
+        p.lathe("pot", x, back + 0.09, 0.825, [[0, 0], [0.032, 0], [0.034, 0.01], [0.034, 0.1], [0.026, 0.115], [0.012, 0.12], [0, 0.12]]);
+        p.tube("black", x, back + 0.09, 0.945, 0.004, 0.04, 0.004, 1, 8);
+        p.box("black", x, back + 0.105, 0.982, 0.016, 0.05, 0.01, 0.003);
       }
       if (!around.window) {
         p.box("black", 0, back + 0.012, 1.1, w * 0.96, 0.02, small ? 0.6 : 0.8, 0.004);
@@ -404,8 +457,8 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       if (!around.right) p.box("glass", R - 0.01, 0, 0.045, 0.008, d, 1.95);
       const side = around.left && !around.right ? 1 : -1;
       p.box("glass", side * (w * 0.22), front - 0.01, 0.045, w * 0.54, 0.008, 1.95);
-      p.box("black", side * (w * 0.22), front - 0.01, 1.99, w * 0.54, 0.016, 0.02);
-      p.box("black", side * (w * 0.22 - w * 0.27), front - 0.01, 0.045, 0.014, 0.016, 1.95);
+      p.box("chrome", side * (w * 0.22), front - 0.01, 0.045, w * 0.54, 0.016, 0.018);
+      p.rod("chrome", side * (w * 0.22 - w * 0.22), front + 0.02, 1.05, 0.011, 0.06, "y", 16);
       break;
     }
     case "bath": {
@@ -438,6 +491,12 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       break;
     case "base":
       kitchen(() => fronts("white", 0.1, 0.77, 1, 3));
+      // Un plan de travail sur deux porte quelque chose, jamais la même chose que son voisin.
+      switch (Math.round((i.x + i.y) / 0.6) % 4) {
+        case 0: p.model("planche", 0.02, 0.02, 0.92, 0.42, 0.24); p.model("poires", 0, 0, 0.955, 0.15, 0.17); break;
+        case 1: p.extra("vin#bordeaux", -w * 0.32, back + 0.1, 0.92, 20); p.extra("vin#alsace", -w * 0.32 + 0.1, back + 0.13, 0.92, 70); break;
+        case 2: if (p.extra("bol", 0.05, 0, 0.92, 30)) for (const [x, y, t] of [[-0.02, 0.01, 0], [0.03, -0.015, 100]]) p.extra("citron", 0.05 + x, y, 0.935, t);
+      }
       break;
     case "dishwasher":
       kitchen(() => { fronts("steel", 0.1, 0.77, 1, 1, "none"); p.box("black", 0, front + 0.01, 0.76, w * 0.75, 0.016, 0.016); });
@@ -455,6 +514,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       p.box("steel", 0, cy, 0.879, bw, bd, 0.006);
       p.tube("black", 0, cy, 0.885, 0.035, 0.002);
       tap(0, back + 0.06, 0.92, 0.2, 0.3);
+      p.extra("nettoyant", w / 2 - 0.06, back + 0.07, 0.92, 15);
       break;
     }
     case "hob":
@@ -467,6 +527,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       });
       p.box("screen", 0, 0.01, 0.92, w - 0.03, d - 0.12, 0.008, 0.003);
       for (const a of [-1, 1]) for (const b of [-1, 1]) p.tube("cut", a * w * 0.22, 0.01 + b * d * 0.2, 0.9275, a * b > 0 ? 0.1 : 0.075, 0.0015, undefined, 1, 28);
+      p.extra("poele", w * 0.2, 0.04, 0.93, 20);
       break;
     case "fridge":
       p.box("steel", 0, -0.02, 0.02, w - 0.01, d - 0.05, h - 0.02, 0.01);
@@ -487,11 +548,14 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       p.box("oak", 0, 0, 0.1, w - 0.08, d - 0.08, 0.78);
       fronts("oak", 0.1, 0.77, 3, 2, "bar", front - 0.03);
       p.box("worktop", 0, 0, 0.88, w, d, 0.04, 0.006);
-      p.lathe("ceramic", w * 0.2, 0, 0.92, [[0, 0.01], [0.09, 0.015], [0.15, 0.07], [0.155, 0.07], [0.07, 0], [0, 0]]);
+      pendant(-w * 0.25, 0, 0.92);
+      pendant(w * 0.25, 0, 0.92);
+      if (!p.model("coupe", w * 0.2, 0, 0.92, 0.31, 0.31)) p.lathe("ceramic", w * 0.2, 0, 0.92, [[0, 0.01], [0.09, 0.015], [0.15, 0.07], [0.155, 0.07], [0.07, 0], [0, 0]]);
       break;
-    case "sofa": seat("sofa", 0.17, w > 1.9 ? 3 : 2, "accent"); break;
-    case "armchair": if (!p.model("fauteuil", 0, 0, 0, w, d)) seat("accent", 0.14, 1, null); break;
+    case "sofa": if (!p.model(w > 1.9 ? "canape-3" : "canape-2", 0, 0, 0, w, d, h)) seat("sofa", 0.17, w > 1.9 ? 3 : 2, "accent"); break;
+    case "armchair": if (!p.model(room.name.length % 2 ? "fauteuil" : "lounge", 0, 0, 0, w, d)) seat("accent", 0.14, 1, null); break;
     case "corner": {
+      if (p.model("canape-angle", 0, 0, 0, w, d, h)) break;
       const s = 0.92, a = 0.17;
       legs("walnut", w - 0.1, s - 0.1, 0.1, 0.05, 0, back + s / 2);
       p.box("sofa", 0, back + s / 2, 0.09, w - 0.02, s - 0.04, 0.22, 0.04);
@@ -522,7 +586,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
         p.box("oak", 0, -0.005, 0.12, w, d - 0.02, 0.33, 0.006);
         fronts("oak", 0.13, 0.31, 3, 1, "none", front - 0.005);
       }
-      p.model("succulente", w * 0.44, 0.02, 0.45, 0.15, 0.16);
+      p.model("vase", w * 0.44, 0.02, 0.45, 0.15, 0.15);
       p.box("black", 0, back + 0.12, 0.45, 0.4, 0.2, 0.012, 0.004);
       p.box("black", 0, back + 0.09, 0.46, 0.06, 0.03, 0.12);
       p.box("black", 0, back + 0.11, 0.53, Math.min(1.35, w * 0.8), 0.035, 0.76, 0.006);
@@ -533,6 +597,8 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       p.box("oak", 0, 0, 0.71, w, t, 0.04, 0.012);
       legs("oak", w - 0.1, t - 0.1, 0.71, 0.06);
       for (let k = 0; k < n; k++) for (const s of [1, -1] as const) chair(L + (w * (k + 0.5)) / n, -s * (d / 2 - 0.23), s);
+      pendant(0, 0, 0.75);
+      if (p.model("coupe", -0.12, 0, 0.75, 0.31, 0.31) && p.model("vase", 0.2, 0.04, 0.75, 0.16, 0.16)) break;
       p.lathe("ceramic", 0, 0, 0.75, [[0, 0.012], [0.08, 0.015], [0.15, 0.06], [0.155, 0.06], [0.07, 0], [0, 0]]);
       for (const [x, y] of [[-0.04, 0.02], [0.05, 0.03], [0, -0.05]]) p.lathe("art1", x, y, 0.765, [[0, 0], [0.03, 0.01], [0.038, 0.035], [0.028, 0.062], [0, 0.068]]);
       break;
@@ -551,7 +617,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
         if (i.kind === "rack") {
           for (let x = L + 0.06; x < R - 0.3; x += 0.34) if (rnd() > 0.25) p.box(rnd() > 0.5 ? "pot" : "book2", x + 0.15, 0, z + t, 0.29, d * 0.8, step * (0.45 + rnd() * 0.3), 0.006);
         } else for (let x = L + 0.05; x < R - 0.08;) {
-          if (rnd() > 0.8) { x += 0.16; continue; }
+          if (rnd() > 0.88) { if (step > 0.3 && x < R - 0.2) p.model((["vase", "succulente", "vase-haut", "succulente"] as const)[Math.floor(rnd() * 4)], x + 0.08, 0, z + t, 0.13, 0.14); x += 0.16; continue; }
           const bw = 0.02 + rnd() * 0.025;
           p.box(books[Math.floor(rnd() * 4)], x + bw / 2, back + 0.13, z + t, bw - 0.002, 0.17 + rnd() * 0.05, step * (0.55 + rnd() * 0.25));
           x += bw;
@@ -561,12 +627,14 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
     }
     case "rug":
       p.box("rug", 0, 0, 0.001, w, d, 0.01, 0.003);
+      if (p.record) break; // le serveur d'images pose de vraies fibres, liseré compris
       for (const a of [-1, 1]) {
         p.box("accent", 0, a * (d / 2 - 0.11), 0.004, w - 0.2, 0.02, 0.009);
         p.box("accent", a * (w / 2 - 0.11), 0, 0.004, 0.02, d - 0.2, 0.009);
       }
       break;
     case "bed": case "bed1": {
+      if (p.model(i.kind === "bed" ? "lit-160" : "lit-90", 0, 0, 0, w, d, h)) break;
       const n = i.kind === "bed" ? 2 : 1, body = d - 0.1;
       p.box("sofa", 0, back + 0.045, 0.1, w, 0.09, h - 0.1, 0.03);
       p.box("oak", 0, 0.05, 0.1, w, body, 0.18, 0.02);
@@ -590,6 +658,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
         fronts("white", 0.17, h - 0.2, 1, 2, "bar", front - 0.005);
       }
       lamp(0, -0.02, h);
+      p.extra("reveil", -w * 0.28, 0.06, h, 12);
       break;
     case "wardrobe": {
       p.box("white", 0, -0.02, 0, w, d - 0.05, h, 0.004);
@@ -605,7 +674,7 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       legs("black", w - 0.06, d - 0.05, 0.12, 0.03);
       p.box("oak", 0, -0.005, 0.12, w, d - 0.02, h - 0.12, 0.008);
       fronts("white", 0.14, h - 0.18, i.kind === "dresser" ? 2 : 1, i.kind === "dresser" ? 3 : 2, "bar", front - 0.005);
-      p.lathe("pot", w * 0.3, 0, h, [[0.05, 0], [0.07, 0.07], [0.045, 0.16], [0.03, 0.2], [0.036, 0.22], [0, 0.18]]);
+      if (!p.model(i.kind === "dresser" ? "vase-haut" : "vase", w * 0.3, 0, h, 0.17, 0.17)) p.lathe("pot", w * 0.3, 0, h, [[0.05, 0], [0.07, 0.07], [0.045, 0.16], [0.03, 0.2], [0.036, 0.22], [0, 0.18]]);
       p.box("book2", -w * 0.25, 0, h, 0.2, 0.15, 0.03, 0.003, 0, 0.15);
       break;
     case "desk": {
@@ -617,18 +686,24 @@ export function furnish3d(p: Pile, ceilingPile: Pile, room: Room, i: Item, aroun
       p.box("black", 0, back + 0.12, h + 0.12, 0.6, 0.025, 0.36, 0.005);
       p.box("screen", 0, back + 0.134, h + 0.13, 0.585, 0.002, 0.34);
       p.box("white", 0, back + 0.4, h, 0.42, 0.13, 0.014, 0.004);
-      lamp(-w / 2 + 0.16, back + 0.18, h);
+      p.model("plante-basse", w / 2 - 0.17, back + 0.17, h, 0.28, 0.27);
+      if (!p.extra("lampe-bureau", -w / 2 + 0.16, back + 0.3, h, 35)) lamp(-w / 2 + 0.16, back + 0.18, h);
+      p.box("book3", w * 0.24, back + 0.42, h, 0.15, 0.21, 0.012, 0.003, 0, 0.2);
+      p.extra("crayons#pencilcup", w / 2 - 0.42, back + 0.13, h);
       const y = front - 0.26;
       p.tube("black", 0, y, 0.05, 0.025, 0.38, 0.025, 1, 10);
       for (const s of [0, 1, 2]) p.box("black", 0, y, 0.03, 0.5, 0.04, 0.03, 0.01, 0, (s * Math.PI) / 3);
-      p.box("sofa", 0, y, 0.42, 0.46, 0.44, 0.08, 0.035);
-      p.box("sofa", 0, y + 0.21, 0.56, 0.42, 0.06, 0.42, 0.028, 0.1);
+      for (const s of [0, 1, 2, 3, 4, 5]) p.rod("black", 0.24 * Math.sin((s * Math.PI) / 3 + Math.PI / 2), y + 0.24 * Math.cos((s * Math.PI) / 3 + Math.PI / 2), 0.025, 0.025, 0.03, "x", 12);
+      p.puff("sofa", 0, y, 0.42, 0.48, 0.46, 0.085, { r: 0.04, puff: 0.018 });
+      p.box("black", 0, y + 0.235, 0.44, 0.05, 0.02, 0.3, 0.006, 0.08);
+      p.puff("sofa", 0, y + 0.225, 0.58, 0.43, 0.065, 0.42, { r: 0.03, puff: 0.012, tilt: 0.1 });
       break;
     }
     case "radiator": {
-      p.box("white", 0, -0.015, 0, w, 0.03, h, 0.006);
-      const n = Math.round(w / 0.07);
-      for (let k = 0; k < n; k++) p.box("white", L + ((k + 0.5) * w) / n, 0.022, 0.02, w / n - 0.014, 0.045, h - 0.04, 0.008);
+      // Radiateur à colonnes en acier.
+      const n = Math.max(3, Math.round(w / 0.046));
+      for (let k = 0; k < n; k++) for (const y of [-0.022, 0.022]) p.tube("white", L + ((k + 0.5) * w) / n, y, 0.03, 0.0125, h - 0.06, 0.0125, 1, 10);
+      for (const z of [0.03, h - 0.03]) p.rod("white", 0, 0, z, 0.02, w, "x", 14);
       p.tube("chrome", R + 0.03, 0, 0.04, 0.02, 0.09);
       p.tube("white", R + 0.03, 0, -up, 0.008, up + 0.05, 0.008, 1, 8);
       break;

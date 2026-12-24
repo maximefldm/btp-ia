@@ -3,6 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { getDrawing } from "@/server/services/drawings";
 import { rendersConfigured } from "@/server/ai/render";
+import { renderServer } from "@/server/services/renders";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { DrawingEditor } from "@/components/drawing-editor";
@@ -21,7 +22,7 @@ export default async function DrawingPage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHeader title={d.name} subtitle="Plan de principe, à vérifier sur place. Ne remplace ni un plan d'exécution ni une étude de structure." actions={<>{d.siteId && <LinkButton href={`/sites/${d.siteId}`}>Voir le chantier</LinkButton>}<LinkButton href="/sites/drawings">Plans et 3D</LinkButton></>} />
-      <DrawingEditor key={d.id} id={d.id} name={d.name} siteId={d.siteId} version={d.version} initial={d.data} sites={sites.map((s) => ({ id: s.id, name: s.name }))} canWrite={canWrite} renders={canWrite && can(ctx, "ai.use") && rendersConfigured()} start3d={start3d}>
+      <DrawingEditor key={d.id} id={d.id} name={d.name} siteId={d.siteId} version={d.version} initial={d.data} sites={sites.map((s) => ({ id: s.id, name: s.name }))} canWrite={canWrite} renders={canWrite && can(ctx, "ai.use") && rendersConfigured()} server={canWrite && !!renderServer()} start3d={start3d}>
         {can(ctx, "quotes.write") && <ActionForm action={drawingTakeoffAction} submit="Faire le métré" variant="secondary"><input type="hidden" name="id" value={d.id} /></ActionForm>}
         {canWrite && <ActionForm action={drawingPdfAction} submit="Créer le PDF à l'échelle" variant="secondary"><input type="hidden" name="id" value={d.id} /></ActionForm>}
         {canWrite && <ActionForm action={deleteDrawingAction} submit="Supprimer le plan" variant="danger"><input type="hidden" name="id" value={d.id} /></ActionForm>}
