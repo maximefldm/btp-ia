@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, desc, eq, ilike, inArray, isNull, or, sql, asc } from "drizzle-orm";
 import { clients, invoices, quotes, sites } from "../db/schema";
-import { accessibleSiteIds, requirePerm, type Ctx } from "../permissions";
+import { accessibleSiteIds, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
 import type { Tx } from "../db";
@@ -70,12 +70,22 @@ export async function getClient(ctx: Ctx, id: string) {
     const scope = await clientScope(tx, ctx);
     const [client] = await tx.select().from(clients).where(and(eq(clients.id, id), scope));
     if (!client) throw notFound("Client");
-    const [clientSites, clientQuotes, clientInvoices] = await Promise.all([
-      tx.select().from(sites).where(and(eq(sites.clientId, id), isNull(sites.deletedAt))).orderBy(desc(sites.createdAt)),
-      tx.select().from(quotes).where(and(eq(quotes.clientId, id), isNull(quotes.deletedAt))).orderBy(desc(quotes.createdAt)),
-      tx.select().from(invoices).where(eq(invoices.clientId, id)).orderBy(desc(invoices.createdAt)),
-    ]);
-    return { client, sites: clientSites, quotes: clientQuotes, invoices: clientInvoices };
+    // Chaque liste suit son propre droit et son périmètre : lire la fiche d'un client ne donne pas accès à ses montants.
+    const clientSites = can(ctx, "sites.read")
+      ? await tx.select().from(sites).where(and(eq(sites.clientId, id), isNull(sites.deletedAt), siteFilter(sites.id, await accessibleSiteIds(tx, ctx, "sites.read")))).orderBy(desc(sites.createdAt))
+      : [];
+    const clientQuotes = can(ctx, "quotes.read")
+      ? await tx.select().from(quotes).where(and(eq(quotes.clientId, id), isNull(quotes.deletedAt), siteFilter(quotes.siteId, await accessibleSiteIds(tx, ctx, "quotes.read")))).orderBy(desc(quotes.createdAt))
+      : [];
+    const clientInvoices = can(ctx, "invoices.read")
+      ? await tx.select().from(invoices).where(and(eq(invoices.clientId, id), siteFilter(invoices.siteId, await accessibleSiteIds(tx, ctx, "invoices.read")))).orderBy(desc(invoices.createdAt))
+      : [];
+    return {
+      client,
+      sites: clientSites.map((s) => redact(ctx, s, { "field.site.budget": ["budgetCents"] })),
+      quotes: can(ctx, "field.site.budget") ? clientQuotes : clientQuotes.map((q) => ({ ...q, estimatedCostCents: 0 })),
+      invoices: clientInvoices,
+    };
   });
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { parisDay } from "./time";
 import { and, asc, eq, gte, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { companies, clients, expenses, invoiceLines, invoices, payments, suppliers, timeEntries, workers } from "../db/schema";
 import { withSystem } from "../db";
@@ -154,6 +155,23 @@ function weekStart(d: Date) {
   return x.toISOString().slice(0, 10);
 }
 
+/** Découpe un pointage par jour de Paris, avec les minutes de nuit (21 h à 6 h, période de nuit légale par défaut). */
+export function splitShift(from: Date, to: Date) {
+  const out = new Map<string, { day: string; minutes: number; night: number }>();
+  for (let t = from.getTime(); t < to.getTime(); ) {
+    // Tranches alignées sur le quart d'heure : minuit, 6 h et 21 h tombent toujours sur une limite.
+    const next = Math.min(to.getTime(), (Math.floor(t / 900_000) + 1) * 900_000);
+    const { day, time } = parisDay(new Date(t));
+    const p = out.get(day) ?? { day, minutes: 0, night: 0 };
+    const m = (next - t) / 60_000;
+    p.minutes += m;
+    if (time >= "21:00" || time < "06:00") p.night += m;
+    out.set(day, p);
+    t = next;
+  }
+  return [...out.values()];
+}
+
 /**
  * Heures validées par salarié et par semaine civile : 35 h normales, puis 8 h à +25 % (36e à 43e), puis +50 %.
  * Les semaines à cheval sur le mois sont rattachées au mois de leur lundi. Les sous-traitants sont exclus.
@@ -165,7 +183,7 @@ export async function payrollHours(ctx: Ctx, month: string) {
   const start = new Date(`${month}-01T00:00:00Z`);
   const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
   // Fenêtre élargie pour couvrir les semaines entières dont le lundi est dans le mois.
-  const from = new Date(Date.parse(weekStart(start)));
+  const from = new Date(Date.parse(weekStart(start)) - 86_400_000);
   const to = new Date(end.getTime() + 7 * 86_400_000);
   const rows = await read(ctx, (tx) =>
     tx
@@ -175,19 +193,28 @@ export async function payrollHours(ctx: Ctx, month: string) {
       .where(and(eq(timeEntries.status, "validated"), isNotNull(timeEntries.endedAt), gte(timeEntries.startedAt, from), lt(timeEntries.startedAt, to)))
       .orderBy(asc(workers.lastName), asc(timeEntries.startedAt)),
   );
-  const weeks = new Map<string, { workerId: string; name: string; week: string; minutes: number; days: Set<string> }>();
+  const weeks = new Map<string, { workerId: string; name: string; week: string; minutes: number; night: number; days: Set<string> }>();
   for (const r of rows) {
     if (r.kind === "subcontractor") continue;
-    const week = weekStart(r.e.startedAt);
-    const ws = new Date(`${week}T00:00:00Z`);
-    if (ws < start || ws >= end) continue;
-    const minutes = Math.max(0, Math.round((r.e.endedAt!.getTime() - r.e.startedAt.getTime()) / 60_000) - r.e.breakMinutes);
-    const key = `${r.e.workerId}|${week}`;
-    const w = weeks.get(key) ?? { workerId: r.e.workerId, name: `${r.lastName} ${r.firstName}`.trim(), week, minutes: 0, days: new Set<string>() };
-    w.minutes += minutes;
-    w.days.add(r.e.startedAt.toISOString().slice(0, 10));
-    weeks.set(key, w);
+    const span = (r.e.endedAt!.getTime() - r.e.startedAt.getTime()) / 60_000;
+    if (span <= 0) continue;
+    // L'heure de la pause n'est pas connue : elle est répartie au prorata entre jour et nuit, et entre deux semaines.
+    const worked = Math.max(0, span - r.e.breakMinutes) / span;
+    for (const p of splitShift(r.e.startedAt, r.e.endedAt!)) {
+      const week = weekStart(new Date(`${p.day}T00:00:00Z`));
+      const ws = new Date(`${week}T00:00:00Z`);
+      if (ws < start || ws >= end) continue;
+      const key = `${r.e.workerId}|${week}`;
+      const w = weeks.get(key) ?? { workerId: r.e.workerId, name: `${r.lastName} ${r.firstName}`.trim(), week, minutes: 0, night: 0, days: new Set<string>() };
+      w.minutes += p.minutes * worked;
+      w.night += p.night * worked;
+      // Une nuit compte pour un seul jour travaillé, celui où elle commence, sauf si elle passe d'une semaine à l'autre.
+      const first = parisDay(r.e.startedAt).day;
+      w.days.add(weekStart(new Date(`${first}T00:00:00Z`)) === week ? first : p.day);
+      weeks.set(key, w);
+    }
   }
+  for (const w of weeks.values()) w.minutes = Math.round(w.minutes);
   const h = (m: number) => Math.round((m / 60) * 100) / 100;
   const lines = [...weeks.values()]
     .sort((a, b) => a.name.localeCompare(b.name, "fr") || a.week.localeCompare(b.week))
@@ -195,25 +222,26 @@ export async function payrollHours(ctx: Ctx, month: string) {
       const normal = Math.min(w.minutes, 35 * 60);
       const ot25 = Math.min(Math.max(w.minutes - 35 * 60, 0), 8 * 60);
       const ot50 = Math.max(w.minutes - 43 * 60, 0);
-      return { workerId: w.workerId, name: w.name, week: w.week, days: w.days.size, total: h(w.minutes), normal: h(normal), overtime25: h(ot25), overtime50: h(ot50), over48: w.minutes > 48 * 60 };
+      return { workerId: w.workerId, name: w.name, week: w.week, days: w.days.size, total: h(w.minutes), night: h(w.night), normal: h(normal), overtime25: h(ot25), overtime50: h(ot50), over48: w.minutes > 48 * 60 };
     });
-  const totals = new Map<string, { name: string; total: number; normal: number; overtime25: number; overtime50: number }>();
+  const totals = new Map<string, { name: string; total: number; night: number; normal: number; overtime25: number; overtime50: number }>();
   for (const l of lines) {
-    const t = totals.get(l.workerId) ?? { name: l.name, total: 0, normal: 0, overtime25: 0, overtime50: 0 };
+    const t = totals.get(l.workerId) ?? { name: l.name, total: 0, night: 0, normal: 0, overtime25: 0, overtime50: 0 };
     t.total += l.total;
+    t.night += l.night;
     t.normal += l.normal;
     t.overtime25 += l.overtime25;
     t.overtime50 += l.overtime50;
     totals.set(l.workerId, t);
   }
-  return { month, lines, totals: [...totals.values()].map((t) => ({ ...t, total: h(t.total * 60), normal: h(t.normal * 60), overtime25: h(t.overtime25 * 60), overtime50: h(t.overtime50 * 60) })) };
+  return { month, lines, totals: [...totals.values()].map((t) => ({ ...t, total: h(t.total * 60), night: h(t.night * 60), normal: h(t.normal * 60), overtime25: h(t.overtime25 * 60), overtime50: h(t.overtime50 * 60) })) };
 }
 
 export function payrollCsv(p: Awaited<ReturnType<typeof payrollHours>>) {
   const n = (x: number) => String(x).replace(".", ",");
   const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-  const head = ["Salarié", "Semaine du", "Jours travaillés", "Heures totales", "Heures normales", "Heures sup. 25 %", "Heures sup. 50 %", "Plus de 48 h"].join(";");
-  const body = p.lines.map((l) => [q(l.name), l.week, l.days, n(l.total), n(l.normal), n(l.overtime25), n(l.overtime50), l.over48 ? "oui" : ""].join(";"));
+  const head = ["Salarié", "Semaine du", "Jours travaillés", "Heures totales", "Heures normales", "Heures sup. 25 %", "Heures sup. 50 %", "Dont heures de nuit (21 h à 6 h)", "Plus de 48 h"].join(";");
+  const body = p.lines.map((l) => [q(l.name), l.week, l.days, n(l.total), n(l.normal), n(l.overtime25), n(l.overtime50), n(l.night), l.over48 ? "oui" : ""].join(";"));
   // BOM : Excel ouvre directement le fichier en UTF-8.
   return "\ufeff" + [head, ...body].join("\r\n") + "\r\n";
 }

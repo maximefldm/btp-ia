@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can, grantOf } from "@/server/permissions";
 import { cashForecast, listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
 import { AreaChart, Bars, Legend, Measure, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
@@ -36,6 +37,7 @@ export const metadata = { title: "Finances" };
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "finance.read");
   const sp = await searchParams;
   const now = new Date();
   const from = sp.from ?? new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("sv-SE");

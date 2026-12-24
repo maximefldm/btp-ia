@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
@@ -22,7 +23,7 @@ import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
 import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
-import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
+import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
   addSiteEventAction,
@@ -62,7 +63,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const d = await getSite360(ctx, id);
+  const d = await orNotFound(getSite360(ctx, id));
   const s = d.site;
   const canWrite = can(ctx, "sites.write");
   const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];
@@ -226,7 +227,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               {d.quotes.map((q) => (
                 <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
                   <span className="min-w-0 flex-1"><span className="font-semibold">{q.title}</span> <span className="block text-[13px] text-ink-2">Devis {q.number}</span></span>
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
                   <Amount value={euros(q.totalHtCents)} unit="HT" />
                 </Link>
               ))}

@@ -189,7 +189,7 @@ export const BUILT_IN = {
     "Stock sous le seuil",
     "Livraison en retard",
     "Budget de chantier : dès 90 % consommés",
-    "Pointage oublié : ouvert depuis plus de 14 h",
+    "Pointage oublié : arrêté après 14 h à une heure estimée, à confirmer",
     "Dépense inhabituelle",
   ],
   agents: [

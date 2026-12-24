@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { AD_CHANNELS, adPhotos, type AdChannel } from "@/server/services/ads";
 import { ActionForm } from "@/components/action-form";
@@ -13,6 +14,7 @@ export const metadata = { title: "Nouvelle publicité" };
 
 export default async function NewAdPage({ searchParams }: { searchParams: Promise<{ channel?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "prospects.write");
   requirePerm(ctx, "prospects.write");
   const channel = (await searchParams).channel as AdChannel;
   if (!AD_CHANNELS.includes(channel)) notFound();

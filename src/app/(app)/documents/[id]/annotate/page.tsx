@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDocument, INLINE_MIMES } from "@/server/services/documents";
 import { PageHeader } from "@/components/ui";
@@ -10,7 +11,7 @@ export const metadata = { title: "Annoter une photo" };
 export default async function AnnotatePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { doc } = await getDocument(ctx, id);
+  const { doc } = await orNotFound(getDocument(ctx, id));
   const ok = can(ctx, "documents.write") && doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
   return (
     <>

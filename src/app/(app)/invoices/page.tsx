@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listInvoices, receivables } from "@/server/services/billing";
@@ -13,6 +14,7 @@ export const metadata = { title: "Factures" };
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; overdue?: string; page?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  requirePage(ctx, "invoices.read");
   const { q, status, overdue, page: pageParam } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
   const [found, open] = await Promise.all([listInvoices(ctx, { q, status, overdue: overdue === "1", page }), receivables(ctx)]);

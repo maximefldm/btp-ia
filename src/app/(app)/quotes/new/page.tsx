@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
@@ -13,6 +14,7 @@ export const metadata = { title: "Nouveau devis" };
 
 export default async function NewQuote({ searchParams }: { searchParams: Promise<{ clientId?: string; siteId?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "quotes.write");
   const { clientId, siteId } = await searchParams;
   const [clients, sites, prices] = await Promise.all([clientChoices(ctx), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);
   return (

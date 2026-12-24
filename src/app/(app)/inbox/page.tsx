@@ -1,6 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can, requirePerm } from "@/server/permissions";
 import { getInboxThread, listInbox, type Channel } from "@/server/services/inbox";
 import { ActionForm } from "@/components/action-form";
@@ -23,6 +24,7 @@ const CHANNEL_LABEL: Record<string, string> = { email: "Email", whatsapp: "Whats
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ c?: string; m?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "inbox.read");
   requirePerm(ctx, "inbox.read");
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.c) ? (sp.c ?? "") : "";

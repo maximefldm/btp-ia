@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDocument, listDocuments, listFolders, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
@@ -21,9 +22,10 @@ export const maxDuration = 300;
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { doc, comments } = await getDocument(ctx, id);
+  const { doc, comments } = await orNotFound(getDocument(ctx, id));
   const folders = doc.siteId ? await listFolders(ctx, doc.siteId) : [];
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
+  const sharedWith = doc.visibility === "client" ? "Visible par le client et les sous-traitants" : "Visible par les sous-traitants";
   const url = `/api/documents/${doc.id}`;
   const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
   const canTakeoff = staff && can(ctx, "quotes.write");
@@ -146,6 +148,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
               {comments.map((c) => (
                 <li key={c.id}>
                   <span className="font-medium">{c.author ?? "—"}</span> <span className="text-xs text-muted">{dateTimeFr(c.createdAt)}</span>
+                  {staff && doc.visibility !== "internal" && <> <Badge tone={c.visibility === "shared" ? "blue" : "gray"}>{c.visibility === "shared" ? sharedWith : "Interne"}</Badge></>}
                   <p className="whitespace-pre-wrap">{c.body}</p>
                 </li>
               ))}
@@ -153,6 +156,10 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <ActionForm action={commentDocumentAction} submit="Commenter" variant="secondary">
               <input type="hidden" name="documentId" value={doc.id} />
               <TextArea label="Commentaire" name="body" required maxLength={4000} rows={2} />
+              {staff && doc.visibility !== "internal" && (
+                <Select label="Qui peut le lire" name="visibility" className="mt-2" defaultValue="internal" options={[{ value: "internal", label: "Mon équipe seulement" }, { value: "shared", label: sharedWith }]} />
+              )}
+              {!staff && <p className="mt-2 text-xs text-muted">Votre commentaire est lu par l&apos;entreprise.</p>}
             </ActionForm>
           </Card>
           {can(ctx, "documents.write") && (

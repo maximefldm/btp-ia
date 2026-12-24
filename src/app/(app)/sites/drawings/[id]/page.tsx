@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDrawing } from "@/server/services/drawings";
+import { rendersConfigured } from "@/server/ai/render";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { DrawingEditor } from "@/components/drawing-editor";
@@ -15,12 +17,12 @@ export default async function DrawingPage({ params, searchParams }: { params: Pr
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const start3d = (await searchParams).vue === "3d";
-  const [d, sites] = await Promise.all([getDrawing(ctx, id), listSites(ctx, {})]);
+  const [d, sites] = await Promise.all([orNotFound(getDrawing(ctx, id)), listSites(ctx, {})]);
   const canWrite = can(ctx, "documents.write");
   return (
     <>
       <PageHeader title={d.name} subtitle="Plan de principe, à vérifier sur place. Ne remplace ni un plan d'exécution ni une étude de structure." actions={<>{d.siteId && <LinkButton href={`/sites/${d.siteId}`}>Voir le chantier</LinkButton>}<LinkButton href="/sites/drawings">Plans et 3D</LinkButton></>} />
-      <DrawingEditor key={d.id} id={d.id} name={d.name} siteId={d.siteId} version={d.version} initial={d.data} sites={sites.map((s) => ({ id: s.id, name: s.name }))} canWrite={canWrite} start3d={start3d}>
+      <DrawingEditor key={d.id} id={d.id} name={d.name} siteId={d.siteId} version={d.version} initial={d.data} sites={sites.map((s) => ({ id: s.id, name: s.name }))} canWrite={canWrite} renders={canWrite && can(ctx, "ai.use") && rendersConfigured()} start3d={start3d}>
         {can(ctx, "quotes.write") && <ActionForm action={drawingTakeoffAction} submit="Faire le métré" variant="secondary"><input type="hidden" name="id" value={d.id} /></ActionForm>}
         {canWrite && <ActionForm action={drawingPdfAction} submit="Créer le PDF à l'échelle" variant="secondary"><input type="hidden" name="id" value={d.id} /></ActionForm>}
         {canWrite && <ActionForm action={deleteDrawingAction} submit="Supprimer le plan" variant="danger"><input type="hidden" name="id" value={d.id} /></ActionForm>}

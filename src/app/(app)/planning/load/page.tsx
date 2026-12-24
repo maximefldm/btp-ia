@@ -1,6 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { suggestTeamMoves, teamLoad } from "@/server/services/forecast";
 import { ActionForm } from "@/components/action-form";
@@ -23,6 +24,7 @@ const state = (rate: number | null, planned: number) =>
 
 export default async function LoadPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "team.read");
   const { w } = await searchParams;
   const from = mondayOf(w && /^\d{4}-\d{2}-\d{2}$/.test(w) && !Number.isNaN(Date.parse(w)) ? w : nowIso());
   const people = await teamLoad(ctx, from, WEEKS);

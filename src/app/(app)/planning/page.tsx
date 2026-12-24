@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listTasks } from "@/server/services/tasks";
 import { listAbsences, listWorkers } from "@/server/services/workers";
@@ -22,6 +23,7 @@ function monday(s?: string) {
 
 export default async function PlanningPage({ searchParams }: { searchParams: Promise<{ w?: string; mine?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "tasks.read");
   const { w, mine } = await searchParams;
   const start = monday(w);
   const days = Array.from({ length: 7 }, (_, i) => iso(new Date(start.getTime() + i * 86400000)));
@@ -50,6 +52,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
             <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine suivante">→</Link>
             <Link href="/planning/calendar" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Calendrier</Link>
             {can(ctx, "team.read") && <Link href="/planning/load" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Charge</Link>}
+            {can(ctx, "absences.read") && <Link href="/team/absences" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Absences</Link>}
             <Link href="/planning/gantt" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Vue Gantt</Link>
             {can(ctx, "team.read") && (
               <Link href={`/planning?w=${from}${onlyMine ? "" : "&mine=1"}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">{onlyMine ? "Toute l'équipe" : "Mes tâches"}</Link>
@@ -64,8 +67,8 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
           today={iso(new Date())}
           onlyMine={onlyMine}
           canMove={can(ctx, "tasks.write")}
-          tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.siteId, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
-          absences={absences.filter((a) => a.a.status !== "rejected").map((a) => ({ workerId: a.a.workerId, startDate: a.a.startDate, endDate: a.a.endDate }))}
+          tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.canOpenSite ? t.siteId : null, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
+          absences={absences.filter((a) => a.a.status !== "rejected").map((a) => ({ workerId: a.a.workerId, startDate: a.a.startDate, endDate: a.a.endDate, requested: a.a.status === "requested" }))}
         />
       </Card>
 

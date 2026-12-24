@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound, requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listTakeoffs } from "@/server/services/takeoffs";
 import { Card, Empty, LinkButton, PageHeader, Table, Td } from "@/components/ui";
@@ -9,7 +10,8 @@ export const metadata = { title: "Métrés" };
 
 export default async function TakeoffsPage() {
   const ctx = await requireCtx();
-  const rows = await listTakeoffs(ctx);
+  requirePage(ctx, "quotes.read");
+  const rows = await orNotFound(listTakeoffs(ctx));
   return (
     <>
       <PageHeader title="Métrés" subtitle="Entrez les dimensions, BTP IA calcule les quantités et prépare le devis." actions={<><LinkButton href="/quotes">Devis</LinkButton>{can(ctx, "quotes.write") && <LinkButton href="/quotes/takeoffs/new" variant="primary">Nouveau métré</LinkButton>}</>} />

@@ -1,16 +1,18 @@
+import { addDays, format } from "date-fns";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
-import { getQuote, searchPrices } from "@/server/services/billing";
+import { getQuote, quoteRenewalAsked, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
-import { INVOICE_KIND, QUOTE_STATUS, dateFr, qtyFr, euros, invoiceStatus } from "@/lib/format";
+import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { createVariantAction } from "@/app/_actions/trades";
 import { emailReady } from "@/server/integrations/email";
 import { quoteEmailText } from "@/server/services/flows";
-import { invoiceFromQuoteAction, quoteStatusAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+import { extendQuoteAction, invoiceFromQuoteAction, quoteStatusAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
 
@@ -18,16 +20,18 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { quote: q, client, siteName, lines, invoices, totals } = await getQuote(ctx, id);
+  const { quote: q, client, siteName, lines, invoices, totals } = await orNotFound(getQuote(ctx, id));
   const editable = can(ctx, "quotes.write") && q.status !== "accepted";
   const canEmail = can(ctx, "quotes.send") && (await emailReady(ctx.companyId));
   const vatExempt = !!ctx.settings.legal?.vatExempt;
+  const late = quoteExpired(q);
+  const asked = late && (await quoteRenewalAsked(ctx, q.id));
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return (
     <>
       <PageHeader
         title={`Devis ${q.number}`}
-        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>{q.title}{q.variantLabel && ` (${q.variantLabel})`} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>{q.title}{q.variantLabel && ` (${q.variantLabel})`} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
         actions={<a href={`/api/quotes/${q.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
       {flagged > 0 && <p className="mb-4 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm text-warn">{flagged} ligne(s) avec un prix estimé ou manquant : à vérifier avant envoi.</p>}
@@ -48,7 +52,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     <Td>{qtyFr(l.quantity)} {l.unit}</Td>
                     <Td className="tabular-nums">{euros(l.unitPriceCents)}</Td>
                     <Td>{l.vatRate} %</Td>
-                    <Td className="tabular-nums">{euros(Math.round(l.quantity * l.unitPriceCents))}</Td>
+                    <Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td>
                   </tr>
                 ))}
               </Table>
@@ -81,7 +85,15 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {can(ctx, "quotes.send") && q.status !== "accepted" && (
             <Card title="Suivi">
               <div className="space-y-2">
-                {canEmail ? (
+                {late && (
+                  <ActionForm action={extendQuoteAction} submit="Prolonger le devis" className="rounded-lg border border-warn-line bg-warn-soft p-3">
+                    <input type="hidden" name="id" value={q.id} />
+                    <p className="mb-2 text-sm font-medium text-warn">Validité dépassée depuis le {dateFr(q.validUntil)}</p>
+                    <p className="mb-2 text-sm">{asked ? "Le client demande une mise à jour. " : "Le client ne peut plus l'accepter en ligne. "}Révisez les prix si besoin, puis prolongez.</p>
+                    <Field label="Valable jusqu'au" name="validUntil" type="date" required defaultValue={format(addDays(new Date(), 30), "yyyy-MM-dd")} />
+                  </ActionForm>
+                )}
+                {late ? null : canEmail ? (
                   <details open={q.status === "draft" && lines.length > 0} className="rounded-lg border border-line p-3">
                     <summary className="cursor-pointer text-sm font-medium">{q.status === "sent" ? "Renvoyer par email" : "Envoyer par email"}</summary>
                     <ActionForm action={sendQuoteAction} submit="Envoyer au client" className="mt-2 space-y-2">
@@ -94,7 +106,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 ) : (
                   <p className="text-xs text-muted">Pour envoyer vos devis d&apos;ici, <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link>. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
                 )}
-                {["draft", "refused", "expired"].includes(q.status) && (
+                {!late && ["draft", "refused", "expired"].includes(q.status) && (
                   <ActionForm action={quoteStatusAction} submit="Marquer comme envoyé" variant="secondary">
                     <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="sent" />
                   </ActionForm>
@@ -102,7 +114,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 {["draft", "sent"].includes(q.status) && (
                   <ActionForm action={quoteStatusAction} submit="Accepté par le client">
                     <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="accepted" />
-                    <p className="text-xs text-muted">Déclenche les automatisations (création du chantier si besoin).</p>
+                    <p className="text-xs text-muted">{late ? "Validité dépassée : à n'utiliser que si vous maintenez ces prix." : "Déclenche les automatisations (création du chantier si besoin)."}</p>
                   </ActionForm>
                 )}
                 {q.status === "sent" && (

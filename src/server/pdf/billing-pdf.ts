@@ -5,7 +5,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { buildFacturXml, facturxSupported, makeFacturX } from "./facturx";
 import type { CompanyLegal } from "../db/schema";
-import { dateFr, euros } from "@/lib/format";
+import { dateFr, euros, roundCents } from "@/lib/format";
 
 export interface BillingPdfInput {
   type: "quote" | "invoice" | "deposit" | "final" | "credit_note";
@@ -181,7 +181,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
     text(l.unit, cols.unit, y);
     text(money(l.unitPriceCents), cols.pu, y, { right: true });
     text(`${clean(l.vatRate.toLocaleString("fr-FR"))} %`, cols.vat + 18, y, { right: true });
-    text(money(Math.round(l.quantity * l.unitPriceCents)), cols.total - 4, y, { right: true });
+    text(money(roundCents(l.quantity * l.unitPriceCents)), cols.total - 4, y, { right: true });
     y -= h;
     page.drawLine({ start: { x: M, y: y + 8 }, end: { x: A4.w - M, y: y + 8 }, thickness: 0.5, color: LINE });
   }
@@ -190,7 +190,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   const exempt = !!d.company.legal.vatExempt;
   const totalRows: [string, string, boolean?][] = [["Total HT", money(d.totals.totalHtCents)]];
   if (!exempt) {
-    for (const v of d.totals.vatBreakdown.filter((b) => b.rate > 0)) totalRows.push([`TVA ${clean(v.rate.toLocaleString("fr-FR"))} % sur ${money(v.baseCents)}`, money(Math.round((v.baseCents * v.rate) / 100))]);
+    for (const v of d.totals.vatBreakdown.filter((b) => b.rate > 0)) totalRows.push([`TVA ${clean(v.rate.toLocaleString("fr-FR"))} % sur ${money(v.baseCents)}`, money(roundCents((v.baseCents * v.rate) / 100))]);
     totalRows.push(["Total TTC", money(d.totals.totalTtcCents), true]);
   }
   if (d.paidCents) {

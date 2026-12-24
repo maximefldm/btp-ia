@@ -1,19 +1,24 @@
 import type * as T from "three";
+import { GroundedSkybox } from "three/examples/jsm/objects/GroundedSkybox.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { FLOOR, PAINT } from "./finishes-3d";
 import { Matters, Pile, furnish3d, type Matter } from "./furniture-3d";
+import { Daylight, type Echo, type Look } from "./daylight-3d";
 import type { View3D } from "./three-view";
 import { NETWORKS, bounds, isWall, openingRect, routeNetwork, wallBoxes, type DrawingData, type Room } from "@/lib/drawing";
-import { def, doorSwings, finishes, footprint, roomGaps, roomUses, type FloorKind, type WallKind } from "@/lib/furniture";
+import { def, doorSwings, finishes, footprint, roomGaps, roomUses, type WallKind } from "@/lib/furniture";
 
-const PAINT: Record<Exclude<WallKind, "tile">, string> = { white: "#f6f5f1", warm: "#ebe3d5", sage: "#ccd5c5", blue: "#ccd7df", terracotta: "#d9ab90" };
-const FLOOR: Record<FloorKind, Matter> = { parquet: "parquet", tile: "tile", stone: "stone", concrete: "concrete", deck: "deck" };
 type Box = { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
 
 /** Maison meublée d'un plan : vue d'ensemble sans plafond, et visite à pied. Tout est fixe, les ombres ne sont calculées qu'une fois. */
-export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | null) {
+export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | null) {
   const { THREE, scene, renderer } = v;
-  const matters = new Matters(THREE, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
-  const all = new Pile(THREE), outside = new Pile(THREE), onFoot = new Pile(THREE);
+  const matters = new Matters(THREE, Math.min(8, renderer.capabilities.getMaxAnisotropy()), () => { if (!v.closed()) v.draw(); });
+  await matters.load(d.items.map((i) => i.kind));
+  const phone = matchMedia("(pointer: coarse)").matches;
+  const light = new Daylight(THREE, phone ? 5 : 9, phone ? 40 : 128, phone ? 2.5e6 : 13e6);
+  const own = new Map(d.rooms.map((r) => [r.id, new Pile(THREE, matters.models)]));
+  const all = new Pile(THREE), outside = new Pile(THREE), onFoot = new Pile(THREE), mask = new Pile(THREE), slab = new Pile(THREE);
   const solid: number[] = [];
   const box = (p: Pile, m: Matter, b: Box, r = 0) => {
     p.at(0, 0, 0, 0);
@@ -32,11 +37,13 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
     all.at(0, 0, 0, 0);
     all.add("render", wallGeometry(THREE, b, blocks.filter((o) => o !== w)));
     stops(b);
+    // Volume invisible, un peu plus grand : le soleil ne passe pas par les raccords.
+    box(mask, "cut", { ...b, z0: w.z0 < 0.01 ? -0.2 : w.z0, z1: w.z1 });
     if (w.z1 > d.height - 0.01) box(outside, "cut", { ...b, z0: d.height, z1: d.height + 0.012 });
   }
 
   const house = new THREE.Group(), out = new THREE.Group(), foot = new THREE.Group();
-  const plane = (m: T.Material, to: T.Group, corners: [number, number, number][], uv: [number, number][], ao: [number, number][]) => {
+  const plane = (m: T.Material, to: T.Group, corners: [number, number, number][], uv: [number, number][], ao: [number, number][], room: string, tint: T.Color, roof = false) => {
     const g = new THREE.BufferGeometry().setFromPoints(corners.map(([x, y, z]) => new THREE.Vector3(x, z, y)));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv.flat(), 2));
@@ -45,6 +52,7 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
     const mesh = new THREE.Mesh(g, m);
     mesh.receiveShadow = true;
     to.add(mesh);
+    light.panel(mesh, corners.map(([x, y, z]) => [x, z, y]), tint, room, roof);
     return mesh;
   };
   const grey = (w: number, h: number, at: (u: number, v: number) => number) => {
@@ -62,7 +70,7 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
   const wallOf = (k: WallKind) => {
     const old = wallMatter.get(k);
     if (old) return old;
-    const m = k === "tile" ? matters.get("faience").clone() : new THREE.MeshStandardMaterial({ color: PAINT[k], roughness: 0.92 });
+    const m = k === "tile" ? matters.get("faience").clone() : new THREE.MeshStandardMaterial({ color: PAINT[k], roughness: 0.92, normalMap: matters.photo("mur-relief", 3), normalScale: new THREE.Vector2(0.5, 0.5) });
     m.aoMap = wallShade;
     wallMatter.set(k, m);
     return m;
@@ -90,8 +98,16 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
     // Lames dans la longueur de la pièce.
     const along = r.w >= r.d;
     const uv = ([x, y]: [number, number]): [number, number] => (along ? [x, y] : [y, x]);
-    plane(fm, house, [[r.x, r.y, 0], [r.x, y1, 0], [x1, y1, 0], [x1, r.y, 0]], [uv([0, 0]), uv([0, r.d]), uv([r.w, r.d]), uv([r.w, 0])], [[0, 0], [0, 1], [1, 1], [1, 0]]);
-    if (!roomUses(r.name).includes("outside")) box(onFoot, "ceiling", { x0: r.x - mm, x1: x1 + mm, y0: r.y - mm, y1: y1 + mm, z0: d.height, z1: d.height + 0.05 });
+    plane(fm, house, [[r.x, r.y, 0], [r.x, y1, 0], [x1, y1, 0], [x1, r.y, 0]], [uv([0, 0]), uv([0, r.d]), uv([r.w, r.d]), uv([r.w, 0])], [[0, 0], [0, 1], [1, 1], [1, 0]], r.id, matters.tint(FLOOR[floor]));
+    if (!roomUses(r.name).includes("outside")) {
+      const h = d.height, cm = matters.get("ceiling");
+      plane(cm, foot, [[r.x, r.y, h], [x1, r.y, h], [x1, y1, h], [r.x, y1, h]], [[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [1, 0], [1, 1], [0, 1]], r.id, matters.tint("ceiling"), true);
+      const e = d.wall;
+      box(slab, "cut", { x0: r.x - e, x1: x1 + e, y0: r.y - e, y1: y1 + e, z0: h, z1: h + 0.2 });
+    }
+    const mine = own.get(r.id)!;
+    // Dessous du sol : noir, sinon la lumière du jour remonte sous les meubles.
+    light.dark([[r.x - 1, -0.03, r.y - 1], [r.x - 1, -0.03, y1 + 1], [x1 + 1, -0.03, y1 + 1], [x1 + 1, -0.03, r.y - 1]]);
 
     // Peinture ou faïence de chaque mur, percée par les ouvertures, et plinthes.
     const gaps = roomGaps(d, r);
@@ -112,15 +128,15 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
         const spans = o ? [[0, o.sill], [Math.min(d.height, o.sill + o.height), d.height]] : [[0, d.height]];
         for (const [z0, z1] of spans) {
           if (z1 - z0 < 0.002) continue;
-          const at = (u: number, z: number): [number, number, number] => (flat ? [start + u, line + inward * 0.003, z] : [line + inward * 0.003, start + u, z]);
+          const at = (u: number, z: number): [number, number, number] => (flat ? [start + u, line + inward * 0.006, z] : [line + inward * 0.006, start + u, z]);
           // 1 mm de recouvrement entre deux panneaux, pour la même raison que les murs.
           const [p, q] = [Math.max(0, a - mm), Math.min(len, b + mm)];
           const order: [number, number][] = s === "n" || s === "e" ? [[p, z0], [q, z0], [q, z1], [p, z1]] : [[q, z0], [p, z0], [p, z1], [q, z1]];
-          plane(wallOf(wall), house, order.map(([u, z]) => at(u, z)), order, order.map(([u, z]) => [u / len, z / d.height]));
+          plane(wallOf(wall), house, order.map(([u, z]) => at(u, z)), order, order.map(([u, z]) => [u / len, z / d.height]), r.id, wall === "tile" ? matters.tint("faience") : new THREE.Color(PAINT[wall]));
         }
         if (wall !== "tile" && !(o && o.sill < 0.08) && floor !== "concrete" && floor !== "deck") {
           const q = line + inward * 0.013;
-          box(all, "white", { x0: flat ? start + a : Math.min(line, q), x1: flat ? start + b : Math.max(line, q), y0: flat ? Math.min(line, q) : start + a, y1: flat ? Math.max(line, q) : start + b, z0: 0, z1: 0.08 });
+          box(mine, "white", { x0: flat ? start + a : Math.min(line, q), x1: flat ? start + b : Math.max(line, q), y0: flat ? Math.min(line, q) : start + a, y1: flat ? Math.max(line, q) : start + b, z0: 0, z1: 0.08 });
         }
       }
     }
@@ -130,7 +146,7 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
       const sidesOf = { 0: [f.x0, r.w - f.x1], 90: [f.y0, r.d - f.y1], 180: [r.w - f.x1, f.x0], 270: [r.d - f.y1, f.y0] }[i.angle];
       const wallSide = { 0: "n", 90: "e", 180: "s", 270: "w" }[i.angle];
       const [a0, a1] = i.angle % 180 ? [f.y0, f.y1] : [f.x0, f.x1];
-      furnish3d(all, onFoot, r, i, { left: sidesOf[0] < 0.05, right: sidesOf[1] < 0.05, window: gaps.some((g) => g.kind === "window" && g.side === wallSide && Math.min(a1, g.a1) - Math.max(a0, g.a0) > 0.03), ceiling: d.height });
+      furnish3d(mine, onFoot, r, i, { left: sidesOf[0] < 0.05, right: sidesOf[1] < 0.05, window: gaps.some((g) => g.kind === "window" && g.side === wallSide && Math.min(a1, g.a1) - Math.max(a0, g.a0) > 0.03), ceiling: d.height });
       // Un meuble arrête la personne sur toute sa hauteur : on ne monte pas sur une table basse.
       if (!def(i.kind).layer && f.x1 - f.x0 > 0.15 && f.y1 - f.y0 > 0.15 && (def(i.kind).z ?? 0) < 1) stops({ x0: r.x + f.x0, x1: r.x + f.x1, y0: r.y + f.y0, y1: r.y + f.y1, z0: 0, z1: 1.9 });
     }
@@ -183,19 +199,34 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
       out.add(mesh);
     }
   });
-  const add = (g: T.Group, p: Pile, o?: { cast?: boolean }) => { for (const mesh of p.meshes(matters, o)) g.add(mesh); };
-  add(house, all);
+  const add = (g: T.Group, p: Pile, room?: string, roof = false) => {
+    for (const mesh of p.meshes(matters, room == null ? {} : { fine: phone ? 0.6 : 0.35 })) {
+      g.add(mesh);
+      const k = mesh.userData.matter;
+      // Un tapis n'arrête pas la lumière : sinon il laisse un halo sombre au sol.
+      if (room != null && k !== "glass" && k !== "lamp") light.solid(mesh, matters.tint(k), room, { stops: k !== "rug", roof, grid: k.startsWith("model:") ? 0.04 : 0.015 });
+    }
+  };
+  add(house, all, "");
+  for (const [id, p] of own) add(house, p, id);
   add(out, outside);
   house.add(out);
   scene.add(house);
 
-  const b = bounds(d), far = 60, mid = new THREE.Vector3((b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2), reach = Math.hypot(b.x1 - b.x0, b.y1 - b.y0, d.height) / 2 + 0.5;
+  const b = bounds(d), mid = new THREE.Vector3((b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2), reach = Math.hypot(b.x1 - b.x0, b.y1 - b.y0, d.height) / 2 + 0.5;
   // Vue d'ensemble : un sol invisible qui ne garde que l'ombre de la maison.
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(reach * 8, reach * 8).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16 }));
   shadow.position.set(mid.x, -0.052, mid.z);
   shadow.receiveShadow = true;
-  box(onFoot, "grass", { x0: b.x0 - far, x1: b.x1 + far, y0: b.y0 - far, y1: b.y1 + far, z0: -0.2, z1: -0.06 });
-  add(foot, onFoot);
+  add(foot, onFoot, "", true);
+  // Vrai jardin photographié tout autour, posé au sol. Tourné pour montrer les massifs plutôt que les constructions.
+  const garden = new GroundedSkybox(matters.photo(phone ? "jardin-2k" : "jardin", 1, true), 2.6, 70);
+  garden.position.set(mid.x, 2.6 - 0.07, mid.z);
+  garden.rotation.y = -0.7;
+  foot.add(garden);
+  // Ces volumes ne sont pas dessinés : ils ne font que de l'ombre.
+  const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+  for (const [g, p] of [[house, mask], [foot, slab]] as const) for (const m of p.meshes(matters)) { m.material = unseen; m.receiveShadow = false; g.add(m); }
   foot.visible = false;
   scene.add(foot);
 
@@ -204,28 +235,78 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new RoomEnvironment(), 0.04);
-  pmrem.dispose();
+  const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new RoomEnvironment(), 0.04), kept: { dispose: () => void }[] = [pmrem, env];
   scene.environment = env.texture;
-  const sun = new THREE.DirectionalLight("#fff3e0", 1);
-  sun.position.copy(mid).add(new THREE.Vector3(-0.55, 1.15, 0.6).normalize().multiplyScalar(reach * 3));
+  const sun = new THREE.DirectionalLight("#fff3e0", 1), toSun = new THREE.Vector3(-0.55, 1.15, 0.6).normalize();
+  sun.position.copy(mid).addScaledVector(toSun, reach * 3);
   sun.target.position.copy(mid);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(phone ? 2048 : 4096, phone ? 2048 : 4096);
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: reach, far: reach * 5 });
-  sun.shadow.normalBias = 0.05;
-  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0004;
   sun.shadow.radius = 3;
   const sky = new THREE.HemisphereLight("#ffffff", "#d8d2c8", 1);
   scene.add(sun, sun.target, sky);
   const day = new THREE.Color("#f3f6f9"), blue = new THREE.Color("#d6e6f3");
-  v.ownLight((walking) => {
-    sun.intensity = walking ? 3 : 2;
-    sky.intensity = walking ? 1.15 : 0.7;
-    scene.environmentIntensity = walking ? 0.5 : 0.45;
+
+  // Lumière réelle, calculée en arrière-plan pour chacune des deux vues : l'image simple reste affichée en attendant.
+  const looks = new Map<boolean, Look | "busy" | "failed">(), echoes = new Map<string, Echo>();
+  let walking = false;
+  const SUN = { over: [3.4, 3.1, 2.7], foot: [9, 8.2, 7] } as const, SKY: [number, number, number][] = [[0.95, 1.1, 1.35], [1.5, 1.55, 1.6], [0.48, 0.5, 0.42]];
+  const relight = () => {
+    const look = looks.get(walking), real = typeof look === "object";
+    const power = walking ? SUN.foot : SUN.over;
+    if (real) sun.color.setRGB(power[0] / power[0], power[1] / power[0], power[2] / power[0]);
+    sun.intensity = real ? power[0] : walking ? 3 : 2;
+    sky.intensity = real ? 0 : walking ? 1.15 : 0.7;
     sky.color.set(walking ? "#dfe2e4" : "#ffffff");
+    scene.environmentIntensity = walking ? 0.5 : 0.45;
+    renderer.toneMappingExposure = real ? (walking ? 3.3 : 0.78) : 1;
     scene.background = walking ? blue : day;
+    // Dehors est bien plus lumineux que dedans : le jardin est assombri pour rester lisible par la fenêtre.
+    garden.material.color.setScalar(real ? 0.42 : 0.95);
     renderer.shadowMap.needsUpdate = true;
+    if (real) light.show(look, walking ? echoes : new Map());
+    v.draw();
+  };
+  const bake = async (roof: boolean) => {
+    if (looks.has(roof)) return;
+    looks.set(roof, "busy");
+    v.note("Calcul de la lumière…");
+    try {
+      const power = roof ? SUN.foot : SUN.over;
+      const lamps = roof ? d.items.filter((i) => i.kind === "light").flatMap((i) => { const r = d.rooms.find((x) => x.id === i.roomId)!; return [r.x + i.x, d.height - 0.09, r.y + i.y, i.w / 2, 1.85, 1.7, 1.5]; }) : [];
+      const [look] = await Promise.all([light.bake({ key: JSON.stringify([d, roof, phone, matters.models.size]), roof, sun: toSun, light: [...power], sky: SKY, lamps }), matters.ready()]);
+      if (v.closed()) return;
+      looks.set(roof, look);
+      if (roof) {
+        // Reflets : la pièce éclairée est photographiée depuis son centre.
+        relight();
+        for (const r of d.rooms) {
+          const cube = new THREE.WebGLCubeRenderTarget(phone ? 128 : 256, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.05, 200, cube);
+          eye.position.set(r.x + r.w / 2, 1.5, r.y + r.d / 2);
+          scene.add(eye);
+          eye.update(renderer, scene);
+          scene.remove(eye);
+          const seen = pmrem.fromCubemap(cube.texture);
+          cube.dispose();
+          kept.push(seen);
+          echoes.set(r.id, { texture: seen.texture, center: eye.position, min: new THREE.Vector3(r.x, 0, r.y), max: new THREE.Vector3(r.x + r.w, d.height, r.y + r.d) });
+        }
+      }
+    } catch (e) {
+      // Sans ce calcul, la vue simple reste utilisable.
+      console.error("[3d] lumière", e);
+      looks.set(roof, "failed");
+    }
+    if ([...looks.values()].every((x) => x !== "busy")) v.note(null);
+    if (!v.closed()) relight();
+  };
+  v.ownLight((on) => {
+    walking = on;
+    relight();
+    void bake(on);
   });
   v.fit(new THREE.Box3().setFromObject(house), [0.32, 1.15, 0.62]);
   scene.add(shadow);
@@ -251,8 +332,9 @@ export function buildHouse(v: View3D, d: DrawingData, startRoom: () => string | 
     },
   });
   return () => {
+    light.dispose();
     matters.dispose();
-    env.dispose();
+    kept.forEach((x) => x.dispose());
   };
 }
 

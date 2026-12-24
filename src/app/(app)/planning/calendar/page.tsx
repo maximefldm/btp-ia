@@ -79,7 +79,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                   ))}
                   {dayTasks.slice(0, 6).map((t) => (
                     <li key={t.id} className="truncate rounded-md border border-line px-2 py-1" title={t.title}>
-                      {t.siteId ? <Link href={`/sites/${t.siteId}`} className="hover:underline">{t.title}</Link> : t.title}
+                      {t.canOpenSite ? <Link href={`/sites/${t.siteId}`} className="hover:underline">{t.title}</Link> : t.title}
                     </li>
                   ))}
                   {dayTasks.length > 6 && <li className="text-muted">+ {dayTasks.length - 6} tâche(s)</li>}

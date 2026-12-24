@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { drawingGallery } from "@/server/services/drawings";
 import { listDocuments } from "@/server/services/documents";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
+import { ScanImport } from "@/components/scan-import";
 import { PlanThumb } from "@/components/plan-thumb";
 import { EXAMPLE_HOUSE } from "@/lib/drawing";
 import { createDrawingAction, exampleDrawingAction } from "@/app/_actions/trades";
@@ -17,6 +19,8 @@ export const metadata = { title: "Plans et 3D" };
 export default async function DrawingsPage({ searchParams }: { searchParams: Promise<{ siteId?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  if (ctx.role === "subcontractor") notFound();
+  requirePage(ctx, "documents.read");
   const { siteId } = await searchParams;
   const canWrite = can(ctx, "documents.write");
   const [rows, sites, models, surveys] = await Promise.all([drawingGallery(ctx), listSites(ctx, {}), listDocuments(ctx, { kind: "model", limit: 30 }), listDocuments(ctx, { kind: "survey", limit: 30 })]);
@@ -62,14 +66,17 @@ export default async function DrawingsPage({ searchParams }: { searchParams: Pro
           </Card>
         </div>
         {canWrite && (
-          <Card title="Nouveau plan">
-            <ActionForm action={createDrawingAction} submit="Dessiner le plan" className="space-y-2">
-              <Field label="Nom" name="name" required maxLength={200} placeholder="Rez-de-chaussée" />
-              <TextArea label="Pièces, une par ligne, en mètres" name="rooms" required rows={6} maxLength={4000} placeholder={"Séjour 5,20 x 4,10\nCuisine 3,40 x 2,80\nChambre 3,50 x 3,20"} />
-              <Field label="Hauteur sous plafond (m)" name="height" inputMode="decimal" defaultValue="2,5" />
-              <Select label="Chantier" name="siteId" defaultValue={sites.some((s) => s.id === siteId) ? siteId : ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-            </ActionForm>
-          </Card>
+          <div className="space-y-4">
+            <Card title="Nouveau plan">
+              <ActionForm action={createDrawingAction} submit="Dessiner le plan" className="space-y-2">
+                <Field label="Nom" name="name" required maxLength={200} placeholder="Rez-de-chaussée" />
+                <TextArea label="Pièces, une par ligne, en mètres" name="rooms" required rows={6} maxLength={4000} placeholder={"Séjour 5,20 x 4,10\nCuisine 3,40 x 2,80\nChambre 3,50 x 3,20"} />
+                <Field label="Hauteur sous plafond (m)" name="height" inputMode="decimal" defaultValue="2,5" />
+                <Select label="Chantier" name="siteId" defaultValue={sites.some((s) => s.id === siteId) ? siteId : ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
+              </ActionForm>
+            </Card>
+            <Card title="Scan de pièce"><ScanImport sites={sites.map((s) => ({ id: s.id, name: s.name }))} siteId={siteId} /></Card>
+          </div>
         )}
       </div>
     </>

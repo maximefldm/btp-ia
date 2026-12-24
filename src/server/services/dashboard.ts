@@ -1,9 +1,11 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, alerts, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { aiPendingActions, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
+import { openAlerts } from "./alerts";
+import { poScope } from "./stock";
 import { findConflicts } from "./sites";
 
 /** Centre de contrôle : données hiérarchisées, filtrées selon le rôle et les permissions. */
@@ -30,6 +32,7 @@ export async function overview(ctx: Ctx) {
           .where(
             and(
               isNull(tasks.deletedAt),
+              isNull(sites.deletedAt),
               taskScope === null ? undefined : ctx.workerId ? or(siteFilter(tasks.siteId, taskScope), sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${ctx.workerId})`) : siteFilter(tasks.siteId, taskScope),
               sql`${tasks.status} in ('todo','in_progress','blocked')`,
               sql`coalesce(${tasks.startDate}, ${tasks.dueDate}, current_date) <= current_date`,
@@ -40,7 +43,7 @@ export async function overview(ctx: Ctx) {
       : [];
 
     const finance = can(ctx, "invoices.read") && can(ctx, "finance.read");
-    const [unpaid, quotesToFollow, openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
+    const [unpaid, quotesToFollow, siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
             .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, clientId: invoices.clientId })
@@ -57,18 +60,13 @@ export async function overview(ctx: Ctx) {
             .orderBy(asc(quotes.sentAt))
             .limit(20)
         : [],
-      tx
-        .select()
-        .from(alerts)
-        .where(and(eq(alerts.status, "open"), siteIds === null ? undefined : or(can(ctx, "finance.read") ? isNull(alerts.siteId) : undefined, siteFilter(alerts.siteId, siteIds))))
-        .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
-        .limit(30),
+      openAlerts(tx, ctx, { limit: 30 }),
       tx.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, ctx.userId), eq(aiPendingActions.status, "pending"))).orderBy(desc(aiPendingActions.createdAt)).limit(20),
       can(ctx, "stock.read")
         ? tx
             .select({ id: purchaseOrders.id, number: purchaseOrders.number, status: purchaseOrders.status, expectedDate: purchaseOrders.expectedDate })
             .from(purchaseOrders)
-            .where(sql`${purchaseOrders.status} in ('requested','approved','ordered','partially_delivered')`)
+            .where(and(sql`${purchaseOrders.status} in ('requested','approved','ordered','partially_delivered')`, await poScope(tx, ctx)))
             .orderBy(asc(purchaseOrders.expectedDate))
             .limit(20)
         : [],
@@ -93,7 +91,7 @@ export async function overview(ctx: Ctx) {
         : [],
     ]);
 
-    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, alerts: openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
+    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, alerts: siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
   });
 }
 

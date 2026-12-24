@@ -1,12 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { and, desc, eq, sql } from "drizzle-orm";
 import type { Ctx } from "../permissions";
 import { can } from "../permissions";
 import type { Permission } from "../permissions/catalog";
 import { PERMISSIONS } from "../permissions/catalog";
 import * as clientsSvc from "../services/clients";
 import * as sitesSvc from "../services/sites";
+import { listOpenAlerts, setAlertStatus } from "../services/alerts";
 import * as workersSvc from "../services/workers";
 import * as tasksSvc from "../services/tasks";
 import * as billing from "../services/billing";
@@ -35,8 +35,8 @@ import * as expertsSvc from "../services/experts";
 import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
-import { read, mutate, zDate, zId } from "../services/_base";
-import { aiMemories, alerts } from "../db/schema";
+import { mutate, zDate, zId } from "../services/_base";
+import { aiMemories } from "../db/schema";
 import { record } from "../events/record";
 import { AppError } from "../lib/errors";
 import { getInboxThread, listInbox, replyInbox } from "../services/inbox";
@@ -415,7 +415,7 @@ export const TOOLS: ToolDef[] = [
     agent: "monitoring",
     kind: "read",
     input: z.object({}),
-    run: (ctx) => read(ctx, (tx) => tx.select().from(alerts).where(eq(alerts.status, "open")).orderBy(alerts.severity, desc(alerts.lastSeenAt)).limit(50)),
+    run: (ctx) => listOpenAlerts(ctx),
   }),
   tool({
     name: "list_automations",
@@ -1081,8 +1081,27 @@ export const TOOLS: ToolDef[] = [
     summarize: (i) => `Préparer la facture « ${i.title} »`,
   }),
   tool({
+    name: "list_absence_requests",
+    description: "Demandes d'absence en attente de réponse, avec les chantiers et tâches touchés.",
+    agent: "hr",
+    kind: "read",
+    permission: "absences.write",
+    input: z.object({}),
+    run: (ctx) => workersSvc.pendingAbsences(ctx),
+  }),
+  tool({
+    name: "decide_absence",
+    description: "Accepte ou refuse une demande d'absence en attente, avec un message facultatif au salarié.",
+    agent: "hr",
+    kind: "write",
+    permission: "absences.write",
+    input: z.object({ id: zId, approve: z.boolean(), note: z.string().max(500).optional() }),
+    run: (ctx, i) => workersSvc.decideAbsence(ctx, i),
+    summarize: (i) => `${i.approve ? "Accepter" : "Refuser"} une demande d'absence`,
+  }),
+  tool({
     name: "record_time",
-    description: "Enregistre des heures travaillées (date, début, fin, pause) pour soi ou, si autorisé, pour un salarié.",
+    description: "Enregistre des heures travaillées (date du début, début, fin, pause ; une fin avant le début est le lendemain, pour une équipe de nuit) pour soi ou, si autorisé, pour un salarié.",
     agent: "hr",
     kind: "write",
     permission: "time.write",
@@ -1163,7 +1182,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "move_stock",
-    description: "Entrée, sortie vers un chantier, ajustement d'inventaire, ou déplacement d'un équipement (transfer, siteId vide = retour au dépôt).",
+    description: "Entrée, sortie vers un chantier, retour au dépôt de matériel non utilisé (return, siteId du chantier : son coût est déduit), ajustement d'inventaire, ou déplacement d'un équipement (transfer, siteId vide = retour au dépôt).",
     agent: "purchasing",
     kind: "write",
     permission: "stock.write",
@@ -1186,13 +1205,13 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "set_purchase_order_status",
-    description: "Valide (approved), marque commandée (ordered) ou annule (cancelled) une commande fournisseur.",
+    description: "Valide (approved), marque commandée (ordered) annule (cancelled), clôt une commande livrée en partie sans attendre le reste (closed) ou la rouvre (partially_delivered).",
     agent: "purchasing",
     kind: "write",
     permission: "purchasing.approve",
-    input: z.object({ id: zId, status: z.enum(["approved", "ordered", "cancelled"]) }),
+    input: z.object({ id: zId, status: z.enum(["approved", "ordered", "cancelled", "closed", "partially_delivered"]) }),
     run: (ctx, i) => stockSvc.setPurchaseOrderStatus(ctx, i.id, i.status),
-    summarize: (i) => `Commande : ${i.status === "approved" ? "valider" : i.status === "ordered" ? "marquer commandée" : "annuler"}`,
+    summarize: (i) => `Commande : ${i.status === "approved" ? "valider" : ({ ordered: "marquer commandée", cancelled: "annuler", closed: "clôturer sans attendre le reste", partially_delivered: "rouvrir" } as Record<string, string>)[i.status]}`,
   }),
   tool({
     name: "send_purchase_order",
@@ -1524,11 +1543,7 @@ export const TOOLS: ToolDef[] = [
     kind: "write",
     input: z.object({ alertId: zId, status: z.enum(["resolved", "dismissed", "acknowledged"]) }),
     run: (ctx, i) =>
-      mutate(ctx, async (tx) => {
-        const [a] = await tx.update(alerts).set({ status: i.status, resolvedAt: i.status === "acknowledged" ? null : new Date() }).where(and(eq(alerts.id, i.alertId), sql`true`)).returning();
-        await record(tx, ctx, { type: "alert." + i.status, entityType: "alert", entityId: i.alertId, audit: true });
-        return a;
-      }),
+      setAlertStatus(ctx, i.alertId, i.status),
     summarize: () => "Mettre à jour une alerte",
   }),
 ];

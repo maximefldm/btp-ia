@@ -4,12 +4,12 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, 
 import { withSystem, withTenant } from "../db";
 import { companies, jobAds, prospectCampaigns, prospects, prospectTouches } from "../db/schema";
 import { record } from "../events/record";
-import { sendEmail } from "../integrations/email";
+import { emailReady, sendEmail } from "../integrations/email";
 import { sign, verifySignature } from "../lib/crypto";
 import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
-import { createClient } from "./clients";
+import { clientInput, insertClient } from "./clients";
 import { stopContact, withoutStopped } from "./contacts";
 import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
 
@@ -144,6 +144,7 @@ export async function setProspectStatus(ctx: Ctx, input: z.input<typeof statusIn
     const [cur] = await tx.select().from(prospects).where(and(eq(prospects.id, d.id), isNull(prospects.deletedAt)));
     if (!cur) throw notFound("Prospect");
     if (cur.optedOutAt && d.status !== "unsubscribed") throw new AppError("Ce prospect s'est opposé à la prospection : son statut ne peut plus changer", "conflict");
+    if (cur.clientId && d.status !== "unsubscribed") throw new AppError("Ce prospect est déjà devenu client", "conflict");
     await tx
       .update(prospects)
       .set({ status: d.status, refusalReason: d.status === "refused" ? d.refusalReason : null, optedOutAt: d.status === "unsubscribed" ? (cur.optedOutAt ?? new Date()) : cur.optedOutAt, updatedAt: new Date() })
@@ -171,7 +172,8 @@ export async function logTouch(ctx: Ctx, input: z.input<typeof touchInput>) {
     if (!p) throw notFound("Prospect");
     const [t] = await tx.insert(prospectTouches).values({ companyId: ctx.companyId, prospectId: p.id, channel: d.channel, direction: d.direction, subject: d.subject, body: d.body, createdBy: ctx.userId }).returning();
     // Le statut suit l'échange : une réponse reçue fait passer en « a répondu », un rendez-vous en « rendez-vous ».
-    const next =
+    // Déjà client ou opposé à la prospection : l'échange est noté, le statut ne recule pas.
+    const next = p.clientId || p.optedOutAt ? p.status :
       d.channel === "meeting" ? "meeting" : d.direction === "in" && ["new", "contacted"].includes(p.status) ? "replied" : d.direction === "out" && p.status === "new" && d.channel !== "note" ? "contacted" : p.status;
     await tx
       .update(prospects)
@@ -189,14 +191,18 @@ export async function logTouch(ctx: Ctx, input: z.input<typeof touchInput>) {
 
 export async function convertProspect(ctx: Ctx, id: string) {
   requirePerm(ctx, "prospects.write");
-  const { prospect: p } = await getProspect(ctx, id);
-  if (p.clientId) throw new AppError("Déjà converti en client", "conflict");
-  const client = await createClient(ctx, { name: p.name, kind: p.kind === "individual" ? "individual" : "company", contactName: p.contactName, email: p.email, phone: p.phone, city: p.city, source: "prospection", notes: p.notes });
-  await mutate(ctx, async (tx) => {
+  requirePerm(ctx, "clients.write");
+  const pid = parse(zId, id);
+  return mutate(ctx, async (tx) => {
+    // Fiche verrouillée : un double appui ne crée pas deux clients.
+    const [p] = await tx.select().from(prospects).where(and(eq(prospects.id, pid), isNull(prospects.deletedAt))).for("update");
+    if (!p) throw notFound("Prospect");
+    if (p.clientId) throw new AppError("Déjà converti en client", "conflict");
+    const client = await insertClient(tx, ctx, parse(clientInput, { name: p.name, kind: p.kind === "individual" ? "individual" : "company", contactName: p.contactName, email: p.email, phone: p.phone, city: p.city, source: "prospection", notes: p.notes }));
     await tx.update(prospects).set({ status: "converted", clientId: client.id, updatedAt: new Date() }).where(eq(prospects.id, p.id));
     await record(tx, ctx, { type: "prospect.converted", entityType: "prospect", entityId: p.id, payload: { clientId: client.id } });
+    return client;
   });
-  return client;
 }
 
 export async function deleteProspect(ctx: Ctx, id: string) {
@@ -336,11 +342,20 @@ export async function sendCampaign(ctx: Ctx, campaignId: string) {
   const { campaign: c, recipients } = await campaignRecipients(ctx, campaignId);
   if (c.status !== "draft") throw new AppError("Cette campagne a déjà été envoyée", "conflict");
   if (!recipients.length) throw new AppError("Aucun destinataire éligible (accord préalable enregistré, email, opposition, délai de 30 jours entre deux contacts)", "invalid");
-  if (!process.env.EMAIL_PROVIDER) throw new AppError("Aucun service d'envoi d'emails n'est configuré : la campagne reste en brouillon.", "invalid");
+  if (!(await emailReady(ctx.companyId))) throw new AppError("Aucun service d'envoi d'emails n'est configuré : la campagne reste en brouillon.", "invalid");
   const [co] = await withSystem((tx) => tx.select({ name: companies.name, legalName: companies.legalName, address: companies.address, email: companies.email, siret: companies.siret }).from(companies).where(eq(companies.id, ctx.companyId)));
   let sent = 0;
   let failed = 0;
   for (const p of recipients) {
+    // Prospect réservé avant l'envoi : deux appuis sur « Envoyer », ou une reprise, n'écrivent jamais deux fois à la même personne.
+    const [mine] = await withTenant(ctx.companyId, (tx) =>
+      tx
+        .update(prospects)
+        .set({ lastContactAt: new Date() })
+        .where(and(eq(prospects.id, p.id), isNull(prospects.optedOutAt), or(isNull(prospects.lastContactAt), lt(prospects.lastContactAt, new Date(Date.now() - COOLDOWN_DAYS * 86400000)))))
+        .returning({ id: prospects.id }),
+    );
+    if (!mine) continue;
     const footer = [
       "",
       "—",
@@ -348,13 +363,17 @@ export async function sendCampaign(ctx: Ctx, campaignId: string) {
       `Vous recevez ce message car vous avez accepté d'être contacté. Pour ne plus l'être, répondez STOP ou ouvrez ce lien : ${unsubscribeLink(ctx.companyId, p.id)}`,
     ].join("\n");
     const body = fill(c.body, p) + "\n" + footer;
-    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined, companyId: ctx.companyId });
+    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined, companyId: ctx.companyId }).catch(() => ({ sent: false as const }));
     r.sent ? sent++ : failed++;
     await withTenant(ctx.companyId, async (tx) => {
       await tx.insert(prospectTouches).values({ companyId: ctx.companyId, prospectId: p.id, campaignId: c.id, channel: "email", direction: "out", status: r.sent ? "done" : "failed", subject: fill(c.subject, p), body, createdBy: ctx.userId });
-      if (r.sent) await tx.update(prospects).set({ status: p.status === "new" ? "contacted" : p.status, lastContactAt: new Date(), updatedAt: new Date() }).where(eq(prospects.id, p.id));
+      await tx
+        .update(prospects)
+        .set(r.sent ? { status: p.status === "new" ? "contacted" : p.status, updatedAt: new Date() } : { lastContactAt: p.lastContactAt })
+        .where(eq(prospects.id, p.id));
     });
   }
+  if (!sent) throw new AppError(failed ? "Aucun email n'est parti : la campagne reste en brouillon. Vérifiez le service d'envoi puis réessayez." : "Cette campagne est déjà en cours d'envoi", "conflict");
   await mutate(ctx, async (tx) => {
     await tx.update(prospectCampaigns).set({ status: "sent", approvedBy: ctx.userId, sentAt: new Date(), updatedAt: new Date() }).where(eq(prospectCampaigns.id, c.id));
     await record(tx, ctx, { type: "campaign.sent", entityType: "prospect_campaign", entityId: c.id, payload: { sent, failed } });

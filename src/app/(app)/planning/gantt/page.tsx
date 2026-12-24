@@ -1,6 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { listTasks } from "@/server/services/tasks";
 import { listSites } from "@/server/services/sites";
 import { Card, Empty, PageHeader } from "@/components/ui";
@@ -16,6 +17,7 @@ const BAR: Record<string, string> = { todo: "bg-line-2", in_progress: "bg-accent
 
 export default async function GanttPage({ searchParams }: { searchParams: Promise<{ from?: string; site?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "tasks.read");
   const p = await searchParams;
   const base = p.from && /^\d{4}-\d{2}-\d{2}$/.test(p.from) ? ms(p.from) : nowMs() - 7 * 86_400_000;
   const monday = base - ((new Date(base).getUTCDay() + 6) % 7) * 86_400_000;
