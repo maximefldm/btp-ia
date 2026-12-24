@@ -222,11 +222,14 @@ export class Pile {
     const p = flat.getAttribute("position"), n = flat.getAttribute("normal"), uv = new Float32Array(p.count * 2);
     flat.computeBoundingBox();
     const s = flat.boundingBox!.getSize(new this.three.Vector3());
+    // Marbre et bois se suivent d'un meuble au voisin, au lieu de répéter le même dessin.
+    const marble = matter === "marble", e = this.m.elements, [ox, oz] = marble || matter === "oak" || matter === "walnut" ? [e[0] * e[12] + e[2] * e[14], e[8] * e[12] + e[10] * e[14]] : [0, 0];
     for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i) + ox, y = p.getY(i), z = p.getZ(i) + oz;
       const [ax, ay, az] = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
-      let [u, v] = ay >= ax && ay >= az ? [p.getX(i), p.getZ(i)] : ax >= az ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)];
+      let [u, v] = ay >= ax && ay >= az ? [x, z] : ax >= az ? [z, y] : [x, y];
       const [lu, lv] = ay >= ax && ay >= az ? [s.x, s.z] : ax >= az ? [s.z, s.y] : [s.x, s.y];
-      if (lv > lu) [u, v] = [v, u];
+      if (lv > lu && !marble) [u, v] = [v, u];
       uv[i * 2] = u; uv[i * 2 + 1] = v;
     }
     for (const k of Object.keys(flat.attributes)) if (k !== "position" && k !== "normal") flat.deleteAttribute(k);

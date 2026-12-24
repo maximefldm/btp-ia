@@ -14,7 +14,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   const matters = new Matters(THREE, Math.min(8, renderer.capabilities.getMaxAnisotropy()), () => { if (!v.closed()) v.draw(); });
   await matters.load(d.items.map((i) => i.kind));
   const phone = matchMedia("(pointer: coarse)").matches;
-  const light = new Daylight(THREE, phone ? 5 : 9, phone ? 40 : 128, phone ? 2.5e6 : 13e6);
+  const light = new Daylight(THREE, phone ? 5 : 9, phone ? 40 : 128, phone ? 3e6 : 20e6);
   const { own, all, outside, onFoot, mask, slab, panels, solid, dark } = assemble(THREE, d, matters.models);
   const house = new THREE.Group(), out = new THREE.Group(), foot = new THREE.Group();
   const lay = ({ matter, corners, uv, ao, room, roof, shade }: Panel) => {
@@ -69,7 +69,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
       g.add(mesh);
       const k = mesh.userData.matter;
       // Un tapis n'arrête pas la lumière : sinon il laisse un halo sombre au sol.
-      if (room != null && k !== "glass" && k !== "lamp") light.solid(mesh, matters.tint(k), room, { stops: k !== "rug", roof, grid: k.startsWith("model:") ? 0.04 : /^(sofa|duvet|accent|cream|linen|curtain)$/.test(k) ? 0.035 : 0.015 });
+      if (room != null && k !== "glass" && k !== "lamp") light.solid(mesh, matters.tint(k), room, { stops: k !== "rug", roof, grid: k.startsWith("model:") ? 0.06 : /^(sofa|duvet|accent|cream|linen|curtain)$/.test(k) ? 0.035 : 0.015 });
     }
   };
   add(house, all, "");
@@ -122,12 +122,12 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   const relight = () => {
     const look = looks.get(walking), real = typeof look === "object";
     const power = walking ? SUN.foot : SUN.over;
-    if (real) sun.color.setRGB(power[0] / power[0], power[1] / power[0], power[2] / power[0]);
+    if (real) sun.color.setRGB(look.white[0], (power[1] / power[0]) * look.white[1], (power[2] / power[0]) * look.white[2]);
     sun.intensity = real ? power[0] : walking ? 3 : 2;
     sky.intensity = real ? 0 : walking ? 1.15 : 0.7;
     sky.color.set(walking ? "#dfe2e4" : "#ffffff");
     scene.environmentIntensity = walking ? 0.5 : 0.45;
-    renderer.toneMappingExposure = real ? (walking ? 3.3 : 0.78) : 1;
+    renderer.toneMappingExposure = real ? (walking ? 4.8 : 0.78) : 1;
     scene.background = walking ? blue : day;
     // Dehors est bien plus lumineux que dedans : le jardin est assombri pour rester lisible par la fenêtre.
     garden.material.color.setScalar(real ? 0.42 : 0.95);

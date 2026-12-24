@@ -8,8 +8,8 @@ type V3 = [number, number, number];
 /** Reflets d'une pièce : son image capturée au centre, recalée sur ses murs pour que les reflets tombent au bon endroit. */
 export interface Echo { texture: T.Texture; center: T.Vector3; min: T.Vector3; max: T.Vector3 }
 
-/** Lumière calculée : texture des panneaux, lumière aux sommets de chaque volume, éclairement moyen de chaque pièce. */
-export interface Look { atlas: T.Texture; glow: T.BufferAttribute[]; mean: Map<string, number> }
+/** Lumière calculée : texture des panneaux, lumière aux sommets de chaque volume, éclairement moyen de chaque pièce, balance des blancs à appliquer aussi au soleil. */
+export interface Look { atlas: T.Texture; glow: T.BufferAttribute[]; mean: Map<string, number>; white: V3 }
 
 /** Passe une matière à la lumière calculée : plus aucune ambiance uniforme, reflets pris dans la pièce et assombris dans les recoins. */
 function lit(three: Three, m: T.MeshStandardMaterial, atlas: T.Texture | null, echo: Echo | null, mean: number) {
@@ -140,8 +140,13 @@ export class Daylight {
     }
   }
 
-  private look(light: Float32Array): Look {
+  private look(raw: Float32Array): Look {
     const { three } = this;
+    // Balance des blancs, comme un appareil photo : le parquet teinte toute la lumière renvoyée, un mur blanc doit rester blanc.
+    const sum: V3 = [0, 0, 0];
+    for (const f of this.flats) for (let i = f.first * 3; i < (f.first + f.cols * f.rows) * 3; i++) sum[i % 3] += raw[i];
+    const middle = (sum[0] + sum[1] + sum[2]) / 3, white = sum.map((c) => (c ? (middle / c) ** 0.85 : 1)) as V3;
+    const light = raw.map((x, i) => x * white[i % 3]);
     // Tous les panneaux rangés dans une seule texture.
     const W = 1024, spots: [number, number][] = [];
     let x = 0, y = 0, tall = 0;
@@ -175,7 +180,7 @@ export class Daylight {
       s.at.forEach((k, i) => { for (let c = 0; c < 3; c++) g[i * 3 + c] = light[k * 3 + c]; });
       return new three.BufferAttribute(g, 3);
     });
-    return { atlas, glow, mean };
+    return { atlas, glow, mean, white };
   }
 
   /** Affiche une lumière calculée. Chaque pièce a sa matière, qui reflète la pièce. */
