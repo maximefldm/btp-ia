@@ -242,8 +242,9 @@ export function gather(scene: BakeScene, parts: Traced[], bounces = 6): Float32A
     now = next;
   }
   spread(scene, now, buried);
-  smooth(scene, now);
-  smooth(scene, now);
+  // Du plus fin au plus large : les taches laissées par le petit nombre de rayons disparaissent, les ombres restent.
+  for (const gap of [1, 2, 4, 1]) smooth(scene, now, gap);
+  blend(scene, now);
   return now;
 }
 
@@ -290,7 +291,7 @@ function spread({ panels, refs }: BakeScene, light: Float32Array, buried: Uint8A
 }
 
 /** Efface le grain sur chaque panneau, en gardant les ombres franches des pieds de meubles. */
-function smooth({ panels }: BakeScene, light: Float32Array) {
+function smooth({ panels }: BakeScene, light: Float32Array, gap: number) {
   for (let o = 0; o < panels.length; o += 12) {
     const [first, cols, rows] = [panels[o + 9], panels[o + 10], panels[o + 11]];
     for (const [step, len, other] of [[1, cols, rows], [cols, rows, cols]]) for (let j = 0; j < other; j++) {
@@ -300,7 +301,7 @@ function smooth({ panels }: BakeScene, light: Float32Array) {
         const sum = [0, 0, 0];
         let total = 0;
         for (let e = -2; e <= 2; e++) {
-          const q = Math.min(len - 1, Math.max(0, k + e)) * 3, value = line[q] + line[q + 1] + line[q + 2];
+          const q = Math.min(len - 1, Math.max(0, k + e * gap)) * 3, value = line[q] + line[q + 1] + line[q + 2];
           const w = [6, 4, 1][Math.abs(e)] * Math.exp(-(((value - here) / (0.25 * here + 0.02)) ** 2));
           total += w;
           for (let c = 0; c < 3; c++) sum[c] += w * line[q + c];
@@ -308,5 +309,25 @@ function smooth({ panels }: BakeScene, light: Float32Array) {
         for (let c = 0; c < 3; c++) light[(start + k * step) * 3 + c] = sum[c] / total;
       }
     }
+  }
+}
+
+/** Même chose sur les volumes : chaque sommet se rapproche de ses voisins tournés du même côté. */
+function blend({ refs, normals }: BakeScene, light: Float32Array, turns = 5) {
+  const pairs: number[] = [];
+  for (let t = 0; t < refs.length; t += 3) for (let a = 0; a < 3; a++) {
+    const p = refs[t + a], q = refs[t + ((a + 1) % 3)];
+    if (p < 0 || q < 0 || p === q) continue;
+    if (normals[p * 3] * normals[q * 3] + normals[p * 3 + 1] * normals[q * 3 + 1] + normals[p * 3 + 2] * normals[q * 3 + 2] > 0.6) pairs.push(p, q);
+  }
+  const sum = new Float32Array(light.length), count = new Uint16Array(light.length / 3);
+  for (let i = 0; i < pairs.length; i++) count[pairs[i]]++;
+  for (let turn = 0; turn < turns; turn++) {
+    sum.fill(0);
+    for (let i = 0; i < pairs.length; i += 2) {
+      const p = pairs[i] * 3, q = pairs[i + 1] * 3;
+      for (let c = 0; c < 3; c++) { sum[p + c] += light[q + c]; sum[q + c] += light[p + c]; }
+    }
+    for (let p = 0; p < count.length; p++) if (count[p]) for (let c = 0; c < 3; c++) light[p * 3 + c] = 0.35 * light[p * 3 + c] + (0.65 * sum[p * 3 + c]) / count[p];
   }
 }

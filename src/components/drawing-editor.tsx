@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition
 import clsx from "clsx";
 import { ThreeView, type View3D } from "./three-view";
 import { HouseTools } from "./house-tools";
+import { ModelCredit } from "./model-credit";
 import { PlanItem, Swings } from "./plan-items";
 import { saveDrawingAction } from "@/app/_actions/trades";
 import { LIMITS, NETWORKS, SIDES, bounds, cm, drawingIssues, openingRect, placeRoom, roomQuantities, routeNetwork, snapRoom, wallBoxes, type DrawingData, type Network, type NetworkKind, type Opening, type Room, type Side } from "@/lib/drawing";
@@ -189,7 +190,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
         </div>
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
-          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
+          data.rooms.length ? <><ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} />{furnished && <p className="mt-1 text-xs text-muted"><ModelCredit /></p>}</> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
         ) : (
           <svg
             ref={svg}

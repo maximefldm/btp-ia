@@ -1,6 +1,6 @@
-"""Fabrique les meubles en tissu (canapé, lit, coussins, plaid) : le tissu est vraiment simulé, puis figé en GLB pour public/3d.
+"""Fabrique les tissus (lit de 90, couette et plaid du lit de 160) : le tissu est vraiment simulé, puis figé en GLB pour public/3d.
 
-    python tissus.py sortie/ [canape-3 lit-160 ...]
+    python tissus.py sortie/ [lit-90 linge-160]
 
 Les matières portent le nom de celles de l'app (sofa, duvet, linen...) et les coordonnées de motif sont en mètres.
 """
@@ -184,44 +184,6 @@ def pinch(o, k=0.12):
     return o
 
 
-def block(name, c, size, mat, *, step=0.035, pressure=3.0, r=0.03, shrink=-0.025, pins=None):
-    """Coussin d'assise : bloc à bords cousus, housse un peu trop grande, gonflée."""
-    w, d, h = size
-    nx, ny, nz = (max(2, round(v / step)) for v in size)
-    verts, faces, seen = [], [], {}
-
-    def vid(i, j, k):
-        if (i, j, k) not in seen:
-            seen[i, j, k] = len(verts)
-            verts.append(((i / nx - 0.5) * w + c[0], (j / ny - 0.5) * d + c[1], (k / nz - 0.5) * h + c[2]))
-        return seen[i, j, k]
-
-    def quad(a, b, e, f):
-        faces.append([vid(*a), vid(*b), vid(*e), vid(*f)])
-
-    for i in range(nx):
-        for j in range(ny):
-            quad((i, j, nz), (i + 1, j, nz), (i + 1, j + 1, nz), (i, j + 1, nz))
-            quad((i, j + 1, 0), (i + 1, j + 1, 0), (i + 1, j, 0), (i, j, 0))
-    for k in range(nz):
-        for i in range(nx):
-            quad((i, 0, k), (i + 1, 0, k), (i + 1, 0, k + 1), (i, 0, k + 1))
-            quad((i + 1, ny, k), (i, ny, k), (i, ny, k + 1), (i + 1, ny, k + 1))
-        for j in range(ny):
-            quad((0, j + 1, k), (0, j, k), (0, j, k + 1), (0, j + 1, k + 1))
-            quad((nx, j, k), (nx, j + 1, k), (nx, j + 1, k + 1), (nx, j, k + 1))
-    o = metric(mesh(name, verts, faces, None, mat))
-    m = cloth(o, pressure=pressure, shrink=shrink, bend=0.6, own=False, stiff=20)
-    g = o.vertex_groups.new(name="pin")
-    # Le dessous et les coutures tiennent la forme.
-    for (i, j, k), v in seen.items():
-        rim = (i in (0, nx)) + (j in (0, ny)) + (k in (0, nz))
-        g.add([v], 0.97 if k == 0 else 0.55 if rim >= 2 else 0.0, "REPLACE")
-    m.settings.vertex_group_mass = "pin"
-    m.settings.pin_stiffness = 0.6
-    return o
-
-
 def soften(o, levels=1):
     m = o.modifiers.new("s", "SUBSURF")
     m.levels = levels
@@ -239,70 +201,33 @@ def sheet(name, w, d, z, mat, *, n, at=(0, 0), wave=0.0):
     return mesh(name, verts, faces, uvs, mat)
 
 
-def sofa(seats, w, d=0.95, chaise=0.0):
-    """`chaise` : la dernière place est allongée jusqu'à cette profondeur."""
+def linge():
+    """Couette et plaid du lit de 160, à sa taille réelle (public/3d/lit-160.glb) : origine au centre du lit, au sol."""
     reset()
-    random.seed(4)
-    arm, foot, base = 0.17, 0.12, 0.2
-    L, F, B = -w / 2, -d / 2, d / 2  # l'avant est vers -y
-    for x in (L + 0.09, -L - 0.09):
-        for y in (F + 0.1, B - 0.1):
-            bpy.ops.mesh.primitive_cone_add(vertices=20, radius1=0.013, radius2=0.022, depth=foot, location=(x, y, foot / 2))
-            bpy.context.object.data.materials.append(matter("walnut"))
-            metric(smooth(bpy.context.object))
-    frame = [box("socle", (0, 0.01, foot + base / 2), (w - 0.03, d - 0.05, base), "sofa", 0.03)]
-    if chaise:
-        deep = chaise - d
-        frame.append(box("socle", (w / 2 - arm - (w - 2 * arm) / seats / 2 + 0.03, F - deep / 2 + 0.02, foot + base / 2), ((w - 2 * arm) / seats + 0.06, deep + 0.04, base), "sofa", 0.03))
-    for a in (-1, 1):
-        frame.append(box("bras", (a * (w / 2 - arm / 2), 0, foot + 0.235), (arm, d, 0.47), "sofa", 0.05, 5))
-    frame.append(box("dos", (0, B - 0.09, foot + 0.31), (w - 2 * arm + 0.04, 0.18, 0.62), "sofa", 0.055, 5))
-    for o in frame:
-        solid(o)
-    inner = w - 2 * arm
-    cw = inner / seats
-    top = foot + base
-    soft = []
-    for k in range(seats):
-        x = L + arm + (k + 0.5) * cw
-        long = 0.76 + (chaise - d if chaise and k == seats - 1 else 0)
-        soft.append(block("assise", (x, F + 0.76 - long / 2, top + 0.085), (cw - 0.012, long, 0.16), "sofa", pressure=5))
-    run(45)
-    for o in soft:
-        bake(o)
-        solid(o)
-    backs = []
-    for k in range(seats):
-        x = L + arm + (k + 0.5) * cw
-        o = block("dossier", (0, 0, 0), (cw - 0.02, 0.44, 0.15), "sofa", pressure=7)
-        o.rotation_euler = (math.radians(76), 0, 0)
-        o.location = (x, B - 0.285, top + 0.17 + 0.23)
-        active(o)
-        bpy.ops.object.transform_apply(location=True, rotation=True, scale=False)
-        backs.append(o)
-    run(45)
-    for o in backs:
-        bake(o)
-        solid(o)
-    pads = []
-    for a, t in ((-1, 0.2), (1, -0.28)):
-        pads.append(pillow("coussin", 0.46, 0.46, "accent" if a < 0 else "cream", at=(a * (inner / 2 - 0.25), B - 0.475, top + 0.37), turn=(math.radians(66), 0, t), pressure=2.2, puff=0.055))
-    # Plaid jeté sur l'accoudoir droit.
-    plaid = sheet("plaid", 1.05, 0.52, foot + 0.56, "cream", n=0.022, at=(w / 2 - arm / 2 - 0.02, -0.13), wave=0.012)
-    cloth(plaid, mass=0.35, bend=0.25, gap=0.006, quality=8, shrink=-0.03)
-    run(80)
-    for o in pads:
-        soften(pinch(o))
-    m = plaid.modifiers.new("e", "SOLIDIFY")
-    m.thickness = 0.008
-    soften(plaid)
-    for o in soft + backs:
-        for m in list(o.modifiers):
-            o.modifiers.remove(m)
-        smooth(o)
-    if chaise:
-        for o in bpy.context.scene.objects:
-            o.location.y += (chaise - d) / 2
+    random.seed(11)
+    # Le vrai lit, réduit à deux volumes : sommier et matelas.
+    under = [box("sommier", (0, -0.03, 0.29), (1.58, 2.12, 0.2), "walnut", 0.02), box("matelas", (0, 0, 0.545), (1.5, 2.06, 0.32), "linen", 0.06, 5)]
+    for o in under:
+        solid(o, 0.006, 25)
+    duvet = sheet("couette", 2.24, 1.78, 0.735, "duvet", n=0.028, at=(0, -0.45), wave=0.035)
+    cloth(duvet, mass=0.4, bend=1.6, gap=0.012, stiff=12, quality=8, shrink=-0.03)
+    run(75)
+    m = duvet.modifiers.new("e", "SOLIDIFY")
+    m.thickness, m.offset = 0.035, 1
+    bake(duvet)
+    solid(duvet, 0.004)
+    top = max(v.co.z for v in duvet.data.vertices if v.co.y < -0.2)
+    throw = sheet("jete", 2.1, 0.62, top + 0.03, "accent", n=0.025, at=(0, -0.62), wave=0.012)
+    cloth(throw, mass=0.35, bend=0.8, gap=0.012, quality=12, shrink=-0.012)
+    run(70)
+    m = throw.modifiers.new("e", "SOLIDIFY")
+    m.thickness = 0.009
+    soften(throw)
+    for m in list(duvet.modifiers):
+        duvet.modifiers.remove(m)
+    soften(duvet)
+    for o in under:
+        bpy.data.objects.remove(o)
 
 
 def bed(w, d=2.0):
@@ -361,13 +286,7 @@ def bed(w, d=2.0):
         o.location.y -= 0.045
 
 
-MAKE = {
-    "canape-3": lambda: sofa(3, 2.2),
-    "canape-2": lambda: sofa(2, 1.65),
-    "canape-angle": lambda: sofa(3, 2.6, 0.95, 1.6),
-    "lit-160": lambda: bed(1.6),
-    "lit-90": lambda: bed(0.9),
-}
+MAKE = {"lit-90": lambda: bed(0.9), "linge-160": linge}
 
 if __name__ == "__main__":
     out = sys.argv[1]
