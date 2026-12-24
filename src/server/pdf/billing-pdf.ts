@@ -148,7 +148,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   y = Math.min(y - boxH, oy) - 30;
 
   // ---------- Tableau ----------
-  const cols = { label: M, qty: 360, unit: 368, pu: 455, vat: 490, total: A4.w - M };
+  const cols = { label: M, qty: 336, unit: 344, pu: 436, vat: 454, total: A4.w - M };
   const header = () => {
     page.drawRectangle({ x: M, y: y - 6, width: A4.w - 2 * M, height: 18, color: rgb(0.96, 0.96, 0.97) });
     text("Désignation", cols.label + 4, y, { size: 8, f: bold });
