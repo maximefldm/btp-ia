@@ -1,11 +1,12 @@
 import "server-only";
-import { dateFr, euros } from "@/lib/format";
+import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
+import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workers } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
+import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
 
 const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR")} €`;
 
@@ -200,16 +201,37 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "defect", severity: d.severity === 1 ? 1 : 2, title: `Défaut ${d.severity === 1 ? "grave" : "non repris à temps"} : ${d.title}`, body: `Chantier « ${d.siteName} »`, siteId: d.siteId, entityType: "site", entityId: d.siteId, suggestion: { text: `Organise la reprise du défaut « ${d.title} » sur le chantier « ${d.siteName} ».` } });
     }
 
-    // Pointages restés ouverts plus de 14 h : oubli probable de « Terminer ».
-    const openTime = await tx
-      .select({ id: timeEntries.id, workerId: timeEntries.workerId, siteId: timeEntries.siteId, first: workers.firstName, last: workers.lastName })
+    // Pointages oubliés : arrêtés à l'heure habituelle de la personne, puis signalés tant que l'heure réelle manque.
+    const forgotten = await tx
+      .select()
+      .from(timeEntries)
+      .where(and(eq(timeEntries.companyId, companyId), isNull(timeEntries.endedAt), sql`${timeEntries.startedAt} < now() - make_interval(hours => ${MAX_SHIFT_HOURS})`))
+      .for("update", { skipLocked: true });
+    for (const t of forgotten) {
+      const e = await closeForgotten(tx, t);
+      if (e) await tx.insert(domainEvents).values({ companyId, type: "time.auto_closed", entityType: "time_entry", entityId: e.id, payload: { workerId: e.workerId, siteId: e.siteId, startedAt: e.startedAt.toISOString() }, actorKind: "system" });
+    }
+    const unconfirmed = await tx
+      .select({ id: timeEntries.id, siteId: timeEntries.siteId, startedAt: timeEntries.startedAt, first: workers.firstName, last: workers.lastName })
       .from(timeEntries)
       .innerJoin(workers, eq(workers.id, timeEntries.workerId))
-      .where(and(eq(timeEntries.companyId, companyId), isNull(timeEntries.endedAt), sql`${timeEntries.startedAt} < now() - interval '14 hours'`));
-    for (const t of openTime) {
+      .where(and(eq(timeEntries.companyId, companyId), eq(timeEntries.status, "to_confirm")));
+    for (const t of unconfirmed) {
       const key = `time_open:${t.id}`;
       track(key, "time_open");
-      await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Pointage de ${t.first} ${t.last} ouvert depuis plus de 14 h`, body: "Oubli probable : corrigez les heures avant validation.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
+      await upsertAlert(tx, companyId, { key, type: "time_open", severity: 3, title: `Heure de fin à confirmer : ${t.first} ${t.last}, le ${dateFr(t.startedAt)}`, body: "Pointage oublié, arrêté automatiquement à une heure estimée. Confirmez l'heure réelle dans Pointage.", siteId: t.siteId, entityType: "time_entry", entityId: t.id });
+    }
+
+    // Arrêt maladie : justificatif attendu sous 48 h.
+    const noProof = await tx
+      .select({ id: absences.id, startDate: absences.startDate, endDate: absences.endDate, first: workers.firstName, last: workers.lastName })
+      .from(absences)
+      .innerJoin(workers, eq(workers.id, absences.workerId))
+      .where(and(eq(absences.companyId, companyId), eq(absences.type, "sick"), isNull(absences.proofAt), sql`greatest(${absences.createdAt}, ${absences.startDate}::timestamptz) < now() - interval '48 hours'`, sql`${absences.endDate} >= current_date - 30`));
+    for (const a of noProof) {
+      const key = `absence_proof:${a.id}`;
+      track(key, "absence_proof");
+      await upsertAlert(tx, companyId, { key, type: "absence_proof", severity: 2, title: `Justificatif manquant : ${a.first} ${a.last}`, body: `Absence ${periodFr(a.startDate, a.endDate)}, déclarée il y a plus de 48 h.`, entityType: "absence", entityId: a.id });
     }
 
     // Dépenses inhabituelles (7 derniers jours) : plus de 3 fois la médiane de leur catégorie sur 6 mois (au moins 5 dépenses comparables).
@@ -232,7 +254,7 @@ async function monitorCompany(companyId: string) {
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "late_risk", "cost_risk", "defect", "cash_low"];
+    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low"];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

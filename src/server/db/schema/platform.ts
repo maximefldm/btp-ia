@@ -56,7 +56,7 @@ export const supportTickets = pgTable(
   (t) => [index("support_tickets_company_idx").on(t.companyId, t.createdAt)],
 );
 
-/** Échanges sur un ticket : client (entreprise) ou équipe BTP Pro. */
+/** Échanges sur un ticket : client (entreprise) ou équipe BTP IA. */
 export const supportTicketMessages = pgTable(
   "support_ticket_messages",
   {

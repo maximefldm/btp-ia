@@ -94,7 +94,7 @@ export function ReceiptForm({ sites, suppliers, siteId, siteRequired }: { sites:
       <ActionForm key={d.documentId} action={save} submit="Enregistrer la dépense" className="space-y-3">
         <input type="hidden" name="documentId" value={d.documentId} />
         {(d.checks.length > 0 || d.duplicate) && (
-          <ul className="space-y-1.5 rounded-lg border border-[#f3e1bf] bg-[#fdf5e8] px-3 py-2 text-sm">
+          <ul className="space-y-1.5 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">
             {d.checks.map((c) => <li key={c} className="flex gap-2"><TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />{c}.</li>)}
             {d.duplicate && <li className="flex gap-2"><TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />Déjà enregistré ? Même date et même montant que « {d.duplicate} ».</li>}
           </ul>

@@ -1,4 +1,5 @@
 import "server-only";
+import { roundCents } from "@/lib/format";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -44,7 +45,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const exemptionCode = exempt ? `<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>` : reverse ? `<ram:ExemptionReasonCode>VATEX-FR-AE</ram:ExemptionReasonCode>` : "";
 
   const lines = d.lines.map((l, i) => {
-    const lineHt = Math.round(l.quantity * l.unitPriceCents) * sign;
+    const lineHt = roundCents(l.quantity * l.unitPriceCents) * sign;
     const rate = exempt ? 0 : l.vatRate;
     // Prix unitaire positif ; le signe passe par la quantité (remises, moins-values).
     const price = Math.abs(l.unitPriceCents);
@@ -55,7 +56,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const breakdown = exempt ? [{ rate: 0, baseCents: d.totals.totalHtCents }] : d.totals.vatBreakdown;
   const taxes = breakdown.map((b) => {
     const base = b.baseCents * sign;
-    const vat = exempt ? 0 : Math.round((b.baseCents * b.rate) / 100) * sign;
+    const vat = exempt ? 0 : roundCents((b.baseCents * b.rate) / 100) * sign;
     return `<ram:ApplicableTradeTax><ram:CalculatedAmount>${amt(vat)}</ram:CalculatedAmount><ram:TypeCode>VAT</ram:TypeCode>${exemption}<ram:BasisAmount>${amt(base)}</ram:BasisAmount><ram:CategoryCode>${cat(b.rate)}</ram:CategoryCode>${exemptionCode}<ram:RateApplicablePercent>${exempt ? 0 : b.rate}</ram:RateApplicablePercent></ram:ApplicableTradeTax>`;
   });
 
@@ -96,8 +97,8 @@ export async function makeFacturX(pdf: PDFDocument, xml: string, meta: { title: 
   const iso = date.toISOString().replace(/\.\d{3}Z$/, "Z");
   pdf.setTitle(meta.title);
   pdf.setAuthor(meta.author);
-  pdf.setCreator("BTP Pro");
-  pdf.setProducer("BTP Pro");
+  pdf.setCreator("BTP IA");
+  pdf.setProducer("BTP IA");
   pdf.setCreationDate(date);
   pdf.setModificationDate(date);
 
@@ -107,8 +108,8 @@ export async function makeFacturX(pdf: PDFDocument, xml: string, meta: { title: 
 <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>
 <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:format>application/pdf</dc:format><dc:title><rdf:Alt><rdf:li xml:lang="x-default">${esc(meta.title)}</rdf:li></rdf:Alt></dc:title><dc:creator><rdf:Seq><rdf:li>${esc(meta.author)}</rdf:li></rdf:Seq></dc:creator></rdf:Description>
-<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:CreatorTool>BTP Pro</xmp:CreatorTool><xmp:CreateDate>${iso}</xmp:CreateDate><xmp:ModifyDate>${iso}</xmp:ModifyDate></rdf:Description>
-<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdf:Producer>BTP Pro</pdf:Producer></rdf:Description>
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"><xmp:CreatorTool>BTP IA</xmp:CreatorTool><xmp:CreateDate>${iso}</xmp:CreateDate><xmp:ModifyDate>${iso}</xmp:ModifyDate></rdf:Description>
+<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdf:Producer>BTP IA</pdf:Producer></rdf:Description>
 <rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel></rdf:Description>
 <rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#"><pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource"><pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema><pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix><pdfaSchema:property><rdf:Seq>${xmpProp("DocumentFileName", "name of the embedded XML invoice file")}${xmpProp("DocumentType", "INVOICE")}${xmpProp("Version", "The actual version of the Factur-X XML schema")}${xmpProp("ConformanceLevel", "The conformance level of the embedded Factur-X data")}</rdf:Seq></pdfaSchema:property></rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description>
 </rdf:RDF></x:xmpmeta>

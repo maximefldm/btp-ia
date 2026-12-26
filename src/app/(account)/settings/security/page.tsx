@@ -17,7 +17,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <Card>
           <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm">
             <li>Installez une application de codes sur votre téléphone, par exemple Google Authenticator ou Microsoft Authenticator (gratuites).</li>
-            <li>Appuyez sur le bouton ci-dessous et ajoutez BTP Pro dans cette application.</li>
+            <li>Appuyez sur le bouton ci-dessous et ajoutez BTP IA dans cette application.</li>
             <li>Recopiez le code à 6 chiffres qu&apos;elle affiche.</li>
           </ol>
           <TotpSetup next="/setup" />

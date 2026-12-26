@@ -77,13 +77,14 @@ export async function siteProfitability(ctx: Ctx, siteId: string) {
       .where(and(eq(invoices.siteId, siteId), sql`${invoices.status} <> 'draft'`));
     const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` }).from(expenses).where(eq(expenses.siteId, siteId));
     const [lab] = await tx
-      .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int` })
+      .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int`, estimated: sql<number>`count(*) filter (where ${timeEntries.status} = 'to_confirm')::int` })
       .from(timeEntries)
       .where(and(eq(timeEntries.siteId, siteId), ne(timeEntries.status, "rejected")));
     const realCost = exp.total + Math.round(lab.cost);
     const missing: string[] = [];
     if (!q.n) missing.push("Aucun devis accepté : marge prévisionnelle non calculable");
     if (lab.missingRate) missing.push(`${lab.missingRate} pointage(s) sans coût horaire`);
+    if (lab.estimated) missing.push(`${lab.estimated} pointage(s) à l'heure de fin estimée, à confirmer`);
     if (lab.open) missing.push(`${lab.open} pointage(s) non clôturé(s)`);
     const revenue = q.ht || inv.ht;
     return {
@@ -119,7 +120,7 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
     const [lab] = await tx
       .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int` })
       .from(timeEntries)
-      .where(and(ne(timeEntries.status, "rejected"), sql`${timeEntries.startedAt}::date >= ${from}`, sql`${timeEntries.startedAt}::date <= ${to}`));
+      .where(and(ne(timeEntries.status, "rejected"), sql`(${timeEntries.startedAt} at time zone 'Europe/Paris')::date >= ${from}`, sql`(${timeEntries.startedAt} at time zone 'Europe/Paris')::date <= ${to}`));
     const [unpaid] = await tx
       .select({ total: sql<number>`coalesce(sum(${invoiceDue}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)

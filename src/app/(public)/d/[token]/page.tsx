@@ -45,7 +45,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
       <section id="donnees" className="mt-6 text-xs leading-relaxed text-muted">
         <h2 className="mb-1 font-medium text-ink-2">Utilisation de vos données</h2>
         <p>
-          {name}{c.address ? `, ${c.address}` : ""}{c.siret ? ` (SIRET ${c.siret})` : ""} utilise ces informations uniquement pour répondre à votre demande et établir un devis. Elles sont hébergées par BTP Pro, son logiciel de gestion, et ne sont ni vendues ni transmises à d&apos;autres entreprises. Sans suite, elles sont effacées après 3 ans.
+          {name}{c.address ? `, ${c.address}` : ""}{c.siret ? ` (SIRET ${c.siret})` : ""} utilise ces informations uniquement pour répondre à votre demande et établir un devis. Elles sont hébergées par BTP IA, son logiciel de gestion, et ne sont ni vendues ni transmises à d&apos;autres entreprises. Sans suite, elles sont effacées après 3 ans.
           Vous pouvez demander à les consulter, les corriger ou les effacer{c.email ? <> à <a className="underline" href={`mailto:${c.email}`}>{c.email}</a></> : " auprès de l'entreprise"}, et saisir la CNIL.
         </p>
       </section>

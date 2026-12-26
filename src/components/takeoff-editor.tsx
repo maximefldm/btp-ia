@@ -26,7 +26,7 @@ export function TakeoffEditor({ initial = [], prices }: { initial?: TakeoffItem[
     <div>
       <input type="hidden" name="items" value={JSON.stringify(items)} />
       <div className="space-y-3">
-        {items.length === 0 && <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Ajoutez un premier ouvrage : BTP Pro calcule les quantités.</p>}
+        {items.length === 0 && <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">Ajoutez un premier ouvrage : BTP IA calcule les quantités.</p>}
         {cards.map(({ item, error, lines }) => {
           const def = TAKEOFF_KINDS[item.kind];
           if (!def) return null;

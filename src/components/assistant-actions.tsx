@@ -48,7 +48,7 @@ function Row({ a, conversationId, large }: { a: AssistantAction; conversationId:
       </div>
       {status === "pending_approval" && a.pendingActionId && (
         <div className="mt-2 flex gap-2">
-          <button type="button" disabled={pending} onClick={() => act("executed", () => decide("approve"))} className={clsx(btn, "bg-ink text-white")}>OK</button>
+          <button type="button" disabled={pending} onClick={() => act("executed", () => decide("approve"))} className={clsx(btn, "bg-brand text-white")}>OK</button>
           <button type="button" disabled={pending} onClick={() => act("rejected", () => decide("reject"))} className={clsx(btn, "border border-line-2 bg-paper")}>Refuser</button>
         </div>
       )}

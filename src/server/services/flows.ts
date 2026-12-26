@@ -1,7 +1,7 @@
 import "server-only";
 import { dueNow } from "@/lib/progress-billing";
 import { z } from "zod";
-import { dateFr, euros } from "@/lib/format";
+import { quoteExpired, dateFr, euros } from "@/lib/format";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clients, invoices, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
 import { record } from "../events/record";
@@ -175,6 +175,7 @@ export async function sendQuoteByEmail(ctx: Ctx, id: string, input: z.input<type
   const d = parse(sendInput, input);
   const { quote: q, client, lines } = await getQuote(ctx, id);
   if (!lines.length) throw new AppError("Ce devis est vide : ajoutez au moins une ligne", "invalid");
+  if (q.status !== "accepted" && quoteExpired(q)) throw new AppError("La date de validité est dépassée : prolongez le devis avant de l'envoyer", "conflict");
   const pdf = await quotePdf(ctx, id, { final: true });
   await deliver(ctx, client, { to: d.to, subject: `Devis ${q.number} - ${ctx.companyName}`, text: d.message, attachment: pdf });
   if (["draft", "refused", "expired"].includes(q.status)) await setQuoteStatus(ctx, id, "sent");

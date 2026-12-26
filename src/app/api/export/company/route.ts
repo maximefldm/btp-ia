@@ -13,7 +13,7 @@ export async function GET() {
   if (!(await rateLimit(`export-company:${ctx.companyId}`, 3, 60 * 60_000))) return NextResponse.json({ error: "3 exports par heure au maximum" }, { status: 429 });
   try {
     const data = await exportCompany(ctx);
-    const name = `btp-pro-export-${new Date().toISOString().slice(0, 10)}.json`;
+    const name = `btp-ia-export-${new Date().toISOString().slice(0, 10)}.json`;
     return new NextResponse(JSON.stringify(data), { headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: 403 });

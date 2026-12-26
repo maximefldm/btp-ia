@@ -133,7 +133,7 @@ export const memberships = pgTable(
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
     // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
-    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; assistantTrust?: AssistantTrust }>().notNull().default({}),
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -4,7 +4,7 @@ import type { CashDay } from "@/lib/cash";
 import { dateFr } from "@/lib/format";
 
 /** Couleurs contrôlées pour rester distinctes, y compris en cas de daltonisme ; le trait (plein, tirets, pointillé) les double. */
-export const CASH_COLORS = { likely: "#2a62a8", careful: "#c4661f", signed: "#7a4fb0" };
+export const CASH_COLORS = { likely: "var(--color-serie-1)", careful: "var(--color-serie-2)", signed: "var(--color-serie-4)" };
 type Serie = { key: keyof typeof CASH_COLORS; label: string; days: CashDay[] };
 const DASH = { likely: undefined, careful: "6 4", signed: "2 3" };
 const eur = (c: number) => (c / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
@@ -70,12 +70,12 @@ export function CashChart({ series, relative }: { series: Serie[]; relative?: bo
           }}
         >
           <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="overflow-visible" aria-hidden>
-            {lo < 0 && <rect x={0} width={W} y={y(0)} height={H - y(0)} fill="#b91c1c" opacity={0.06} />}
-            {t.map((v) => <line key={v} x1={0} x2={W} y1={y(v)} y2={y(v)} stroke={v === 0 ? "#8b95a3" : "#e5e9ef"} strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
+            {lo < 0 && <rect x={0} width={W} y={y(0)} height={H - y(0)} fill="var(--color-danger)" opacity={0.08} />}
+            {t.map((v) => <line key={v} x1={0} x2={W} y1={y(v)} y2={y(v)} stroke={v === 0 ? "var(--color-muted)" : "var(--color-line)"} strokeWidth={1} vectorEffect="non-scaling-stroke" />)}
             {[...series].reverse().map((s) => <polyline key={s.key} points={line(s.days)} fill="none" stroke={CASH_COLORS[s.key]} strokeWidth={s.key === "likely" ? 2.5 : 2} strokeDasharray={DASH[s.key]} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
-            {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={H} stroke="#37404d" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+            {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={H} stroke="var(--color-ink-2)" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
           </svg>
-          <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white" style={{ left: `${(low / (n - 1)) * 100}%`, top: y(main[low].balance), background: main[low].balance < 0 && !relative ? "#b91c1c" : CASH_COLORS.likely }} />
+          <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-paper" style={{ left: `${(low / (n - 1)) * 100}%`, top: y(main[low].balance), background: main[low].balance < 0 && !relative ? "var(--color-danger)" : CASH_COLORS.likely }} />
           {at == null && (
             <span className="pointer-events-none absolute whitespace-nowrap rounded bg-paper/90 px-1 text-xs font-medium text-ink" style={{ top: Math.min(y(main[low].balance) + 8, H - 20), ...(low > n / 2 ? { right: `${100 - (low / (n - 1)) * 100}%` } : { left: `${(low / (n - 1)) * 100}%` }) }}>
               Plus bas : {eur(main[low].balance)}

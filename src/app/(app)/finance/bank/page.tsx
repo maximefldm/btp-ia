@@ -27,7 +27,7 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
         <div className="space-y-3">
           <nav className="flex gap-1 text-sm" aria-label="Filtre">
             {TABS.map((t) => (
-              <Link key={t.key} href={`/finance/bank?status=${t.key}`} aria-current={status === t.key ? "page" : undefined} className={clsx("rounded-lg px-3 py-1.5", status === t.key ? "bg-ink text-paper" : "border border-line bg-paper")}>
+              <Link key={t.key} href={`/finance/bank?status=${t.key}`} aria-current={status === t.key ? "page" : undefined} className={clsx("rounded-lg px-3 py-1.5", status === t.key ? "bg-brand text-brand-ink" : "border border-line bg-paper")}>
                 {t.label} {counts[t.key] ? <span className="opacity-70">({counts[t.key]})</span> : null}
               </Link>
             ))}

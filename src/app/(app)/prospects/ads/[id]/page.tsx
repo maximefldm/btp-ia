@@ -34,7 +34,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
   return (
     <>
       <PageHeader title={a.name} subtitle={<><Link href="/prospects/ads" className="underline">Publicités</Link> · {AD_CHANNEL[a.channel]} · <Badge tone={AD_STATUS[a.status]?.tone}>{AD_STATUS[a.status]?.label}</Badge></>} />
-      {a.lastError && <p role="alert" className="mb-4 rounded-lg border border-[#f6d2d2] bg-[#fdeeee] px-3 py-2 text-sm text-danger">{a.lastError}</p>}
+      {a.lastError && <p role="alert" className="mb-4 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm text-danger">{a.lastError}</p>}
       {!draft && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="Demandes reçues" value={a.leads} hint={`${a.won} devenue(s) client`} />

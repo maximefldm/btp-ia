@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
-import { alerts, bankLines, clients, companies, expenses, invoiceDue, invoiceOpen, invoices, payments, purchaseOrderLines, purchaseOrders, quotes, sites, suppliers, timeEntries, workers, type CashSettings } from "../db/schema";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { bankLines, clients, companies, expenses, invoiceDue, invoiceOpen, invoices, payments, purchaseOrderLines, purchaseOrders, quotes, sites, suppliers, timeEntries, workers, type CashSettings } from "../db/schema";
 import { grantOf, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden } from "../lib/errors";
@@ -19,9 +19,6 @@ const laborCost = sql<number>`coalesce(sum(greatest(extract(epoch from (${timeEn
 
 /** Toute l'entreprise est concernée (solde bancaire, salaires) : réservé à ceux qui voient toutes les finances. */
 export const canSeeCash = (ctx: Ctx) => grantOf(ctx, "finance.read")?.scope === "all";
-
-/** L'alerte de trésorerie cite le solde de l'entreprise : même droit que la page. */
-export const cashAlertScope = (ctx: Ctx) => (canSeeCash(ctx) ? undefined : ne(alerts.type, "cash_low"));
 
 /** Solde estimé aujourd'hui : solde saisi, puis relevés importés, puis paiements et dépenses enregistrés après le dernier relevé. */
 async function currentBalance(tx: Tx, cash: CashSettings) {

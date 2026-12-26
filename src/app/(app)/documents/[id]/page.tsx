@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDocument, listDocuments, listFolders, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
@@ -21,9 +22,10 @@ export const maxDuration = 300;
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { doc, comments } = await getDocument(ctx, id);
+  const { doc, comments } = await orNotFound(getDocument(ctx, id));
   const folders = doc.siteId ? await listFolders(ctx, doc.siteId) : [];
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
+  const sharedWith = doc.visibility === "client" ? "Visible par le client et les sous-traitants" : "Visible par les sous-traitants";
   const url = `/api/documents/${doc.id}`;
   const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
   const canTakeoff = staff && can(ctx, "quotes.write");
@@ -55,7 +57,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
           )}
           {(doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf")) && doc.mimeType !== "image/vnd.dwg" && staff && can(ctx, "quotes.write") && can(ctx, "ai.use") && <LinkButton href={`/quotes/takeoffs/new?plan=${doc.id}${doc.siteId ? `&siteId=${doc.siteId}` : ""}`}>Faire le métré</LinkButton>}
-          <a href={`${url}?download=1`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
+          <a href={`${url}?download=1`} className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">
             Télécharger
           </a>
           </>
@@ -138,7 +140,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
                   {Array.from({ length: MAX_VARIANTS }, (_, i) => <TextArea key={i} label={i ? `Variante ${i + 1} (facultatif)` : "Résultat voulu"} name="request" required={!i} maxLength={600} rows={2} placeholder={["Enduit blanc cassé, volets bois, terrasse en pierre", "Bardage bois clair, menuiseries anthracite", "Pierres apparentes, volets gris"][i]} />)}
                   <p className="text-xs text-muted">Chaque image est payante et la photo est envoyée à Google, sans sa position GPS. Illustration non contractuelle.</p>
                 </ActionForm>
-              ) : <p className="text-sm text-muted">En attente d&apos;activation : le service d&apos;images n&apos;est pas encore relié à BTP Pro.</p>}
+              ) : <p className="text-sm text-muted">En attente d&apos;activation : le service d&apos;images n&apos;est pas encore relié à BTP IA.</p>}
             </Card>
           )}
           <Card title={`Commentaires (${comments.length})`}>
@@ -146,6 +148,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
               {comments.map((c) => (
                 <li key={c.id}>
                   <span className="font-medium">{c.author ?? "—"}</span> <span className="text-xs text-muted">{dateTimeFr(c.createdAt)}</span>
+                  {staff && doc.visibility !== "internal" && <> <Badge tone={c.visibility === "shared" ? "blue" : "gray"}>{c.visibility === "shared" ? sharedWith : "Interne"}</Badge></>}
                   <p className="whitespace-pre-wrap">{c.body}</p>
                 </li>
               ))}
@@ -153,6 +156,10 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <ActionForm action={commentDocumentAction} submit="Commenter" variant="secondary">
               <input type="hidden" name="documentId" value={doc.id} />
               <TextArea label="Commentaire" name="body" required maxLength={4000} rows={2} />
+              {staff && doc.visibility !== "internal" && (
+                <Select label="Qui peut le lire" name="visibility" className="mt-2" defaultValue="internal" options={[{ value: "internal", label: "Mon équipe seulement" }, { value: "shared", label: sharedWith }]} />
+              )}
+              {!staff && <p className="mt-2 text-xs text-muted">Votre commentaire est lu par l&apos;entreprise.</p>}
             </ActionForm>
           </Card>
           {can(ctx, "documents.write") && (

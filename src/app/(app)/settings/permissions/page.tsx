@@ -64,7 +64,7 @@ export default async function PermissionsPage({ searchParams }: { searchParams: 
     : null;
   const role = (EDITABLE_ROLES as readonly string[]).includes(sp.role ?? "") ? (sp.role as Role) : "site_manager";
   const rows = member ? null : await roleMatrix(ctx, role);
-  const tab = "rounded-full border border-line px-3 py-1 text-sm aria-[current=page]:bg-ink aria-[current=page]:text-white";
+  const tab = "rounded-full border border-line px-3 py-1 text-sm aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white";
   return (
     <>
       <PageHeader title="Permissions" subtitle="Adaptez chaque rôle à votre entreprise, puis ajoutez des exceptions pour une personne. Tout est vérifié côté serveur et journalisé." />

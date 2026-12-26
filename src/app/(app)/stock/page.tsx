@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
 import { saveStockItemAction } from "@/app/_actions/stock";
 import { euros } from "@/lib/format";
+import { PALETTE, Progress } from "@/components/charts";
 
 export const metadata = { title: "Stock et matériel" };
 
@@ -47,7 +48,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
           {items.length === 0 ? (
             <Empty>Aucun article.</Empty>
           ) : (
-            <Table head={["Article", "Quantité", "Seuil", "Emplacement", "Fournisseur", "Coût unitaire"]}>
+            <Table head={["Article", "Quantité", "Emplacement", "Fournisseur", "Coût unitaire"]}>
               {items.map(({ item, supplierName, siteName, low }) => (
                 <tr key={item.id}>
                   <Td>
@@ -57,9 +58,18 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                     {item.kind === "equipment" && <span className="ml-2 text-xs text-muted">{item.qrCode}</span>}
                   </Td>
                   <Td>
-                    {item.kind === "equipment" ? "—" : `${item.quantity} ${item.unit}`} {low && <Badge tone="amber">Bas</Badge>}
+                    {item.kind === "equipment" ? "—" : (
+                      <>
+                        <span className="whitespace-nowrap">{`${item.quantity} ${item.unit}`} {low && <Badge tone="amber">Bas</Badge>}</span>
+                        {item.minQuantity ? (
+                          <>
+                            <Progress value={(item.quantity / (item.minQuantity * 2)) * 100} color={low ? PALETTE.danger : PALETTE.ok} className="mt-1.5 w-28" label={`Stock ${item.quantity}, seuil ${item.minQuantity}`} />
+                            <span className="whitespace-nowrap text-xs text-muted">seuil {item.minQuantity}</span>
+                          </>
+                        ) : null}
+                      </>
+                    )}
                   </Td>
-                  <Td>{item.minQuantity ?? "—"}</Td>
                   <Td>{item.kind === "equipment" ? (siteName ?? "Au dépôt") : (item.location ?? "—")}</Td>
                   <Td>{supplierName ?? "—"}</Td>
                   <Td>{item.unitCostCents != null ? euros(item.unitCostCents) : "—"}</Td>

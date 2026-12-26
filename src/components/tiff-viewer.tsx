@@ -50,7 +50,7 @@ export function TiffViewer({ documentId, name, canTakeoff }: { documentId: strin
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <div role="group" aria-label="Mesure" className="flex overflow-hidden rounded-md border border-line">
-          {([[false, "Distance"], [true, img?.grid ? "Surface et volume" : "Surface"]] as const).map(([k, l]) => <button key={l} type="button" aria-pressed={closed === k} onClick={() => setClosed(k)} className={clsx("px-2.5 py-1.5", closed === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
+          {([[false, "Distance"], [true, img?.grid ? "Surface et volume" : "Surface"]] as const).map(([k, l]) => <button key={l} type="button" aria-pressed={closed === k} onClick={() => setClosed(k)} className={clsx("px-2.5 py-1.5", closed === k ? "bg-brand text-white" : "bg-paper")}>{l}</button>)}
         </div>
         <button type="button" disabled={!pts.length} onClick={() => setPts((l) => l.slice(0, -1))} className="press rounded-md border border-line px-2.5 py-1.5 disabled:opacity-40">Annuler le point</button>
         <button type="button" disabled={!pts.length} onClick={() => setPts([])} className="press rounded-md border border-line px-2.5 py-1.5 disabled:opacity-40">Effacer</button>

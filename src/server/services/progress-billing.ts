@@ -6,7 +6,7 @@ import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../p
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import type { Tx } from "../db";
-import { computeSituation, MAX_RETENTION, type ByRate } from "@/lib/progress-billing";
+import { computeSituation, lineHt, MAX_RETENTION, type ByRate } from "@/lib/progress-billing";
 import { computeTotals } from "./billing";
 import { mutate, parse, read, today, zDate, zId } from "./_base";
 
@@ -28,7 +28,7 @@ async function billedState(tx: Tx, quoteId: string) {
   }
   const depositTotals: ByRate = {};
   const ids = [...deposits.map((d) => d.id), ...credits.filter((c) => deposits.some((d) => d.id === c.creditedInvoiceId)).map((c) => c.id)];
-  if (ids.length) for (const l of await tx.select().from(invoiceLines).where(inArray(invoiceLines.invoiceId, ids))) depositTotals[l.vatRate] = (depositTotals[l.vatRate] ?? 0) + Math.round(l.quantity * l.unitPriceCents);
+  if (ids.length) for (const l of await tx.select().from(invoiceLines).where(inArray(invoiceLines.invoiceId, ids))) depositTotals[l.vatRate] = (depositTotals[l.vatRate] ?? 0) + lineHt(l);
   return { all, live, situations, deposits, billed, depositTotals, depositsUsed };
 }
 
@@ -116,7 +116,7 @@ export async function createSituation(ctx: Ctx, input: z.input<typeof situationI
     if (blocked) throw new AppError(blocked, "conflict");
     if (Object.keys(d.percents).some((id) => !lines.some((l) => l.id === id))) throw new AppError("Le devis a changé : rechargez la page", "conflict");
     const percents = Object.fromEntries(lines.map((l) => {
-      const market = Math.round(l.quantity * l.unitPriceCents);
+      const market = lineHt(l);
       const before = market ? ((st.billed[l.id] ?? 0) / market) * 100 : 0;
       return [l.id, d.percents[l.id] ?? (d.globalPercent != null ? Math.max(d.globalPercent, before) : before)];
     }));

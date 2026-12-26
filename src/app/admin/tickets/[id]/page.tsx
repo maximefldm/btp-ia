@@ -30,7 +30,7 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
           </li>
           {d.thread.map(({ m, authorName }) => (
             <li key={m.id} className={m.fromPlatform ? "rounded-lg bg-soft p-3" : undefined}>
-              <div className="text-xs text-muted">{authorName}{m.fromPlatform ? " (support BTP Pro)" : ""} · {dateTimeFr(m.createdAt)}</div>
+              <div className="text-xs text-muted">{authorName}{m.fromPlatform ? " (support BTP IA)" : ""} · {dateTimeFr(m.createdAt)}</div>
               <p className="mt-1 whitespace-pre-wrap text-sm">{m.body}</p>
             </li>
           ))}

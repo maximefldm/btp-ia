@@ -17,7 +17,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const onlineActive = !!b.subscription?.providerSubscriptionId && ["active", "trialing", "past_due"].includes(b.subscription.status);
   return (
     <>
-      <PageHeader title="Abonnement" subtitle="Votre formule BTP Pro, vos paiements et vos factures d'abonnement." />
+      <PageHeader title="Abonnement" subtitle="Votre formule BTP IA, vos paiements et vos factures d'abonnement." />
       {paiement === "ok" && <p role="status" className="mb-4 max-w-2xl rounded-lg border border-line bg-soft px-4 py-3 text-sm">Paiement reçu. L&apos;abonnement s&apos;active dès la confirmation du prestataire (quelques secondes).</p>}
       {paiement === "annule" && <p role="status" className="mb-4 max-w-2xl rounded-lg border border-line bg-soft px-4 py-3 text-sm">Paiement annulé : rien n&apos;a été débité.</p>}
       <div className="grid max-w-4xl gap-4 lg:grid-cols-3">

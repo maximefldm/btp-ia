@@ -6,6 +6,7 @@ import * as billing from "@/server/services/billing";
 import * as finance from "@/server/services/finance";
 import { AppError } from "@/server/lib/errors";
 import { cents, num, str, type ActionState } from "@/lib/forms";
+import { dateFr } from "@/lib/format";
 import { run } from "./run";
 
 type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; section?: string | null; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
@@ -41,6 +42,14 @@ export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Prom
 export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => void (await billing.setQuoteStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "sent") as "sent", str(fd, "reason") ?? undefined)));
+}
+
+export async function extendQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const q = await billing.extendQuote(ctx, { id: str(fd, "id"), validUntil: str(fd, "validUntil") });
+    return `Devis valable jusqu'au ${dateFr(q.validUntil)}`;
+  });
 }
 
 export async function sendQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {

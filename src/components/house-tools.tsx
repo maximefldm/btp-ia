@@ -10,7 +10,7 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
 const save = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
 
 /** Photo de la vue, image réaliste par IA et réalité augmentée. */
-export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders, server }: { /** Serveur d'images relié. */ server: boolean; photo: TakePhoto; eye: () => Eye | null; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
+export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders, server, evening, onEvening }: { /** Lampes allumées, nuit dehors. */ evening: boolean; onEvening: (on: boolean) => void; /** Serveur d'images relié. */ server: boolean; photo: TakePhoto; eye: () => Eye | null; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
@@ -42,15 +42,18 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
   });
   return (
     <>
+      <div role="group" aria-label="Lumière" className="flex overflow-hidden rounded-md border border-line text-sm">
+        {([[false, "Jour"], [true, "Soir"]] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={evening === on} onClick={() => onEvening(on)} className={`press px-3 py-1.5 ${evening === on ? "bg-brand text-white" : "bg-paper"}`}>{label}</button>)}
+      </div>
       <button type="button" onClick={shoot} disabled={!!busy} className={button}>{busy === "photo" ? "…" : "Photo"}</button>
       {renders && <button type="button" onClick={dream} disabled={!!busy} className={button}>{busy === "ia" ? "Image en cours…" : "Image réaliste (IA)"}</button>}
       {server && <button type="button" onClick={() => toggle("server")} aria-expanded={panel === "server"} className={button}>Images et film</button>}
       <button type="button" onClick={() => toggle("ar")} aria-expanded={panel === "ar"} className={button}>Voir chez vous</button>
       {error && <p role="alert" className="order-last w-full text-right text-sm text-danger"><span className="inline-block rounded-md bg-paper px-3 py-1.5">{error}</span></p>}
       {panel === "ar" && <Reality data={data} roomId={roomId} />}
-      {panel === "server" && <RenderPanel data={data} eye={eye} drawingId={drawingId} name={name} />}
+      {panel === "server" && <RenderPanel evening={evening} data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
-        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-ink/80 p-4">
+        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={made} alt={`Image réaliste de ${name}`} className="min-h-0 max-w-full rounded-lg object-contain" />
           <p className="text-xs text-white">Image créée par IA, sans valeur contractuelle.</p>

@@ -1,7 +1,7 @@
 import type * as T from "three";
 import { FLOOR, PAINT } from "./finishes-3d";
 import { Pile, furnish3d, type Matter, type Matters } from "./furniture-3d";
-import { isWall, openingRect, wallBoxes, type DrawingData, type Room } from "@/lib/drawing";
+import { isWall, openingRect, roofRects, wallBoxes, type DrawingData, type Room } from "@/lib/drawing";
 import { def, doorSwings, finishes, footprint, roomGaps, roomUses, type Item, type Swing } from "@/lib/furniture";
 
 type V2 = [number, number];
@@ -17,7 +17,7 @@ export interface Panel { matter: Matter | `paint:${string}`; corners: V3[]; uv: 
  */
 export function assemble(THREE: typeof T, d: DrawingData, models: Matters["models"], record = false, shut: (s: Swing) => boolean = () => false) {
   const own = new Map(d.rooms.map((r) => [r.id, new Pile(THREE, models, record)]));
-  const all = new Pile(THREE, undefined, record), outside = new Pile(THREE, undefined, record), onFoot = new Pile(THREE, models, record), mask = new Pile(THREE), slab = new Pile(THREE);
+  const all = new Pile(THREE, undefined, record), outside = new Pile(THREE, undefined, record), onFoot = new Pile(THREE, models, record), mask = new Pile(THREE), slab = new Pile(THREE), cover = new Pile(THREE, undefined, record);
   const solid: number[] = [], dark: V3[][] = [];
   const box = (p: Pile, m: Matter, b: Box, r = 0) => {
     p.at(0, 0, 0, 0);
@@ -120,6 +120,14 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
     }
   }
 
+  // Toit-terrasse : sous-face en bois, bandeau sombre. Seulement à pied, pour garder la vue d'ensemble ouverte.
+  const decks = joined(roofRects(d, (r) => !roomUses(r.name).includes("outside")).map((r) => ({ ...r, z0: 0, z1: 1 })));
+  for (const [m, z0, z1] of [["oak", 0.004, 0.03], ["frame", 0.03, 0.42]] as const) {
+    const layer = decks.map((r) => ({ ...r, z0: d.height + z0, z1: d.height + z1 }));
+    cover.at(0, 0, 0, 0);
+    for (const b of layer) cover.add(m, wallGeometry(THREE, b, layer.filter((o) => o !== b)));
+  }
+
   // Portes et fenêtres.
   for (const o of d.openings) {
     const r = openingRect(d, o);
@@ -137,15 +145,15 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
         part(all, m, a0, a1, u, v, z0, z0 + k, rd), part(all, m, a0, a1, u, v, z1 - k, z1, rd);
         part(all, m, a0, a0 + k, u, v, z0 + k, z1 - k, rd), part(all, m, a1 - k, a1, u, v, z0 + k, z1 - k, rd);
       };
-      ring("white", 0, len, o.sill, top, 0.045, -0.035, 0.03);
+      ring("frame", 0, len, o.sill, top, 0.045, -0.035, 0.03);
       for (let k = 0; k < n; k++) {
         const [a0, a1, z0, z1] = [0.04 + k * w + 0.0015, 0.04 + (k + 1) * w - 0.0015, o.sill + 0.04, top - 0.04];
-        ring("white", a0, a1, z0, z1, f, -0.02, 0.048, 0.004);
+        ring("frame", a0, a1, z0, z1, f, -0.02, 0.048, 0.004);
         ring("black", a0 + f, a1 - f, z0 + f, z1 - f, 0.004, 0, 0.024);
         part(all, "glass", a0 + f, a1 - f, 0.006, 0.018, z0 + f, z1 - f);
       }
       const at = 0.04 + w * (n > 1 ? Math.floor(n / 2) : 1) + (n > 1 ? f / 2 : -f / 2), mid = o.sill + (top - o.sill) * 0.45;
-      const grip = (a: number, t0: number, t1: number, z0: number, z1: number) => part(all, "steel", at - a, at + a, Math.min(t0 * inw, t1 * inw), Math.max(t0 * inw, t1 * inw), z0, z1, 0.004);
+      const grip = (a: number, t0: number, t1: number, z0: number, z1: number) => part(all, "black", at - a, at + a, Math.min(t0 * inw, t1 * inw), Math.max(t0 * inw, t1 * inw), z0, z1, 0.004);
       grip(0.013, 0.048, 0.057, mid - 0.035, mid + 0.035), grip(0.007, 0.057, 0.088, mid - 0.007, mid + 0.007), grip(0.008, 0.08, 0.094, mid - 0.115, mid + 0.008);
       if (o.sill > 0.2) part(all, "white", -0.03, len + 0.03, -half - 0.03, half + 0.03, o.sill - 0.012, o.sill + 0.012);
       stops({ ...r, z0: 0, z1: d.height });
@@ -171,22 +179,17 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
     // Fermée, elle rentre de son épaisseur dans le mur.
     const [ix, iy] = closed ? [s.open[0] - s.hinge[0], s.open[1] - s.hinge[1]].map((v) => (v / s.leaf) * 0.022) : [0, 0];
     all.at(s.hinge[0] + dx / 2 - ix, s.hinge[1] + dy / 2 - iy, 0, (Math.atan2(dy, dx) * 180) / Math.PI);
-    // Montants, traverses et panneaux en creux ; béquille sur rosace et paumelles.
-    const w = s.leaf - 0.03, stile = Math.min(0.11, w / 4), rails = [[0.01, 0.2], [0.98, 1.1], [h - 0.12, h + 0.01]];
-    for (const t of [-1, 1]) all.box("white", (t * (w - stile)) / 2, 0, 0.01, stile, 0.04, h, 0.002);
-    for (const [z0, z1] of rails) all.box("white", 0, 0, z0, w - stile * 2, 0.04, z1 - z0, 0.002);
-    for (const [z0, z1] of [[0.2, 0.98], [1.1, h - 0.12]]) if (z1 - z0 > 0.1) {
-      all.box("white", 0, 0, z0 - 0.002, w - stile * 2 + 0.004, 0.018, z1 - z0 + 0.004);
-      all.box("white", 0, 0, z0 + 0.035, w - stile * 2 - 0.07, 0.032, z1 - z0 - 0.07, 0.007);
-    }
+    // Porte à peindre lisse, béquille noire sur rosace et paumelles.
+    const w = s.leaf - 0.03;
+    all.box("white", 0, 0, 0.01, w, 0.04, h, 0.002);
     for (const t of [-1, 1]) {
-      all.rod("steel", w / 2 - 0.055, t * 0.024, 1.03, 0.026, 0.008, "y", 24);
-      all.rod("steel", w / 2 - 0.055, t * 0.045, 1.03, 0.009, 0.05, "y", 14);
-      all.rod("steel", w / 2 - 0.11, t * 0.066, 1.03, 0.0095, 0.13, "x", 14);
+      all.rod("black", w / 2 - 0.055, t * 0.024, 1.03, 0.026, 0.008, "y", 24);
+      all.rod("black", w / 2 - 0.055, t * 0.045, 1.03, 0.009, 0.05, "y", 14);
+      all.rod("black", w / 2 - 0.11, t * 0.066, 1.03, 0.0095, 0.13, "x", 14);
     }
-    for (const z of [0.2, h - 0.25]) all.tube("steel", -w / 2 - 0.006, 0.02, z, 0.008, 0.1, 0.008, 1, 10);
+    for (const z of [0.2, h - 0.25]) all.tube("black", -w / 2 - 0.006, 0.02, z, 0.008, 0.1, 0.008, 1, 10);
   }
-  return { own, all, outside, onFoot, mask, slab, panels, solid, dark };
+  return { own, all, outside, onFoot, mask, slab, cover, panels, solid, dark };
 }
 
 /** Rideaux de chaque côté des fenêtres d'une pièce. Ils s'arrêtent au-dessus d'un meuble bas ou d'un radiateur, et laissent la place à un meuble haut. */
@@ -229,14 +232,32 @@ function joined(list: Box[]): Box[] {
   }
   return out;
 }
-/** Bloc de mur sans ses faces cachées contre un autre bloc : elles feraient un trait clair au raccord. */
+/**
+ * Bloc de mur sans ses faces cachées contre un autre bloc : elles feraient un trait clair au raccord.
+ * Chaque côté est coupé en hauteur là où un voisin commence ou finit : sous une fenêtre, seule la partie visible reste.
+ */
 function wallGeometry(three: typeof T, b: Box, others: Box[]) {
-  const g = new three.BoxGeometry(b.x1 - b.x0, b.z1 - b.z0, b.y1 - b.y0).translate((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2);
-  const e = 0.01, covers = (o: Box, x: number, y: number) => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1 && o.z0 <= b.z0 + 1e-6 && o.z1 >= b.z1 - 1e-6;
-  const hidden = (x0: number, x1: number, y0: number, y1: number) => others.some((o) => covers(o, x0, y0) && covers(o, x1, y1));
-  // Ordre des faces de BoxGeometry : +x, -x, dessus, dessous, +y du plan, -y du plan.
-  const skip = [hidden(b.x1 + e, b.x1 + e, b.y0 + e, b.y1 - e), hidden(b.x0 - e, b.x0 - e, b.y0 + e, b.y1 - e), false, false, hidden(b.x0 + e, b.x1 - e, b.y1 + e, b.y1 + e), hidden(b.x0 + e, b.x1 - e, b.y0 - e, b.y0 - e)];
-  const ix = Array.from(g.getIndex()!.array);
-  g.setIndex(ix.filter((_, i) => !skip[Math.floor(i / 6)]));
+  const e = 0.01, back = 0.003, position: number[] = [], normal: number[] = [];
+  const quad = (n: V3, ...[p, q, r, s]: V3[]) => { for (const v of [p, q, r, p, r, s]) { position.push(...v); normal.push(...n); } };
+  const touching = others.filter((o) => o.x0 < b.x1 + e && o.x1 > b.x0 - e && o.y0 < b.y1 + e && o.y1 > b.y0 - e);
+  const zs = [...new Set([b.z0, b.z1, ...touching.flatMap((o) => [o.z0, o.z1]).filter((z) => z > b.z0 + 1e-6 && z < b.z1 - 1e-6)])].sort((u, v) => u - v);
+  for (let k = 0; k + 1 < zs.length; k++) {
+    const [z0, z1] = [zs[k], zs[k + 1]], z = (z0 + z1) / 2;
+    const buried = (x: number, y: number) => touching.some((o) => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1 && z > o.z0 && z < o.z1);
+    for (const [nx, ny] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const line = nx ? (nx > 0 ? b.x1 : b.x0) : ny > 0 ? b.y1 : b.y0, [from, to] = nx ? [b.y0, b.y1] : [b.x0, b.x1], out = line + (nx + ny) * e;
+      const [first, last] = [from + e, to - e].map((u) => (nx ? buried(out, u) : buried(u, out)));
+      if (first && last) continue;
+      // Le bord pris dans un autre bloc recule un peu : resté au ras de la façade, il y ferait des pointillés sombres.
+      const [u, v] = [first ? from + back : from, last ? to - back : to], at = (w: number, h: number): V3 => (nx ? [line, h, w] : [w, h, line]);
+      const [p, q] = nx > 0 || ny < 0 ? [v, u] : [u, v];
+      quad([nx, 0, ny], at(p, z0), at(q, z0), at(q, z1), at(p, z1));
+    }
+  }
+  quad([0, 1, 0], [b.x0, b.z1, b.y1], [b.x1, b.z1, b.y1], [b.x1, b.z1, b.y0], [b.x0, b.z1, b.y0]);
+  quad([0, -1, 0], [b.x0, b.z0, b.y0], [b.x1, b.z0, b.y0], [b.x1, b.z0, b.y1], [b.x0, b.z0, b.y1]);
+  const g = new three.BufferGeometry();
+  g.setAttribute("position", new three.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new three.Float32BufferAttribute(normal, 3));
   return g;
 }

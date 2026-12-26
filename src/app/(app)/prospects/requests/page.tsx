@@ -36,7 +36,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   ];
   return (
     <>
-      <PageHeader title="Annonces de travaux" subtitle={<><Link href="/prospects" className="underline">Prospects</Link> · des gens cherchent une entreprise comme la vôtre : BTP Pro les repère et prépare la réponse.</>} actions={<LinkButton href="/prospects/channels">Canaux</LinkButton>} />
+      <PageHeader title="Annonces de travaux" subtitle={<><Link href="/prospects" className="underline">Prospects</Link> · des gens cherchent une entreprise comme la vôtre : BTP IA les repère et prépare la réponse.</>} actions={<LinkButton href="/prospects/channels">Canaux</LinkButton>} />
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Stat label="À traiter" value={n.open} />
         <Stat label="Répondues (30 jours)" value={n.answered} />
@@ -45,7 +45,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
       <div className="grid gap-4 *:min-w-0 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
           <nav aria-label="Annonces" className="flex gap-2">
-            {JOB_AD_VIEWS.map((v) => <Link key={v} href={v === "new" ? "/prospects/requests" : `/prospects/requests?view=${v}`} aria-current={v === view ? "page" : undefined} className={`rounded-lg px-3 py-1.5 text-sm ${v === view ? "bg-ink text-white" : "border border-line bg-paper hover:bg-soft"}`}>{VIEW[v]}</Link>)}
+            {JOB_AD_VIEWS.map((v) => <Link key={v} href={v === "new" ? "/prospects/requests" : `/prospects/requests?view=${v}`} aria-current={v === view ? "page" : undefined} className={`rounded-lg px-3 py-1.5 text-sm ${v === view ? "bg-brand text-white" : "border border-line bg-paper hover:bg-soft"}`}>{VIEW[v]}</Link>)}
           </nav>
           {rows.length === 0 && <Card><Empty>{view !== "new" ? "Rien ici pour l'instant." : set ? "Aucune annonce à traiter. La recherche continue en arrière-plan." : "Indiquez votre métier et vos départements pour lancer la recherche."}</Empty></Card>}
           {rows.map((a) => (

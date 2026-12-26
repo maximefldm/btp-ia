@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getLandStudy } from "@/server/services/land";
 import { ActionForm } from "@/components/action-form";
@@ -37,7 +38,7 @@ export default async function LandStudyPage({ params }: { params: Promise<{ id: 
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const s = await getLandStudy(ctx, id);
+  const s = await orNotFound(getLandStudy(ctx, id));
   const r = s.result;
   const present = (r.risks?.filter((x) => x.level !== "none") ?? []).sort((a, b) => (a.level === b.level ? 0 : a.level === "here" ? -1 : 1));
   const slope = r.relief ? r.relief.max - r.relief.min : 0;

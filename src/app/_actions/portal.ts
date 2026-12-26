@@ -2,6 +2,7 @@
 import { headers } from "next/headers";
 import { requireCtx } from "@/server/auth/session";
 import { clientDecideQuote } from "@/server/services/portal";
+import { requestQuoteRenewal } from "@/server/services/billing";
 import { inviteMember } from "@/server/services/accounts";
 import { str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
@@ -20,6 +21,14 @@ export async function decideQuoteAction(_: ActionState, fd: FormData): Promise<A
       userAgent: h.get("user-agent"),
     });
     return decision === "accepted" ? "Devis accepté. Merci, l'entreprise est prévenue." : "Refus transmis à l'entreprise.";
+  });
+}
+
+export async function renewQuoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await requestQuoteRenewal(ctx, str(fd, "id") ?? "");
+    return "Demande transmise. L'entreprise vous répondra.";
   });
 }
 

@@ -72,12 +72,12 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
   return (
     <div className="space-y-2 text-sm">
       {state === "loading" && <p className="text-muted">…</p>}
-      {state === "unsupported" && <p className="text-muted">Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d&apos;abord BTP Pro à l&apos;écran d&apos;accueil.</p>}
+      {state === "unsupported" && <p className="text-muted">Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d&apos;abord BTP IA à l&apos;écran d&apos;accueil.</p>}
       {state === "denied" && <p className="text-muted">Les notifications sont bloquées pour ce site dans les réglages du navigateur.</p>}
       {state === "off" && (
         <>
           <p className="text-muted">Recevez les alertes sur ce téléphone ou cet ordinateur, même application fermée.</p>
-          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-ink px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
+          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-brand px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
         </>
       )}
       {state === "on" && (

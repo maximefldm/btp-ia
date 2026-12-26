@@ -16,7 +16,7 @@ export default async function PurchasesPage() {
   const [orders, suppliers] = await Promise.all([listPurchaseOrders(ctx), listSuppliers(ctx)]);
   const canRequest = can(ctx, "purchasing.request");
   const [items, sites] = canRequest ? await Promise.all([listStock(ctx, { kind: "consumable" }), can(ctx, "sites.read") ? listSites(ctx, {}) : Promise.resolve([])]) : [[], []];
-  const siteOpts = sites.filter((s) => !["done", "cancelled"].includes(s.status)).map((s) => ({ value: s.id, label: s.name }));
+  const siteOpts = sites.filter((s) => !["completed", "archived"].includes(s.status)).map((s) => ({ value: s.id, label: s.name }));
   const itemOpts = [{ value: "", label: "Hors stock" }, ...items.map(({ item }) => ({ value: item.id, label: item.name }))];
 
   const orderLine = (i: number) => (

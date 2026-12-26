@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import QRCode from "qrcode";
 import { getStockItem, listSuppliers, qrTarget } from "@/server/services/stock";
@@ -6,17 +7,17 @@ import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Empty, Field, PageHeader, Select, Table, Td } from "@/components/ui";
 import { moveStockAction, saveStockItemAction } from "@/app/_actions/stock";
-import { dateTimeFr, euros } from "@/lib/format";
+import { dateTimeFr, euros, qtyFr } from "@/lib/format";
 
 export const metadata = { title: "Article" };
 
-const REASON: Record<string, string> = { in: "Entrée", out: "Sortie", adjustment: "Ajustement", delivery: "Livraison", transfer: "Déplacement" };
+const REASON: Record<string, string> = { in: "Entrée", out: "Sortie", return: "Retour au dépôt", adjustment: "Ajustement", delivery: "Livraison", transfer: "Déplacement" };
 
 export default async function StockItemPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { item, supplierName, siteName, moves } = await getStockItem(ctx, id);
-  const sites = can(ctx, "sites.read") ? (await listSites(ctx, {})).filter((s) => !["done", "cancelled"].includes(s.status)) : [];
+  const { item, supplierName, siteName, moves, onSites } = await orNotFound(getStockItem(ctx, id));
+  const sites = can(ctx, "sites.read") ? (await listSites(ctx, {})).filter((s) => !["completed", "archived"].includes(s.status)) : [];
   const manager = ctx.grants.get("stock.write")?.scope === "all";
   const suppliers = manager ? await listSuppliers(ctx) : [];
   const siteOpts = sites.map((s) => ({ value: s.id, label: s.name }));
@@ -84,6 +85,24 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
                 <Field label="Note" name="note" maxLength={500} />
               </ActionForm>
               {!equipment && item.unitCostCents != null && <p className="mt-2 text-xs text-muted">Une sortie vers un chantier ajoute son coût ({euros(item.unitCostCents)} / {item.unit}) aux dépenses du chantier.</p>}
+            </Card>
+          )}
+          {onSites.length > 0 && (
+            <Card title="Rendre au dépôt">
+              <ul className="divide-y divide-line">
+                {onSites.map((s) => (
+                  <li key={s.siteId} className="py-3 first:pt-0 last:pb-0">
+                    <ActionForm action={moveStockAction} submit="Rendre" variant="secondary">
+                      <input type="hidden" name="stockItemId" value={item.id} />
+                      <input type="hidden" name="reason" value="return" />
+                      <input type="hidden" name="siteId" value={s.siteId} />
+                      <p className="mb-2 text-sm"><span className="font-medium">{s.siteName}</span> a reçu {qtyFr(s.quantity)} {item.unit}</p>
+                      <Field label={`Quantité rendue (${item.unit})`} name="quantity" inputMode="decimal" required />
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted">Le coût du matériel rendu est retiré des dépenses du chantier.</p>
             </Card>
           )}
           {manager && (

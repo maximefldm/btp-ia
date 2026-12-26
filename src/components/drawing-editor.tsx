@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
+import type { Hour } from "./house-3d";
 import { ThreeView, type View3D } from "./three-view";
 import { HouseTools } from "./house-tools";
+import { ModelCredit } from "./model-credit";
 import { PlanItem, Swings } from "./plan-items";
 import { saveDrawingAction } from "@/app/_actions/trades";
 import { LIMITS, NETWORKS, SIDES, bounds, cm, drawingIssues, openingRect, placeRoom, roomQuantities, routeNetwork, snapRoom, wallBoxes, type DrawingData, type Network, type NetworkKind, type Opening, type Room, type Side } from "@/lib/drawing";
-import { FLOORS, FLOOR_TINT, GROUPS, ITEMS, WALLS, addItem, byLayer, def, finishes, furnitureNotes, keepIn, labelSpot, moveItem, refurnish, resizeItems, rotateItem, type FloorKind, type Item, type ItemKind, type WallKind } from "@/lib/furniture";
+import { FLOORS, FLOOR_TINT, GROUPS, ITEMS, STYLES, WALLS, addItem, byLayer, def, finishes, furnitureNotes, keepIn, labelSpot, moveItem, refurnish, resizeItems, rotateItem, type FloorKind, type Item, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
 
 const box = "w-full rounded-md border border-line bg-paper px-2 py-1.5 text-sm";
 const button = "press rounded-md border border-line bg-paper px-2.5 py-1.5 text-sm disabled:opacity-40";
@@ -172,7 +174,11 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   // La visite démarre dans la pièce choisie, sans reconstruire la vue à chaque choix.
   const startRoom = useRef(sel);
   useEffect(() => { startRoom.current = sel; }, [sel]);
-  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? data : { ...data, items: [] }, () => startRoom.current), [data, furnished]);
+  // Jour ou soir : la vue change de lumière sans être reconstruite.
+  const [evening, setEvening] = useState(!!initial.evening);
+  const hour = useRef<Hour>({ evening });
+  const light = (on: boolean) => { setEvening(on); hour.current.evening = on; hour.current.changed?.(); };
+  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? data : { ...data, items: [] }, () => startRoom.current, hour.current), [data, furnished]);
   const total = (k: "floor" | "walls") => rooms.reduce((s, r) => s + r[k], 0);
 
   return (
@@ -180,23 +186,25 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Affichage" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {(["2d", "3d"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={clsx("px-3 py-1.5", mode === m ? "bg-ink text-white" : "bg-paper")}>{m === "2d" ? "Plan" : "Vue 3D"}</button>)}
+            {(["2d", "3d"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={clsx("px-3 py-1.5", mode === m ? "bg-brand text-white" : "bg-paper")}>{m === "2d" ? "Plan" : "Vue 3D"}</button>)}
           </div>
-          {canWrite && <button type="button" onClick={save} disabled={saving || !dirty} className="press rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">{saving ? "…" : "Enregistrer"}</button>}
+          {canWrite && <button type="button" onClick={save} disabled={saving || !dirty} className="press rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">{saving ? "…" : "Enregistrer"}</button>}
           {canWrite && <button type="button" onClick={undo} disabled={!past.length} className={button}>Annuler</button>}
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={furnished} onChange={(e) => setFurnished(e.target.checked)} />Meubles</label>
+          <label className="flex items-center gap-1.5 text-sm">Style<select className="rounded-md border border-line bg-paper px-2 py-1.5 text-sm" value={data.style ?? "modern"} disabled={!canWrite} onChange={(e) => change((d) => ({ ...d, style: e.target.value as StyleKind }))}>{Object.entries(STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <p role="status" className={clsx("text-sm", msg?.error ? "text-danger" : "text-muted")}>{msg?.error ?? (dirty ? "Modifications non enregistrées" : msg?.ok ?? "")}</p>
         </div>
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
-          data.rooms.length ? <ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} /> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
+          data.rooms.length ? <><ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools evening={evening} onEvening={light} photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} />{furnished && <p className="mt-1 text-xs text-muted"><ModelCredit /></p>}</> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
         ) : (
           <svg
             ref={svg}
+            data-theme="light"
             viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
             role="group"
             aria-label={`Plan ${name}`}
-            className={clsx("tracking-normal max-h-[70vh] w-full touch-none select-none rounded-lg border border-line bg-paper", tool && "cursor-crosshair")}
+            className={clsx("tracking-normal max-h-[70vh] w-full touch-none select-none rounded-lg border border-line bg-paper text-ink", tool && "cursor-crosshair")}
             onPointerDown={(e) => {
               if (!tool) return;
               const p = at(e);
@@ -350,7 +358,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="space-y-4">
         <fieldset disabled={!canWrite} className="space-y-3 card p-4">
           <div role="group" aria-label="Que modifier" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
+            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-brand text-white" : "bg-paper")}>{l}</button>)}
           </div>
 
           {tab !== "networks" && data.rooms.length > 0 && (
@@ -499,7 +507,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                   setTool({ net: n.id, what: "source" });
                 }}><option value="">Choisir…</option>{Object.entries(NETWORKS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
               </label>
-              <p className="text-xs text-muted">BTP Pro cherche le trajet le plus court. Diamètres, sections et protections restent à fixer par le professionnel, selon les normes.</p>
+              <p className="text-xs text-muted">BTP IA cherche le trajet le plus court. Diamètres, sections et protections restent à fixer par le professionnel, selon les normes.</p>
             </>
           )}
         </fieldset>

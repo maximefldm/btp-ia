@@ -76,7 +76,7 @@ export async function deliverPendingEmails(limit = 50) {
     const r = await sendEmail({
       to: p.email,
       subject: `${p.company} : ${p.n.title}`,
-      text: [`Bonjour ${p.name},`, "", p.n.title, p.n.body ?? "", link ? `\nOuvrir : ${link}` : "", "", "Vous recevez cet email selon vos préférences de notifications BTP Pro (Paramètres → Notifications)."].join("\n"),
+      text: [`Bonjour ${p.name},`, "", p.n.title, p.n.body ?? "", link ? `\nOuvrir : ${link}` : "", "", "Vous recevez cet email selon vos préférences de notifications BTP IA (Paramètres → Notifications)."].join("\n"),
     });
     await withSystem((tx) => tx.update(notifications).set({ emailStatus: r.sent ? "sent" : "skipped", emailedAt: new Date() }).where(eq(notifications.id, p.n.id)));
     if (r.sent) sent++;

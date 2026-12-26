@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { siteDrawings, sites } from "../db/schema";
 import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
-import { FLOORS, ITEMS, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type WallKind } from "@/lib/furniture";
+import { FLOORS, ITEMS, STYLES, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
 import { readScan, scanToDrawing } from "@/lib/scan";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -33,6 +33,8 @@ export const drawingData = z.object({
   })).max(LIMITS.networks),
   // Absent : plan d'avant les meubles, ou page ouverte avant leur arrivée.
   items: z.array(z.object({ id: z.string().trim().min(1).max(90), roomId: key, kind: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]), x: pos, y: pos, angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]), w: zM(0.01, 10), d: zM(0.01, 10) })).max(LIMITS.items).optional(),
+  style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]).optional(),
+  evening: z.boolean().optional(),
 });
 const input = z.object({ name: zText(200), siteId: zId.nullish().transform((v) => v ?? null), data: drawingData });
 
@@ -68,6 +70,12 @@ export async function getDrawing(ctx: Ctx, id: string) {
   });
 }
 
+/** Dernier plan dessiné d'un chantier, pour la vue 3D de l'accueil. */
+export async function sitePlan(ctx: Ctx, siteId: string) {
+  const last = (await listDrawings(ctx, siteId)).find((r) => r.rooms > 0);
+  return last && getDrawing(ctx, last.id);
+}
+
 /** Plans avec leur tracé, pour les vignettes. */
 export async function drawingGallery(ctx: Ctx) {
   const rows = await listDrawings(ctx);
@@ -80,7 +88,7 @@ export async function drawingGallery(ctx: Ctx) {
 const furnished = (d: DrawingData) => refurnish({ ...d, rooms: d.rooms.map((r) => ({ ...r, auto: true })) });
 
 /** Petite maison déjà dessinée, pour découvrir la 3D sans rien saisir. */
-export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison de 4 pièces", siteId: null, data: furnished(EXAMPLE_HOUSE) });
+export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison contemporaine", siteId: null, data: refurnish(EXAMPLE_HOUSE) });
 
 export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: string, expectedVersion?: number) {
   guard(ctx, "documents.write");

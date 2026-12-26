@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, channelMembers, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, users, workers } from "../db/schema";
+import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, users, workers } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
 import { categoryOf } from "../../lib/notification-types";
 
@@ -194,10 +194,57 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "task.done":
     case "task.validated":
     case "task.in_progress":
+    case "task.todo":
+    case "task.cancelled":
+    case "task.deleted":
       await resolveAlerts(tx, c, [`task_blocked:${ev.entityId}`]);
       break;
     case "site.workers_assigned": {
-      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: `Du ${dateFr(p.startDate as string)} au ${dateFr(p.endDate as string)}`, link: `/sites/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, (p.workerIds as string[]) ?? []), { type: "assignment", title: "Nouvelle affectation de chantier", body: p.startDate ? periodFr(p.startDate as string, p.endDate as string).replace(/^./, (l) => l.toUpperCase()) : undefined, link: `/sites/${ev.entityId}` }, actor);
+      break;
+    }
+    case "absence.requested": {
+      const users = [...(await usersByRoles(tx, c, ["owner", "admin"])), ...(await siteManagerUsers(tx, (p.siteIds as string[]) ?? []))];
+      await notify(tx, c, users, { type: "absence", title: `${p.workerName} demande une absence`, body: `${periodFr(p.startDate as string, p.endDate as string)}. À accepter ou refuser.`, link: "/team/absences", priority: 1 }, actor);
+      break;
+    }
+    // Le patron est prévenu tout de suite ; les chefs des chantiers touchés savent l'absence, pas sa raison.
+    case "absence.sick_declared": {
+      const bosses = await usersByRoles(tx, c, ["owner", "admin"]);
+      const when = periodFr(p.startDate as string, p.endDate as string);
+      await notify(tx, c, bosses, { type: "absence", title: `${p.workerName} est en arrêt maladie`, body: `${when}. Confirmez l'avoir vu.`, link: "/team/absences", priority: 1 }, actor);
+      await notify(tx, c, (await siteManagerUsers(tx, (p.siteIds as string[]) ?? [])).filter((u) => !bosses.includes(u)), { type: "absence", title: `${p.workerName} est absent ${when}`, body: "Pensez à réorganiser l'équipe.", link: "/planning", priority: 1 }, actor);
+      break;
+    }
+    case "absence.acknowledged":
+      await notify(tx, c, await usersOfWorkers(tx, [p.workerId as string]), { type: "absence", title: "Votre arrêt a été vu par votre responsable", body: periodFr(p.startDate as string, p.endDate as string), link: "/team/absences" }, actor);
+      break;
+    case "absence.proof_added":
+      await resolveAlerts(tx, c, [`absence_proof:${ev.entityId}`]);
+      if (!p.paper) await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "absence", title: `Justificatif reçu : ${p.workerName}`, body: `Arrêt ${periodFr(p.startDate as string, p.endDate as string)}`, link: "/team/absences" }, actor);
+      break;
+    case "absence.approved":
+    case "absence.rejected": {
+      const ok = ev.type === "absence.approved";
+      await notify(tx, c, await usersOfWorkers(tx, [p.workerId as string]), { type: "absence", title: `Votre absence est ${ok ? "acceptée" : "refusée"}`, body: [periodFr(p.startDate as string, p.endDate as string), p.note].filter(Boolean).join(". "), link: "/team/absences", priority: 1 }, actor);
+      break;
+    }
+    case "time.auto_closed":
+      await notify(tx, c, await usersOfWorkers(tx, [p.workerId as string]), { type: "time", title: "Pointage oublié : à quelle heure avez-vous fini ?", body: `Votre pointage du ${dateFr(p.startedAt as string)} a été arrêté automatiquement. Indiquez l'heure réelle.`, link: "/time", priority: 1 });
+      break;
+    case "time.confirmed":
+      await resolveAlerts(tx, c, [`time_open:${ev.entityId}`]);
+      break;
+    case "quote.renewal_requested": {
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_renewal", title: `Le client veut une mise à jour du devis ${p.number}`, body: "Sa date de validité est dépassée. Prolongez-le ou révisez les prix.", link: `/quotes/${ev.entityId}`, priority: 1 }, actor);
+      await upsertAlert(tx, c, { key: `quote_renewal:${ev.entityId}`, type: "quote_renewal", severity: 2, title: `Devis ${p.number} : le client demande une mise à jour`, body: String(p.title ?? ""), siteId: (p.siteId as string) ?? null, entityType: "quote", entityId: ev.entityId ?? undefined });
+      break;
+    }
+    case "quote.extended": {
+      await resolveAlerts(tx, c, [`quote_renewal:${ev.entityId}`]);
+      if (!p.sent) break;
+      const portal = await tx.select({ userId: memberships.userId }).from(clients).innerJoin(memberships, eq(memberships.id, clients.portalMembershipId)).where(eq(clients.id, p.clientId as string));
+      await notify(tx, c, portal.map((x) => x.userId), { type: "quote_renewal", title: `Devis ${p.number} : valable jusqu'au ${dateFr(p.validUntil as string)}`, link: `/portal/quotes/${ev.entityId}`, priority: 1 }, actor);
       break;
     }
     case "absence.created": {
@@ -219,16 +266,19 @@ async function builtInReactions(tx: Tx, ev: Event) {
       }
       break;
     }
+    case "site.deleted":
+      await tx.update(alerts).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(alerts.companyId, c), eq(alerts.siteId, ev.entityId!), eq(alerts.status, "open")));
+      break;
     case "absence.deleted":
-      await resolveAlerts(tx, c, [`absence_impact:${ev.entityId}`]);
+      await resolveAlerts(tx, c, [`absence_impact:${ev.entityId}`, `absence_proof:${ev.entityId}`]);
       break;
     case "quote.accepted":
       await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_accepted", title: `Devis ${p.number} accepté`, link: `/quotes/${ev.entityId}`, priority: 1 }, actor);
-      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`]);
+      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
       break;
     case "quote.refused":
       await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} refusé`, body: String(p.reason ?? ""), link: `/quotes/${ev.entityId}` }, actor);
-      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`]);
+      await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
       break;
     case "invoice.paid":
       await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} payée`, link: `/invoices/${ev.entityId}` }, actor);

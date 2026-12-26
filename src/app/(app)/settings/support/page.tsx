@@ -17,7 +17,7 @@ export default async function SupportPage() {
   const isOwner = ctx.role === "owner";
   return (
     <>
-      <PageHeader title="Support BTP Pro" subtitle="Posez une question à l'équipe, suivez les réponses et gardez la main sur les accès à vos données." />
+      <PageHeader title="Support BTP IA" subtitle="Posez une question à l'équipe, suivez les réponses et gardez la main sur les accès à vos données." />
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="space-y-4">
           {tickets.length === 0 && <Card><Empty>Aucune demande pour l&apos;instant.</Empty></Card>}
@@ -30,7 +30,7 @@ export default async function SupportPage() {
                 </li>
                 {t.thread.map(({ m, authorName }) => (
                   <li key={m.id} className={m.fromPlatform ? "rounded-lg bg-soft p-3" : undefined}>
-                    <div className="text-xs text-muted">{m.fromPlatform ? "Support BTP Pro" : authorName} · {dateTimeFr(m.createdAt)}</div>
+                    <div className="text-xs text-muted">{m.fromPlatform ? "Support BTP IA" : authorName} · {dateTimeFr(m.createdAt)}</div>
                     <p className="mt-1 whitespace-pre-wrap text-sm">{m.body}</p>
                   </li>
                 ))}

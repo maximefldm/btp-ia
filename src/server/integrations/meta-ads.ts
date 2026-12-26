@@ -6,7 +6,7 @@ import { redirectUri } from "./mail";
 
 /**
  * Publicités Facebook et Instagram (API Marketing de Meta, officielle).
- * L'entreprise autorise BTP Pro sur SON compte publicitaire et SA page ; elle paie Meta directement.
+ * L'entreprise autorise BTP IA sur SON compte publicitaire et SA page ; elle paie Meta directement.
  * Format : photo (ou avant/après en carrousel) + formulaire de demande affiché dans Facebook/Instagram.
  */
 
@@ -64,7 +64,7 @@ export async function metaAdsOnboard(code: string) {
   return { config, secrets };
 }
 
-/** Les demandes reçues sur les formulaires de la page sont envoyées à BTP Pro dès leur dépôt. */
+/** Les demandes reçues sur les formulaires de la page sont envoyées à BTP IA dès leur dépôt. */
 const subscribePage = (pageToken: string, pageId: string) => post<unknown>(pageToken, `${pageId}/subscribed_apps`, { subscribed_fields: ["leadgen"] });
 
 export async function metaSelectPage(c: Connection, pageId: string) {
@@ -84,7 +84,7 @@ export async function createMetaAd(c: Connection, ad: Ad, o: { photos: AdPhoto[]
   const { token, pageTokens } = readSecrets<MetaAdsSecrets>(c);
   const cfg = c.config as unknown as MetaAdsConfig;
   const act = `act_${cfg.accountId}`;
-  const name = `${ad.name} (BTP Pro)`;
+  const name = `${ad.name} (BTP IA)`;
 
   const hashes: string[] = [];
   for (const p of o.photos) {

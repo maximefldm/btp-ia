@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
@@ -12,6 +13,7 @@ const KIND: Record<string, string> = { service: "Prestation", work: "Ouvrage", m
 
 export default async function PricesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "quotes.read");
   const { q } = await searchParams;
   const rows = await searchPrices(ctx, q, 500);
   return (

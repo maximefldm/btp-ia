@@ -39,7 +39,7 @@ export function AdFields({ channel, a = {}, photos = [] }: { channel: AdChannel;
           <TextArea label="Recherches de vos clients, une par ligne" name="keywords" rows={5} required defaultValue={a.keywords?.join("\n")} placeholder={"plombier boulogne\nfuite d'eau urgence\nrénovation salle de bains"} />
           <TextArea label="Titres : 3 à 15, un par ligne, 30 caractères maximum" name="headline" rows={5} required maxLength={600} defaultValue={a.headline} placeholder={"Plombier à Boulogne\nDevis gratuit sous 24 h\nArtisan assuré en décennale"} />
           <TextArea label="Descriptions : 2 à 4, une par ligne, 90 caractères maximum" name="body" rows={3} required maxLength={400} defaultValue={a.body} />
-          <Field label="Votre site (facultatif)" name="landingUrl" type="url" placeholder="https://" defaultValue={a.landingUrl ?? ""} hint="Vide : le clic ouvre votre page de demande de devis BTP Pro, et chaque demande arrive dans vos prospects." />
+          <Field label="Votre site (facultatif)" name="landingUrl" type="url" placeholder="https://" defaultValue={a.landingUrl ?? ""} hint="Vide : le clic ouvre votre page de demande de devis BTP IA, et chaque demande arrive dans vos prospects." />
         </>
       ) : (
         <>

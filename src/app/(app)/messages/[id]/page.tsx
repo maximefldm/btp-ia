@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { getConversation, listChannels, channelTitle } from "@/server/services/messaging";
 import { ActionForm } from "@/components/action-form";
 import { ChannelList } from "@/components/channel-list";
@@ -15,7 +16,7 @@ export const metadata = { title: "Conversation" };
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const conv = await getConversation(ctx, id);
+  const conv = await orNotFound(getConversation(ctx, id));
   const rows = await listChannels(ctx);
   const title = rows.find((r) => r.channel.id === id)?.title ?? channelTitle(conv.channel, conv.siteName);
   const canWrite = can(ctx, "messaging.write");
@@ -47,9 +48,9 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
               return (
                 <li key={m.id} className={mine ? "flex flex-col items-end" : "flex flex-col items-start"}>
                   <span className="mb-0.5 text-xs text-muted">
-                    {m.authorKind === "ai" ? `Assistant${authorName ? ` (pour ${authorName})` : ""}` : m.authorKind === "system" ? "BTP Pro" : mine ? "Vous" : authorName ?? "—"} · {dateTimeFr(m.createdAt)}
+                    {m.authorKind === "ai" ? `Assistant${authorName ? ` (pour ${authorName})` : ""}` : m.authorKind === "system" ? "BTP IA" : mine ? "Vous" : authorName ?? "—"} · {dateTimeFr(m.createdAt)}
                   </span>
-                  <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-ink text-white" : "bg-soft"}`}>
+                  <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-brand text-white" : "bg-soft"}`}>
                     {m.body}
                     {m.attachments.map((a) =>
                       a.mimeType.startsWith("audio/") ? (

@@ -1,5 +1,5 @@
 {
-  "id": "ac9794d9-55de-4e48-b485-8977289fe91d",
+  "id": "77b6f9ad-f186-4a57-a0ca-6a1205ee87ad",
   "prevId": "570f54e0-5ddb-4848-9fa4-b7ff87ae4ecc",
   "version": "7",
   "dialect": "postgresql",
@@ -966,6 +966,48 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'approved'"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decision_note": {
+          "name": "decision_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_key": {
+          "name": "proof_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_name": {
+          "name": "proof_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_mime": {
+          "name": "proof_mime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof_at": {
+          "name": "proof_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",
@@ -3112,32 +3154,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reverse_charge": {
-          "name": "reverse_charge",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "progress": {
-          "name": "progress",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retention_cents": {
-          "name": "retention_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "retention_due_date": {
-          "name": "retention_due_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
         "issued_at": {
           "name": "issued_at",
           "type": "timestamp with time zone",
@@ -3950,13 +3966,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reverse_charge": {
-          "name": "reverse_charge",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "total_ht_cents": {
           "name": "total_ht_cents",
           "type": "integer",
@@ -4663,6 +4672,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'internal'"
         },
         "created_at": {
           "name": "created_at",
@@ -6602,6 +6618,12 @@
         "note": {
           "name": "note",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cost_cents": {
+          "name": "cost_cents",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

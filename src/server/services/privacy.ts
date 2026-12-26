@@ -146,6 +146,7 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
 export async function eraseWorker(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "team.write");
   const id = checkErase(ctx, input);
+  let proofs: string[] = [];
   await withErase(async (tx) => {
     const [w] = await tx.select().from(workers).where(and(eq(workers.companyId, ctx.companyId), eq(workers.id, id))).for("update");
     if (!w) throw notFound("Intervenant");
@@ -157,10 +158,12 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     }
     await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
     await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));
-    await tx.update(absences).set({ reason: null }).where(eq(absences.workerId, id));
+    proofs = (await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.workerId, id), isNotNull(absences.proofKey)))).map((a) => a.key!);
+    await tx.update(absences).set({ reason: null, proofKey: null, proofName: null, proofMime: null }).where(eq(absences.workerId, id));
     await scrubTraces(tx, ctx.companyId, id);
     await record(tx, ctx, { type: "worker.erased", entityType: "worker", entityId: id });
   });
+  for (const key of proofs) await storage().remove(key).catch((e) => console.error("[effacement] justificatif", e));
 }
 
 /* ---------- Fermeture de l'entreprise ---------- */
@@ -206,6 +209,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
     const [c] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, companyId), sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`)).for("update");
     if (!c) return [];
     const files = await tx.select({ key: documents.storageKey }).from(documents).where(eq(documents.companyId, companyId));
+    for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });
     const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
     // Ordre imposé par les clés étrangères : on repasse sur les tables encore retenues par une autre.
     let left = tenantTables();

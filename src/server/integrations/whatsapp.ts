@@ -7,7 +7,7 @@ import { redirectUri } from "./mail";
 /**
  * WhatsApp Business Platform (API Cloud de Meta), modèle « Tech Provider » :
  * chaque entreprise relie SON numéro WhatsApp Business via l'inscription intégrée (Embedded Signup),
- * BTP Pro reçoit un jeton propre à cette entreprise, s'abonne à ses messages et répond en son nom.
+ * BTP IA reçoit un jeton propre à cette entreprise, s'abonne à ses messages et répond en son nom.
  * Aucune session de navigateur ni WhatsApp Web : uniquement l'API officielle.
  */
 

@@ -6,7 +6,6 @@ import { cashPlan } from "@/server/services/cash";
 import { CashChart } from "@/components/cash-chart";
 import { CashSettingsForm } from "@/components/cash-settings";
 import { Card, LinkButton, PageHeader, Stat } from "@/components/ui";
-import { PALETTE } from "@/components/charts";
 import { dateFr } from "@/lib/format";
 
 export const metadata = { title: "Trésorerie" };
@@ -38,7 +37,7 @@ export default async function CashPage() {
         </Card>
       )}
       {alarm && (
-        <div role="status" className={`mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${alarm.sure ? "border-[#f6d2d2] bg-[#fdeeee]" : "border-[#f3e1bf] bg-[#fdf5e8]"}`}>
+        <div role="status" className={`mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${alarm.sure ? "border-danger-line bg-danger-soft" : "border-warn-line bg-warn-soft"}`}>
           <TriangleAlert size={18} className={`mt-0.5 shrink-0 ${alarm.sure ? "text-danger" : "text-warn"}`} aria-hidden />
           <p>
             <strong>{alarm.sure ? `Votre compte passerait sous zéro le ${day(alarm.on)}.` : `Si vos clients paient en retard, votre compte passerait sous zéro le ${day(alarm.on)}.`}</strong>{" "}
@@ -49,8 +48,8 @@ export default async function CashPage() {
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Aujourd'hui" icon={<Wallet size={14} aria-hidden />} value={p.configured ? euros(p.balanceCents) : "—"} hint={p.configured ? (p.bankUntil ? `relevé importé jusqu'au ${short(p.bankUntil)}` : `solde saisi le ${short(p.settings!.balanceOn)}, mis à jour depuis`) : "solde à renseigner"} />
         <Stat label="Point le plus bas" icon={<TrendingDown size={14} aria-hidden />} tone={p.configured && p.likely.low.balance < 0 ? "danger" : undefined} value={euros(p.likely.low.balance)} hint={`le ${day(p.likely.low.date)}`} />
-        <Stat label="Entrées prévues" icon={<ArrowUpRight size={14} aria-hidden />} color={PALETTE.collected} value={euros(inSum)} hint="sur 13 semaines" />
-        <Stat label="Sorties prévues" icon={<ArrowDownRight size={14} aria-hidden />} color={PALETTE.expenses} value={euros(outSum)} hint="sur 13 semaines" />
+        <Stat label="Entrées prévues" icon={<ArrowUpRight size={14} aria-hidden />} value={euros(inSum)} hint="sur 13 semaines" />
+        <Stat label="Sorties prévues" icon={<ArrowDownRight size={14} aria-hidden />} value={euros(outSum)} hint="sur 13 semaines" />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title={p.configured ? "Solde prévu" : "Variation prévue, en partant de zéro"} className="lg:col-span-2">

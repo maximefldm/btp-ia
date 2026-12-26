@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getDrawing } from "@/server/services/drawings";
 import { rendersConfigured } from "@/server/ai/render";
@@ -17,7 +18,7 @@ export default async function DrawingPage({ params, searchParams }: { params: Pr
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const start3d = (await searchParams).vue === "3d";
-  const [d, sites] = await Promise.all([getDrawing(ctx, id), listSites(ctx, {})]);
+  const [d, sites] = await Promise.all([orNotFound(getDrawing(ctx, id)), listSites(ctx, {})]);
   const canWrite = can(ctx, "documents.write");
   return (
     <>

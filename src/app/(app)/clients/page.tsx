@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listClients } from "@/server/services/clients";
@@ -9,6 +10,7 @@ export const metadata = { title: "Clients" };
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; page?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "clients.read");
   const { q, status, page: pageParam } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
   const found = await listClients(ctx, { q, status, page });

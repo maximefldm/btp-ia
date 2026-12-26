@@ -1,28 +1,29 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getWorker } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
 import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
-import { ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
+import { ABSENCE_STATUS, ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
 
 export default async function WorkerPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { worker: w, assignments, tasks, absences, timeEntries } = await getWorker(ctx, id);
+  const { worker: w, assignments, tasks, absences, timeEntries } = await orNotFound(getWorker(ctx, id));
   return (
     <>
       <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Affectations">
           {assignments.length ? assignments.map((a) => (
-            <Link key={a.a.id} href={`/sites/${a.site.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-              <Badge tone={SITE_STATUS[a.site.status]?.tone}>{SITE_STATUS[a.site.status]?.label}</Badge> {a.site.name}
+            <div key={a.a.id} className="flex items-center gap-2 py-1 text-sm">
+              <Badge tone={SITE_STATUS[a.site.status]?.tone}>{SITE_STATUS[a.site.status]?.label}</Badge> {a.canOpenSite ? <Link href={`/sites/${a.site.id}`} className="hover:underline">{a.site.name}</Link> : a.site.name}
               <span className="text-xs text-muted">{datesFr(a.a.startDate ?? a.site.startDate, a.a.endDate ?? a.site.endDate)}</span>
-            </Link>
+            </div>
           )) : <Empty>Aucune affectation.</Empty>}
         </Card>
         <Card title="Tâches en cours">
@@ -34,7 +35,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
         </Card>
         <Card title="Absences">
           {absences.length ? absences.map((a) => (
-            <div key={a.id} className="py-1 text-sm">{ABSENCE_TYPE[a.type]} · {dateFr(a.startDate)} → {dateFr(a.endDate)} {a.reason && <span className="text-muted">({a.reason})</span>}</div>
+            <div key={a.id} className="py-1 text-sm">{ABSENCE_TYPE[a.type]} · {dateFr(a.startDate)} → {dateFr(a.endDate)} {a.reason && <span className="text-muted">({a.reason})</span>} {a.status !== "approved" && <Badge tone={ABSENCE_STATUS[a.status]?.tone}>{ABSENCE_STATUS[a.status]?.label}</Badge>}</div>
           )) : <Empty>Aucune absence.</Empty>}
         </Card>
         <Card title="Derniers pointages">

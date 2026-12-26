@@ -16,12 +16,12 @@ export function JobAdReply({ id, reply, url, canEmail, canSend, ai }: { id: stri
       <label className="block text-xs font-medium text-muted" htmlFor={`reply-${id}`}>Votre réponse</label>
       <textarea id={`reply-${id}`} name="reply" value={text} onChange={(e) => setText(e.target.value)} rows={7} maxLength={5000} className="mt-1 w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm" />
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {canEmail && canSend && <button name="do" value="send" disabled={pending} className={`${btn} bg-ink text-white hover:bg-ink-2`}>Envoyer la réponse</button>}
+        {canEmail && canSend && <button name="do" value="send" disabled={pending} className={`${btn} bg-brand text-white hover:opacity-90`}>Envoyer la réponse</button>}
         {!canEmail && (
           <>
             <CopyButton text={text} label="Copier la réponse" />
             {url && <a href={url} target="_blank" rel="noreferrer" className={light}>Ouvrir l&apos;annonce</a>}
-            <button name="do" value="answered" disabled={pending} className={`${btn} bg-ink text-white hover:bg-ink-2`}>J&apos;ai répondu</button>
+            <button name="do" value="answered" disabled={pending} className={`${btn} bg-brand text-white hover:opacity-90`}>J&apos;ai répondu</button>
           </>
         )}
         {ai && <button name="do" value="draft" disabled={pending} className={light}>Rédiger avec l&apos;IA</button>}
