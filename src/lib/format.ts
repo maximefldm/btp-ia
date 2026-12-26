@@ -228,6 +228,8 @@ export const EXPERT_STATUS: Record<string, { label: string; tone: "gray" | "blue
 export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };
 
 /** Historique d'un chantier : le journal garde des codes, l'écran affiche une phrase. */
+/** Catégories de documents que l'on choisit soi-même. */
+export const DOC_CATEGORY: Record<string, string> = { photo: "Photo", plan: "Plan", contract: "Contrat", report: "Rapport", file: "Autre" };
 export const HISTORY_LABEL: Record<string, string> = {
   "site.created": "Chantier créé",
   "site.updated": "Fiche modifiée",
@@ -258,4 +260,22 @@ export const HISTORY_LABEL: Record<string, string> = {
   "expert.sent": "Dossier envoyé au bureau d'études",
   "expert.answered": "Réponse du bureau d'études reçue",
   "expert.revoked": "Lien du bureau d'études coupé",
+  "task.created": "Tâche créée",
+  "task.updated": "Tâche modifiée",
+  "task.rescheduled": "Dates modifiées",
+  "task.todo": "Remise à faire",
+  "task.in_progress": "Démarrée",
+  "task.blocked": "Bloquée",
+  "task.done": "Terminée",
+  "task.validated": "Validée",
+  "task.cancelled": "Annulée",
+  "task.commented": "Commentaire ajouté",
+  "task.proof_added": "Preuve de réalisation ajoutée",
+  "task.file_added": "Fichier ajouté",
+  "document.added": "Fichier ajouté",
+  "document.updated": "Fiche modifiée",
+  "document.version_added": "Nouvelle version",
+  "document.commented": "Commentaire ajouté",
+  "document.annotated": "Photo annotée",
+  "document.deleted": "Supprimé",
 };

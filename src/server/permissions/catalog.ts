@@ -2,7 +2,7 @@
  * Catalogue des permissions. Clé = "module.action" (niveau 3) ou "field.xxx" (niveau 6).
  * Scope : all = toute l'entreprise, assigned = chantiers où l'utilisateur est affecté (niveau 4), own = ses propres données.
  */
-export type Role = "owner" | "admin" | "site_manager" | "worker" | "subcontractor" | "client";
+export type Role = "owner" | "admin" | "site_manager" | "worker" | "subcontractor" | "client" | "office";
 export type Scope = "all" | "assigned" | "own";
 export type Grant = { allowed: boolean; scope: Scope };
 
@@ -122,6 +122,42 @@ export const ROLE_DEFAULTS: Record<Role, Partial<Record<Permission, Grant>>> = {
     "ai.use": ALL,
     "automations.read": ALL,
   },
+  // Secrétariat : tout l'administratif courant, sans la rentabilité, les coûts horaires ni les réglages. L'émission d'une facture reste au patron.
+  office: {
+    "clients.read": ALL,
+    "clients.write": ALL,
+    "sites.read": ALL,
+    "sites.write": ALL,
+    "tasks.read": ALL,
+    "tasks.write": ALL,
+    "team.read": ALL,
+    "team.write": ALL,
+    "absences.read": ALL,
+    "absences.write": ALL,
+    "time.read": ALL,
+    "time.write": OWN,
+    "documents.read": ALL,
+    "documents.write": ALL,
+    "messaging.read": ALL,
+    "messaging.write": ALL,
+    "messaging.channels": ALL,
+    "inbox.read": ALL,
+    "inbox.write": ALL,
+    "stock.read": ALL,
+    "purchasing.request": ALL,
+    "quotes.read": ALL,
+    "quotes.write": ALL,
+    "quotes.send": ALL,
+    "invoices.read": ALL,
+    "invoices.write": ALL,
+    "payments.write": ALL,
+    "expenses.read": ALL,
+    "expenses.write": ALL,
+    "prospects.read": ALL,
+    "prospects.write": ALL,
+    "ai.use": ALL,
+    "automations.read": ALL,
+  },
   worker: {
     "sites.read": ASSIGNED,
     "tasks.read": ASSIGNED,
@@ -163,6 +199,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   owner: "Patron",
   admin: "Administrateur",
   site_manager: "Chef de chantier",
+  office: "Secrétaire",
   worker: "Ouvrier",
   subcontractor: "Sous-traitant",
   client: "Client",

@@ -2,25 +2,50 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
-import { listWorkers } from "@/server/services/workers";
+import { BadgeCheck } from "lucide-react";
+import { today } from "@/server/services/_base";
+import { agencyChoices } from "@/server/services/agencies";
+import { listCertifications } from "@/server/services/certifications";
+import { availability, listWorkers } from "@/server/services/workers";
+import { CERT_STATE } from "@/components/certifications";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
-import { euros } from "@/lib/format";
+import { dateFr, euros } from "@/lib/format";
 import { createWorkerAction } from "@/app/_actions/core";
 
 export const metadata = { title: "Équipes" };
 
-export default async function TeamPage() {
+const STATUS = { available: { label: "Disponible", tone: "green" }, assigned: { label: "Sur chantier", tone: "blue" }, absent: { label: "Absent", tone: "amber" } } as const;
+const day = (s: string | undefined, or: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : or);
+
+export default async function TeamPage({ searchParams }: { searchParams: Promise<{ q?: string; agence?: string; du?: string; au?: string; etat?: string }> }) {
   const ctx = await requireCtx();
   requirePage(ctx, "team.read");
-  const workers = await listWorkers(ctx);
+  const sp = await searchParams;
+  const from = day(sp.du, today());
+  const to = [from, day(sp.au, from)].sort()[1];
+  const [all, agencies, certs, free] = await Promise.all([listWorkers(ctx, { q: sp.q, agencyId: sp.agence || undefined }), agencyChoices(ctx), listCertifications(ctx), availability(ctx, from, to)]);
+  const state = new Map(free.map((f) => [f.workerId, f]));
+  const workers = sp.etat ? all.filter((w) => state.get(w.id)?.status === sp.etat) : all;
+  const toRenew = certs.filter((c) => c.state !== "valid");
+  const alert = new Set(toRenew.filter((c) => c.state === "expired").map((c) => c.workerId));
+  const filtered = !!(sp.q || sp.agence || sp.etat || sp.du);
   return (
     <>
-      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} actions={can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>} />
+      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} actions={<><LinkButton href="/team/agencies">Établissements</LinkButton>{can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>}</>} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
+          <form role="search" className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
+            <Field label="Nom, métier ou compétence" name="q" type="search" defaultValue={sp.q} className="col-span-2" />
+            {agencies.length > 0 && <Select label="Établissement" name="agence" defaultValue={sp.agence ?? ""} options={[{ value: "", label: "Tous" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
+            <Select label="Situation" name="etat" defaultValue={sp.etat ?? ""} options={[{ value: "", label: "Toutes" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))]} />
+            <Field label="Du" name="du" type="date" defaultValue={from} />
+            <Field label="Au" name="au" type="date" defaultValue={to} />
+            <button className="press rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium hover:bg-soft">Chercher</button>
+            {filtered && <Link href="/team" className="py-2 text-sm text-accent hover:underline">Tout afficher</Link>}
+          </form>
           {workers.length ? (
-            <Table head={["Nom", "Métier", "Compétences", "Contact", "Coût horaire", ""]}>
+            <Table head={["Nom", "Métier", "Compétences", "Contact", "Coût horaire", from === today() && to === from ? "Aujourd'hui" : "Sur la période"]}>
               {workers.map((w) => (
                 <tr key={w.id} className="hover:bg-soft">
                   <Td>
@@ -28,22 +53,43 @@ export default async function TeamPage() {
                       {w.firstName} {w.lastName}
                     </Link>
                     {w.companyName && <div className="text-xs text-muted">{w.companyName}</div>}
+                    {alert.has(w.id) && <div className="text-xs font-medium text-danger">Habilitation expirée</div>}
                   </Td>
                   <Td>{w.jobTitle ?? w.trade ?? "—"}</Td>
                   <Td className="text-xs">{w.skills.join(", ") || "—"}</Td>
                   <Td className="text-xs">{w.phone ?? w.email ?? "—"}</Td>
                   <Td>{w.hourlyCostCents != null ? euros(w.hourlyCostCents) : "—"}</Td>
                   <Td>
-                    {w.kind === "subcontractor" && <Badge tone="blue">Sous-traitant</Badge>} {!w.active && <Badge>Inactif</Badge>}
+                    <span className="flex flex-wrap gap-1">
+                      {w.active && state.has(w.id) && <Badge tone={STATUS[state.get(w.id)!.status as keyof typeof STATUS].tone}>{STATUS[state.get(w.id)!.status as keyof typeof STATUS].label}</Badge>}
+                      {w.kind === "subcontractor" && <Badge>Sous-traitant</Badge>}
+                      {!w.active && <Badge>Inactif</Badge>}
+                    </span>
+                    {state.get(w.id)?.status === "assigned" && <span className="mt-0.5 block text-xs text-muted">{[...new Set(state.get(w.id)!.sites)].join(", ")}</span>}
                   </Td>
                 </tr>
               ))}
             </Table>
           ) : (
-            <Empty>Aucun intervenant.</Empty>
+            <Empty>{filtered ? "Personne ne correspond à cette recherche." : "Aucun intervenant."}</Empty>
           )}
         </Card>
         <div className="space-y-4">
+          <Card title="Habilitations à renouveler" count={toRenew.length} icon={<BadgeCheck size={17} />}>
+            {toRenew.length ? (
+              <ul className="space-y-2 text-sm">
+                {toRenew.slice(0, 12).map((c) => (
+                  <li key={c.id} className="flex items-start gap-2">
+                    <span className="min-w-0 flex-1"><Link href={`/team/${c.workerId}`} className="font-semibold hover:underline">{c.workerName}</Link><span className="block text-[13px] text-ink-2">{c.name}, {c.state === "expired" ? "expirée le" : "jusqu'au"} {dateFr(c.expiresOn)}</span></span>
+                    <Badge tone={CERT_STATE[c.state].tone}>{CERT_STATE[c.state].label}</Badge>
+                  </li>
+                ))}
+                {toRenew.length > 12 && <li className="text-muted">et {toRenew.length - 12} autres</li>}
+              </ul>
+            ) : (
+              <p className="text-sm text-ink-2">{certs.length ? "Tout est à jour." : "Ajoutez les CACES, habilitations et visites médicales sur la fiche de chaque personne : BTP IA prévient 60 jours avant l'échéance."}</p>
+            )}
+          </Card>
           {can(ctx, "team.write") && (
             <Card title="Ajouter un intervenant">
               <ActionForm action={createWorkerAction} submit="Ajouter" className="space-y-3">
@@ -55,6 +101,7 @@ export default async function TeamPage() {
                 <Field label="Société (sous-traitant)" name="companyName" />
                 <Field label="Poste / métier" name="jobTitle" />
                 <Field label="Compétences" name="skills" hint="Séparées par des virgules" />
+                {agencies.length > 0 && <Select label="Établissement" name="agencyId" options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
                 <div className="grid grid-cols-2 gap-2">
                   <Field label="Téléphone" name="phone" type="tel" />
                   <Field label="Email" name="email" type="email" />

@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences } from "../db/schema";
+import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -102,6 +102,8 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
     const addresses = [c.email && sql`lower(${inboxMessages.fromAddr}) = ${c.email.toLowerCase()}`, c.email && sql`lower(${inboxMessages.toAddr}) = ${c.email.toLowerCase()}`].filter(Boolean) as SQL[];
     await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, ctx.companyId), or(eq(inboxMessages.clientId, id), ...addresses)));
     await tx.delete(appointments).where(and(eq(appointments.companyId, ctx.companyId), eq(appointments.clientId, id)));
+    await tx.delete(clientNotes).where(and(eq(clientNotes.companyId, ctx.companyId), eq(clientNotes.clientId, id)));
+    await tx.delete(opportunities).where(and(eq(opportunities.companyId, ctx.companyId), eq(opportunities.clientId, id)));
     await tx.delete(invitations).where(and(eq(invitations.companyId, ctx.companyId), eq(invitations.clientId, id)));
     const linked = (await tx.select({ id: prospects.id }).from(prospects).where(and(eq(prospects.companyId, ctx.companyId), eq(prospects.clientId, id)))).map((p) => p.id);
     if (linked.length) {
@@ -136,6 +138,8 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
       .set({ ...(legal ? {} : { name: "Client effacé", address: null, city: null, postalCode: null, siret: null, vatNumber: null }), contactName: null, email: null, phone: null, notes: null, source: null, portalMembershipId: null, status: "archived", deletedAt: new Date(), version: sql`${clients.version} + 1` })
       .where(eq(clients.id, id));
     for (const e of [id, ...(legal ? [] : siteIds)]) await scrubTraces(tx, ctx.companyId, e);
+    // Pièces rangées sur la fiche seule, sans chantier : à la corbeille, puis effacées par la purge.
+    await tx.update(documents).set({ deletedAt: new Date() }).where(and(eq(documents.companyId, ctx.companyId), eq(documents.clientId, id), isNull(documents.siteId), isNull(documents.deletedAt)));
     const [files] = siteIds.length ? await tx.select({ n: sql<number>`count(*)::int` }).from(documents).where(and(inArray(documents.siteId, siteIds), isNull(documents.deletedAt), ne(documents.kind, "invoice_pdf"))) : [{ n: 0 }];
     await record(tx, ctx, { type: "client.erased", entityType: "client", entityId: id, payload: { legalHold: legal } });
     return { legalHold: legal, files: files.n };
@@ -159,6 +163,7 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
     await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));
     proofs = (await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.workerId, id), isNotNull(absences.proofKey)))).map((a) => a.key!);
+    proofs.push(...(await tx.delete(workerCertifications).where(eq(workerCertifications.workerId, id)).returning({ key: workerCertifications.fileKey })).flatMap((c) => c.key ?? []));
     await tx.update(absences).set({ reason: null, proofKey: null, proofName: null, proofMime: null }).where(eq(absences.workerId, id));
     await scrubTraces(tx, ctx.companyId, id);
     await record(tx, ctx, { type: "worker.erased", entityType: "worker", entityId: id });
@@ -210,6 +215,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
     if (!c) return [];
     const files = await tx.select({ key: documents.storageKey }).from(documents).where(eq(documents.companyId, companyId));
     for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });
+    for (const c of await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(and(eq(workerCertifications.companyId, companyId), isNotNull(workerCertifications.fileKey)))) files.push({ key: c.key! });
     const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
     // Ordre imposé par les clés étrangères : on repasse sur les tables encore retenues par une autre.
     let left = tenantTables();

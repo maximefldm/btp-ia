@@ -1,6 +1,9 @@
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
+import { can } from "@/server/permissions";
+import { agencyChoices } from "@/server/services/agencies";
 import { clientChoices } from "@/server/services/clients";
+import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createSiteAction } from "@/app/_actions/core";
@@ -11,7 +14,7 @@ export default async function NewSite({ searchParams }: { searchParams: Promise<
   const ctx = await requireCtx();
   requirePage(ctx, "sites.write");
   const { clientId } = await searchParams;
-  const clients = await clientChoices(ctx);
+  const [clients, agencies, workers] = await Promise.all([clientChoices(ctx), agencyChoices(ctx), can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : []]);
   return (
     <>
       <PageHeader title="Nouveau chantier" subtitle="Le dossier documentaire et le canal de discussion du chantier sont créés automatiquement." />
@@ -25,6 +28,8 @@ export default async function NewSite({ searchParams }: { searchParams: Promise<
           <Field label="Ville" name="city" />
           <Field label="Début" name="startDate" type="date" />
           <Field label="Fin prévue" name="endDate" type="date" />
+          {workers.length > 0 && <Select label="Responsable du chantier" name="managerEmployeeId" options={[{ value: "", label: "À choisir plus tard" }, ...workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))]} />}
+          {agencies.length > 0 && <Select label="Établissement" name="agencyId" options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
           <Field label="Budget (€ HT)" name="budget" inputMode="decimal" />
           <TextArea label="Description" name="description" className="sm:col-span-2" />
           <TextArea label="Consignes pour les équipes" name="instructions" className="sm:col-span-2" />

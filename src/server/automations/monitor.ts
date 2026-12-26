@@ -2,7 +2,7 @@ import "server-only";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { absences, alerts, clients, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workers } from "../db/schema";
+import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
 import { REMINDER_DEFAULTS, timeLimit } from "@/lib/recovery";
 import { addDays } from "@/lib/workdays";
@@ -294,9 +294,36 @@ async function monitorCompany(companyId: string) {
         .onConflictDoNothing();
     }
 
+    // Habilitations expirées ou qui expirent dans les 30 jours (personnes actives).
+    const certs = await tx
+      .select({ id: workerCertifications.id, name: workerCertifications.name, expiresOn: workerCertifications.expiresOn, workerId: workers.id, firstName: workers.firstName, lastName: workers.lastName, expired: sql<boolean>`${workerCertifications.expiresOn} < current_date` })
+      .from(workerCertifications)
+      .innerJoin(workers, eq(workers.id, workerCertifications.workerId))
+      .where(and(c(workerCertifications), isNull(workers.deletedAt), eq(workers.active, true), sql`${workerCertifications.expiresOn} <= current_date + 30`,
+        // Renouvelée : une habilitation du même nom, plus récente, remplace l'ancienne.
+        sql`not exists (select 1 from worker_certifications n where n.worker_id = ${workerCertifications.workerId} and lower(n.name) = lower(${workerCertifications.name}) and (n.expires_on is null or n.expires_on > ${workerCertifications.expiresOn}))`));
+    for (const x of certs) {
+      const key = `certification:${x.id}`;
+      const who = `${x.firstName} ${x.lastName}`.trim();
+      track(key, "certification");
+      await upsertAlert(tx, companyId, { key, type: "certification", severity: x.expired ? 1 : 2, title: `${x.name} de ${who} : ${x.expired ? "expirée" : "expire"} le ${dateFr(x.expiresOn)}`, body: x.expired ? "Ne l'affectez pas à un travail qui l'exige tant qu'elle n'est pas renouvelée." : "Réservez la session de recyclage.", entityType: "worker", entityId: x.workerId });
+    }
+
+    // Opportunités dont la prochaine action est arrivée à échéance.
+    const followups = await tx
+      .select({ id: opportunities.id, title: opportunities.title, action: opportunities.nextAction, on: opportunities.nextActionOn, client: clients.name, clientId: clients.id })
+      .from(opportunities)
+      .innerJoin(clients, eq(clients.id, opportunities.clientId))
+      .where(and(c(opportunities), isNull(opportunities.deletedAt), isNull(clients.deletedAt), sql`${opportunities.stage} not in ('won','lost') and ${opportunities.nextActionOn} <= current_date`));
+    for (const o of followups) {
+      const key = `opportunity_followup:${o.id}`;
+      track(key, "opportunity_followup");
+      await upsertAlert(tx, companyId, { key, type: "opportunity_followup", severity: 3, title: `À faire pour ${o.client} : ${o.action ?? "relancer"}`, body: `${o.title}, prévu le ${dateFr(o.on)}`, entityType: "client", entityId: o.clientId });
+    }
+
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", ...(storms?.complete ? ["weather"] : [])];
+    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", ...(storms?.complete ? ["weather"] : [])];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

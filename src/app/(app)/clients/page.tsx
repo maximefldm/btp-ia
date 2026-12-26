@@ -4,6 +4,7 @@ import { requirePage } from "@/server/lib/page";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listClients } from "@/server/services/clients";
+import { seesOpportunities } from "@/server/services/crm";
 import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
 
 export const metadata = { title: "Clients" };
@@ -17,7 +18,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const rows = found.slice(0, PAGE_SIZE);
   return (
     <>
-      <PageHeader title="Clients et prospects" actions={can(ctx, "clients.write") ? <LinkButton href="/clients/new" variant="primary">Nouveau client</LinkButton> : null} />
+      <PageHeader title="Clients et prospects" actions={<>{seesOpportunities(ctx) && <LinkButton href="/clients/opportunities">Opportunités</LinkButton>}{can(ctx, "clients.write") && <LinkButton href="/clients/new" variant="primary">Nouveau client</LinkButton>}</>} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
           <input name="q" type="search" aria-label="Rechercher un client" defaultValue={q} placeholder="Nom, email, téléphone, ville" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />

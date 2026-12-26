@@ -5,7 +5,7 @@ import { Badge, Empty, Field } from "@/components/ui";
 import { createFolderAction } from "@/app/_actions/documents";
 import { dateFr } from "@/lib/format";
 
-import { VISIBILITY_LABEL } from "@/lib/format";
+import { DOC_CATEGORY, VISIBILITY_LABEL } from "@/lib/format";
 export { VISIBILITY_LABEL };
 export { UploadForm } from "./upload-form";
 
@@ -16,6 +16,8 @@ export type DocRow = {
   mimeType: string;
   sizeBytes: number;
   siteName?: string | null;
+  clientName?: string | null;
+  versionNo?: number;
   folderId: string | null;
   visibility: string;
   createdAt: Date;
@@ -54,7 +56,9 @@ export function DocumentList({ docs, showSite }: { docs: DocRow[]; showSite?: bo
                 <Link href={`/documents/${f.id}`} className="min-w-0 flex-1 truncate hover:underline">
                   {f.name}
                 </Link>
-                {showSite && f.siteName && <span className="hidden text-xs text-muted sm:inline">{f.siteName}</span>}
+                {(f.versionNo ?? 1) > 1 && <Badge>v{f.versionNo}</Badge>}
+                {["contract", "report"].includes(f.kind) && <Badge tone="blue">{DOC_CATEGORY[f.kind]}</Badge>}
+                {showSite && (f.siteName || f.clientName) && <span className="hidden max-w-48 truncate text-xs text-muted sm:inline">{f.siteName ?? f.clientName}</span>}
                 {f.visibility !== "internal" && <Badge tone="blue">{VISIBILITY_LABEL[f.visibility]}</Badge>}
                 <span className="text-xs text-muted">
                   {fileSize(f.sizeBytes)} · {dateFr(f.createdAt)}

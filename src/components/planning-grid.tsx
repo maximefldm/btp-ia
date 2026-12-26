@@ -85,7 +85,7 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
                     {list.map((t) => (
                       <div key={t.id}>
                         <Link
-                          href={t.siteId ? `/sites/${t.siteId}` : "#"}
+                          href={`/planning/tasks/${t.id}`}
                           draggable={canMove}
                           onDragStart={canMove ? (e) => (e.dataTransfer.setData("text/plain", t.id), (e.dataTransfer.effectAllowed = "move"), setDrag({ taskId: t.id, fromWorker: r.id, fromDay: d })) : undefined}
                           onDragEnd={() => (setDrag(null), setOver(null))}

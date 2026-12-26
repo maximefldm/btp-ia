@@ -32,6 +32,11 @@ Vérifiées uniquement côté serveur (`src/server/permissions/`). Résolution, 
 L'admin SaaS (plateforme) est hors entreprise : accès support consenti et limité dans le temps (à développer).
 
 ## Règles propres aux modules
+
+- Secrétaire (`office`) : clients, devis, planning, documents et messagerie de l'entreprise, sans les finances complètes ni les réglages.
+- Opportunités : réservées à qui voit tous les clients et les devis.
+- Conversations par rôle : la direction choisit les rôles admis et y a toujours accès ; un groupe privé n'est lu que par ses membres.
+- Rapport de chantier : jamais pour un client ou un sous-traitant ; la version client masque les informations internes.
 - Documents : clients et sous-traitants ne voient que les documents partagés avec eux ; le PDF d'une facture émise ne se supprime pas.
 - Pointage : chacun pointe pour soi ; pointer pour un autre demande la portée `assigned` ou `all` ; on ne valide pas ses propres heures sans portée `all`.
 - Stock : créer un article, faire une entrée ou un ajustement est réservé à la portée `all`.

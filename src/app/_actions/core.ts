@@ -63,6 +63,10 @@ const siteFields = (fd: FormData) => ({
   budgetCents: cents(fd, "budget"),
   instructions: str(fd, "instructions"),
   accessInfo: str(fd, "accessInfo"),
+  agencyId: str(fd, "agencyId"),
+  managerEmployeeId: str(fd, "managerEmployeeId"),
+  actualStartDate: str(fd, "actualStartDate"),
+  actualEndDate: str(fd, "actualEndDate"),
 });
 
 export async function createSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -78,7 +82,9 @@ export async function createSiteAction(_: ActionState, fd: FormData): Promise<Ac
 export async function updateSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    const { budgetCents, ...rest } = siteFields(fd);
+    // Un champ absent du formulaire n'est pas un champ vidé : le client ou le type de travaux ne doivent pas s'effacer.
+    const { budgetCents, ...all } = siteFields(fd);
+    const rest = Object.fromEntries(Object.entries(all).filter(([k]) => fd.has(k)));
     const r = await sites.updateSite(ctx, str(fd, "id") ?? "", {
       ...rest,
       ...(fd.has("budget") ? { budgetCents } : {}),
@@ -141,7 +147,9 @@ export async function createTaskAction(_: ActionState, fd: FormData): Promise<Ac
       priority: num(fd, "priority") ?? 2,
       estimatedHours: num(fd, "estimatedHours"),
       assigneeIds: list(fd, "assigneeIds"),
+      leadWorkerId: str(fd, "leadWorkerId"),
       requiresValidation: fd.get("requiresValidation") === "on",
+      requiresProof: fd.get("requiresProof") === "on",
     });
     return "Tâche créée";
   });
@@ -167,6 +175,7 @@ export async function createWorkerAction(_: ActionState, fd: FormData): Promise<
       email: str(fd, "email"),
       phone: str(fd, "phone"),
       hourlyCostCents: cents(fd, "hourlyCost"),
+      agencyId: str(fd, "agencyId"),
     });
     return "Intervenant ajouté";
   });

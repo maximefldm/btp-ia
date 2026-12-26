@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, withTenant, type Tx } from "../db";
 import {
+  agencies,
   clients,
   companies,
   memberPermissionOverrides,
@@ -118,6 +119,14 @@ export async function accessibleSiteIds(tx: Tx, ctx: Ctx, perm: Permission): Pro
     rows.forEach((r) => ids.add(r.id));
     const managed = await tx.select({ id: sites.id }).from(sites).where(eq(sites.managerEmployeeId, ctx.workerId));
     managed.forEach((r) => ids.add(r.id));
+    // Établissement : son responsable voit tous ses chantiers ; une secrétaire au périmètre limité, ceux du sien.
+    const mine = tx.select({ id: workers.agencyId }).from(workers).where(eq(workers.id, ctx.workerId));
+    const branch = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .innerJoin(agencies, eq(agencies.id, sites.agencyId))
+      .where(and(isNull(agencies.deletedAt), or(eq(agencies.managerWorkerId, ctx.workerId), ctx.role === "office" ? inArray(agencies.id, mine) : undefined)));
+    branch.forEach((r) => ids.add(r.id));
   }
   if (ctx.role === "client") {
     const rows = await tx

@@ -19,3 +19,6 @@ domain_events (outbox), notifications, notification_preferences, alerts (dédupl
 
 ## Plateforme (`schema/platform.ts`)
 plans, subscriptions, support_tickets, support_access_grants (accès support limité dans le temps et consenti).
+
+## Ajouts de la migration 0031
+`agencies` (établissements), `client_notes` et `opportunities` (suivi commercial), `task_comments`, `worker_certifications` (habilitations), `quote_templates`. Colonnes : dates réelles et établissement des chantiers, responsable et preuve exigée des tâches, versions et rattachements des documents (`version_group_id`, `version_no`, `replaced_at`, `client_id`, `task_id`), nature des lignes de devis, règles d'accès des conversations (`audience`, `read_only`). Les six tables ont la même règle `tenant_isolation` que les autres.

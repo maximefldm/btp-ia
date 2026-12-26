@@ -15,7 +15,7 @@ import { parse, read, zDate, zId } from "./_base";
  * des permissions ; un administrateur ne peut pas donner un droit qu'il n'a pas lui-même, ni se modifier.
  */
 
-export const EDITABLE_ROLES = ["admin", "site_manager", "worker", "subcontractor", "client"] as const satisfies Role[];
+export const EDITABLE_ROLES = ["admin", "office", "site_manager", "worker", "subcontractor", "client"] as const satisfies Role[];
 export const PERM_VALUES = ["default", "none", "all", "assigned", "own"] as const;
 export type PermValue = (typeof PERM_VALUES)[number];
 const PERM_KEYS = Object.keys(PERMISSIONS) as Permission[];

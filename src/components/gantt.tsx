@@ -70,8 +70,11 @@ export function Gantt({ data, from, days }: { data: GanttData; from: string; day
     setSaving(places);
     start(async () => {
       const r = await call().catch(() => ({ error: "Connexion perdue. Réessayez." }));
-      setSaving({});
-      setResult(r);
+      // Dans la même transition que les nouvelles dates : la barre ne revient pas un instant à son ancienne place.
+      start(() => {
+        setSaving({});
+        setResult(r);
+      });
     });
   }
 
@@ -289,7 +292,7 @@ function TaskSheet({ task, all, site, slack, busy, onClose, onSave }: { task: Ta
       <form className="space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); onSave({ id: task.id, version: task.version, ...at, moved: at.startDate !== s.startDate || at.dueDate !== s.dueDate, dependsOnIds: deps, outdoor }); }}>
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id="tache-titre" className="text-base font-semibold">{task.title}</h2>
+            <h2 id="tache-titre" className="text-base font-semibold"><Link href={`/planning/tasks/${task.id}`} className="hover:underline">{task.title}</Link></h2>
             <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted"><Badge tone={TASK_STATUS[task.status]?.tone}>{TASK_STATUS[task.status]?.label}</Badge>{site.name} · {task.people.join(", ") || "non affectée"}</p>
           </div>
           <button type="button" onClick={() => ref.current?.close()} aria-label="Fermer" className="press rounded-lg p-1.5 text-muted hover:text-ink"><X size={18} /></button>
@@ -323,6 +326,7 @@ function TaskSheet({ task, all, site, slack, busy, onClose, onSave }: { task: Ta
           </label>
           {can && <button type="submit" className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Enregistrer</button>}
         </fieldset>
+        <Link href={`/planning/tasks/${task.id}`} className="block text-sm text-accent underline">Fiche complète : personnes, photos, commentaires</Link>
       </form>
     </dialog>
   );

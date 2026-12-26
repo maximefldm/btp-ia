@@ -135,7 +135,7 @@ export default async function SettingsPage() {
             </ul>
             <ActionForm action={inviteAction} submit="Créer l'invitation" className="space-y-2">
               <Field label="Email" name="email" type="email" required />
-              <Select label="Rôle" name="role" options={(["site_manager", "worker", "subcontractor", "client", ...(ctx.role === "owner" ? ["admin"] : [])] as Role[]).map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
+              <Select label="Rôle" name="role" options={(["site_manager", "worker", "office", "subcontractor", "client", ...(ctx.role === "owner" ? ["admin"] : [])] as Role[]).map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
               {sites.length > 0 && <Select label="Chantiers partagés (sous-traitant, client)" name="siteIds" multiple options={sites.map((s) => ({ value: s.id, label: s.name }))} />}
             </ActionForm>
           </Card>

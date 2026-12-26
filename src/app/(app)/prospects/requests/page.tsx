@@ -87,7 +87,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
             </ul>
             {(!mail || !lbcOn || !platOn) && (
               <p className="mt-3 text-xs text-muted">
-                Pour Leboncoin et les plateformes : {!mail && <><Link href="/settings/connections" className="underline">reliez votre boîte mail</Link>, </>}activez-les dans <Link href="/prospects/channels" className="underline">Canaux</Link>, puis créez sur le site une alerte email avec vos critères.
+                Pour Leboncoin et les plateformes : {!mail && <>{can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link> : "faites relier la boîte mail par la direction"}, </>}activez-les dans <Link href="/prospects/channels" className="underline">Canaux</Link>, puis créez sur le site une alerte email avec vos critères.
               </p>
             )}
             {set && s.tenders && write && <ActionForm action={searchNowAction} submit="Chercher maintenant" variant="secondary" />}

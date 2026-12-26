@@ -6,7 +6,8 @@ import { listTasks } from "@/server/services/tasks";
 import { listAbsences, listWorkers } from "@/server/services/workers";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
+import { Check, PickList } from "@/components/check";
+import { Badge, Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { TASK_STATUS, dateFr } from "@/lib/format";
 import { createTaskAction } from "@/app/_actions/core";
 import { PlanningGrid } from "@/components/planning-grid";
@@ -39,6 +40,8 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
   const rows = onlyMine ? [{ id: ctx.workerId ?? "", name: "Mes tâches" }] : [...workers.map((wk) => ({ id: wk.id, name: `${wk.firstName} ${wk.lastName}`.trim() })), { id: "", name: "Non affectées" }];
   const prev = iso(new Date(start.getTime() - 7 * 86400000));
   const next = iso(new Date(start.getTime() + 7 * 86400000));
+
+  const people = workers.map((wk) => ({ value: wk.id, label: `${wk.firstName} ${wk.lastName}`.trim() }));
 
   return (
     <>
@@ -78,7 +81,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
             {tasks.map((t) => (
               <li key={t.id} className="flex items-center gap-2 py-2 text-sm">
                 <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
-                <span className="flex-1 truncate">{t.title}</span>
+                <Link href={`/planning/tasks/${t.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{t.title}</Link>
                 <span className="text-xs text-muted">{t.siteName ?? "—"} · {t.assignees.map((a) => a.name).join(", ") || "non affectée"} · {dateFr(t.dueDate)}</span>
               </li>
             ))}
@@ -93,7 +96,15 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
                 <Field label="Début" name="startDate" type="date" />
                 <Field label="Échéance" name="dueDate" type="date" />
               </div>
-              {workers.length > 0 && <Select label="Affecter à" name="assigneeIds" multiple options={workers.map((wk) => ({ value: wk.id, label: `${wk.firstName} ${wk.lastName}`.trim() }))} />}
+              <TextArea label="Description" name="description" rows={2} maxLength={10000} />
+              {workers.length > 0 && (
+                <>
+                  <Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...people]} />
+                  <PickList label="Participants" name="assigneeIds" options={people} />
+                </>
+              )}
+              <Check name="requiresProof" label="Demander une photo ou un document avant de terminer" />
+              <Check name="requiresValidation" label="Faire valider par un responsable" />
             </ActionForm>
           </Card>
         )}

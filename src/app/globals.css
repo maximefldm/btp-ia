@@ -181,3 +181,7 @@ tbody td.tabular-nums { font-weight: 500; }
 /* Planning en barres : largeur de la colonne des noms (w-32, puis w-60). */
 [data-gantt] { --lab: 8rem; }
 @media (min-width: 40rem) { [data-gantt] { --lab: 15rem; } }
+
+/* Fond de carte clair adouci en mode sombre. */
+.dark-map img { filter: invert(0.92) hue-rotate(180deg) saturate(0.25) brightness(0.95); }
+[data-theme="light"] .dark-map img { filter: none; }
