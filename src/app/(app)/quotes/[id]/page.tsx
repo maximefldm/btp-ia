@@ -9,10 +9,11 @@ import { ActionForm } from "@/components/action-form";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
+import { kindLabel, marginByKind } from "@/lib/quote-lines";
 import { createVariantAction } from "@/app/_actions/trades";
 import { emailReady } from "@/server/integrations/email";
 import { quoteEmailText } from "@/server/services/flows";
-import { extendQuoteAction, invoiceFromQuoteAction, quoteStatusAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+import { extendQuoteAction, invoiceFromQuoteAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
 
@@ -26,6 +27,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const vatExempt = !!ctx.settings.legal?.vatExempt;
   const late = quoteExpired(q);
   const asked = late && (await quoteRenewalAsked(ctx, q.id));
+  const margins = marginByKind(lines);
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return (
     <>
@@ -40,7 +42,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {editable ? (
             <ActionForm action={updateQuoteLinesAction} submit="Enregistrer les lignes" className="space-y-3">
               <input type="hidden" name="id" value={q.id} />
-              <QuoteEditor vatExempt={vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
+              <QuoteEditor showCosts={can(ctx, "field.site.budget")} vatExempt={vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, kind: l.kind, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
               <TextArea label="Notes" name="notes" defaultValue={q.notes ?? ""} />
             </ActionForm>
           ) : (
@@ -68,7 +70,22 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           {can(ctx, "field.site.budget") && (
             <Card title="Marge estimée">
               <div className="text-2xl font-semibold tabular-nums">{euros(q.totalHtCents - q.estimatedCostCents)}</div>
+              {margins.length > 1 || margins[0]?.kind ? (
+                <ul className="my-2 space-y-1 border-y border-line py-2 text-[13px]">
+                  {margins.map((m) => (
+                    <li key={m.kind ?? ""}><span className="flex justify-between gap-3"><span className="font-medium">{kindLabel(m.kind)}</span><span className="tabular-nums">{euros(m.saleCents)}</span></span><span className="block text-right text-xs text-muted">{m.costCents ? `coût ${euros(m.costCents)}, marge ${m.saleCents ? Math.round(((m.saleCents - m.costCents) / m.saleCents) * 100) : 0} %` : "coût non renseigné"}</span></li>
+                  ))}
+                </ul>
+              ) : null}
               <div className="text-xs text-muted">Coût estimé {euros(q.estimatedCostCents)} · {q.totalHtCents ? Math.round(((q.totalHtCents - q.estimatedCostCents) / q.totalHtCents) * 100) : 0} %</div>
+            </Card>
+          )}
+          {can(ctx, "quotes.write") && lines.length > 0 && (
+            <Card title="Modèle">
+              <ActionForm action={saveTemplateAction} submit="Enregistrer comme modèle" variant="secondary">
+                <input type="hidden" name="quoteId" value={q.id} />
+                <Field label="Nom du modèle" name="name" required maxLength={120} defaultValue={q.title.slice(0, 120)} />
+              </ActionForm>
             </Card>
           )}
           {(q.variantGroupId || editable) && (

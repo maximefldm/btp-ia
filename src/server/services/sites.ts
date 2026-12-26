@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { dateFr, periodFr } from "@/lib/format";
-import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   absences,
   agencies,
@@ -24,6 +24,8 @@ import {
   timeEntries,
   workers,
   SITE_STATUSES,
+  stockMovements,
+  suppliers,
 } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -125,7 +127,7 @@ export async function getSite360(ctx: Ctx, id: string) {
     const canQuotes = can(ctx, "quotes.read");
     const canInvoices = can(ctx, "invoices.read");
     const canExpenses = can(ctx, "expenses.read");
-    const [siteQuotes, siteInvoices, siteExpenses, siteDocs, events, siteAppointments, orders, equipment, siteAlerts, siteChannels, history, hours] =
+    const [siteQuotes, siteInvoices, siteExpenses, siteDocs, events, siteAppointments, orders, equipment, used, siteAlerts, siteChannels, history, hours] =
       await Promise.all([
         canQuotes ? tx.select().from(quotes).where(and(eq(quotes.siteId, id), isNull(quotes.deletedAt))).orderBy(desc(quotes.createdAt)) : [],
         canInvoices ? tx.select().from(invoices).where(eq(invoices.siteId, id)).orderBy(desc(invoices.createdAt)) : [],
@@ -135,8 +137,12 @@ export async function getSite360(ctx: Ctx, id: string) {
           : [],
         tx.select().from(siteEvents).where(eq(siteEvents.siteId, id)).orderBy(desc(siteEvents.createdAt)).limit(100),
         tx.select().from(appointments).where(eq(appointments.siteId, id)).orderBy(asc(appointments.startsAt)),
-        can(ctx, "stock.read") ? tx.select().from(purchaseOrders).where(eq(purchaseOrders.siteId, id)).orderBy(desc(purchaseOrders.createdAt)) : [],
+        can(ctx, "stock.read") ? tx.select({ ...getTableColumns(purchaseOrders), supplier: suppliers.name }).from(purchaseOrders).innerJoin(suppliers, eq(suppliers.id, purchaseOrders.supplierId)).where(eq(purchaseOrders.siteId, id)).orderBy(desc(purchaseOrders.createdAt)) : [],
         can(ctx, "stock.read") ? tx.select().from(stockItems).where(eq(stockItems.currentSiteId, id)) : [],
+        // Sorties moins retours : ce qui a été utilisé sur place.
+        can(ctx, "stock.read")
+          ? tx.select({ id: stockItems.id, name: stockItems.name, unit: stockItems.unit, quantity: sql<number>`(-sum(${stockMovements.delta}))::float8` }).from(stockMovements).innerJoin(stockItems, eq(stockItems.id, stockMovements.stockItemId)).where(and(eq(stockMovements.siteId, id), eq(stockItems.kind, "consumable"), inArray(stockMovements.reason, ["out", "return"]))).groupBy(stockItems.id).having(sql`-sum(${stockMovements.delta}) > 0`).orderBy(asc(stockItems.name)).limit(100)
+          : [],
         openAlerts(tx, ctx, { siteId: id }),
         can(ctx, "messaging.read") ? tx.select().from(channels).where(and(eq(channels.siteId, id), eq(channels.archived, false), inArray(channels.kind, [...siteKindsFor(ctx), "topic"]), audienceFilter(ctx))) : [],
         !can(ctx, "sites.write") ? [] : tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.companyId, ctx.companyId))).orderBy(desc(auditLogs.createdAt)).limit(50),
@@ -163,6 +169,7 @@ export async function getSite360(ctx: Ctx, id: string) {
       // Même règle que le module Stock : les équipes voient les commandes et le matériel, pas les prix d'achat.
       purchaseOrders: seesPurchasePrices(ctx) ? orders : orders.map((o) => ({ ...o, totalHtCents: null })),
       equipment: seesPurchasePrices(ctx) ? equipment : equipment.map((e) => ({ ...e, unitCostCents: null })),
+      used,
       alerts: siteAlerts,
       channels: siteChannels,
       history,

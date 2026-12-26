@@ -30,7 +30,7 @@ export interface BillingPdfInput {
 const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
 
 // Les polices standard PDF sont en WinAnsi : on remplace les espaces fines (Intl fr-FR) et tout caractère non encodable.
-const clean = (s: string) =>
+export const clean = (s: string) =>
   s
     .replace(/[\u202f\u00a0\u2009]/g, " ")
     .replace(/[\u2018\u2019]/g, "'")
@@ -46,7 +46,7 @@ const INK = rgb(0.07, 0.07, 0.08);
 const MUTED = rgb(0.42, 0.42, 0.45);
 const LINE = rgb(0.86, 0.86, 0.88);
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
   for (const para of clean(text).split(/\r?\n/)) {
     let line = "";
@@ -72,7 +72,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 }
 
 const fonts = new Map<string, Uint8Array>();
-function fontFile(name: string) {
+export function fontFile(name: string) {
   let f = fonts.get(name);
   if (!f) fonts.set(name, (f = new Uint8Array(readFileSync(path.join(process.cwd(), "assets/pdf", name)))));
   return f;

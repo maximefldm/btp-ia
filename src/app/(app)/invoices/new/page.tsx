@@ -29,7 +29,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
             <Select label="Chantier" name="siteId" defaultValue="" options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
             <Field label="Échéance" name="dueDate" type="date" hint={`${ctx.settings.paymentTermsDays ?? 30} jours si vide`} />
           </div>
-          <QuoteEditor prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
+          <QuoteEditor withDetails={false} prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
           <TextArea label="Notes" name="notes" />
         </ActionForm>
       </Card>

@@ -4,6 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listSites } from "@/server/services/sites";
+import { agencyChoices } from "@/server/services/agencies";
 import { siteForecasts } from "@/server/services/forecast";
 import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
 import { SITE_STATUS, dateFr, datesFr, euros } from "@/lib/format";
@@ -11,22 +12,22 @@ import { Progress, Timeline, siteColor } from "@/components/charts";
 
 export const metadata = { title: "Chantiers" };
 
-export default async function SitesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; page?: string; vue?: string }> }) {
+export default async function SitesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; page?: string; vue?: string; agence?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  const { q, status, vue, page: pageParam } = await searchParams;
+  const { q, status, vue, agence, page: pageParam } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(pageParam)) || 1);
-  const [found, forecasts] = await Promise.all([listSites(ctx, { q, status, page }), siteForecasts(ctx)]);
+  const [found, forecasts, agencies] = await Promise.all([listSites(ctx, { q, status, agencyId: agence || undefined, page }), siteForecasts(ctx), ctx.role === "subcontractor" ? [] : agencyChoices(ctx)]);
   const rows = found.slice(0, PAGE_SIZE);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   const open = rows.filter((s) => s.status !== "completed" && (s.startDate || s.endDate));
   const calendar = vue !== "liste" && open.length > 0;
   const undated = rows.length - open.length;
-  const view = (v?: string) => `/sites?${new URLSearchParams(Object.entries({ q, status, vue: v }).filter((e): e is [string, string] => !!e[1]))}`;
+  const view = (v?: string) => `/sites?${new URLSearchParams(Object.entries({ q, status, agence, vue: v }).filter((e): e is [string, string] => !!e[1]))}`;
   const isLate = (s: (typeof rows)[number]) => s.status === "delayed" || ["late", "both"].includes(forecasts.find((f) => f.siteId === s.id)?.risk ?? "");
   return (
     <>
-      <PageHeader title="Chantiers" actions={<>{ctx.role !== "subcontractor" && can(ctx, "documents.read") && <LinkButton href="/sites/drawings">Plans et 3D</LinkButton>}{can(ctx, "quotes.read") && <LinkButton href="/sites/land">Études de terrain</LinkButton>}{can(ctx, "sites.write") && ctx.grants.get("sites.write")?.scope === "all" && <LinkButton href="/sites/new" variant="primary">Nouveau chantier</LinkButton>}</>} />
+      <PageHeader title="Chantiers" actions={<><LinkButton href="/sites/map">Carte</LinkButton>{ctx.role !== "subcontractor" && can(ctx, "documents.read") && <LinkButton href="/sites/drawings">Plans et 3D</LinkButton>}{can(ctx, "quotes.read") && <LinkButton href="/sites/land">Études de terrain</LinkButton>}{can(ctx, "sites.write") && ctx.grants.get("sites.write")?.scope === "all" && <LinkButton href="/sites/new" variant="primary">Nouveau chantier</LinkButton>}</>} />
       <Card>
         <form className="mb-4 flex flex-wrap gap-2">
           <input name="q" type="search" aria-label="Rechercher un chantier" defaultValue={q} placeholder="Rechercher (nom, client, ville, référence)" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
@@ -38,6 +39,12 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
               </option>
             ))}
           </select>
+          {agencies.length > 0 && (
+            <select name="agence" defaultValue={agence ?? ""} className="rounded-lg border border-line px-3 py-2 text-sm" aria-label="Établissement">
+              <option value="">Tous les établissements</option>
+              {agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          )}
           {vue === "liste" && <input type="hidden" name="vue" value="liste" />}
           <button className="press rounded-lg border border-line px-3 py-2 text-sm">Filtrer</button>
         </form>
@@ -77,7 +84,7 @@ export default async function SitesPage({ searchParams }: { searchParams: Promis
         ) : (
           <Empty>Aucun chantier. Créez-en un ou demandez à l&apos;assistant.</Empty>
         )}
-        <Pager path="/sites" params={{ q, status, vue }} page={page} more={found.length > PAGE_SIZE} />
+        <Pager path="/sites" params={{ q, status, vue, agence }} page={page} more={found.length > PAGE_SIZE} />
       </Card>
     </>
   );

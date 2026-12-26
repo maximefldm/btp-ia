@@ -7,6 +7,7 @@ import { AppError } from "@/server/lib/errors";
 import { run } from "./run";
 
 const MAX_FILES = 20;
+const uploadFields = (fd: FormData) => ({ siteId: str(fd, "siteId"), clientId: str(fd, "clientId"), kind: str(fd, "kind") ?? undefined, folderId: str(fd, "folderId"), visibility: str(fd, "visibility") ?? undefined, description: str(fd, "description") });
 
 export async function uploadDocumentsAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
@@ -14,7 +15,7 @@ export async function uploadDocumentsAction(_: ActionState, fd: FormData): Promi
   return run(async () => {
     if (!files.length) throw new AppError("Choisissez au moins un fichier", "invalid");
     if (files.length > MAX_FILES) throw new AppError(`${MAX_FILES} fichiers maximum par envoi`, "limit");
-    const meta = { siteId: str(fd, "siteId"), folderId: str(fd, "folderId"), visibility: str(fd, "visibility") ?? undefined, description: str(fd, "description") };
+    const meta = uploadFields(fd);
     for (const f of files) {
       if (f.size > docs.MAX_UPLOAD_BYTES) throw new AppError(`« ${f.name} » dépasse 25 Mo`, "limit");
       await docs.uploadDocument(ctx, meta, { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
@@ -36,7 +37,7 @@ export async function startUploadAction(input: { siteId: string | null; size: nu
 export async function finishUploadAction(up: { key: string; until: number; ticket: string; name: string }, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await docs.finishDirectUpload(ctx, { siteId: str(fd, "siteId"), folderId: str(fd, "folderId"), visibility: str(fd, "visibility") ?? undefined, description: str(fd, "description") }, up);
+    await docs.finishDirectUpload(ctx, uploadFields(fd), up);
   });
 }
 
@@ -55,6 +56,8 @@ export async function updateDocumentAction(_: ActionState, fd: FormData): Promis
       id: str(fd, "id"),
       name: str(fd, "name") ?? undefined,
       folderId: fd.has("folderId") ? str(fd, "folderId") : undefined,
+      clientId: fd.has("clientId") ? str(fd, "clientId") : undefined,
+      kind: str(fd, "kind") ?? undefined,
       visibility: str(fd, "visibility") ?? undefined,
       description: fd.has("description") ? str(fd, "description") : undefined,
     });
@@ -78,6 +81,19 @@ export async function commentDocumentAction(_: ActionState, fd: FormData): Promi
     await docs.addDocumentComment(ctx, { documentId: str(fd, "documentId"), body: str(fd, "body") ?? "", visibility: str(fd, "visibility") ?? undefined });
     return "Commentaire ajouté";
   });
+}
+
+export async function addVersionAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    const f = fd.get("file");
+    if (!(f instanceof File) || !f.size) throw new AppError("Choisissez le nouveau fichier", "invalid");
+    if (f.size > docs.MAX_UPLOAD_BYTES) throw new AppError("Fichier trop volumineux", "limit");
+    id = (await docs.addDocumentVersion(ctx, str(fd, "id") ?? "", { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })).id;
+  });
+  if (res?.error) return res;
+  redirect(`/documents/${id}`);
 }
 
 /** Enregistre la version annotée d'une photo (PNG dessiné dans le navigateur). */

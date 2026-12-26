@@ -10,8 +10,9 @@ import { PO_STATUS_LABEL, dateFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Commandes fournisseurs" };
 
-export default async function PurchasesPage() {
+export default async function PurchasesPage({ searchParams }: { searchParams: Promise<{ site?: string }> }) {
   const ctx = await requireCtx();
+  const { site } = await searchParams;
   if (!can(ctx, "stock.read")) return <PageHeader title="Commandes" subtitle="Vous n'avez pas accès aux achats." />;
   const [orders, suppliers] = await Promise.all([listPurchaseOrders(ctx), listSuppliers(ctx)]);
   const canRequest = can(ctx, "purchasing.request");
@@ -64,11 +65,11 @@ export default async function PurchasesPage() {
             )}
           </Card>
           {canRequest && suppliers.length > 0 && (
-            <Card title="Nouvelle commande">
+            <div id="nouvelle" className="scroll-mt-24"><Card title="Nouvelle commande">
               <ActionForm action={createPurchaseOrderAction} submit={can(ctx, "purchasing.approve") ? "Créer la commande" : "Envoyer la demande"} className="space-y-3">
                 <div className="grid gap-2 sm:grid-cols-3">
                   <Select label="Fournisseur" name="supplierId" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
-                  <Select label="Chantier" name="siteId" options={[...(ctx.grants.get("purchasing.request")?.scope === "all" ? [{ value: "", label: "Dépôt" }] : []), ...siteOpts]} />
+                  <Select label="Chantier" name="siteId" defaultValue={site} options={[...(ctx.grants.get("purchasing.request")?.scope === "all" ? [{ value: "", label: "Dépôt" }] : []), ...siteOpts]} />
                   <Field label="Livraison souhaitée" name="expectedDate" type="date" />
                 </div>
                 <fieldset className="space-y-2">
@@ -81,7 +82,7 @@ export default async function PurchasesPage() {
                 </fieldset>
                 <TextArea label="Notes pour le fournisseur" name="notes" rows={2} maxLength={2000} />
               </ActionForm>
-            </Card>
+            </Card></div>
           )}
         </div>
         <Card title={`Fournisseurs (${suppliers.length})`}>

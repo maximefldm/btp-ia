@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
-import { getConversation, listChannels, channelTitle } from "@/server/services/messaging";
+import { canManageChannel, canPost, channelPeople, getConversation, listChannels, listColleagues, channelTitle } from "@/server/services/messaging";
 import { ActionForm } from "@/components/action-form";
+import { ChannelSettings } from "@/components/channel-settings";
 import { ChannelList } from "@/components/channel-list";
 import { LiveRefresh } from "@/components/live-refresh";
 import { MessageComposer } from "@/components/message-composer";
@@ -19,7 +20,10 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const conv = await orNotFound(getConversation(ctx, id));
   const rows = await listChannels(ctx);
   const title = rows.find((r) => r.channel.id === id)?.title ?? channelTitle(conv.channel, conv.siteName);
-  const canWrite = can(ctx, "messaging.write");
+  const canWrite = can(ctx, "messaging.write") && canPost(ctx, conv.channel);
+  const manage = canManageChannel(ctx, conv.channel);
+  const people = await channelPeople(ctx, id);
+  const others = manage && conv.channel.kind === "group" ? (await listColleagues(ctx)).filter((c) => !people.some((p) => p.membershipId === c.membershipId)) : [];
   const canModerate = ctx.role === "owner" || ctx.role === "admin";
 
   return (
@@ -30,7 +34,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
           <ChannelList rows={rows} activeId={id} />
         </Card>
         <section className="flex min-h-0 flex-col rounded-xl border border-line bg-paper">
-          <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+          <header className="relative flex items-center gap-3 border-b border-line px-4 py-3">
             <Link href="/messages" className="text-sm text-muted lg:hidden" aria-label="Retour aux conversations">
               ←
             </Link>
@@ -39,6 +43,9 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
               <Link href={`/sites/${conv.channel.siteId}`} className="text-sm text-muted hover:underline">
                 Fiche chantier
               </Link>
+            )}
+            {(people.length > 0 || manage) && conv.channel.kind !== "direct" && (
+              <ChannelSettings channel={conv.channel} people={people} others={others} manage={manage} me={ctx.membershipId} />
             )}
           </header>
           <ol className="flex-1 space-y-3 overflow-auto px-4 py-3" aria-live="polite">
@@ -55,6 +62,11 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                     {m.attachments.map((a) =>
                       a.mimeType.startsWith("audio/") ? (
                         <audio key={a.documentId} controls preload="none" src={`/api/documents/${a.documentId}`} className="mt-1 max-w-full" aria-label="Message vocal" />
+                      ) : ["image/jpeg", "image/png", "image/webp"].includes(a.mimeType) ? (
+                        <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
+                          <img src={`/api/documents/${a.documentId}`} alt={a.name} loading="lazy" className="max-h-56 rounded-lg object-cover" />
+                        </Link>
                       ) : (
                         <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block underline">
                           {a.name}
@@ -85,7 +97,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
               );
             })}
           </ol>
-          {canWrite ? <MessageComposer action={postMessageAction} channelId={id} voice={!!conv.channel.siteId} /> : <p className="border-t border-line p-3 text-sm text-muted">Lecture seule.</p>}
+          {canWrite ? <MessageComposer action={postMessageAction} channelId={id} voice={!!conv.channel.siteId} /> : <p className="border-t border-line p-3 text-sm text-muted">{conv.channel.readOnly ? "Annonces : seuls les responsables écrivent ici." : "Lecture seule."}</p>}
         </section>
       </div>
     </>

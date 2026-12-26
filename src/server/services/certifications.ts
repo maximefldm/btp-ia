@@ -7,7 +7,7 @@ import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { storePrivateFile, type FileInput } from "./documents";
-import { mutate, parse, read, zDate, zId, zOptText, zText } from "./_base";
+import { mutate, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
 
 /** Habilitations d'une personne : elle voit les siennes, les responsables d'équipe voient celles de tous. */
 const certInput = z.object({
@@ -31,7 +31,7 @@ const seesAll = (ctx: Ctx, workerId?: string) => workerId === ctx.workerId || ca
 
 export async function listCertifications(ctx: Ctx, workerId?: string) {
   if (!seesAll(ctx, workerId)) requirePerm(ctx, "team.read");
-  return read(ctx, (tx) =>
+  const rows = await read(ctx, (tx) =>
     tx
       .select({ id: workerCertifications.id, workerId: workerCertifications.workerId, workerName: sql<string>`trim(${workers.firstName} || ' ' || ${workers.lastName})`, name: workerCertifications.name, number: workerCertifications.number, issuer: workerCertifications.issuer, obtainedOn: workerCertifications.obtainedOn, expiresOn: workerCertifications.expiresOn, hasFile: sql<boolean>`${workerCertifications.fileKey} is not null` })
       .from(workerCertifications)
@@ -40,6 +40,8 @@ export async function listCertifications(ctx: Ctx, workerId?: string) {
       .orderBy(sql`${workerCertifications.expiresOn} nulls last`, asc(workerCertifications.name))
       .limit(1000),
   );
+  const day = today();
+  return rows.map((r) => ({ ...r, state: certState(r.expiresOn, day) }));
 }
 
 export async function saveCertification(ctx: Ctx, input: unknown, file: FileInput | null, id?: string | null) {

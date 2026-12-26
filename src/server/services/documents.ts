@@ -80,10 +80,23 @@ export function visibilityScope(ctx: Ctx) {
   return undefined;
 }
 
+/** Fichier envoyé hors chantier, dans une conversation directe, un groupe ou un sujet : visible seulement de ceux qui la lisent. */
+export const CHAT = "chat";
+const inMyChats = (ctx: Ctx) =>
+  and(
+    isNull(documents.deletedAt),
+    eq(documents.visibility, CHAT),
+    sql`exists (select 1 from channel_members cm join channels c on c.id = cm.channel_id join messages m on m.channel_id = c.id and m.deleted_at is null
+      where cm.membership_id = ${ctx.membershipId} and c.site_id is null and c.kind in ('direct', 'group', 'topic')
+        and (c.kind <> 'topic' or ${ctx.role === "owner" || ctx.role === "admin"} or c.audience @> ${JSON.stringify([ctx.role])}::jsonb)
+        and m.attachments @> jsonb_build_array(jsonb_build_object('documentId', ${documents.id})))`,
+  );
+
 async function docScope(tx: Tx, ctx: Ctx, perm: "documents.read" | "documents.write" | "documents.delete") {
   const ids = await accessibleSiteIds(tx, ctx, perm);
   // Documents sans chantier (niveau entreprise) : réservés aux personnes à périmètre complet.
-  const normal = and(siteFilter(documents.siteId, ids), visibilityScope(ctx));
+  // Un fichier de conversation privée n'apparaît nulle part ailleurs, même pour la direction (voir inMyChats).
+  const normal = and(siteFilter(documents.siteId, ids), visibilityScope(ctx), ne(documents.visibility, CHAT));
   // Pièces d'une tâche : lisibles par ceux à qui la tâche est confiée.
   const task = perm === "documents.read" && ctx.workerId && normal ? sql`${documents.taskId} in (select task_id from task_assignees where worker_id = ${ctx.workerId})` : undefined;
   return and(isNull(documents.deletedAt), task ? or(normal, task) : normal);
@@ -184,7 +197,7 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
 export async function storeDocument(
   tx: Tx,
   ctx: Ctx,
-  meta: Omit<z.output<typeof uploadMeta>, "clientId"> & { clientId?: string | null },
+  meta: Omit<z.output<typeof uploadMeta>, "clientId" | "visibility"> & { clientId?: string | null; visibility: (typeof VISIBILITIES)[number] | typeof CHAT },
   file: FileInput,
   extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string; taskId?: string; taskProof?: boolean; versionGroupId?: string; versionNo?: number } = {},
 ) {
@@ -312,7 +325,7 @@ export async function finishDirectUpload(ctx: Ctx, metaInput: unknown, up: { key
 }
 
 async function loadDoc(tx: Tx, ctx: Ctx, id: string, perm: "documents.read" | "documents.write" | "documents.delete") {
-  const [doc] = await tx.select().from(documents).where(and(eq(documents.id, id), await docScope(tx, ctx, perm)));
+  const [doc] = await tx.select().from(documents).where(and(eq(documents.id, id), perm === "documents.read" ? or(await docScope(tx, ctx, perm), inMyChats(ctx)) : await docScope(tx, ctx, perm)));
   if (!doc) throw notFound("Document");
   return doc;
 }

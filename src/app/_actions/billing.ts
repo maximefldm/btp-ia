@@ -3,13 +3,15 @@ import { issueInvoiceWithPdf, sendInvoiceByEmail, sendQuoteByEmail } from "@/ser
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as billing from "@/server/services/billing";
+import * as templates from "@/server/services/quote-templates";
+import { linkOpportunityQuote } from "@/server/services/crm";
 import * as finance from "@/server/services/finance";
 import { AppError } from "@/server/lib/errors";
 import { cents, num, str, type ActionState } from "@/lib/forms";
 import { dateFr } from "@/lib/format";
 import { run } from "./run";
 
-type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; section?: string | null; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
+type Line = { label: string; unit: string; quantity: number; unitPriceCents: number; unitCostCents?: number | null; vatRate: number; section?: string | null; kind?: "labor" | "material" | "equipment" | "subcontracting" | null; priceItemId?: string | null; priceStatus?: "confirmed" | "estimate" | "missing" };
 function parseLines(fd: FormData): Line[] {
   try {
     const raw = JSON.parse(str(fd, "lines") ?? "[]");
@@ -26,12 +28,42 @@ export async function createQuoteAction(_: ActionState, fd: FormData): Promise<A
   const res = await run(async () => {
     const quote = { siteId: str(fd, "siteId"), title: str(fd, "title") ?? "", notes: str(fd, "notes"), validUntil: str(fd, "validUntil"), lines: parseLines(fd) };
     const clientId = str(fd, "clientId") ?? "";
+    const templateId = str(fd, "templateId");
+    // Coûts du modèle repris même quand la personne n'a pas le droit de les voir.
+    const known = templateId ? (await templates.getTemplate(ctx, templateId, true)).lines : undefined;
     id = (await (clientId === "new"
-      ? billing.createQuoteForNewClient(ctx, { name: str(fd, "newName") ?? "", phone: str(fd, "newPhone"), email: str(fd, "newEmail"), address: str(fd, "newAddress"), postalCode: str(fd, "newPostalCode"), city: str(fd, "newCity") }, quote)
-      : billing.createQuote(ctx, { ...quote, clientId }))).id;
+      ? billing.createQuoteForNewClient(ctx, { name: str(fd, "newName") ?? "", phone: str(fd, "newPhone"), email: str(fd, "newEmail"), address: str(fd, "newAddress"), postalCode: str(fd, "newPostalCode"), city: str(fd, "newCity") }, quote, known)
+      : billing.createQuote(ctx, { ...quote, clientId }, known))).id;
+    const opportunityId = str(fd, "opportunityId");
+    if (opportunityId) await linkOpportunityQuote(ctx, opportunityId, id);
   });
   if (res?.error) return res;
   redirect(`/quotes/${id}`);
+}
+
+export async function saveTemplateAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await templates.saveTemplateFromQuote(ctx, { quoteId: str(fd, "quoteId"), name: str(fd, "name") ?? "" });
+    return "Modèle enregistré";
+  });
+}
+
+export async function updateTemplateAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await templates.updateTemplate(ctx, { id: str(fd, "id"), name: str(fd, "name") ?? "", title: str(fd, "title"), notes: str(fd, "notes"), lines: parseLines(fd) })));
+}
+
+export async function deleteTemplateAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  const res = await run(async () => void (await templates.deleteTemplate(ctx, str(fd, "id") ?? "")));
+  if (res?.error) return res;
+  redirect("/quotes/templates");
+}
+
+export async function addStarterTemplatesAction(_: ActionState): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => `${await templates.addStarterTemplates(ctx)} modèle(s) ajouté(s), prix à compléter`);
 }
 
 export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Promise<ActionState> {

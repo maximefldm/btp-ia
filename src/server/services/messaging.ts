@@ -10,7 +10,7 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
-import { AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
+import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
 
 /**
  * Canaux :
@@ -189,7 +189,8 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
     // Pièces jointes : documents existants du même chantier, visibles par l'auteur.
     let attachments: { documentId: string; name: string; mimeType: string }[] = [];
     if (d.documentIds.length) {
-      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), visibilityScope(ctx)));
+      // Hors chantier, joindre un fichier l'ouvre aux membres : on ne joint que ses propres envois.
+      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), channel.siteId ? visibilityScope(ctx) : and(eq(documents.visibility, CHAT), eq(documents.uploadedBy, ctx.userId))));
       if (docs.length !== d.documentIds.length || docs.some((x) => x.siteId !== channel.siteId)) throw forbidden("Pièce jointe invalide pour cette conversation");
       attachments = docs.map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType }));
     }
@@ -350,6 +351,22 @@ export async function postVoiceMessage(ctx: Ctx, channelId: string, file: { name
   const doc = await uploadDocument(ctx, { siteId: channel.siteId, kind: "file", visibility: fileVisibility(channel), description: "Message vocal" }, file);
   if (!AUDIO_MIMES.has(doc.mimeType)) throw new AppError("Enregistrement audio non reconnu");
   return postMessage(ctx, { channelId, body: "", documentIds: [doc.id], clientMutationId });
+}
+
+/** Photos et documents envoyés dans une conversation. Sur un chantier, ils rejoignent aussi son dossier. */
+export async function postFiles(ctx: Ctx, input: unknown, files: FileInput[]) {
+  requirePerm(ctx, "messaging.write");
+  const d = parse(z.object({ channelId: zId, body: z.string().trim().max(8000).default(""), clientMutationId: z.string().max(80).nullish() }), input);
+  if (!files.length || files.length > 10) throw new AppError("Choisissez de 1 à 10 fichiers", "invalid");
+  const documentIds = await mutate(ctx, async (tx) => {
+    const channel = await loadChannel(tx, ctx, d.channelId);
+    if (!canPost(ctx, channel)) throw forbidden("Seuls les responsables écrivent dans cette conversation");
+    const visibility = channel.siteId ? fileVisibility(channel) : CHAT;
+    const ids: string[] = [];
+    for (const f of files) ids.push((await storeDocument(tx, ctx, { siteId: channel.siteId, folderId: null, visibility, description: null }, f)).id);
+    return ids;
+  });
+  return postMessage(ctx, { ...d, documentIds });
 }
 
 // ---------- Membres et règles d'accès ----------

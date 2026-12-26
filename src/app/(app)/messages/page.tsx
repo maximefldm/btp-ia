@@ -5,9 +5,13 @@ import { channelTitle, listChannels, listColleagues, searchMessages } from "@/se
 import { dateTimeFr } from "@/lib/format";
 import { ActionForm } from "@/components/action-form";
 import { ChannelList } from "@/components/channel-list";
-import { Card, Field, PageHeader } from "@/components/ui";
+import { AudiencePicker } from "@/components/channel-settings";
+import { Check, PickList } from "@/components/check";
+import { ROLE_LABELS } from "@/server/permissions/catalog";
+import { activeSiteNames } from "@/server/services/sites";
+import { Card, Field, PageHeader, Select } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
-import { newConversationAction } from "@/app/_actions/messaging";
+import { createTopicAction, newConversationAction } from "@/app/_actions/messaging";
 
 export const metadata = { title: "Messages" };
 
@@ -17,6 +21,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const q = (await searchParams).q?.trim().slice(0, 100) ?? "";
   const [rows, hits] = await Promise.all([listChannels(ctx), q.length >= 2 ? searchMessages(ctx, q) : Promise.resolve(null)]);
   const colleagues = can(ctx, "messaging.channels") && ctx.role !== "client" && ctx.role !== "subcontractor" ? await listColleagues(ctx) : [];
+  const canTopic = can(ctx, "messaging.channels") && ctx.role !== "client" && ctx.role !== "subcontractor";
+  const sites = canTopic && can(ctx, "sites.read") ? await activeSiteNames(ctx) : [];
   return (
     <>
       <LiveRefresh seconds={10} />
@@ -46,25 +52,26 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
         <Card className="p-0!">
           <ChannelList rows={rows} />
         </Card>
+        <div className="space-y-4">
+        {canTopic && (
+          <Card title="Conversation par rôle">
+            <ActionForm action={createTopicAction} submit="Créer" className="space-y-3">
+              <Field label="Sujet" name="name" required maxLength={120} placeholder="Consignes de sécurité" />
+              <Select label="Où" name="siteId" options={[...(ctx.grants.get("messaging.channels")?.scope === "all" ? [{ value: "", label: "Toute l'entreprise" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
+              <AudiencePicker selected={["office", "site_manager", "worker"]} />
+              <Check name="readOnly" label="Annonces : seuls les responsables écrivent" />
+            </ActionForm>
+          </Card>
+        )}
         {colleagues.length > 0 && (
           <Card title="Nouvelle conversation">
             <ActionForm action={newConversationAction} submit="Démarrer">
-              <fieldset>
-                <legend className="mb-1 text-xs font-medium text-ink-2">Avec</legend>
-                <ul className="max-h-56 space-y-1 overflow-auto">
-                  {colleagues.map((c) => (
-                    <li key={c.membershipId}>
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="membershipIds" value={c.membershipId} /> {c.name}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
+              <PickList label="Avec" name="membershipIds" options={colleagues.map((c) => ({ value: c.membershipId, label: `${c.name} · ${ROLE_LABELS[c.role as keyof typeof ROLE_LABELS] ?? ""}` }))} />
               <Field label="Nom du groupe (facultatif)" name="name" className="mt-2" maxLength={120} />
             </ActionForm>
           </Card>
         )}
+        </div>
       </div>
     </>
   );

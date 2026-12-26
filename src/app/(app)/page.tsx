@@ -215,7 +215,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     {can(ctx, "tasks.write") && (
                       <ActionForm action={setTaskStatusAction} hideSubmit className="shrink-0 [&>div:last-child]:mt-0"><input type="hidden" name="taskId" value={t.id} /><button name="status" value="done" aria-label={`Marquer « ${t.title} » comme faite`} className="press -m-2 flex h-11 w-11 items-center justify-center"><span className="h-6.5 w-6.5 rounded-lg border-2 border-muted" /></button></ActionForm>
                     )}
-                    <span className="min-w-0 flex-1"><span className="block font-semibold">{t.title}</span><span className={`text-[13px] ${t.dueDate && t.dueDate < today ? "text-danger" : "text-ink-2"}`}>à finir le {dateFr(t.dueDate, { day: "numeric", month: "long" })}</span></span>
+                    <span className="min-w-0 flex-1"><Link href={`/planning/tasks/${t.id}`} className="block font-semibold hover:underline">{t.title}</Link><span className={`text-[13px] ${t.dueDate && t.dueDate < today ? "text-danger" : "text-ink-2"}`}>à finir le {dateFr(t.dueDate, { day: "numeric", month: "long" })}</span></span>
                     {!can(ctx, "tasks.write") && <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>}
                   </li>
                 ))}
@@ -289,7 +289,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   <ul className="divide-y divide-line">
                     {o.todayTasks.slice(0, 8).map((t) => (
                       <li key={t.id} className="flex items-center gap-3 py-2 text-sm first:pt-0 last:pb-0">
-                        <span className="min-w-0 flex-1"><span className="font-semibold">{t.title}</span> <span className="text-ink-2">· {t.siteName ?? "Hors chantier"}</span></span>
+                        <span className="min-w-0 flex-1"><Link href={`/planning/tasks/${t.id}`} className="font-semibold hover:underline">{t.title}</Link> <span className="text-ink-2">· {t.siteName ?? "Hors chantier"}</span></span>
                         <span className={`text-[13px] tabular-nums ${t.dueDate && t.dueDate < today ? "font-medium text-danger" : "text-ink-2"}`}>{dateFr(t.dueDate, { day: "numeric", month: "short" })}</span>
                         <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
                       </li>
