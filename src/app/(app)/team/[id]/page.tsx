@@ -2,10 +2,17 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { BadgeCheck, Info } from "lucide-react";
+import { today } from "@/server/services/_base";
+import { agencyChoices } from "@/server/services/agencies";
+import { listCertifications } from "@/server/services/certifications";
 import { getWorker } from "@/server/services/workers";
+import { CertificationFields, CertificationList } from "@/components/certifications";
+import { Check } from "@/components/check";
+import { saveCertificationAction, updateWorkerAction } from "@/app/_actions/team";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
-import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
+import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { ABSENCE_STATUS, ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
@@ -14,10 +21,56 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
   const ctx = await requireCtx();
   const { id } = await params;
   const { worker: w, assignments, tasks, absences, timeEntries } = await orNotFound(getWorker(ctx, id));
+  const manage = can(ctx, "team.write");
+  const [certs, agencies] = await Promise.all([listCertifications(ctx, id), agencyChoices(ctx)]);
+  const day = today();
+  const away = absences.find((a) => a.status === "approved" && a.startDate <= day && a.endDate >= day);
+  const on = assignments.filter((a) => ["in_progress", "planned", "delayed"].includes(a.site.status) && (a.a.startDate ?? a.site.startDate ?? "0") <= day && (a.a.endDate ?? a.site.endDate ?? "9") >= day);
+  const cost = can(ctx, "field.worker.cost");
   return (
     <>
       <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} />
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        {!w.active ? <Badge>Inactif</Badge> : away ? <Badge tone="amber">Absent jusqu&apos;au {dateFr(away.endDate)}</Badge> : on.length ? <Badge tone="blue">Sur {on.map((a) => a.site.name).join(", ")}</Badge> : <Badge tone="green">Disponible aujourd&apos;hui</Badge>}
+        {w.kind === "subcontractor" && <Badge>Sous-traitant</Badge>}
+        {agencies.find((a) => a.id === w.agencyId) && <Badge>{agencies.find((a) => a.id === w.agencyId)!.name}</Badge>}
+        {w.skills.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Habilitations et formations" count={certs.length} icon={<BadgeCheck size={17} />}>
+          <CertificationList certs={certs} canEdit={manage} canOpen={manage || w.id === ctx.workerId} />
+          {manage && (
+            <details className="mt-3 border-t border-line pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-accent">Ajouter une habilitation</summary>
+              <ActionForm action={saveCertificationAction} submit="Ajouter" className="mt-3 space-y-3"><CertificationFields workerId={w.id} /></ActionForm>
+            </details>
+          )}
+        </Card>
+        {manage && (
+          <Card title="Fiche" icon={<Info size={17} />}>
+            {w.notes && <p className="mb-3 whitespace-pre-wrap text-sm">{w.notes}</p>}
+            <details>
+              <summary className="cursor-pointer text-sm font-medium text-accent">Modifier la fiche</summary>
+              <ActionForm action={updateWorkerAction} className="mt-3 space-y-3">
+                <input type="hidden" name="id" value={w.id} />
+                <Select label="Type" name="kind" defaultValue={w.kind} options={[{ value: "employee", label: "Salarié" }, { value: "subcontractor", label: "Sous-traitant" }]} />
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Prénom" name="firstName" required defaultValue={w.firstName} />
+                  <Field label="Nom" name="lastName" defaultValue={w.lastName} />
+                  <Field label="Poste / métier" name="jobTitle" defaultValue={w.jobTitle ?? ""} />
+                  <Field label="Société (sous-traitant)" name="companyName" defaultValue={w.companyName ?? ""} />
+                  <Field label="Téléphone" name="phone" type="tel" defaultValue={w.phone ?? ""} />
+                  <Field label="Email" name="email" type="email" defaultValue={w.email ?? ""} />
+                  {cost && <Field label="Coût horaire chargé (€)" name="hourlyCost" inputMode="decimal" defaultValue={w.hourlyCostCents != null ? w.hourlyCostCents / 100 : ""} />}
+                  {agencies.length > 0 && <Select label="Établissement" name="agencyId" defaultValue={w.agencyId ?? ""} options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
+                </div>
+                <Field label="Compétences" name="skills" hint="Séparées par des virgules" defaultValue={w.skills.join(", ")} />
+                <TextArea label="Notes" name="notes" rows={2} defaultValue={w.notes ?? ""} />
+                <Check name="active" label="En activité" defaultChecked={w.active} />
+              </ActionForm>
+            </details>
+          </Card>
+        )}
         <Card title="Affectations">
           {assignments.length ? assignments.map((a) => (
             <div key={a.a.id} className="flex items-center gap-2 py-1 text-sm">
@@ -29,7 +82,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
         <Card title="Tâches en cours">
           {tasks.length ? tasks.map((t) => (
             <div key={t.t.id} className="flex items-center gap-2 py-1 text-sm">
-              <Badge tone={TASK_STATUS[t.t.status]?.tone}>{TASK_STATUS[t.t.status]?.label}</Badge> {t.t.title} <span className="text-xs text-muted">{t.siteName} · {dateFr(t.t.dueDate)}</span>
+              <Badge tone={TASK_STATUS[t.t.status]?.tone}>{TASK_STATUS[t.t.status]?.label}</Badge> <Link href={`/planning/tasks/${t.t.id}`} className="hover:underline">{t.t.title}</Link> <span className="text-xs text-muted">{t.siteName} · {dateFr(t.t.dueDate)}</span>
             </div>
           )) : <Empty>Aucune tâche.</Empty>}
         </Card>

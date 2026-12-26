@@ -177,3 +177,7 @@ summary::marker { color: var(--color-brand); }
 /* Listes : le sujet de chaque ligne (première colonne) et les montants ressortent, le reste se lit ensuite. */
 tbody td:first-child { font-weight: 600; }
 tbody td.tabular-nums { font-weight: 500; }
+
+/* Fond de carte clair adouci en mode sombre. */
+.dark-map img { filter: invert(0.92) hue-rotate(180deg) saturate(0.25) brightness(0.95); }
+[data-theme="light"] .dark-map img { filter: none; }

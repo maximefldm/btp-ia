@@ -97,6 +97,7 @@ export const quoteLines = pgTable("quote_lines", {
   priceItemId: uuid("price_item_id"),
   position: integer("position").notNull().default(0),
   section: text("section"),
+  kind: text("kind"), // labor | material | equipment | subcontracting ; vide = ouvrage complet
   label: text("label").notNull(),
   unit: text("unit").notNull().default("u"),
   quantity: doublePrecision("quantity").notNull().default(1),
@@ -106,6 +107,48 @@ export const quoteLines = pgTable("quote_lines", {
   // confirmed | estimate | missing : transparence sur l'origine du prix
   priceStatus: text("price_status").notNull().default("confirmed"),
 });
+
+/** Modèles de devis : lignes prêtes à reprendre, avec les prix du jour de l'enregistrement. */
+export const quoteTemplates = pgTable(
+  "quote_templates",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    title: text("title"),
+    notes: text("notes"),
+    lines: jsonb("lines").$type<QuoteLineInput[]>().notNull().default([]),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("quote_templates_company_idx").on(t.companyId)],
+);
+
+/** Opportunités commerciales d'un client ou d'un prospect, du premier contact à la signature. */
+export const opportunities = pgTable(
+  "opportunities",
+  {
+    id: id(),
+    companyId: companyId(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    stage: text("stage").notNull().default("qualify"), // qualify | visit | quote | negotiation | won | lost
+    amountCents: integer("amount_cents"),
+    probability: integer("probability").notNull().default(20),
+    nextAction: text("next_action"),
+    nextActionOn: date("next_action_on"),
+    quoteId: uuid("quote_id"),
+    lostReason: text("lost_reason"),
+    closedAt: ts("closed_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("opportunities_client_idx").on(t.clientId), index("opportunities_stage_idx").on(t.companyId, t.stage), index("opportunities_quote_idx").on(t.quoteId)],
+);
 
 /**
  * Factures. Une fois émises (status != draft), elles sont immuables :
@@ -244,6 +287,7 @@ export type QuoteLineInput = {
   unitCostCents?: number | null;
   vatRate?: number;
   section?: string | null;
+  kind?: string | null;
   priceItemId?: string | null;
   priceStatus?: "confirmed" | "estimate" | "missing";
 };

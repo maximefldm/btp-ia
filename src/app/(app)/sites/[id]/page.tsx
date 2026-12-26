@@ -21,6 +21,10 @@ import { openSiteChannelAction } from "@/app/_actions/messaging";
 import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
+import { Check, PickList } from "@/components/check";
+import { SiteMap } from "@/components/site-map";
+import { SiteSupplies } from "@/components/site-supplies";
+import { agencyChoices } from "@/server/services/agencies";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
 import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
@@ -80,6 +84,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
+
+  const agencies = canWrite ? await agencyChoices(ctx) : [];
+  const managerWorker = [...d.team.map((m) => m.worker), ...workers].find((w) => w.id === s.managerEmployeeId);
+  const manager = managerWorker ? `${managerWorker.firstName} ${managerWorker.lastName}`.trim() : null;
 
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   const isOpen = (t: { status: string }) => !["done", "validated", "cancelled"].includes(t.status);
@@ -165,7 +173,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
                     <div className="min-w-0 flex-1 basis-56">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className={isOpen(t) ? "font-semibold" : "text-ink-2"}>{t.title}</span>
+                        <Link href={`/planning/tasks/${t.id}`} className={isOpen(t) ? "font-semibold hover:underline" : "text-ink-2 hover:underline"}>{t.title}</Link>
                         <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
                       </div>
                       <div className="mt-0.5 text-[13px] text-ink-2">
@@ -199,7 +207,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             ) : (
               <Empty>Aucune tâche.</Empty>
             )}
-            {undated > 0 && ["owner", "admin", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
+            {undated > 0 && ["owner", "admin", "office", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
               <ActionForm action={autoPlanAction} submit="Dater automatiquement" variant="secondary" className="mt-3 rounded-lg bg-soft p-3">
                 <input type="hidden" name="siteId" value={s.id} />
                 <p className="text-xs text-muted">{undated} tâche(s) sans date. BTP IA les place à la suite selon les heures estimées, l&apos;équipe et les jours fériés. Les tâches déjà datées ne bougent pas.</p>
@@ -215,7 +223,17 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <Field label="Échéance" name="dueDate" type="date" />
                   <Field label="Heures estimées" name="estimatedHours" inputMode="decimal" />
                   <Select label="Priorité" name="priority" defaultValue="2" options={[{ value: "1", label: "Haute" }, { value: "2", label: "Normale" }, { value: "3", label: "Basse" }]} />
-                  {workerOpts.length > 0 && <Select label="Affecter à" name="assigneeIds" multiple options={workerOpts} className="sm:col-span-2" />}
+                  <TextArea label="Description" name="description" rows={2} maxLength={10000} className="sm:col-span-2" />
+                  {workerOpts.length > 0 && (
+                    <>
+                      <Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...workerOpts]} />
+                      <PickList label="Participants" name="assigneeIds" options={workerOpts} />
+                    </>
+                  )}
+                  <div className="space-y-2 sm:col-span-2">
+                    <Check name="requiresProof" label="Demander une photo ou un document avant de terminer" />
+                    <Check name="requiresValidation" label="Faire valider par un responsable" />
+                  </div>
                 </ActionForm>
               </details>
             )}
@@ -263,6 +281,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </ul>
               <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
             </Card>
+          )}
+
+          {ctx.role !== "subcontractor" && can(ctx, "stock.read") && (
+            <SiteSupplies siteId={s.id} today={today} orders={d.purchaseOrders} equipment={d.equipment} used={d.used} canOrder={can(ctx, "purchasing.request")} />
           )}
 
           {/* Les blocs encore vides tiennent à deux par ligne ; un bloc rempli reprend toute la largeur. */}
@@ -376,6 +398,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
         <div className="space-y-4">
           <Card title="Informations" icon={<Info size={17} />}>
+            {s.latitude != null && s.longitude != null && <SiteMap className="mb-3 h-48" points={[{ id: s.id, name: s.name, lat: s.latitude, lon: s.longitude, detail: s.address ?? undefined, tone: SITE_STATUS[s.status]?.tone }]} />}
             <dl className="space-y-2.5 text-sm [&_dd]:font-medium">
               <div>
                 <dt className="text-xs text-muted">Adresse</dt>
@@ -396,6 +419,28 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     {d.client.name}
                     {d.client.phone && <a href={`tel:${d.client.phone}`} className="block text-accent">{d.client.phone}</a>}
                   </dd>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <dt className="text-xs text-muted">Dates prévues</dt>
+                  <dd>{datesFr(s.startDate, s.endDate)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted">Dates réelles</dt>
+                  <dd>{s.actualStartDate ? s.actualEndDate ? datesFr(s.actualStartDate, s.actualEndDate) : `depuis le ${dateFr(s.actualStartDate)}` : "pas commencé"}</dd>
+                </div>
+              </div>
+              {manager && (
+                <div>
+                  <dt className="text-xs text-muted">Responsable</dt>
+                  <dd>{manager}</dd>
+                </div>
+              )}
+              {s.agencyName && (
+                <div>
+                  <dt className="text-xs text-muted">Établissement</dt>
+                  <dd>{s.agencyName}</dd>
                 </div>
               )}
               {s.workType && (
@@ -424,9 +469,14 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <div className="grid grid-cols-2 gap-2">
                     <Field label="Code postal" name="postalCode" defaultValue={s.postalCode ?? ""} />
                     <Field label="Ville" name="city" defaultValue={s.city ?? ""} />
-                    <Field label="Début" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
-                    <Field label="Fin" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
+                    <Field label="Début prévu" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
+                    <Field label="Fin prévue" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
+                    <Field label="Début réel" name="actualStartDate" type="date" defaultValue={s.actualStartDate ?? ""} />
+                    <Field label="Fin réelle" name="actualEndDate" type="date" defaultValue={s.actualEndDate ?? ""} />
                   </div>
+                  <Field label="Type de travaux" name="workType" defaultValue={s.workType ?? ""} />
+                  {workerOpts.length > 0 && <Select label="Responsable du chantier" name="managerEmployeeId" defaultValue={s.managerEmployeeId ?? ""} options={[{ value: "", label: "Aucun" }, ...workerOpts]} />}
+                  {agencies.length > 0 && <Select label="Établissement" name="agencyId" defaultValue={s.agencyId ?? ""} options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
                   {can(ctx, "field.site.budget") && <Field label="Budget (€ HT)" name="budget" defaultValue={s.budgetCents != null ? String(s.budgetCents / 100) : ""} />}
                   <TextArea label="Consignes" name="instructions" defaultValue={s.instructions ?? ""} />
                   <TextArea label="Accès au chantier" name="accessInfo" defaultValue={s.accessInfo ?? ""} />
@@ -475,7 +525,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <summary className="cursor-pointer text-sm text-accent">Affecter</summary>
                 <ActionForm action={assignWorkersAction} submit="Affecter" className="mt-2 space-y-2">
                   <input type="hidden" name="siteId" value={s.id} />
-                  <Select label="Intervenants" name="workerIds" multiple options={workerOpts} />
+                  <PickList label="Intervenants" name="workerIds" options={workerOpts} />
                   <Field label="Rôle" name="role" placeholder="chef, ouvrier…" />
                   <div className="grid grid-cols-2 gap-2">
                     <Field label="Du" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
@@ -502,6 +552,18 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
           <Card title="Outils du chantier" icon={<Wrench size={17} />}>
             <ul className="divide-y divide-line">
+          {ctx.role !== "subcontractor" && (
+            <Tool icon={<FileText size={17} />} title="Rapport de chantier">
+              <form action={`/api/sites/${s.id}/report`} target="_blank" className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Du" name="du" type="date" defaultValue={new Date(Date.parse(today) - 6 * 86_400_000).toISOString().slice(0, 10)} />
+                  <Field label="Au" name="au" type="date" defaultValue={today} />
+                </div>
+                <Select label="Pour" name="pour" options={[{ value: "equipe", label: "L'entreprise (complet)" }, { value: "client", label: "Le client (travaux et photos partagées)" }]} />
+                <button className="press rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium hover:bg-soft">Créer le PDF</button>
+              </form>
+            </Tool>
+          )}
           <Tool icon={<ClipboardCheck size={17} />} title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>
             {defects.suggested + defects.open + defects.fixed + defects.verified === 0 ? (
               <p className="text-[13px] text-ink-2">Aucun défaut signalé</p>

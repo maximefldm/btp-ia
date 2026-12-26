@@ -8,6 +8,7 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { storePrivateFile, type FileInput } from "./documents";
+import { assertAgency } from "./agencies";
 import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const workerInput = z.object({
@@ -22,6 +23,7 @@ export const workerInput = z.object({
   phone: zOptText(40),
   hourlyCostCents: z.number().int().min(0).max(100000).nullish(),
   active: z.boolean().default(true),
+  agencyId: zId.nullish(),
   notes: zOptText(5000),
 });
 export type WorkerInput = z.input<typeof workerInput>;
@@ -29,7 +31,7 @@ export type WorkerInput = z.input<typeof workerInput>;
 const hideCost = (ctx: Ctx, w: typeof workers.$inferSelect) => redact(ctx, w, { "field.worker.cost": ["hourlyCostCents"] });
 export const workerName = (w: { firstName: string; lastName: string }) => `${w.firstName} ${w.lastName}`.trim();
 
-export async function listWorkers(ctx: Ctx, opts: { q?: string; kind?: string; activeOnly?: boolean } = {}) {
+export async function listWorkers(ctx: Ctx, opts: { q?: string; kind?: string; activeOnly?: boolean; agencyId?: string } = {}) {
   requirePerm(ctx, "team.read");
   return read(ctx, async (tx) => {
     const q = opts.q?.trim();
@@ -40,8 +42,9 @@ export async function listWorkers(ctx: Ctx, opts: { q?: string; kind?: string; a
         and(
           isNull(workers.deletedAt),
           opts.kind ? eq(workers.kind, opts.kind) : undefined,
+          opts.agencyId ? eq(workers.agencyId, opts.agencyId) : undefined,
           opts.activeOnly ? eq(workers.active, true) : undefined,
-          q ? or(ilike(workers.firstName, `%${q}%`), ilike(workers.lastName, `%${q}%`), ilike(workers.companyName, `%${q}%`), ilike(workers.trade, `%${q}%`)) : undefined,
+          q ? or(ilike(workers.firstName, `%${q}%`), ilike(workers.lastName, `%${q}%`), ilike(workers.companyName, `%${q}%`), ilike(workers.trade, `%${q}%`), ilike(workers.jobTitle, `%${q}%`), sql`${workers.skills}::text ilike ${`%${q}%`}`) : undefined,
         ),
       )
       .orderBy(asc(workers.firstName));
@@ -88,6 +91,7 @@ export async function createWorker(ctx: Ctx, input: WorkerInput) {
   const data = parse(workerInput, input);
   if (!can(ctx, "field.worker.cost")) delete (data as Partial<typeof data>).hourlyCostCents;
   return mutate(ctx, async (tx) => {
+    await assertAgency(tx, data.agencyId);
     const [w] = await tx.insert(workers).values({ ...data, companyId: ctx.companyId }).returning();
     await record(tx, ctx, { type: "worker.created", entityType: "worker", entityId: w.id, payload: { name: workerName(w), kind: w.kind } });
     return hideCost(ctx, w);
@@ -99,6 +103,7 @@ export async function updateWorker(ctx: Ctx, id: string, input: Partial<WorkerIn
   const data = parsePartial(workerInput, input);
   if (!can(ctx, "field.worker.cost")) delete data.hourlyCostCents;
   return mutate(ctx, async (tx) => {
+    await assertAgency(tx, data.agencyId);
     const [w] = await tx.update(workers).set({ ...data, version: sql`${workers.version} + 1` }).where(eq(workers.id, id)).returning();
     if (!w) throw notFound("Intervenant");
     await record(tx, ctx, { type: "worker.updated", entityType: "worker", entityId: id, payload: { changes: Object.keys(data) } });

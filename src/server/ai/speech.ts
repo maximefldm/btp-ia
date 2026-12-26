@@ -21,7 +21,7 @@ export const MAX_AUDIO_BYTES = 4_000_000;
 /** Noms propres de l'entreprise, que la transcription écorche le plus : équipe et chantiers visibles par la personne. */
 async function vocabulary(ctx: Ctx) {
   const names = await read(ctx, async (tx) => {
-    const people = await tx.select({ n: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin", "site_manager", "worker"]))).limit(40);
+    const people = await tx.select({ n: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin", "office", "site_manager", "worker"]))).limit(40);
     const places = can(ctx, "sites.read") ? await tx.select({ n: sites.name }).from(sites).where(and(siteFilter(sites.id, await accessibleSiteIds(tx, ctx, "sites.read")), notInArray(sites.status, ["completed", "archived"]))).limit(40) : [];
     return [...people, ...places].map((r) => r.n);
   });

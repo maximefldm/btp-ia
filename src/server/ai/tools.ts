@@ -43,6 +43,12 @@ import { aiMemories } from "../db/schema";
 import { record } from "../events/record";
 import { AppError } from "../lib/errors";
 import { getInboxThread, listInbox, replyInbox } from "../services/inbox";
+import { LINE_KIND_KEYS } from "@/lib/quote-lines";
+import { NOTE_KINDS, STAGE_KEYS } from "@/lib/opportunities";
+import * as crm from "../services/crm";
+import * as templatesSvc from "../services/quote-templates";
+import { listAgencies } from "../services/agencies";
+import { listCertifications, saveCertification } from "../services/certifications";
 import { TRIGGER_KEYS } from "@/lib/automation-triggers";
 
 /**
@@ -83,7 +89,8 @@ const lineSchema = z.object({
   unitPriceCents: z.number().int().describe("Prix unitaire HT en centimes"),
   unitCostCents: z.number().int().nullish().describe("Coût unitaire estimé en centimes"),
   vatRate: z.number().optional().describe("Taux de TVA en %, ex. 20, 10, 5.5"),
-  section: z.string().nullish(),
+  section: z.string().nullish().describe("Lot du devis : Plomberie, Électricité..."),
+  kind: z.enum(LINE_KIND_KEYS).nullish().describe("labor = main-d'œuvre, material = fournitures, equipment = matériel et location, subcontracting = sous-traitance ; vide = ouvrage complet (fourniture et pose)"),
   priceItemId: z.string().nullish().describe("Identifiant de la base de prix si le prix en vient"),
   priceStatus: z.enum(["confirmed", "estimate", "missing"]).describe("confirmed = issu de la base de prix ; estimate = estimation de l'IA ; missing = à compléter"),
 });
@@ -306,11 +313,11 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "classify_document",
-    description: "Classe ou renomme un document : dossier du chantier (folderId, voir list_folders), nom, description, visibilité (internal, shared pour les sous-traitants, client).",
+    description: "Classe ou renomme un document : dossier du chantier (folderId, voir list_folders), client, catégorie (photo, plan, contract, report, file), nom, description, visibilité (internal, shared pour les sous-traitants, client).",
     agent: "documents",
     kind: "write",
     permission: "documents.write",
-    input: z.object({ id: zId, folderId: zId.nullish(), name: z.string().optional(), description: z.string().nullish(), visibility: z.enum(["internal", "shared", "client"]).optional() }),
+    input: z.object({ id: zId, folderId: zId.nullish(), clientId: zId.nullish(), kind: z.enum(["file", "photo", "plan", "contract", "report"]).optional(), name: z.string().optional(), description: z.string().nullish(), visibility: z.enum(["internal", "shared", "client"]).optional() }),
     run: (ctx, i) => docsSvc.updateDocument(ctx, i),
     summarize: (i) => `Classer le document${i.name ? ` « ${i.name} »` : ""}`,
   }),
@@ -747,6 +754,175 @@ export const TOOLS: ToolDef[] = [
     run: (ctx, i) => qualitySvc.decideDefect(ctx, i),
     summarize: () => "Mettre à jour un défaut",
   }),
+  // ---------- Fonctions du prompt maître ----------
+  tool({
+    name: "get_task",
+    description: "Fiche complète d'une tâche : responsable, participants, dépendances, commentaires, photos et preuves, historique.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.read",
+    input: z.object({ taskId: zId }),
+    run: async (ctx, i) => ({ ...(await tasksSvc.getTask(ctx, i.taskId)), url: `/planning/tasks/${i.taskId}` }),
+  }),
+  tool({
+    name: "comment_task",
+    description: "Ajoute un commentaire à une tâche. Les personnes affectées sont prévenues.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.read",
+    input: z.object({ taskId: zId, body: z.string().min(1).max(4000) }),
+    run: (ctx, i) => tasksSvc.addTaskComment(ctx, i),
+    summarize: (i) => `Commenter une tâche : « ${i.body.slice(0, 80)} »`,
+  }),
+  tool({
+    name: "return_task",
+    description: "Renvoie une tâche terminée à l'équipe, avec ce qu'il faut reprendre.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.validate",
+    input: z.object({ taskId: zId, body: z.string().min(1).max(4000).describe("Ce qu'il faut reprendre") }),
+    run: async (ctx, i) => {
+      await tasksSvc.returnTask(ctx, i);
+      return { ok: true, url: `/planning/tasks/${i.taskId}` };
+    },
+    summarize: (i) => `Renvoyer une tâche à reprendre : « ${i.body.slice(0, 80)} »`,
+  }),
+  tool({
+    name: "client_history",
+    description: "Historique des échanges avec un client : notes, appels, emails, rendez-vous, devis, factures, paiements, du plus récent au plus ancien.",
+    agent: "sales",
+    kind: "read",
+    permission: "clients.read",
+    input: z.object({ clientId: zId }),
+    run: (ctx, i) => crm.clientTimeline(ctx, i.clientId, 40),
+  }),
+  tool({
+    name: "add_client_note",
+    description: "Note un échange avec un client (appel, visite, rendez-vous, note). Ne contacte personne.",
+    agent: "sales",
+    kind: "write",
+    permission: "clients.write",
+    input: z.object({ clientId: zId, kind: z.enum(Object.keys(NOTE_KINDS) as [string, ...string[]]).optional(), body: z.string().min(1).max(5000), date: zDate.nullish().describe("Jour de l'échange, aujourd'hui si vide") }),
+    run: (ctx, i) => crm.addClientNote(ctx, i),
+    summarize: (i) => `Noter un échange : « ${i.body.slice(0, 80)} »`,
+  }),
+  tool({
+    name: "list_opportunities",
+    description: "Projets en discussion avec les clients et prospects : étape, montant, chances de signer, prochaine action et son retard éventuel.",
+    agent: "sales",
+    kind: "read",
+    permission: "clients.read",
+    input: z.object({ clientId: zId.optional(), openOnly: z.boolean().optional() }),
+    run: async (ctx, i) => ({ url: "/clients/opportunities", opportunities: await crm.listOpportunities(ctx, { clientId: i.clientId, openOnly: i.openOnly ?? true }) }),
+  }),
+  tool({
+    name: "save_opportunity",
+    description: "Crée une opportunité (sans id) ou la met à jour (avec id) : étape qualify, visit, quote, negotiation, won ou lost, montant, prochaine action et sa date.",
+    agent: "sales",
+    kind: "write",
+    permission: "clients.write",
+    input: z.object({ id: zId.optional(), clientId: zId.optional().describe("Obligatoire à la création"), title: z.string().max(200).optional().describe("Obligatoire à la création"), stage: z.enum(STAGE_KEYS).optional(), amountCents: z.number().int().min(0).nullish(), probability: z.number().int().min(0).max(100).nullish(), nextAction: z.string().max(300).nullish(), nextActionOn: zDate.nullish(), lostReason: z.string().max(500).nullish() }),
+    run: (ctx, { id, ...rest }) => crm.saveOpportunity(ctx, rest, id),
+    summarize: (i) => (i.id ? `Mettre à jour une opportunité${i.title ? ` « ${i.title} »` : ""}` : `Créer l'opportunité « ${i.title ?? ""} »`),
+  }),
+  tool({
+    name: "list_quote_templates",
+    description: "Modèles de devis de l'entreprise, avec leurs lignes. Un prix à zéro est à compléter, jamais à inventer.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.write",
+    input: z.object({}),
+    run: (ctx) => templatesSvc.listTemplates(ctx),
+  }),
+  tool({
+    name: "quote_from_template",
+    description: "Crée un devis brouillon à partir d'un modèle, sans modifier le modèle.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ templateId: zId, clientId: zId, siteId: zId.nullish(), title: z.string().max(300).optional(), opportunityId: zId.nullish() }),
+    run: async (ctx, i) => {
+      const t = await templatesSvc.getTemplate(ctx, i.templateId, true);
+      const q = await billing.createQuote(ctx, { clientId: i.clientId, siteId: i.siteId, title: i.title ?? t.title ?? t.name, notes: t.notes, lines: t.lines as z.infer<typeof lineSchema>[] }, t.lines);
+      if (i.opportunityId) await crm.linkOpportunityQuote(ctx, i.opportunityId, q.id);
+      return { id: q.id, number: q.number, totalHtCents: q.totalHtCents, linesNeedingReview: q.linesNeedingReview, url: `/quotes/${q.id}` };
+    },
+    summarize: (i) => `Créer un devis depuis un modèle${i.title ? ` : « ${i.title} »` : ""}`,
+  }),
+  tool({
+    name: "save_quote_template",
+    description: "Enregistre un devis existant comme modèle réutilisable.",
+    agent: "sales",
+    kind: "write",
+    permission: "quotes.write",
+    input: z.object({ quoteId: zId, name: z.string().min(1).max(120) }),
+    run: (ctx, i) => templatesSvc.saveTemplateFromQuote(ctx, i),
+    summarize: (i) => `Enregistrer le modèle de devis « ${i.name} »`,
+  }),
+  tool({
+    name: "list_certifications",
+    description: "Habilitations, CACES, formations et visites médicales de l'équipe avec leur échéance : expired, soon (60 jours) ou valid. À vérifier avant d'affecter quelqu'un à un travail qui l'exige.",
+    agent: "hr",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ workerId: zId.optional() }),
+    run: (ctx, i) => listCertifications(ctx, i.workerId),
+  }),
+  tool({
+    name: "save_certification",
+    description: "Enregistre une habilitation, un CACES ou une formation d'une personne, avec sa date d'échéance.",
+    agent: "hr",
+    kind: "write",
+    permission: "team.write",
+    input: z.object({ id: zId.optional().describe("Pour modifier une habilitation existante"), workerId: zId, name: z.string().min(1).max(160), number: z.string().max(80).nullish(), issuer: z.string().max(160).nullish(), obtainedOn: zDate.nullish(), expiresOn: zDate.nullish() }),
+    run: async (ctx, { id, ...d }) => {
+      await saveCertification(ctx, d, null, id);
+      return { ok: true, url: `/team/${d.workerId}` };
+    },
+    summarize: (i) => `Enregistrer l'habilitation « ${i.name} »`,
+  }),
+  tool({
+    name: "update_worker",
+    description: "Modifie la fiche d'une personne : métier, compétences (la liste remplace l'ancienne), téléphone, email, établissement.",
+    agent: "hr",
+    kind: "write",
+    permission: "team.write",
+    input: z.object({ workerId: zId, jobTitle: z.string().nullish(), skills: z.array(z.string()).optional(), phone: z.string().nullish(), email: z.string().nullish(), agencyId: zId.nullish() }),
+    run: (ctx, { workerId, ...d }) => workersSvc.updateWorker(ctx, workerId, d),
+    summarize: () => "Modifier la fiche d'une personne",
+  }),
+  tool({
+    name: "list_agencies",
+    description: "Établissements de l'entreprise (agences, filiales, dépôts) : chantiers ouverts, retards, effectif, facturé et reste à encaisser selon les droits.",
+    agent: "admin",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({}),
+    run: (ctx) => listAgencies(ctx),
+  }),
+  tool({
+    name: "site_report",
+    description: "Lien du rapport PDF d'un chantier sur une période (7 derniers jours par défaut) : travaux faits et à venir, incidents, heures, livraisons, photos. forClient = version pour le client, sans les informations internes. Aucun montant.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ siteId: zId, from: zDate.optional(), to: zDate.optional(), forClient: z.boolean().optional() }),
+    run: async (ctx, i) => {
+      const s = await sitesSvc.getSite360(ctx, i.siteId);
+      const q = new URLSearchParams({ ...(i.from ? { du: i.from } : {}), ...(i.to ? { au: i.to } : {}), ...(i.forClient ? { pour: "client" } : {}) });
+      return { site: s.site.name, url: `/api/sites/${i.siteId}/report${q.size ? `?${q}` : ""}` };
+    },
+  }),
+  tool({
+    name: "create_role_channel",
+    description: "Crée une conversation ouverte par rôle, pour un chantier ou toute l'entreprise. audience : site_manager, worker (employés), office (secrétariat), subcontractor. La direction y a toujours accès. readOnly = annonces.",
+    agent: "customer",
+    kind: "sensitive",
+    permission: "messaging.channels",
+    input: z.object({ name: z.string().min(1).max(120), siteId: zId.nullish(), audience: z.array(z.enum(["office", "site_manager", "worker", "subcontractor"])).min(1), readOnly: z.boolean().optional() }),
+    run: async (ctx, i) => ({ url: `/messages/${(await msgSvc.createTopic(ctx, i)).id}` }),
+    summarize: (i) => `Créer la conversation « ${i.name} » pour : ${i.audience.map((a) => ({ office: "secrétariat", site_manager: "chefs de chantier", worker: "employés", subcontractor: "sous-traitants" })[a]).join(", ")}`,
+  }),
   tool({
     name: "create_client",
     description: "Crée un client ou prospect. Vérifier d'abord avec search_clients qu'il n'existe pas.",
@@ -796,6 +972,7 @@ export const TOOLS: ToolDef[] = [
       endDate: zDate.nullish(),
       budgetCents: z.number().int().nullish(),
       managerEmployeeId: zId.nullish(),
+      agencyId: zId.nullish().describe("Établissement, voir list_agencies"),
       instructions: z.string().nullish(),
       quoteId: zId.nullish(),
     }),
@@ -816,8 +993,11 @@ export const TOOLS: ToolDef[] = [
       address: z.string().nullish(),
       city: z.string().nullish(),
       postalCode: z.string().nullish(),
-      startDate: zDate.nullish(),
-      endDate: zDate.nullish(),
+      startDate: zDate.nullish().describe("Début prévu"),
+      endDate: zDate.nullish().describe("Fin prévue"),
+      actualStartDate: zDate.nullish().describe("Début réel"),
+      actualEndDate: zDate.nullish().describe("Fin réelle"),
+      agencyId: zId.nullish().describe("Établissement, voir list_agencies"),
       progress: z.number().int().min(0).max(100).optional(),
       instructions: z.string().nullish(),
       accessInfo: z.string().nullish(),
@@ -988,8 +1168,10 @@ export const TOOLS: ToolDef[] = [
       startDate: zDate.nullish(),
       dueDate: zDate.nullish(),
       estimatedHours: z.number().nullish(),
-      requiresValidation: z.boolean().optional(),
-      assigneeIds: z.array(zId).optional(),
+      requiresValidation: z.boolean().optional().describe("Un responsable doit valider le travail"),
+      requiresProof: z.boolean().optional().describe("Une photo ou un document est exigé avant de terminer"),
+      leadWorkerId: zId.nullish().describe("Responsable de la tâche"),
+      assigneeIds: z.array(zId).optional().describe("Participants"),
       dependsOnIds: z.array(zId).optional(),
     }),
     run: (ctx, i) => tasksSvc.createTask(ctx, i),
@@ -1009,6 +1191,9 @@ export const TOOLS: ToolDef[] = [
       startDate: zDate.nullish(),
       dueDate: zDate.nullish(),
       estimatedHours: z.number().nullish(),
+      requiresValidation: z.boolean().optional(),
+      requiresProof: z.boolean().optional(),
+      leadWorkerId: zId.nullish().describe("Responsable"),
       assigneeIds: z.array(zId).optional(),
       dependsOnIds: z.array(zId).optional(),
     }),

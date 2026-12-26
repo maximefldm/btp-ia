@@ -4,6 +4,14 @@ import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getClient } from "@/server/services/clients";
 import { clientPermissions } from "@/server/services/contacts";
+import { FolderOpen, MessagesSquare, Target } from "lucide-react";
+import { today } from "@/server/services/_base";
+import { clientTimeline, listOpportunities, seesOpportunities } from "@/server/services/crm";
+import { listDocuments } from "@/server/services/documents";
+import { ClientTimeline } from "@/components/client-timeline";
+import { DocumentList, UploadForm } from "@/components/documents";
+import { OpportunityCard, OpportunityFields } from "@/components/opportunity";
+import { saveOpportunityAction } from "@/app/_actions/crm";
 import { ActionForm } from "@/components/action-form";
 import { ClientFields } from "@/components/client-fields";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
@@ -18,17 +26,40 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   const ctx = await requireCtx();
   const { id } = await params;
   const { client: c, sites, quotes, invoices } = await orNotFound(getClient(ctx, id));
-  const contact = await clientPermissions(ctx, c);
+  const crm = seesOpportunities(ctx);
+  const canDocs = can(ctx, "documents.read");
+  const [contact, timeline, opportunities, docs] = await Promise.all([
+    clientPermissions(ctx, c),
+    clientTimeline(ctx, id),
+    crm ? listOpportunities(ctx, { clientId: id }) : [],
+    canDocs ? listDocuments(ctx, { clientId: id, limit: 60 }) : [],
+  ]);
+  const write = can(ctx, "clients.write");
   const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note").reduce((s, i) => s + i.totalTtcCents - i.paidCents - i.creditedCents, 0);
   return (
     <>
       <PageHeader
         title={c.name}
         subtitle={[c.contactName, c.phone, c.email, [c.postalCode, c.city].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}
-        actions={can(ctx, "sites.write") ? <LinkButton href={`/sites/new?clientId=${c.id}`}>Nouveau chantier</LinkButton> : null}
+        actions={<>{can(ctx, "quotes.write") && <LinkButton href={`/quotes/new?clientId=${c.id}`}>Nouveau devis</LinkButton>}{can(ctx, "sites.write") && <LinkButton href={`/sites/new?clientId=${c.id}`}>Nouveau chantier</LinkButton>}</>}
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {crm && (
+            <Card title="Opportunités" count={opportunities.length} icon={<Target size={17} />} actions={<Link href="/clients/opportunities" className="text-sm font-medium text-accent hover:underline">Toutes</Link>}>
+              {opportunities.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{opportunities.map((o) => <OpportunityCard key={o.id} o={o} canEdit={write} canQuote={can(ctx, "quotes.write")} />)}</div>}
+              {!opportunities.length && <p className="text-sm text-ink-2">Aucun projet en discussion.</p>}
+              {write && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-sm font-medium text-accent">Ajouter un projet</summary>
+                  <ActionForm action={saveOpportunityAction} submit="Ajouter" className="mt-3 max-w-xl space-y-3"><OpportunityFields clientId={c.id} /></ActionForm>
+                </details>
+              )}
+            </Card>
+          )}
+          <Card title="Échanges" count={timeline.length} icon={<MessagesSquare size={17} />}>
+            <ClientTimeline clientId={c.id} items={timeline} canEdit={write} today={today()} />
+          </Card>
           <Card title={`Chantiers (${sites.length})`}>
             {sites.length ? sites.map((s) => (
               <Link key={s.id} href={`/sites/${s.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
@@ -52,6 +83,17 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                   <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge> {i.number ?? "Brouillon"} · {euros(i.totalTtcCents)} TTC
                 </Link>
               )) : <Empty>Aucune facture.</Empty>}
+            </Card>
+          )}
+          {canDocs && (
+            <Card title="Documents" count={docs.length} icon={<FolderOpen size={17} />}>
+              <DocumentList docs={docs} showSite />
+              {can(ctx, "documents.write") && (
+                <details className="mt-4">
+                  <summary className="cursor-pointer text-sm font-medium text-accent">Ajouter un document à ce client</summary>
+                  <div className="mt-3"><UploadForm clientId={c.id} canShare={false} /></div>
+                </details>
+              )}
             </Card>
           )}
         </div>

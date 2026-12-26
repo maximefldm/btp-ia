@@ -2,7 +2,7 @@
 import { ActionForm } from "@/components/action-form";
 import { Field, Select } from "@/components/ui";
 import { finishUploadAction, startUploadAction, uploadDocumentsAction } from "@/app/_actions/documents";
-import { VISIBILITY_LABEL } from "@/lib/format";
+import { DOC_CATEGORY, VISIBILITY_LABEL } from "@/lib/format";
 import type { ActionState } from "@/lib/forms";
 
 /** Au-delà de 4 Mo, l'hébergeur refuse un envoi classique : le fichier part directement au stockage quand celui-ci le permet. */
@@ -42,10 +42,11 @@ async function send(prev: ActionState, fd: FormData): Promise<ActionState> {
   return { ok: done > 1 ? `${done} fichiers ajoutés` : "Fichier ajouté" };
 }
 
-export function UploadForm({ siteId, folders, canShare }: { siteId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
+export function UploadForm({ siteId, clientId, folders, canShare, sites, clients }: { sites?: { id: string; name: string }[]; clients?: { id: string; name: string }[]; siteId?: string; clientId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
   return (
     <ActionForm action={send} submit="Envoyer">
       {siteId && <input type="hidden" name="siteId" value={siteId} />}
+      {clientId && <input type="hidden" name="clientId" value={clientId} />}
       <label className="block text-sm">
         <span className="mb-1 block text-xs font-medium text-muted">Fichiers, photos, plans (PDF, DWG, DXF), maquettes (IFC, GLB), relevés de drone (TIFF, LAS, LAZ)</span>
         <input
@@ -58,6 +59,9 @@ export function UploadForm({ siteId, folders, canShare }: { siteId?: string; fol
         />
       </label>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {sites && <Select label="Chantier" name="siteId" options={sites.map((s) => ({ value: s.id, label: s.name }))} />}
+        {clients && clients.length > 0 && <Select label="Client" name="clientId" options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
+        <Select label="Catégorie" name="kind" options={[{ value: "", label: "Selon le fichier" }, ...Object.entries(DOC_CATEGORY).map(([value, label]) => ({ value, label }))]} />
         {folders && folders.length > 0 && <Select label="Dossier" name="folderId" options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />}
         {canShare && <Select label="Visibilité" name="visibility" options={Object.entries(VISIBILITY_LABEL).map(([value, label]) => ({ value, label }))} />}
       </div>

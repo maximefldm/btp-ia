@@ -80,7 +80,7 @@ export default async function GanttPage({ searchParams }: { searchParams: Promis
                     return (
                       <div key={t.id} className="grid grid-cols-[240px_1fr]">
                         <div className="truncate py-1.5 pl-5 pr-2" title={t.title}>
-                          {t.title}
+                          <Link href={`/planning/tasks/${t.id}`} className="hover:underline">{t.title}</Link>
                           {deps.length > 0 && <span className="block truncate text-[11px] text-muted">après : {deps.join(", ")}</span>}
                         </div>
                         <div className="relative">

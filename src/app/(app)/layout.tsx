@@ -65,6 +65,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const initial = ctx.companyName.trim()[0]?.toUpperCase();
 
+  // Une même personne peut travailler pour plusieurs entreprises : le choix est proposé sur ordinateur et sur téléphone.
+  const switcher = companies.length > 1 && (
+    <form action={switchCompanyAction} className="flex gap-1">
+      <select name="companyId" defaultValue={ctx.companyId} className="w-full rounded-md border border-line bg-paper px-2 py-1 text-xs" aria-label="Changer d'entreprise">
+        {companies.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <button className="rounded-md border border-line px-2 text-xs">OK</button>
+    </form>
+  );
+
   return (
     <div className="flex min-h-screen">
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-on-ink">Aller au contenu</a>
@@ -80,18 +94,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Nav items={items} />
         </div>
         <div className="shrink-0 space-y-2 border-t border-line px-2 pt-3">
-          {companies.length > 1 && (
-            <form action={switchCompanyAction} className="flex gap-1">
-              <select name="companyId" defaultValue={ctx.companyId} className="w-full rounded-md border border-line bg-paper px-2 py-1 text-xs" aria-label="Changer d'entreprise">
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <button className="rounded-md border border-line px-2 text-xs">OK</button>
-            </form>
-          )}
+          {switcher}
           <div className="flex items-center gap-2.5">
             <Avatar name={ctx.userName} />
             <div className="min-w-0 flex-1 text-xs">
@@ -111,7 +114,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <BellLink unread={unread.n} className="h-10 w-10 rounded-xl" />
         </header>
         {ctx.role !== "client" && <TopBar ai={can(ctx, "ai.use")} unread={unread.n} sites={sites} />}
-        <Nav items={items} mobile footer={<div className="mt-3 border-t border-line pt-3"><ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
+        <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-6">{children}</main>
       </div>
       <LiveUpdates />

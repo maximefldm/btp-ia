@@ -27,7 +27,7 @@ export default async function QuotesPage({ searchParams }: { searchParams: Promi
   const rows = found.slice(0, PAGE_SIZE);
   return (
     <>
-      <PageHeader title="Devis" actions={can(ctx, "quotes.write") ? (<><LinkButton href="/quotes/takeoffs">Métrés</LinkButton><LinkButton href="/quotes/prices">Base de prix</LinkButton><LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton></>) : null} />
+      <PageHeader title="Devis" actions={can(ctx, "quotes.write") ? (<><LinkButton href="/quotes/templates">Modèles</LinkButton><LinkButton href="/quotes/takeoffs">Métrés</LinkButton><LinkButton href="/quotes/prices">Base de prix</LinkButton><LinkButton href="/quotes/new" variant="primary">Nouveau devis</LinkButton></>) : null} />
       {totals.length > 0 && (
         <Card title="Montants HT" icon={null} className="mb-4" actions={decided > 0 && <span className="text-sm text-ink-2"><b className="font-semibold text-ink">{Math.round((by("accepted").count / decided) * 100)} %</b> de devis acceptés sur {decided} réponse{decided > 1 ? "s" : ""}</span>}>
           <Breakdown label="Devis par statut" parts={parts} />
