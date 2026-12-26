@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { siteDrawings, sites } from "../db/schema";
 import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
-import { FLOORS, ITEMS, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type WallKind } from "@/lib/furniture";
+import { FLOORS, ITEMS, STYLES, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
 import { readScan, scanToDrawing } from "@/lib/scan";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -33,6 +33,8 @@ export const drawingData = z.object({
   })).max(LIMITS.networks),
   // Absent : plan d'avant les meubles, ou page ouverte avant leur arrivée.
   items: z.array(z.object({ id: z.string().trim().min(1).max(90), roomId: key, kind: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]), x: pos, y: pos, angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]), w: zM(0.01, 10), d: zM(0.01, 10) })).max(LIMITS.items).optional(),
+  style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]).optional(),
+  evening: z.boolean().optional(),
 });
 const input = z.object({ name: zText(200), siteId: zId.nullish().transform((v) => v ?? null), data: drawingData });
 

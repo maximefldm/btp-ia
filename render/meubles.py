@@ -23,6 +23,16 @@ PRODUCTS = {
     "lampe-chevet": ("B0825CP3NS", 5000, 512), "lampe-bureau": ("B075WZVRWX", 7000, 512), "lampadaire": ("B0825D7RYW", 6000, 512), "suspension": ("B07HK85JV8", 24000, 512), "suspension-dome": ("B07HKCRWJH", 8000, 512),
     "vases": ("B0831PPZY6", 7000, 512), "vase-gres": ("B07B8TGC9Z", 5000, 512),
     "coussin-blanc": ("B07JKJSTVJ", 9000, 512), "coussin-sable": ("B07JKJSTYT", 4000, 1024), "tableau": ("B075HWJ4K7", 800, 1024), "tableau-large": ("B075HXSXNV", 800, 1024),
+    # Style « bois clair ».
+    "canape-angle-bois": ("B07B4MG9CQ", 14000, 1024), "canape-3-bois": ("B082QCW3NJ", 14000, 1024), "fauteuil-bois": ("B082QCSFK7", 9000, 1024), "lounge-bois": ("B07QBMQCP1", 9000, 1024), "chaise-bois": ("B084RZVHD2", 9000, 1024), "tabouret-bois": ("B085565X2N", 5000, 1024),
+    "table-repas-bois": ("B07QGWMTDY", 20000, 1024), "table-basse-bois": ("B07QF9X1KF", 3000, 1024), "meuble-tv-bois": ("B07QHKJP7P", 5000, 1024), "buffet-bois": ("B07QF9Y23Z", 5000, 1024), "lit-160-bois": ("B075QFCHM9", 8000, 1024), "chevet-bois": ("B07HSM6C1J", 5000, 1024), "bureau-bois": ("B07HSCRFTN", 4000, 1024),
+    "lampe-bureau-bois": ("B07HK83QRB", 5000, 512), "lampadaire-bois": ("B0825DZN66", 6000, 512), "coussin-bois": ("B07JKJSRQD", 5000, 512), "vase-bois": ("B07JLBDT51", 4000, 512), "vases-bois": ("B075HWDT2Z", 5000, 512), "tableau-bois": ("B075HX4D73", 800, 1024), "tableau-large-bois": ("B075HWHVN6", 800, 1024),
+    # Style « noir et métal ».
+    "canape-angle-metal": ("B07BWKFN7N", 14000, 1024), "canape-3-metal": ("B07B4MF2N5", 14000, 1024), "canape-2-metal": ("B07P6JVMJL", 12000, 1024), "fauteuil-metal": ("B071J7Q9WN", 9000, 1024), "lounge-metal": ("B07QJXK4CD", 10000, 1024), "chaise-metal": ("B08568W87M", 7000, 1024), "tabouret-metal": ("B08568W6MS", 7000, 1024),
+    "table-repas-metal": ("B075Z9QB8P", 4000, 1024), "table-basse-metal": ("B07B7GYMQL", 5000, 1024), "meuble-tv-metal": ("B07HSG5DGP", 5000, 1024), "buffet-metal": ("B072ZNPRTC", 2500, 1024), "lit-160-metal": ("B07B51H792", 8000, 1024), "chevet-metal": ("B072ZLCB32", 4000, 1024), "bureau-metal": ("B075Z6YS29", 5000, 1024),
+    "lampe-chevet-metal": ("B0825F3GC7", 5000, 512), "lampe-bureau-metal": ("B07B4YHYQV", 7000, 512), "lampadaire-metal": ("B073P484RR", 7000, 512), "suspension-metal": ("B07374P5NP", 12000, 512), "suspension-dome-metal": ("B071F6VV2T", 7000, 512), "coussin-metal": ("B07JLSSWDN", 5000, 512), "tableau-metal": ("B073P1CJGC", 800, 1024), "tableau-large-metal": ("B075HRFFRL", 800, 1024), "horloge-metal": ("B07B8PXMRT", 5000, 512),
+    # Décoration.
+    "miroir": ("B073WHYS32", 6000, 512), "paniers": ("B07HSMVFKY", 9000, 512), "paniers-metal": ("B07HSJX4TG", 6000, 512), "pouf": ("B082QCPWG3", 4000, 512), "pouf-metal": ("B07J2VY53W", 5000, 512), "plateau": ("B07B8NV9TK", 3000, 512),
 }
 
 

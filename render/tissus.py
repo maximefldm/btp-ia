@@ -1,6 +1,6 @@
-"""Fabrique les tissus (lit de 90, couette et plaid du lit de 160) : le tissu est vraiment simulé, puis figé en GLB pour public/3d.
+"""Fabrique les tissus (lit de 90, couette et plaid des lits de 160) : le tissu est vraiment simulé, puis figé en GLB pour public/3d.
 
-    python tissus.py sortie/ [lit-90 linge-160]
+    python tissus.py sortie/ [lit-90 linge-160 …]
 
 Les matières portent le nom de celles de l'app (sofa, duvet, linen...) et les coordonnées de motif sont en mètres.
 """
@@ -201,31 +201,36 @@ def sheet(name, w, d, z, mat, *, n, at=(0, 0), wave=0.0):
     return mesh(name, verts, faces, uvs, mat)
 
 
-def linge():
-    """Couette et plaid du lit de 160, à sa taille réelle (public/3d/lit-160.glb) : origine au centre du lit, au sol."""
+def linge(top=0.705, side=1.5, foot=-1.03, head=1.03, frame=(1.58, 2.12, 0.39, -0.03), pads=False):
+    """Couette et plaid d'un vrai lit de 160, à sa taille réelle : origine au centre du lit, au sol. `frame` : largeur, longueur, dessus et centre du sommier. `pads` : lit vendu sans oreillers."""
     reset()
     random.seed(11)
     # Le vrai lit, réduit à deux volumes : sommier et matelas.
-    under = [box("sommier", (0, -0.03, 0.29), (1.58, 2.12, 0.2), "walnut", 0.02), box("matelas", (0, 0, 0.545), (1.5, 2.06, 0.32), "linen", 0.06, 5)]
+    w, d, high, y = frame
+    under = [box("sommier", (0, y, high - 0.1), (w, d, 0.2), "walnut", 0.02), box("matelas", (0, (foot + head) / 2, top - 0.16), (side, head - foot, 0.32), "linen", 0.06, 5)]
     for o in under:
         solid(o, 0.006, 25)
-    duvet = sheet("couette", 2.24, 1.78, 0.735, "duvet", n=0.028, at=(0, -0.45), wave=0.035)
+    pillows = [pillow("oreiller", 0.68, 0.46, "linen", at=(x, head - 0.24, top + 0.21), turn=(math.radians(32), 0, 0.03 * (1 if x < 0 else -1)), pressure=2, puff=0.06, n=38) for x in ((-0.38, 0.38) if pads else ())]
+    for o in pillows:
+        solid(o, 0.005)
+    duvet = sheet("couette", side + 0.74, 1.78, top + 0.03, "duvet", n=0.028, at=(0, foot + 0.58), wave=0.035)
     cloth(duvet, mass=0.4, bend=1.6, gap=0.012, stiff=12, quality=8, shrink=-0.03)
     run(75)
     m = duvet.modifiers.new("e", "SOLIDIFY")
     m.thickness, m.offset = 0.035, 1
     bake(duvet)
     solid(duvet, 0.004)
-    top = max(v.co.z for v in duvet.data.vertices if v.co.y < -0.2)
-    throw = sheet("jete", 2.1, 0.62, top + 0.03, "accent", n=0.025, at=(0, -0.62), wave=0.012)
+    over = max(v.co.z for v in duvet.data.vertices if v.co.y < foot + 0.83)
+    throw = sheet("jete", side + 0.6, 0.62, over + 0.03, "accent", n=0.025, at=(0, foot + 0.41), wave=0.012)
     cloth(throw, mass=0.35, bend=0.8, gap=0.012, quality=12, shrink=-0.012)
     run(70)
     m = throw.modifiers.new("e", "SOLIDIFY")
     m.thickness = 0.009
     soften(throw)
-    for m in list(duvet.modifiers):
-        duvet.modifiers.remove(m)
-    soften(duvet)
+    for o in [duvet, *pillows]:
+        for m in list(o.modifiers):
+            o.modifiers.remove(m)
+        soften(o)
     for o in under:
         bpy.data.objects.remove(o)
 
@@ -286,7 +291,12 @@ def bed(w, d=2.0):
         o.location.y -= 0.045
 
 
-MAKE = {"lit-90": lambda: bed(0.9), "linge-160": linge}
+MAKE = {
+    "lit-90": lambda: bed(0.9),
+    "linge-160": linge,
+    "linge-160-bois": lambda: linge(0.51, 1.54, -1.05, 0.93, (1.82, 2.34, 0.22, 0), pads=True),
+    "linge-160-metal": lambda: linge(0.53, 1.55, -1.05, 1.0, (1.57, 2.1, 0.36, 0)),
+}
 
 if __name__ == "__main__":
     out = sys.argv[1]
