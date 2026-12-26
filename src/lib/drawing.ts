@@ -29,7 +29,9 @@ export interface Network {
   source: { x: number; y: number } | null;
   points: NetPoint[];
 }
-export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind; /** La vue 3D s'ouvre le soir, lampes allumées ; absent : de jour. */ evening?: boolean }
+/** Plan relevé sur un document : lien vers l'original, et points à contrôler tant qu'une personne ne les a pas confirmés. */
+export interface Origin { documentId: string; document: string; /** Niveau lu, quand le document en contient plusieurs. */ level?: string; notes: string[]; checked?: boolean }
+export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind; /** La vue 3D s'ouvre le soir, lampes allumées ; absent : de jour. */ evening?: boolean; origin?: Origin }
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });

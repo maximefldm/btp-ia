@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import clsx from "clsx";
 import type { Hour } from "./house-3d";
 import { ThreeView, type View3D } from "./three-view";
@@ -42,7 +43,7 @@ function Num({ label, value, min = 0, max = 100, unit = "m", onChange, disabled 
 type Tab = "rooms" | "items" | "openings" | "networks";
 type Tool = { net: string; what: "source" | "point" } | null;
 
-export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, server = false, start3d = false, children }: { /** Images réalistes par IA activées. */ renders?: boolean; /** Serveur d'images relié. */ server?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
+export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, server = false, start3d = false, source, levels = [], children }: { /** Document sur lequel le plan a été lu, si la personne y a accès. */ source?: { id: string; name: string } | null; /** Autres niveaux lus sur le même document. */ levels?: { id: string; name: string }[]; /** Images réalistes par IA activées. */ renders?: boolean; /** Serveur d'images relié. */ server?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
   const [data, setData] = useState(initial);
   const [name, setName] = useState(initialName);
   const [site, setSite] = useState(siteId ?? "");
@@ -194,6 +195,19 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
           <label className="flex items-center gap-1.5 text-sm">Style<select className="rounded-md border border-line bg-paper px-2 py-1.5 text-sm" value={data.style ?? "modern"} disabled={!canWrite} onChange={(e) => change((d) => ({ ...d, style: e.target.value as StyleKind }))}>{Object.entries(STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <p role="status" className={clsx("text-sm", msg?.error ? "text-danger" : "text-muted")}>{msg?.error ?? (dirty ? "Modifications non enregistrées" : msg?.ok ?? "")}</p>
         </div>
+        {data.origin && (
+          <div className="rounded-lg border border-line bg-paper p-3 text-sm">
+            <p>Lu par l&apos;IA sur {source ? <Link href={`/documents/${source.id}`} target="_blank" className="font-medium text-accent hover:underline">{source.name}</Link> : <span className="font-medium">{data.origin.document}</span>}.{data.origin.checked ? " Points vérifiés." : ""}</p>
+            {levels.length > 0 && <p className="mt-1 flex flex-wrap gap-x-3">Autres niveaux : {levels.map((l) => <Link key={l.id} href={`/sites/drawings/${l.id}?vue=3d`} className="text-accent hover:underline">{l.name}</Link>)}</p>}
+            {!data.origin.checked && (
+              <>
+                <p className="mt-2 font-medium text-warn">{data.origin.notes.length ? "À vérifier avant de faire le métré :" : "Comparez les cotes avec le plan d'origine avant de faire le métré."}</p>
+                {data.origin.notes.length > 0 && <ul className="mt-1 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5">{data.origin.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+                {canWrite && <button type="button" onClick={() => change((d) => (d.origin ? { ...d, origin: { ...d.origin, checked: true } } : d))} className={clsx(button, "mt-2")}>J&apos;ai vérifié</button>}
+              </>
+            )}
+          </div>
+        )}
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
           data.rooms.length ? <><ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools evening={evening} onEvening={light} photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} />{furnished && <p className="mt-1 text-xs text-muted"><ModelCredit /></p>}</> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>

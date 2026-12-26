@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { getDocument, listDocuments, listFolders, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
+import { getDocument, listDocuments, listFolders, DXF_MIME, GLB_MIME, IFC_MIME, INLINE_MIMES, LAS_MIME, TIFF_MIME } from "@/server/services/documents";
 import { ActionForm } from "@/components/action-form";
 import { CloudViewer } from "@/components/cloud-viewer";
+import { DxfViewer } from "@/components/dxf-viewer";
+import { GlbViewer } from "@/components/glb-viewer";
 import { IfcViewer } from "@/components/ifc-viewer";
 import { TiffViewer } from "@/components/tiff-viewer";
 import { Badge, Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { VISIBILITY_LABEL, fileSize } from "@/components/documents";
 import { commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
-import { listDefects } from "@/server/services/quality";
-import { createRendersAction, inspectPhotoAction } from "@/app/_actions/trades";
+import { PLAN_MIMES, listDefects } from "@/server/services/quality";
+import { drawingsOf } from "@/server/services/drawings";
+import { createRendersAction, inspectPhotoAction, planTo3dAction } from "@/app/_actions/trades";
 import { MAX_VARIANTS, rendersConfigured } from "@/server/ai/render";
 import { DEFECT_STATUS, dateTimeFr } from "@/lib/format";
 
@@ -31,6 +34,10 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const renders = isImg && staff && can(ctx, "documents.write") && can(ctx, "ai.use");
   const made = renders ? await listDocuments(ctx, { fromId: doc.id, kind: "render", limit: 30 }) : [];
   const defects = quality ? await listDefects(ctx, { documentId: doc.id }) : [];
+
+  const isPlan = staff && (doc.mimeType === DXF_MIME || (PLAN_MIMES.includes(doc.mimeType) && (doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf"))));
+  const can3d = isPlan && can(ctx, "documents.write") && can(ctx, "ai.use");
+  const drawings = isPlan ? await drawingsOf(ctx, doc.id) : [];
 
   return (
     <>
@@ -54,7 +61,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           {isImg && can(ctx, "documents.write") && (
             <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
           )}
-          {(doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf")) && doc.mimeType !== "image/vnd.dwg" && staff && can(ctx, "quotes.write") && can(ctx, "ai.use") && <LinkButton href={`/quotes/takeoffs/new?plan=${doc.id}${doc.siteId ? `&siteId=${doc.siteId}` : ""}`}>Faire le métré</LinkButton>}
+          {(doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf")) && PLAN_MIMES.includes(doc.mimeType) && staff && can(ctx, "quotes.write") && can(ctx, "ai.use") && <LinkButton href={`/quotes/takeoffs/new?plan=${doc.id}${doc.siteId ? `&siteId=${doc.siteId}` : ""}`}>Faire le métré</LinkButton>}
           <a href={`${url}?download=1`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
             Télécharger
           </a>
@@ -75,12 +82,16 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <iframe src={url} title={doc.name} className="h-[70vh] w-full rounded-lg border border-line" />
           ) : doc.mimeType === IFC_MIME ? (
             <IfcViewer documentId={doc.id} name={doc.name} canTakeoff={canTakeoff} />
+          ) : doc.mimeType === DXF_MIME ? (
+            <DxfViewer documentId={doc.id} name={doc.name} can3d={can3d} />
+          ) : doc.mimeType === GLB_MIME ? (
+            <GlbViewer documentId={doc.id} name={doc.name} />
           ) : doc.mimeType === LAS_MIME ? (
             <CloudViewer documentId={doc.id} name={doc.name} />
           ) : doc.mimeType === TIFF_MIME ? (
             <TiffViewer documentId={doc.id} name={doc.name} canTakeoff={canTakeoff} />
           ) : (
-            <p className="text-sm text-muted">Aperçu indisponible pour ce type de fichier. Utilisez « Télécharger ».</p>
+            <p className="text-sm text-muted">{doc.mimeType === "image/vnd.dwg" ? "Un fichier DWG ne s'affiche pas ici. Demandez le même plan en DXF ou en PDF : il s'ouvrira, se mesurera et pourra passer en 3D." : "Aperçu indisponible pour ce type de fichier. Utilisez « Télécharger »."}</p>
           )}
           {doc.description && <p className="mt-3 text-sm">{doc.description}</p>}
           {doc.kind === "render" && <p className="mt-3 text-xs text-warn">Image créée par IA, sans valeur contractuelle : dimensions, matériaux et couleurs peuvent différer du résultat réel.</p>}
@@ -107,6 +118,18 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           )}
         </Card>
         <div className="space-y-4">
+          {isPlan && (drawings.length > 0 || (can3d && doc.mimeType !== DXF_MIME)) && (
+            <Card title="Plan en 3D">
+              {drawings.length > 0 && <ul className="mb-3 space-y-1 text-sm">{drawings.map((d) => <li key={d.id}><Link href={`/sites/drawings/${d.id}?vue=3d`} className="text-accent hover:underline">{d.name}</Link></li>)}</ul>}
+              {can3d && doc.mimeType !== DXF_MIME && (
+                <ActionForm action={planTo3dAction} submit={drawings.length ? "Relire le plan" : "Passer en 3D avec l'IA"} variant={drawings.length ? "secondary" : "primary"}>
+                  <input type="hidden" name="documentId" value={doc.id} />
+                  <Field label="Précisions (facultatif)" name="request" maxLength={1000} placeholder="Seulement le rez-de-chaussée" />
+                  <p className="mt-2 text-xs text-muted">Une à deux minutes. Les cotes lues restent à vérifier.</p>
+                </ActionForm>
+              )}
+            </Card>
+          )}
           {quality && (
             <Card title="Contrôle qualité" actions={<Link href={`/sites/${doc.siteId}/quality?photo=${doc.id}`} className="text-xs text-accent hover:underline">Suivi des défauts</Link>}>
               {defects.length > 0 ? (

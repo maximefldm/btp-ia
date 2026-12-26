@@ -31,6 +31,7 @@ import * as forecastSvc from "../services/forecast";
 import * as landSvc from "../services/land";
 import * as progressSvc from "../services/progress";
 import * as drawingsSvc from "../services/drawings";
+import { drawingsFromPlan } from "./plan-3d";
 import * as expertsSvc from "../services/experts";
 import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
@@ -552,6 +553,29 @@ export const TOOLS: ToolDef[] = [
       return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}` };
     },
     summarize: (i) => `Dessiner le plan « ${i.name} » (${i.rooms.length} pièce(s))`,
+  }),
+  tool({
+    name: "drawing_from_plan",
+    description: "Transforme un plan PDF ou une photo de plan déjà déposé (id de list_documents) en plan 3D modifiable et meublé, un par niveau. Prend une à deux minutes. Donne le lien et cite les points de toCheck, à contrôler avant tout métré.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ documentId: zId, siteId: zId.nullish(), request: z.string().optional().describe("Précisions de la personne, ex. « seulement l'étage »") }),
+    run: async (ctx, i) => (await drawingsFromPlan(ctx, i)).map((d) => ({ ...d, toCheck: d.toCheck.slice(0, 12), url: `/sites/drawings/${d.id}?vue=3d` })),
+    summarize: () => "Transformer un plan en maquette 3D",
+  }),
+  tool({
+    name: "change_drawing",
+    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, hauteur sous plafond, style. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ id: zId, changes: z.array(drawingsSvc.drawingChange).min(1).max(30) }),
+    run: async (ctx, i) => {
+      const d = await drawingsSvc.changeDrawing(ctx, i.id, i.changes);
+      return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}?vue=3d` };
+    },
+    summarize: (i) => `Modifier un plan (${i.changes.length} changement(s))`,
   }),
   tool({
     name: "takeoff_from_drawing",

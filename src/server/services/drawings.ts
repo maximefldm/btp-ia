@@ -35,6 +35,7 @@ export const drawingData = z.object({
   items: z.array(z.object({ id: z.string().trim().min(1).max(90), roomId: key, kind: z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]), x: pos, y: pos, angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]), w: zM(0.01, 10), d: zM(0.01, 10) })).max(LIMITS.items).optional(),
   style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]).optional(),
   evening: z.boolean().optional(),
+  origin: z.object({ documentId: zId, document: zText(200), level: zText(80).optional(), notes: z.array(zText(300)).max(60), checked: z.boolean().optional() }).optional(),
 });
 const input = z.object({ name: zText(200), siteId: zId.nullish().transform((v) => v ?? null), data: drawingData });
 
@@ -70,9 +71,22 @@ export async function getDrawing(ctx: Ctx, id: string) {
   });
 }
 
+/** Plans 3D tirés d'un document : un par niveau. */
+export async function drawingsOf(ctx: Ctx, documentId: string) {
+  guard(ctx, "documents.read");
+  return read(ctx, async (tx) =>
+    tx
+      .select({ id: siteDrawings.id, name: siteDrawings.name, level: sql<string | null>`${siteDrawings.data}->'origin'->>'level'` })
+      .from(siteDrawings)
+      .where(and(isNull(siteDrawings.deletedAt), sql`${siteDrawings.data}->'origin'->>'documentId' = ${parse(zId, documentId)}`, await scope(tx, ctx, "documents.read")))
+      .orderBy(siteDrawings.createdAt)
+      .limit(40),
+  );
+}
+
 /** Plans avec leur tracé, pour les vignettes. */
-export async function drawingGallery(ctx: Ctx) {
-  const rows = await listDrawings(ctx);
+export async function drawingGallery(ctx: Ctx, siteId?: string) {
+  const rows = await listDrawings(ctx, siteId);
   const shown = rows.slice(0, 60);
   const data = shown.length ? await read(ctx, (tx) => tx.select({ id: siteDrawings.id, data: siteDrawings.data }).from(siteDrawings).where(inArray(siteDrawings.id, shown.map((r) => r.id)))) : [];
   return shown.map((r) => ({ ...r, data: withItems(data.find((d) => d.id === r.id)?.data ?? EMPTY_DRAWING) }));
@@ -144,14 +158,18 @@ export async function drawingFromScan(ctx: Ctx, raw: z.input<typeof scanInput>) 
 }
 
 export function drawingSummary(data: DrawingData) {
-  const rooms = data.rooms.map((r) => roomQuantities(data, r));
+  const rooms = data.rooms.map((r) => ({ ...roomQuantities(data, r), length: r.w, width: r.d }));
   return {
+    height: data.height,
+    style: data.style ?? "modern",
     rooms,
+    doorsAndWindows: data.openings.map(({ id, roomId, kind, side, offset, width, height, sill }) => ({ id, roomId, kind, side, offset, width, height, sill })),
     floor: cm(rooms.reduce((s, r) => s + r.floor, 0)),
     walls: cm(rooms.reduce((s, r) => s + r.walls, 0)),
     networks: data.networks.map((n) => ({ kind: NETWORKS[n.kind].label, points: n.points.length, length: routeNetwork(data, n)?.length ?? null })),
     equipment: Object.entries(Object.groupBy(data.items.filter((i) => "equip" in ITEMS[i.kind]), (i) => ITEMS[i.kind].label)).map(([label, l]) => ({ label, count: l!.length })),
     issues: drawingIssues(data),
+    toCheck: data.origin && !data.origin.checked ? data.origin.notes : [],
   };
 }
 
@@ -160,6 +178,7 @@ export async function drawingToTakeoff(ctx: Ctx, id: string) {
   const r = await getDrawing(ctx, id);
   const issues = drawingIssues(r.data);
   if (issues.length) throw new AppError(`Corrigez d'abord le plan : ${issues.slice(0, 3).join(" ; ")}`, "conflict");
+  if (r.data.origin && !r.data.origin.checked) throw new AppError("Ce plan a été lu par l'IA : vérifiez d'abord les points signalés, puis touchez « J'ai vérifié »", "conflict");
   const items = drawingTakeoff(r.data);
   if (!items.length) throw new AppError("Ajoutez au moins une pièce au plan", "invalid");
   if (items.length > 200) throw new AppError("Trop d'ouvrages pour un seul métré : séparez le plan en deux", "limit");
@@ -174,4 +193,71 @@ export async function drawingToPdf(ctx: Ctx, id: string) {
   const { renderDrawingPdf } = await import("./drawing-pdf");
   const bytes = await renderDrawingPdf(r.data, { title: r.name, company: ctx.companyName });
   return uploadDocument(ctx, { siteId: r.siteId, kind: "plan" }, { name: `${r.name}.pdf`, bytes });
+}
+
+const roomRef = zText(80).describe("Nom exact de la pièce");
+const wallSide = z.enum(["n", "s", "w", "e"]).describe("Mur : n = haut du plan, s = bas, w = gauche, e = droite");
+/** Modifications demandées à l'assistant. Chacune vise une pièce par son nom. */
+export const drawingChange = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("add_room"), name: zText(80), length: z.number().min(0.3).max(100), width: z.number().min(0.3).max(100), nextTo: roomRef.optional(), side: wallSide.optional() }),
+  z.object({ do: z.literal("resize_room"), room: roomRef, length: z.number().min(0.3).max(100).optional(), width: z.number().min(0.3).max(100).optional() }),
+  z.object({ do: z.literal("rename_room"), room: roomRef, name: zText(80) }),
+  z.object({ do: z.literal("remove_room"), room: roomRef }),
+  z.object({ do: z.literal("finish_room"), room: roomRef, floor: z.enum(Object.keys(FLOORS) as [FloorKind, ...FloorKind[]]).optional(), paint: z.enum(Object.keys(WALLS) as [WallKind, ...WallKind[]]).optional() }),
+  z.object({ do: z.literal("add_opening"), room: roomRef, kind: z.enum(["door", "window"]), side: wallSide, offset: z.number().min(0).max(100).optional().describe("Distance depuis le coin haut ou gauche du mur, en m ; absent : au milieu"), width: z.number().min(0.3).max(20).optional(), height: z.number().min(0.2).max(10).optional(), sill: z.number().min(0).max(5).optional() }),
+  z.object({ do: z.literal("remove_opening"), id: key.describe("Identifiant donné par get_drawing") }),
+  z.object({ do: z.literal("set_height"), height: z.number().min(1).max(20) }),
+  z.object({ do: z.literal("set_style"), style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]) }),
+]);
+
+/** Tout ou rien : une modification impossible, ou qui rendrait le plan incohérent, annule l'ensemble avec son explication. */
+export async function changeDrawing(ctx: Ctx, id: string, rawChanges: z.input<typeof drawingChange>[]) {
+  guard(ctx, "documents.write");
+  const changes = parse(z.array(drawingChange).min(1).max(30), rawChanges);
+  const before = await getDrawing(ctx, id);
+  const d: DrawingData = structuredClone(before.data), known = new Set(drawingIssues(d));
+  const room = (name: string) => {
+    const found = d.rooms.filter((r) => r.name.toLowerCase() === name.toLowerCase());
+    if (found.length !== 1) throw new AppError(found.length ? `Plusieurs pièces s'appellent « ${name} » : renommez-les d'abord sur le plan` : `Pas de pièce « ${name} » sur ce plan. Pièces : ${d.rooms.map((r) => r.name).join(", ")}`, "invalid");
+    return found[0];
+  };
+  for (const c of changes) {
+    if (c.do === "add_room") {
+      if (d.rooms.length >= LIMITS.rooms) throw new AppError(`${LIMITS.rooms} pièces au maximum par plan`, "limit");
+      let at = placeRoom(d, c.length, c.width);
+      if (c.nextTo) {
+        const o = room(c.nextTo), side = c.side ?? "e";
+        at = side === "e" ? { x: cm(o.x + o.w + d.wall), y: o.y } : side === "w" ? { x: cm(o.x - d.wall - c.length), y: o.y } : side === "s" ? { x: o.x, y: cm(o.y + o.d + d.wall) } : { x: o.x, y: cm(o.y - d.wall - c.width) };
+      }
+      d.rooms.push({ id: crypto.randomUUID(), name: c.name, w: cm(c.length), d: cm(c.width), ...at, auto: true });
+    } else if (c.do === "resize_room") {
+      const r = room(c.room), [w, h] = [cm(c.length ?? r.w), cm(c.width ?? r.d)], [dx, dy] = [w - r.w, h - r.d], [right, low] = [r.x + r.w, r.y + r.d];
+      // Les pièces situées après le mur déplacé suivent, pour garder la même disposition.
+      for (const o of d.rooms) if (o !== r) {
+        if (o.x >= right - 0.005) o.x = cm(o.x + dx);
+        if (o.y >= low - 0.005) o.y = cm(o.y + dy);
+      }
+      Object.assign(r, { w, d: h });
+    } else if (c.do === "rename_room") room(c.room).name = c.name;
+    else if (c.do === "remove_room") {
+      const r = room(c.room);
+      d.rooms = d.rooms.filter((x) => x !== r);
+      d.openings = d.openings.filter((o) => o.roomId !== r.id);
+      d.items = d.items.filter((i) => i.roomId !== r.id);
+    } else if (c.do === "finish_room") {
+      const r = room(c.room);
+      if (c.floor) r.floor = c.floor;
+      if (c.paint) r.paint = c.paint;
+    } else if (c.do === "add_opening") {
+      const r = room(c.room), door = c.kind === "door", len = c.side === "n" || c.side === "s" ? r.w : r.d, width = cm(c.width ?? (door ? 0.83 : Math.min(1.2, len))), sill = door ? 0 : cm(c.sill ?? 0.95);
+      d.openings.push({ id: crypto.randomUUID(), roomId: r.id, kind: c.kind, side: c.side, offset: cm(c.offset ?? Math.max(0, (len - width) / 2)), width, height: cm(c.height ?? (door ? 2.04 : Math.min(1.2, d.height - sill))), sill });
+    } else if (c.do === "remove_opening") {
+      if (!d.openings.some((o) => o.id === c.id)) throw new AppError("Cette ouverture n'existe plus sur le plan", "invalid");
+      d.openings = d.openings.filter((o) => o.id !== c.id);
+    } else if (c.do === "set_height") d.height = cm(c.height);
+    else d.style = c.style;
+  }
+  const broken = drawingIssues(d).filter((i) => !known.has(i));
+  if (broken.length) throw new AppError(`Rien n'a été modifié : ${broken.slice(0, 3).join(" ; ")}`, "conflict");
+  return saveDrawing(ctx, { name: before.name, siteId: before.siteId, data: refurnish(d) }, id, before.version);
 }

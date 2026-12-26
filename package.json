@@ -31,6 +31,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
+    "dxf-parser": "1.1.2",
     "geotiff": "^3.0.5",
     "imapflow": "^2.15.1",
     "laz-perf": "^0.0.7",
