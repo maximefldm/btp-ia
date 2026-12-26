@@ -26,7 +26,7 @@ export const clientInput = z.object({
 export type ClientInput = z.input<typeof clientInput>;
 
 /** Restreint aux clients des chantiers accessibles pour les rôles à périmètre limité. */
-async function clientScope(tx: Parameters<Parameters<typeof read>[1]>[0], ctx: Ctx) {
+export async function clientScope(tx: Parameters<Parameters<typeof read>[1]>[0], ctx: Ctx) {
   const siteIds = await accessibleSiteIds(tx, ctx, "clients.read");
   if (siteIds === null) return undefined;
   if (!siteIds.length) return inArray(clients.id, []);

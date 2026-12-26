@@ -122,7 +122,7 @@ export async function changePassword(userId: string, current: string, next: stri
 
 export const inviteInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
-  role: z.enum(["admin", "site_manager", "worker", "subcontractor", "client"]),
+  role: z.enum(["admin", "office", "site_manager", "worker", "subcontractor", "client"]),
   siteIds: z.array(z.uuid()).max(100).default([]),
   workerId: z.uuid().nullish(),
   clientId: z.uuid().nullish(),
@@ -171,7 +171,7 @@ export async function acceptInvitation(token: string, userId: string) {
     .returning();
   await db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
   await withTenant(inv.companyId, async (tx) => {
-    if (["worker", "subcontractor", "site_manager"].includes(inv.role)) {
+    if (["worker", "subcontractor", "site_manager", "office"].includes(inv.role)) {
       const [w] = await tx.select().from(workers).where(and(eq(workers.email, u.email), isNull(workers.membershipId))).limit(1);
       if (w) await tx.update(workers).set({ membershipId: m.id }).where(eq(workers.id, w.id));
       else await tx.insert(workers).values({ companyId: inv.companyId, membershipId: m.id, kind: inv.role === "subcontractor" ? "subcontractor" : "employee", firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), email: u.email });

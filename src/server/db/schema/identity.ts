@@ -3,7 +3,7 @@ import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uui
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import type { RetentionKey } from "@/lib/privacy";
 
-export const roleEnum = pgEnum("role", ["owner", "admin", "site_manager", "worker", "subcontractor", "client"]);
+export const roleEnum = pgEnum("role", ["owner", "admin", "site_manager", "worker", "subcontractor", "client", "office"]);
 
 /** Compte personnel unique, partagé entre entreprises (multi-entreprises). Table hors RLS. */
 export const users = pgTable("users", {

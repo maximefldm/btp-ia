@@ -4,10 +4,11 @@ import { z } from "zod";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
 import { channelMembers, channels, documents, memberships, messages, notifications, sites, users } from "../db/schema";
-import { accessibleSiteIds, can, requirePerm, type Ctx } from "../permissions";
+import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
+import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { mutate, parse, read, zId, zOptText } from "./_base";
+import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
 import { AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
 
@@ -15,7 +16,9 @@ import { AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
  * Canaux :
  * - site : équipe interne du chantier ; subcontractors : équipe + sous-traitants ; client : équipe + client.
  * - internal : toute l'entreprise (hors clients et sous-traitants).
+ * - topic : conversation à thème, ouverte aux rôles choisis par un responsable (audience), sur un chantier ou toute l'entreprise.
  * - direct / group : membres explicites.
+ * Tout canal ouvert par rôle peut être restreint (audience) ou mis en lecture seule par un responsable.
  */
 export const SITE_CHANNEL_KINDS = ["site", "subcontractors", "client"] as const;
 type SiteKind = (typeof SITE_CHANNEL_KINDS)[number];
@@ -23,14 +26,21 @@ type SiteKind = (typeof SITE_CHANNEL_KINDS)[number];
 const isStaff = (ctx: Ctx) => ctx.role !== "client" && ctx.role !== "subcontractor";
 export const siteKindsFor = (ctx: Ctx): SiteKind[] => (ctx.role === "client" ? ["client"] : ctx.role === "subcontractor" ? ["subcontractors"] : ["site", "subcontractors", "client"]);
 
+const RULED_KINDS = ["site", "subcontractors", "client", "internal", "topic"];
+/** Rôles admis dans un canal : vide = règle normale du canal. Le patron et l'administrateur voient tout. */
+export const audienceFilter = (ctx: Ctx) =>
+  ctx.role === "owner" || ctx.role === "admin" ? undefined : or(eq(channels.audience, []), sql`${channels.audience} @> ${JSON.stringify([ctx.role])}::jsonb`);
+
 async function visibleChannelFilter(tx: Tx, ctx: Ctx) {
   const siteIds = await accessibleSiteIds(tx, ctx, "messaging.read");
   const mine = tx.select({ id: channelMembers.channelId }).from(channelMembers).where(eq(channelMembers.membershipId, ctx.membershipId));
   return and(
     eq(channels.archived, false),
     or(
-      and(inArray(channels.kind, siteKindsFor(ctx)), siteIds === null ? sql`${channels.siteId} is not null` : siteIds.length ? inArray(channels.siteId, siteIds) : sql`false`),
-      isStaff(ctx) ? eq(channels.kind, "internal") : undefined,
+      // Jamais ouvert à un client : il a sa propre conversation de chantier.
+      ctx.role === "client" ? undefined : and(eq(channels.kind, "topic"), audienceFilter(ctx), siteIds === null ? undefined : or(isNull(channels.siteId), siteIds.length ? inArray(channels.siteId, siteIds) : sql`false`)),
+      and(audienceFilter(ctx), inArray(channels.kind, siteKindsFor(ctx)), siteIds === null ? sql`${channels.siteId} is not null` : siteIds.length ? inArray(channels.siteId, siteIds) : sql`false`),
+      isStaff(ctx) ? and(eq(channels.kind, "internal"), audienceFilter(ctx)) : undefined,
       and(inArray(channels.kind, ["direct", "group"]), inArray(channels.id, mine)),
     ),
   );
@@ -80,6 +90,7 @@ export function channelTitle(c: { kind: string; name: string | null }, siteName?
   if (c.kind === "site") return `${siteName ?? c.name} · équipe`;
   if (c.kind === "subcontractors") return `${siteName ?? c.name} · sous-traitants`;
   if (c.kind === "client") return `${siteName ?? c.name} · client`;
+  if (c.kind === "topic") return siteName ? `${siteName} · ${c.name}` : (c.name ?? "Conversation");
   if (c.kind === "internal") return c.name ?? "Toute l'entreprise";
   return c.name ?? "Groupe";
 }
@@ -170,6 +181,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
   const places = d.body ? await locate(d.body) : [];
   return mutate(ctx, async (tx) => {
     const channel = await loadChannel(tx, ctx, d.channelId);
+    if (!canPost(ctx, channel)) throw forbidden("Seuls les responsables écrivent dans cette conversation");
     if (d.clientMutationId) {
       const [dup] = await tx.select().from(messages).where(eq(messages.clientMutationId, d.clientMutationId));
       if (dup) return dup; // renvoi hors ligne : idempotent
@@ -191,7 +203,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
     await tx.update(channels).set({ updatedAt: new Date() }).where(eq(channels.id, channel.id));
     await publish(tx, { c: ctx.companyId, k: "message", ch: channel.id });
-    await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, siteId: channel.siteId, preview: d.body.slice(0, 140) }, audit: false });
+    await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, name: channel.name, siteId: channel.siteId, preview: d.body.slice(0, 140) }, audit: false });
     return m;
   });
 }
@@ -244,7 +256,7 @@ async function directChannel(tx: Tx, ctx: Ctx, other: string) {
   return c.id;
 }
 
-const LEADERS = ["owner", "admin", "site_manager"];
+const LEADERS = ["owner", "admin", "site_manager", "office"];
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
@@ -259,7 +271,7 @@ export async function listRecipients(ctx: Ctx) {
       .select({ membershipId: memberships.id, name: users.name, role: memberships.role })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, ["owner", "admin", "site_manager", "worker"])))
+      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, ["owner", "admin", "site_manager", "worker", "office"])))
       .orderBy(users.name),
   );
   const open = can(ctx, "messaging.channels");
@@ -285,6 +297,13 @@ export async function sendDirectMessage(ctx: Ctx, input: { to: string; body: str
   return { messageId: m.id, to: hits[0].name, url: `/messages/${channelId}` };
 }
 
+/** Personnes qu'on peut réunir dans un groupe : l'entreprise et ses sous-traitants, jamais un client. */
+const GROUP_ROLES = ["owner", "admin", "office", "site_manager", "worker", "subcontractor"] as const satisfies Role[];
+async function assertMembers(tx: Tx, ctx: Ctx, ids: string[]) {
+  const valid = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.role, GROUP_ROLES), inArray(memberships.id, ids)));
+  if (valid.length !== ids.length) throw new AppError("Personne inconnue dans l'entreprise", "invalid");
+}
+
 /** Conversation directe (réutilisée si elle existe) ou groupe, entre personnes de l'entreprise. */
 export async function createConversation(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "messaging.channels");
@@ -293,8 +312,7 @@ export async function createConversation(ctx: Ctx, input: unknown) {
   const others = [...new Set(d.membershipIds.filter((id) => id !== ctx.membershipId))];
   if (!others.length) throw new AppError("Choisissez au moins une personne", "invalid");
   return mutate(ctx, async (tx) => {
-    const valid = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.id, others)));
-    if (valid.length !== others.length) throw new AppError("Personne inconnue dans l'entreprise", "invalid");
+    await assertMembers(tx, ctx, others);
     const kind = others.length === 1 && !d.name ? "direct" : "group";
     if (kind === "direct") return { id: await directChannel(tx, ctx, others[0]) };
     const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind, name: d.name, createdBy: ctx.userId }).returning();
@@ -312,10 +330,13 @@ export async function listColleagues(ctx: Ctx) {
       .select({ membershipId: memberships.id, name: users.name, role: memberships.role })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
-      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, ["owner", "admin", "site_manager", "worker"])))
+      .where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), ne(memberships.id, ctx.membershipId), inArray(memberships.role, GROUP_ROLES)))
       .orderBy(users.name),
   );
 }
+
+/** Un fichier envoyé dans une conversation doit pouvoir être ouvert par ceux qui la lisent. */
+export const fileVisibility = (c: { kind: string; audience: string[] }) => (c.kind === "client" ? ("client" as const) : c.kind === "subcontractors" || (c.kind === "topic" && c.audience.includes("subcontractor")) ? ("shared" as const) : ("internal" as const));
 
 /**
  * Message vocal : l'enregistrement devient un document du chantier (visibilité alignée sur le canal)
@@ -324,8 +345,112 @@ export async function listColleagues(ctx: Ctx) {
 export async function postVoiceMessage(ctx: Ctx, channelId: string, file: { name: string; bytes: Uint8Array }, clientMutationId?: string | null) {
   requirePerm(ctx, "messaging.write");
   const channel = await read(ctx, (tx) => loadChannel(tx, ctx, channelId));
+  if (!canPost(ctx, channel)) throw forbidden("Seuls les responsables écrivent dans cette conversation");
   if (!channel.siteId) throw new AppError("Les messages vocaux sont disponibles dans les conversations de chantier");
-  const doc = await uploadDocument(ctx, { siteId: channel.siteId, kind: "file", visibility: channel.kind === "client" ? "client" : channel.kind === "subcontractors" ? "shared" : "internal", description: "Message vocal" }, file);
+  const doc = await uploadDocument(ctx, { siteId: channel.siteId, kind: "file", visibility: fileVisibility(channel), description: "Message vocal" }, file);
   if (!AUDIO_MIMES.has(doc.mimeType)) throw new AppError("Enregistrement audio non reconnu");
   return postMessage(ctx, { channelId, body: "", documentIds: [doc.id], clientMutationId });
+}
+
+// ---------- Membres et règles d'accès ----------
+
+/** Lecture seule : seuls ceux qui gèrent des conversations y écrivent (annonces, consignes). */
+export const canPost = (ctx: Ctx, c: { readOnly: boolean }) => !c.readOnly || can(ctx, "messaging.channels");
+/** Un groupe est géré par la personne qui l'a créé, le patron ou un administrateur. */
+const isChief = (ctx: Ctx) => ctx.role === "owner" || ctx.role === "admin";
+export const canManageChannel = (ctx: Ctx, c: { kind: string; createdBy: string | null }) =>
+  c.kind === "group" ? isChief(ctx) || (c.createdBy === ctx.userId && can(ctx, "messaging.channels")) : RULED_KINDS.includes(c.kind) && isChief(ctx);
+
+export async function channelPeople(ctx: Ctx, channelId: string) {
+  requirePerm(ctx, "messaging.read");
+  return read(ctx, async (tx) => {
+    const c = await loadChannel(tx, ctx, channelId);
+    if (c.kind !== "group" && c.kind !== "direct") return [];
+    return tx
+      .select({ membershipId: memberships.id, name: users.name, role: memberships.role })
+      .from(channelMembers)
+      .innerJoin(memberships, eq(memberships.id, channelMembers.membershipId))
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(channelMembers.channelId, channelId), eq(memberships.status, "active")))
+      .orderBy(users.name);
+  });
+}
+
+async function loadManaged(tx: Tx, ctx: Ctx, id: string) {
+  const c = await loadChannel(tx, ctx, id);
+  if (!canManageChannel(ctx, c)) throw forbidden(c.kind === "group" ? "Seul le créateur du groupe ou un administrateur le modifie" : "Seul le patron ou un administrateur choisit qui voit cette conversation");
+  return c;
+}
+
+export async function addChannelMembers(ctx: Ctx, input: unknown) {
+  const d = parse(z.object({ channelId: zId, membershipIds: z.array(zId).min(1).max(50) }), input);
+  return mutate(ctx, async (tx) => {
+    const c = await loadManaged(tx, ctx, d.channelId);
+    if (c.kind !== "group") throw new AppError("Cette conversation s'ouvre par rôle, pas personne par personne", "invalid");
+    const ids = [...new Set(d.membershipIds)];
+    await assertMembers(tx, ctx, ids);
+    // Les nouveaux venus lisent l'historique, mais ne reçoivent pas tout comme non lu.
+    await tx.insert(channelMembers).values(ids.map((membershipId) => ({ companyId: ctx.companyId, channelId: c.id, membershipId, lastReadAt: new Date() }))).onConflictDoNothing();
+    await record(tx, ctx, { type: "channel.members_added", entityType: "channel", entityId: c.id, payload: { membershipIds: ids } });
+  });
+}
+
+/** Retirer quelqu'un, ou quitter soi-même le groupe. */
+export async function removeChannelMember(ctx: Ctx, input: unknown) {
+  const d = parse(z.object({ channelId: zId, membershipId: zId }), input);
+  return mutate(ctx, async (tx) => {
+    const self = d.membershipId === ctx.membershipId;
+    const c = self ? await loadChannel(tx, ctx, d.channelId) : await loadManaged(tx, ctx, d.channelId);
+    if (c.kind !== "group") throw new AppError("On ne quitte que les groupes", "invalid");
+    await tx.delete(channelMembers).where(and(eq(channelMembers.channelId, c.id), eq(channelMembers.membershipId, d.membershipId)));
+    await record(tx, ctx, { type: self ? "channel.left" : "channel.member_removed", entityType: "channel", entityId: c.id, payload: { membershipId: d.membershipId } });
+    return { self };
+  });
+}
+
+const audienceInput = z.array(z.enum(["office", "site_manager", "worker", "subcontractor"])).max(4);
+
+/** Nom, rôles admis et lecture seule. Les conversations sous-traitants et client gardent toujours leur interlocuteur. */
+export async function updateChannel(ctx: Ctx, input: unknown) {
+  const d = parse(z.object({ channelId: zId, name: zOptText(120).optional(), audience: audienceInput.optional(), restricted: z.boolean().optional(), readOnly: z.boolean().optional() }), input);
+  return mutate(ctx, async (tx) => {
+    const c = await loadManaged(tx, ctx, d.channelId);
+    let audience: string[] | undefined;
+    if (d.audience && c.kind !== "group") {
+      const wanted = d.audience.filter((r) => r !== "subcontractor" || c.kind === "topic");
+      if (c.kind === "topic" || d.restricted) audience = [...wanted, ...(c.kind === "subcontractors" ? ["subcontractor"] : c.kind === "client" ? ["client"] : [])];
+      else audience = [];
+      // Personne en dehors du patron : c'est un vrai choix, à ne pas confondre avec « règle normale ».
+      if ((c.kind === "topic" || d.restricted) && !audience.length) audience = ["owner"];
+    }
+    const [out] = await tx.update(channels).set({ ...(d.name !== undefined && ["group", "topic", "internal"].includes(c.kind) && d.name ? { name: d.name } : {}), ...(audience ? { audience } : {}), ...(d.readOnly !== undefined ? { readOnly: d.readOnly } : {}) }).where(eq(channels.id, c.id)).returning();
+    await record(tx, ctx, { type: "channel.updated", entityType: "channel", entityId: c.id, payload: { audience: out.audience, readOnly: out.readOnly, name: out.name } });
+    return out;
+  });
+}
+
+/** Conversation à thème : le responsable choisit les rôles admis, sur un chantier ou pour toute l'entreprise. */
+export async function createTopic(ctx: Ctx, input: unknown) {
+  const g = requirePerm(ctx, "messaging.channels");
+  const d = parse(z.object({ name: zText(120), siteId: zId.nullish(), audience: audienceInput, readOnly: z.boolean().default(false) }), input);
+  if (!isStaff(ctx)) throw forbidden();
+  return mutate(ctx, async (tx) => {
+    if (d.siteId) await assertSiteAccess(tx, ctx, "messaging.channels", d.siteId);
+    else if (g.scope !== "all") throw forbidden("Choisissez un de vos chantiers");
+    // Le créateur garde l'accès à sa conversation.
+    const audience = [...new Set([...d.audience, ctx.role === "owner" || ctx.role === "admin" ? "owner" : ctx.role])];
+    const [c] = await tx.insert(channels).values({ companyId: ctx.companyId, kind: "topic", name: d.name, siteId: d.siteId, audience, readOnly: d.readOnly, createdBy: ctx.userId }).returning();
+    await record(tx, ctx, { type: "channel.created", entityType: "channel", entityId: c.id, payload: { kind: "topic", siteId: c.siteId, audience } });
+    return c;
+  });
+}
+
+/** Rangée, la conversation disparaît des listes ; ses messages sont conservés. */
+export async function archiveChannel(ctx: Ctx, id: string) {
+  return mutate(ctx, async (tx) => {
+    const c = await loadManaged(tx, ctx, parse(zId, id));
+    if (!["group", "topic"].includes(c.kind)) throw new AppError("Cette conversation fait partie du chantier : elle ne se ferme pas", "conflict");
+    await tx.update(channels).set({ archived: true }).where(eq(channels.id, c.id));
+    await record(tx, ctx, { type: "channel.archived", entityType: "channel", entityId: c.id });
+  });
 }

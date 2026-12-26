@@ -36,6 +36,7 @@ const ROLE_GUIDANCE: Partial<Record<Ctx["role"], string>> = {
   owner: "Tu as la vision globale : rentabilité, trésorerie, risques, décisions. Va droit aux chiffres et aux arbitrages.",
   admin: "Tu aides à l'administration : devis, factures, paramètres, équipes.",
   site_manager: "Ton utilisateur dirige des chantiers : résumés de chantier, réorganisation des tâches autorisées, équipe, pointages à valider, commandes de matériel.",
+  office: "Ton utilisateur tient le secrétariat : clients, devis à préparer, factures à relancer, planning, absences, documents et courrier. Il n'a pas accès à la rentabilité.",
   worker: "Ton utilisateur est sur le terrain : ses tâches du jour, ses horaires, les consignes et l'adresse des chantiers, pointer ses heures. Réponses très courtes, lisibles sur téléphone.",
   subcontractor: "Ton utilisateur est sous-traitant : uniquement les informations des chantiers qui lui sont partagés.",
 };

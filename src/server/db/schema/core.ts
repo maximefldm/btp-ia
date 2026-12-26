@@ -31,6 +31,43 @@ export const clients = pgTable(
   (t) => [index("clients_company_idx").on(t.companyId), index("clients_name_idx").on(t.companyId, t.name)],
 );
 
+/** Historique des échanges saisi à la main (appel, visite…) : les emails, devis et factures y sont ajoutés à la lecture. */
+export const clientNotes = pgTable(
+  "client_notes",
+  {
+    id: id(),
+    companyId: companyId(),
+    clientId: uuid("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("note"), // note | call | visit | meeting | email
+    body: text("body").notNull(),
+    happenedAt: ts("happened_at").notNull().defaultNow(),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("client_notes_client_idx").on(t.clientId, t.happenedAt)],
+);
+
+/** Établissements d'une entreprise (agences, filiales, dépôts) : chantiers et équipes y sont rattachés. */
+export const agencies = pgTable(
+  "agencies",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    address: text("address"),
+    city: text("city"),
+    postalCode: text("postal_code"),
+    phone: text("phone"),
+    email: text("email"),
+    siret: text("siret"),
+    managerWorkerId: uuid("manager_worker_id"), // voit tous les chantiers de l'établissement
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("agencies_company_idx").on(t.companyId)],
+);
+
 export const SITE_STATUSES = ["draft", "planned", "in_progress", "paused", "delayed", "completed", "archived"] as const;
 
 /** Chantier : centre névralgique. */
@@ -52,6 +89,10 @@ export const sites = pgTable(
     longitude: doublePrecision("longitude"),
     startDate: date("start_date"),
     endDate: date("end_date"),
+    // Dates réelles : posées au démarrage et à la fin du chantier, modifiables
+    actualStartDate: date("actual_start_date"),
+    actualEndDate: date("actual_end_date"),
+    agencyId: uuid("agency_id").references(() => agencies.id, { onDelete: "set null" }),
     progress: integer("progress").notNull().default(0), // 0..100
     budgetCents: integer("budget_cents"),
     managerEmployeeId: uuid("manager_employee_id"),
@@ -69,6 +110,7 @@ export const sites = pgTable(
   (t) => [
     index("sites_company_idx").on(t.companyId),
     index("sites_client_idx").on(t.clientId),
+    index("sites_agency_idx").on(t.agencyId),
     uniqueIndex("sites_reference_uq").on(t.companyId, t.reference),
   ],
 );
@@ -81,6 +123,7 @@ export const workers = pgTable(
     companyId: companyId(),
     kind: text("kind").notNull().default("employee"), // employee | subcontractor
     membershipId: uuid("membership_id"),
+    agencyId: uuid("agency_id").references(() => agencies.id, { onDelete: "set null" }),
     firstName: text("first_name").notNull(),
     lastName: text("last_name").notNull().default(""),
     companyName: text("company_name"), // sous-traitant
@@ -97,7 +140,29 @@ export const workers = pgTable(
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [index("workers_company_idx").on(t.companyId), index("workers_membership_idx").on(t.membershipId)],
+  (t) => [index("workers_company_idx").on(t.companyId), index("workers_membership_idx").on(t.membershipId), index("workers_agency_idx").on(t.agencyId)],
+);
+
+/** Habilitations et formations (CACES, électrique, SST…) avec leur échéance. Justificatif privé, comme un arrêt maladie. */
+export const workerCertifications = pgTable(
+  "worker_certifications",
+  {
+    id: id(),
+    companyId: companyId(),
+    workerId: uuid("worker_id").notNull().references(() => workers.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    number: text("number"),
+    issuer: text("issuer"),
+    obtainedOn: date("obtained_on"),
+    expiresOn: date("expires_on"),
+    fileKey: text("file_key"),
+    fileName: text("file_name"),
+    fileMime: text("file_mime"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("worker_certifications_worker_idx").on(t.workerId), index("worker_certifications_expiry_idx").on(t.companyId, t.expiresOn)],
 );
 
 /** Affectation d'un intervenant à un chantier (sert aussi au périmètre "assigned" des permissions). */
@@ -134,6 +199,8 @@ export const tasks = pgTable(
     estimatedHours: doublePrecision("estimated_hours"),
     blockedReason: text("blocked_reason"),
     requiresValidation: boolean("requires_validation").notNull().default(false),
+    leadWorkerId: uuid("lead_worker_id"), // responsable, toujours parmi les personnes affectées
+    requiresProof: boolean("requires_proof").notNull().default(false), // une photo ou un fichier de preuve avant « terminée »
     validatedBy: uuid("validated_by"),
     validatedAt: ts("validated_at"),
     completedAt: ts("completed_at"),
@@ -155,6 +222,19 @@ export const taskAssignees = pgTable(
     companyId: companyId(),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.workerId] }), index("task_assignees_worker_idx").on(t.workerId)],
+);
+
+export const taskComments = pgTable(
+  "task_comments",
+  {
+    id: id(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("task_comments_task_idx").on(t.taskId, t.createdAt)],
 );
 
 export const taskDependencies = pgTable(

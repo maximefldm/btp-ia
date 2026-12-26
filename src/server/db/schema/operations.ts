@@ -1,6 +1,6 @@
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
-import { sites } from "./core";
+import { clients, sites, tasks } from "./core";
 import type { LandResult } from "@/lib/land";
 import type { DrawingData } from "@/lib/drawing";
 import type { RenderKind, RenderStop } from "@/lib/renders";
@@ -130,6 +130,13 @@ export const documents = pgTable(
     companyId: companyId(),
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
     folderId: uuid("folder_id"),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }), // rangé sur la fiche d'un client
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }), // pièce jointe d'une tâche
+    taskProof: boolean("task_proof").notNull().default(false), // preuve de réalisation de la tâche
+    // Versions : même groupe, une seule sans replaced_at (la version en cours)
+    versionGroupId: uuid("version_group_id"),
+    versionNo: integer("version_no").notNull().default(1),
+    replacedAt: ts("replaced_at"),
     kind: text("kind").notNull().default("file"), // file | photo | plan | contract | report | quote_pdf | invoice_pdf | render (image créée par IA)
     name: text("name").notNull(),
     mimeType: text("mime_type").notNull(),
@@ -149,7 +156,7 @@ export const documents = pgTable(
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt)],
+  (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt), index("documents_client_idx").on(t.clientId), index("documents_task_idx").on(t.taskId), index("documents_version_idx").on(t.versionGroupId)],
 );
 
 /**
@@ -296,6 +303,9 @@ export const channels = pgTable(
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
     createdBy: uuid("created_by"),
     archived: boolean("archived").notNull().default(false),
+    // Règle d'accès choisie par un responsable : rôles admis (vide = règle normale du canal), et lecture seule pour les équipes
+    audience: jsonb("audience").$type<string[]>().notNull().default([]),
+    readOnly: boolean("read_only").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

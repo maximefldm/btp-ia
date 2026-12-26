@@ -199,7 +199,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             ) : (
               <Empty>Aucune tâche.</Empty>
             )}
-            {undated > 0 && ["owner", "admin", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
+            {undated > 0 && ["owner", "admin", "office", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
               <ActionForm action={autoPlanAction} submit="Dater automatiquement" variant="secondary" className="mt-3 rounded-lg bg-soft p-3">
                 <input type="hidden" name="siteId" value={s.id} />
                 <p className="text-xs text-muted">{undated} tâche(s) sans date. BTP IA les place à la suite selon les heures estimées, l&apos;équipe et les jours fériés. Les tâches déjà datées ne bougent pas.</p>

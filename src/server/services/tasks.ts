@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { siteDefects, sites, taskAssignees, taskDependencies, tasks, workers, TASK_STATUSES } from "../db/schema";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { auditLogs, documents, siteDefects, sites, taskAssignees, taskComments, taskDependencies, tasks, users, workers, TASK_STATUSES } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
+import { storeDocument, visibleDocumentScope, type FileInput } from "./documents";
 import type { Tx } from "../db";
 
 export const taskInput = z.object({
@@ -18,6 +19,8 @@ export const taskInput = z.object({
   dueDate: zDate.nullish(),
   estimatedHours: z.number().min(0).max(10000).nullish(),
   requiresValidation: z.boolean().default(false),
+  requiresProof: z.boolean().default(false),
+  leadWorkerId: zId.nullish(),
   assigneeIds: z.array(zId).max(50).default([]),
   dependsOnIds: z.array(zId).max(50).default([]),
 });
@@ -32,21 +35,20 @@ export interface TaskFilter {
   mine?: boolean;
 }
 
+/** Tâches visibles : chantiers du périmètre, plus celles confiées à la personne. */
+async function taskScope(tx: Tx, ctx: Ctx) {
+  const ids = await accessibleSiteIds(tx, ctx, "tasks.read");
+  if (ids === null) return undefined;
+  const mine = ctx.workerId ? sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${ctx.workerId})` : undefined;
+  return or(ids.length ? inArray(tasks.siteId, ids) : sql`false`, mine);
+}
+
 /** Liste des tâches (planning global, par chantier, par salarié), bornée par le périmètre. */
 export async function listTasks(ctx: Ctx, f: TaskFilter = {}) {
   requirePerm(ctx, "tasks.read");
   return read(ctx, async (tx) => {
-    const ids = await accessibleSiteIds(tx, ctx, "tasks.read");
     const workerId = f.mine ? ctx.workerId : f.workerId;
     if (f.mine && !workerId) return [];
-    const scope =
-      ids === null
-        ? undefined
-        : ctx.workerId
-          ? or(ids.length ? inArray(tasks.siteId, ids) : sql`false`, sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${ctx.workerId})`)
-          : ids.length
-            ? inArray(tasks.siteId, ids)
-            : sql`false`;
     const rows = await tx
       .select({ t: tasks, siteName: sites.name })
       .from(tasks)
@@ -55,7 +57,7 @@ export async function listTasks(ctx: Ctx, f: TaskFilter = {}) {
         and(
           isNull(tasks.deletedAt),
           isNull(sites.deletedAt), // hors chantier, ou chantier non supprimé
-          scope,
+          await taskScope(tx, ctx),
           f.siteId ? eq(tasks.siteId, f.siteId) : undefined,
           workerId ? sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${workerId})` : undefined,
           f.status?.length ? inArray(tasks.status, f.status) : undefined,
@@ -104,13 +106,17 @@ async function loadTaskForWrite(tx: Tx, ctx: Ctx, id: string) {
   return t;
 }
 
-async function setAssignees(tx: Tx, ctx: Ctx, taskId: string, ids: string[]) {
+/** `lead` : undefined garde le responsable actuel s'il fait toujours partie de l'équipe. */
+async function setAssignees(tx: Tx, ctx: Ctx, taskId: string, ids: string[], lead?: string | null) {
+  if (lead && !ids.includes(lead)) ids = [...ids, lead];
   await tx.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
   if (ids.length) {
     const found = await tx.select({ id: workers.id }).from(workers).where(inArray(workers.id, ids));
     if (found.length !== new Set(ids).size) throw notFound("Intervenant");
     await tx.insert(taskAssignees).values([...new Set(ids)].map((workerId) => ({ taskId, workerId, companyId: ctx.companyId })));
   }
+  const keep = ids.length ? sql`case when ${inArray(tasks.leadWorkerId, ids)} then ${tasks.leadWorkerId} end` : null;
+  await tx.update(tasks).set({ leadWorkerId: lead === undefined ? keep : lead }).where(eq(tasks.id, taskId));
 }
 
 async function setDependencies(tx: Tx, ctx: Ctx, taskId: string, ids: string[]) {
@@ -135,7 +141,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
     if (data.siteId) await assertSiteAccess(tx, ctx, "tasks.write", data.siteId);
     else if (g.scope !== "all") throw forbidden("Une tâche hors chantier nécessite un accès global");
     const [t] = await tx.insert(tasks).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
-    await setAssignees(tx, ctx, t.id, assigneeIds);
+    await setAssignees(tx, ctx, t.id, assigneeIds, data.leadWorkerId ?? null);
     await setDependencies(tx, ctx, t.id, dependsOnIds);
     if (t.siteId) await refreshSiteProgress(tx, t.siteId, true);
     await record(tx, ctx, { type: "task.created", entityType: "task", entityId: t.id, payload: { title: t.title, siteId: t.siteId, assigneeIds, dueDate: t.dueDate } });
@@ -145,7 +151,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
 
 export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput> & { expectedVersion?: number }) {
   const { expectedVersion, ...rest } = input;
-  const { assigneeIds, dependsOnIds, ...data } = parsePartial(taskInput, rest);
+  const { assigneeIds, dependsOnIds, leadWorkerId, ...data } = parsePartial(taskInput, rest);
   return mutate(ctx, async (tx) => {
     const before = await loadTaskForWrite(tx, ctx, id);
     if (expectedVersion !== undefined && expectedVersion !== before.version) throw new AppError("La tâche a été modifiée entre-temps", "conflict");
@@ -155,10 +161,13 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     if (start && due && due < start) throw new AppError("L'échéance précède la date de début");
     const [t] = await tx.update(tasks).set({ ...data, version: before.version + 1 }).where(eq(tasks.id, id)).returning();
     if (data.siteId !== undefined || data.estimatedHours !== undefined) for (const s of new Set([before.siteId, t.siteId])) if (s) await refreshSiteProgress(tx, s, true);
-    if (assigneeIds) await setAssignees(tx, ctx, id, assigneeIds);
+    if (assigneeIds || leadWorkerId !== undefined) {
+      const team = assigneeIds ?? (await tx.select({ id: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, id))).map((a) => a.id);
+      await setAssignees(tx, ctx, id, team, leadWorkerId);
+    }
     if (dependsOnIds) await setDependencies(tx, ctx, id, dependsOnIds);
     const rescheduled = data.dueDate !== undefined && data.dueDate !== before.dueDate;
-    await record(tx, ctx, { type: rescheduled ? "task.rescheduled" : "task.updated", entityType: "task", entityId: id, payload: { changes: Object.keys(data), siteId: t.siteId, assigneeIds } });
+    await record(tx, ctx, { type: rescheduled ? "task.rescheduled" : "task.updated", entityType: "task", entityId: id, payload: { changes: [...Object.keys(data), ...(assigneeIds || leadWorkerId !== undefined ? ["assigneeIds"] : []), ...(dependsOnIds ? ["dependsOnIds"] : [])], title: t.title, siteId: t.siteId, assigneeIds } });
     return t;
   });
 }
@@ -182,6 +191,10 @@ export async function setTaskStatus(ctx: Ctx, id: string, input: z.input<typeof 
         .innerJoin(tasks, eq(tasks.id, taskDependencies.dependsOnId))
         .where(and(eq(taskDependencies.taskId, id), sql`${tasks.status} not in ('done','validated','cancelled')`));
       if (pending.length && status === "done") throw new AppError(`Tâches préalables non terminées : ${pending.map((p) => p.title).join(", ")}`, "conflict");
+    }
+    if ((status === "done" || status === "validated") && before.requiresProof) {
+      const [proof] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.taskId, id), eq(documents.taskProof, true), isNull(documents.deletedAt))).limit(1);
+      if (!proof) throw new AppError("Une preuve est demandée pour cette tâche : ajoutez une photo ou un document avant de la terminer", "conflict");
     }
     const [t] = await tx
       .update(tasks)
@@ -267,4 +280,93 @@ export async function moveTask(ctx: Ctx, id: string, input: { shiftDays: number;
     if (abs.rows.length) warning = "Attention : l'intervenant est absent sur une partie de la période.";
   }
   return { task, warning };
+}
+
+// ---------- Fiche d'une tâche ----------
+
+export async function getTask(ctx: Ctx, id: string) {
+  requirePerm(ctx, "tasks.read");
+  return read(ctx, async (tx) => {
+    const [row] = await tx
+      .select({ t: tasks, siteName: sites.name, createdByName: users.name })
+      .from(tasks)
+      .leftJoin(sites, eq(sites.id, tasks.siteId))
+      .leftJoin(users, eq(users.id, tasks.createdBy))
+      .where(and(eq(tasks.id, id), isNull(tasks.deletedAt), isNull(sites.deletedAt), await taskScope(tx, ctx)));
+    if (!row) throw notFound("Tâche");
+    const t = row.t;
+    const mySites = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
+    const link = (from: "taskId" | "dependsOnId", to: "taskId" | "dependsOnId") =>
+      tx.select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate }).from(taskDependencies).innerJoin(tasks, eq(tasks.id, taskDependencies[to])).where(and(eq(taskDependencies[from], id), isNull(tasks.deletedAt))).orderBy(asc(tasks.dueDate));
+    const [assignees, before, after, comments, files, history, validator] = await Promise.all([
+      tx.select({ id: workers.id, name: sql<string>`trim(${workers.firstName} || ' ' || ${workers.lastName})`, jobTitle: workers.jobTitle }).from(taskAssignees).innerJoin(workers, eq(workers.id, taskAssignees.workerId)).where(eq(taskAssignees.taskId, id)).orderBy(asc(workers.firstName)),
+      link("taskId", "dependsOnId"),
+      link("dependsOnId", "taskId"),
+      tx.select({ id: taskComments.id, body: taskComments.body, createdAt: taskComments.createdAt, author: users.name, userId: taskComments.userId }).from(taskComments).leftJoin(users, eq(users.id, taskComments.userId)).where(eq(taskComments.taskId, id)).orderBy(asc(taskComments.createdAt)).limit(300),
+      can(ctx, "documents.read")
+        ? tx.select({ id: documents.id, name: documents.name, mimeType: documents.mimeType, proof: documents.taskProof, createdAt: documents.createdAt, author: users.name }).from(documents).leftJoin(users, eq(users.id, documents.uploadedBy)).where(and(eq(documents.taskId, id), isNull(documents.replacedAt), await visibleDocumentScope(tx, ctx))).orderBy(desc(documents.createdAt)).limit(100)
+        : [],
+      tx.select({ id: auditLogs.id, action: auditLogs.action, data: auditLogs.data, actor: auditLogs.actor, createdAt: auditLogs.createdAt, author: users.name }).from(auditLogs).leftJoin(users, eq(users.id, auditLogs.userId)).where(and(eq(auditLogs.companyId, ctx.companyId), eq(auditLogs.entityType, "task"), eq(auditLogs.entityId, id))).orderBy(desc(auditLogs.createdAt)).limit(60),
+      t.validatedBy ? tx.select({ name: users.name }).from(users).where(eq(users.id, t.validatedBy)) : [],
+    ]);
+    const lead = assignees.find((a) => a.id === t.leadWorkerId) ?? (assignees.length === 1 ? assignees[0] : null);
+    return {
+      ...t,
+      siteName: row.siteName,
+      canOpenSite: !!t.siteId && (mySites === null || mySites.includes(t.siteId)),
+      createdByName: row.createdByName,
+      validatedByName: validator[0]?.name ?? null,
+      lead,
+      assignees,
+      dependsOn: before,
+      blocks: after,
+      comments,
+      files,
+      history,
+    };
+  });
+}
+
+/** Lecture seule du droit de voir la tâche, avant un commentaire. */
+async function loadVisibleTask(tx: Tx, ctx: Ctx, id: string) {
+  const [t] = await tx.select().from(tasks).where(and(eq(tasks.id, id), isNull(tasks.deletedAt), await taskScope(tx, ctx)));
+  if (!t) throw notFound("Tâche");
+  return t;
+}
+
+export async function addTaskComment(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "tasks.read");
+  const d = parse(z.object({ taskId: zId, body: zText(4000) }), input);
+  return mutate(ctx, async (tx) => {
+    const t = await loadVisibleTask(tx, ctx, d.taskId);
+    const [c] = await tx.insert(taskComments).values({ companyId: ctx.companyId, taskId: t.id, userId: ctx.userId, body: d.body }).returning();
+    await record(tx, ctx, { type: "task.commented", entityType: "task", entityId: t.id, payload: { title: t.title, siteId: t.siteId, preview: d.body.slice(0, 200) } });
+    return c;
+  });
+}
+
+/** Renvoi au travail d'une tâche terminée, avec la raison (la tâche garde ses preuves). */
+export async function returnTask(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "tasks.validate");
+  const d = parse(z.object({ taskId: zId, body: zText(4000) }), input);
+  const t = await read(ctx, (tx) => loadVisibleTask(tx, ctx, d.taskId));
+  if (t.status !== "done" && t.status !== "validated") throw new AppError("Cette tâche n'est pas terminée", "conflict");
+  if (t.siteId) await read(ctx, (tx) => assertSiteAccess(tx, ctx, "tasks.validate", t.siteId!));
+  await setTaskStatus(ctx, t.id, { status: "in_progress" });
+  await addTaskComment(ctx, { taskId: t.id, body: `À reprendre : ${d.body}` });
+}
+
+/** Photo ou document joint à une tâche ; `proof` = preuve que le travail est fait. */
+export async function attachToTask(ctx: Ctx, input: unknown, files: FileInput[]) {
+  requirePerm(ctx, "documents.write");
+  const d = parse(z.object({ taskId: zId, proof: z.boolean().default(false), description: zOptText(2000) }), input);
+  return mutate(ctx, async (tx) => {
+    const t = await loadTaskForWrite(tx, ctx, d.taskId);
+    const visibility = ctx.role === "subcontractor" ? ("shared" as const) : ("internal" as const);
+    for (const f of files) {
+      await storeDocument(tx, ctx, { siteId: t.siteId, folderId: null, clientId: null, visibility, description: d.description }, f, { taskId: t.id, taskProof: d.proof });
+    }
+    await record(tx, ctx, { type: d.proof ? "task.proof_added" : "task.file_added", entityType: "task", entityId: t.id, payload: { title: t.title, siteId: t.siteId, count: files.length } });
+    return { count: files.length };
+  });
 }

@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, users, workers } from "../db/schema";
+import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, taskComments, tasks, users, workers } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
 import { categoryOf } from "../../lib/notification-types";
 
@@ -163,21 +163,34 @@ async function builtInReactions(tx: Tx, ev: Event) {
   switch (ev.type) {
     case "task.created": {
       const ids = (p.assigneeIds as string[]) ?? [];
-      await notify(tx, c, await usersOfWorkers(tx, ids), { type: "task", title: `Nouvelle tâche : ${p.title}`, link: p.siteId ? `/sites/${p.siteId}` : "/planning" }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, ids), { type: "task", title: `Nouvelle tâche : ${p.title}`, link: `/planning/tasks/${ev.entityId}` }, actor);
+      break;
+    }
+    case "task.commented":
+    case "task.proof_added": {
+      // Équipe de la tâche, personne qui l'a créée et participants à la discussion.
+      const [t] = await tx.select({ createdBy: tasks.createdBy }).from(tasks).where(eq(tasks.id, ev.entityId!));
+      if (!t) break;
+      const team = await tx.select({ id: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, ev.entityId!));
+      const talk = await tx.select({ userId: taskComments.userId }).from(taskComments).where(eq(taskComments.taskId, ev.entityId!));
+      const who = [...(await usersOfWorkers(tx, team.map((x) => x.id))), ...talk.map((x) => x.userId), ...(t.createdBy ? [t.createdBy] : [])];
+      const active = who.length ? await tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, c), eq(memberships.status, "active"), inArray(memberships.userId, who))) : [];
+      await notify(tx, c, active.map((x) => x.userId), { type: "task", title: `${ev.type === "task.commented" ? "Commentaire" : "Preuve ajoutée"} : ${p.title}`, body: p.preview ? String(p.preview) : undefined, link: `/planning/tasks/${ev.entityId}` }, actor);
       break;
     }
     case "message.posted": {
-      if (p.kind !== "direct") break;
+      if (p.kind !== "direct" && p.kind !== "group") break;
       const [m] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.id, ev.entityId!), isNull(messages.deletedAt)));
       if (!m) break; // retiré entre-temps (bouton Annuler)
-      const people = await tx.select({ userId: users.id, name: users.name }).from(channelMembers).innerJoin(memberships, eq(memberships.id, channelMembers.membershipId)).innerJoin(users, eq(users.id, memberships.userId)).where(eq(channelMembers.channelId, p.channelId as string));
-      await notify(tx, c, people.map((x) => x.userId), { type: "message", title: `Message de ${people.find((x) => x.userId === actor)?.name ?? "l'équipe"}`, body: String(p.preview || "Pièce jointe"), link: `/messages/${p.channelId}#${m.id}` }, actor);
+      const people = await tx.select({ userId: users.id, name: users.name }).from(channelMembers).innerJoin(memberships, eq(memberships.id, channelMembers.membershipId)).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(channelMembers.channelId, p.channelId as string), eq(channelMembers.muted, false)));
+      const author = people.find((x) => x.userId === actor)?.name ?? "l'équipe";
+      await notify(tx, c, people.map((x) => x.userId), { type: "message", title: `Message de ${author}${p.kind === "group" && p.name ? ` dans ${p.name}` : ""}`, body: String(p.preview || "Pièce jointe"), link: `/messages/${p.channelId}#${m.id}` }, actor);
       break;
     }
     case "task.blocked": {
       const siteIds = p.siteId ? [p.siteId as string] : [];
       const users = [...(await usersByRoles(tx, c, ["owner", "admin"])), ...(await siteManagerUsers(tx, siteIds))];
-      await notify(tx, c, users, { type: "task_blocked", title: `Tâche bloquée : ${p.title}`, body: String(p.blockedReason ?? ""), link: p.siteId ? `/sites/${p.siteId}` : "/planning", priority: 1 }, actor);
+      await notify(tx, c, users, { type: "task_blocked", title: `Tâche bloquée : ${p.title}`, body: String(p.blockedReason ?? ""), link: `/planning/tasks/${ev.entityId}`, priority: 1 }, actor);
       await upsertAlert(tx, c, {
         key: `task_blocked:${ev.entityId}`,
         type: "task_blocked",
@@ -303,7 +316,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
     }
     case "task.rescheduled": {
       const a = await tx.select({ id: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, ev.entityId!));
-      await notify(tx, c, await usersOfWorkers(tx, a.map((x) => x.id)), { type: "planning", title: "Échéance de tâche modifiée", link: "/planning" }, actor);
+      await notify(tx, c, await usersOfWorkers(tx, a.map((x) => x.id)), { type: "planning", title: "Échéance de tâche modifiée", link: `/planning/tasks/${ev.entityId}` }, actor);
       break;
     }
   }

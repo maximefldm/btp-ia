@@ -2,9 +2,9 @@ import "server-only";
 import { assertQuota } from "./support";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { auditLogs, documentComments, documents, folders, sites, users } from "../db/schema";
+import { absences, auditLogs, clients, documentComments, documents, folders, sites, users, workerCertifications } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -83,8 +83,12 @@ export function visibilityScope(ctx: Ctx) {
 async function docScope(tx: Tx, ctx: Ctx, perm: "documents.read" | "documents.write" | "documents.delete") {
   const ids = await accessibleSiteIds(tx, ctx, perm);
   // Documents sans chantier (niveau entreprise) : réservés aux personnes à périmètre complet.
-  return and(isNull(documents.deletedAt), siteFilter(documents.siteId, ids), visibilityScope(ctx));
+  const normal = and(siteFilter(documents.siteId, ids), visibilityScope(ctx));
+  // Pièces d'une tâche : lisibles par ceux à qui la tâche est confiée.
+  const task = perm === "documents.read" && ctx.workerId && normal ? sql`${documents.taskId} in (select task_id from task_assignees where worker_id = ${ctx.workerId})` : undefined;
+  return and(isNull(documents.deletedAt), task ? or(normal, task) : normal);
 }
+export const visibleDocumentScope = (tx: Tx, ctx: Ctx) => docScope(tx, ctx, "documents.read");
 
 export async function listFolders(ctx: Ctx, siteId: string) {
   requirePerm(ctx, "documents.read");
@@ -105,7 +109,7 @@ export async function createFolder(ctx: Ctx, input: unknown) {
   });
 }
 
-export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?: string; kind?: string; fromId?: string; q?: string; limit?: number } = {}) {
+export async function listDocuments(ctx: Ctx, opts: { siteId?: string; clientId?: string; folderId?: string; kind?: string; fromId?: string; q?: string; limit?: number } = {}) {
   requirePerm(ctx, "documents.read");
   return read(ctx, async (tx) => {
     if (opts.siteId) await assertSiteAccess(tx, ctx, "documents.read", opts.siteId);
@@ -119,6 +123,9 @@ export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?
         sizeBytes: documents.sizeBytes,
         siteId: documents.siteId,
         siteName: sites.name,
+        clientId: documents.clientId,
+        clientName: clients.name,
+        versionNo: documents.versionNo,
         folderId: documents.folderId,
         visibility: documents.visibility,
         description: documents.description,
@@ -127,10 +134,13 @@ export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?
       })
       .from(documents)
       .leftJoin(sites, eq(sites.id, documents.siteId))
+      .leftJoin(clients, eq(clients.id, documents.clientId))
       .leftJoin(users, eq(users.id, documents.uploadedBy))
       .where(
         and(
           await docScope(tx, ctx, "documents.read"),
+          isNull(documents.replacedAt), // seule la version en cours ; les anciennes sont sur la fiche du document
+          opts.clientId ? or(eq(documents.clientId, opts.clientId), sql`${documents.siteId} in (select id from sites where client_id = ${opts.clientId})`) : undefined,
           opts.siteId ? eq(documents.siteId, opts.siteId) : undefined,
           opts.folderId ? eq(documents.folderId, opts.folderId) : undefined,
           opts.kind ? eq(documents.kind, opts.kind) : undefined,
@@ -146,6 +156,7 @@ export async function listDocuments(ctx: Ctx, opts: { siteId?: string; folderId?
 export const uploadMeta = z.object({
   siteId: zId.nullish().transform((v) => v ?? null),
   folderId: zId.nullish().transform((v) => v ?? null),
+  clientId: zId.nullish().transform((v) => v ?? null),
   kind: z.enum(DOCUMENT_KINDS).optional(),
   visibility: z.enum(VISIBILITIES).default("internal"),
   description: zOptText(2000),
@@ -173,9 +184,9 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
 export async function storeDocument(
   tx: Tx,
   ctx: Ctx,
-  meta: z.output<typeof uploadMeta>,
+  meta: Omit<z.output<typeof uploadMeta>, "clientId"> & { clientId?: string | null },
   file: FileInput,
-  extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string } = {},
+  extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string; taskId?: string; taskProof?: boolean; versionGroupId?: string; versionNo?: number } = {},
 ) {
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
   const max = extra.storedKey ? MAX_DIRECT_BYTES : MAX_UPLOAD_BYTES;
@@ -213,6 +224,11 @@ export async function storeDocument(
     }
   }
 
+  if (meta.clientId) {
+    const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, meta.clientId));
+    if (!c) throw notFound("Client");
+  }
+
   const id = extra.storedKey?.split("/")[1] ?? randomUUID();
   const key = `${ctx.companyId}/${id}`;
   if (!extra.storedKey) await storage().put(key, file.bytes, mime);
@@ -224,6 +240,11 @@ export async function storeDocument(
       companyId: ctx.companyId,
       siteId: meta.siteId,
       folderId: meta.folderId,
+      clientId: meta.clientId,
+      taskId: extra.taskId,
+      taskProof: extra.taskProof ?? false,
+      versionGroupId: extra.versionGroupId,
+      versionNo: extra.versionNo ?? 1,
       kind,
       name,
       mimeType: mime,
@@ -306,7 +327,11 @@ export async function getDocument(ctx: Ctx, id: string) {
       .leftJoin(users, eq(users.id, documentComments.userId))
       .where(and(eq(documentComments.documentId, id), outsider(ctx) ? eq(documentComments.visibility, "shared") : undefined))
       .orderBy(asc(documentComments.createdAt));
-    return { doc, comments };
+    const versions = doc.versionGroupId
+      ? await tx.select({ id: documents.id, versionNo: documents.versionNo, name: documents.name, createdAt: documents.createdAt, replacedAt: documents.replacedAt, sizeBytes: documents.sizeBytes, author: users.name }).from(documents).leftJoin(users, eq(users.id, documents.uploadedBy)).where(and(eq(documents.versionGroupId, doc.versionGroupId), await docScope(tx, ctx, "documents.read"))).orderBy(desc(documents.versionNo))
+      : [];
+    const history = outsider(ctx) ? [] : await tx.select({ id: auditLogs.id, action: auditLogs.action, actor: auditLogs.actor, createdAt: auditLogs.createdAt, author: users.name }).from(auditLogs).leftJoin(users, eq(users.id, auditLogs.userId)).where(and(eq(auditLogs.companyId, ctx.companyId), eq(auditLogs.entityType, "document"), eq(auditLogs.entityId, id))).orderBy(desc(auditLogs.createdAt)).limit(40);
+    return { doc, comments, versions, history };
   });
 }
 
@@ -324,6 +349,8 @@ export async function updateDocument(ctx: Ctx, input: unknown) {
       id: zId,
       name: zText(200).optional(),
       folderId: zId.nullish(),
+      clientId: zId.nullish(),
+      kind: z.enum(["file", "photo", "plan", "contract", "report"]).optional(),
       visibility: z.enum(VISIBILITIES).optional(),
       description: zOptText(2000).optional(),
     }),
@@ -336,9 +363,17 @@ export async function updateDocument(ctx: Ctx, input: unknown) {
       const [f] = await tx.select().from(folders).where(eq(folders.id, d.folderId));
       if (!f || f.siteId !== doc.siteId) throw new AppError("Dossier invalide pour ce chantier", "invalid");
     }
+    if (d.clientId) {
+      const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, d.clientId));
+      if (!c) throw notFound("Client");
+    }
+    // Un devis, une facture ou un relevé garde sa nature : elle porte des règles (conservation, lecteur dédié).
+    if (d.kind && d.kind !== doc.kind && !["file", "photo", "plan", "contract", "report"].includes(doc.kind)) throw new AppError("La catégorie de ce document ne se change pas", "conflict");
     const [out] = await tx
       .update(documents)
       .set({
+        kind: d.kind ?? doc.kind,
+        clientId: d.clientId === undefined ? doc.clientId : d.clientId,
         name: d.name ?? doc.name,
         folderId: d.folderId === undefined ? doc.folderId : d.folderId,
         visibility: d.visibility ?? doc.visibility,
@@ -352,6 +387,27 @@ export async function updateDocument(ctx: Ctx, input: unknown) {
   });
 }
 
+/** Nouvelle version d'un document : l'ancienne reste consultable, partage, dossier et rattachements sont repris. */
+export async function addDocumentVersion(ctx: Ctx, id: string, file: FileInput) {
+  requirePerm(ctx, "documents.write");
+  return mutate(ctx, async (tx) => {
+    const seen = await loadDoc(tx, ctx, id, "documents.write");
+    // Verrou sur le premier document du groupe : deux envois simultanés prennent des numéros différents.
+    const groupId = seen.versionGroupId ?? seen.id;
+    await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, groupId)).for("update");
+    const [cur] = await tx.select().from(documents).where(and(or(eq(documents.versionGroupId, groupId), eq(documents.id, groupId)), isNull(documents.replacedAt), isNull(documents.deletedAt)));
+    if (!cur) throw notFound("Document");
+    if (["invoice_pdf", "quote_pdf"].includes(cur.kind)) throw new AppError("Le PDF d'un devis ou d'une facture est produit par l'application", "conflict");
+    const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${documents.versionNo}), 1)::int` }).from(documents).where(eq(documents.versionGroupId, groupId));
+    await tx.update(documents).set({ versionGroupId: groupId, replacedAt: new Date() }).where(eq(documents.id, cur.id));
+    const doc = await storeDocument(tx, ctx, { siteId: cur.siteId, folderId: cur.folderId, clientId: cur.clientId, kind: cur.kind as (typeof DOCUMENT_KINDS)[number], visibility: cur.visibility as (typeof VISIBILITIES)[number], description: cur.description }, file, {
+      taskId: cur.taskId ?? undefined, taskProof: cur.taskProof, versionGroupId: groupId, versionNo: last + 1,
+    });
+    await record(tx, ctx, { type: "document.version_added", entityType: "document", entityId: doc.id, payload: { siteId: doc.siteId, name: doc.name, versionNo: doc.versionNo, previousId: cur.id } });
+    return doc;
+  });
+}
+
 /** Suppression logique : le fichier reste récupérable (purge différée). Les PDF de factures émises ne se suppriment pas. */
 export async function deleteDocument(ctx: Ctx, id: string) {
   requirePerm(ctx, "documents.delete");
@@ -359,6 +415,11 @@ export async function deleteDocument(ctx: Ctx, id: string) {
     const doc = await loadDoc(tx, ctx, id, "documents.delete");
     if (doc.kind === "invoice_pdf") throw new AppError("Le PDF d'une facture émise doit être conservé", "conflict");
     await tx.update(documents).set({ deletedAt: new Date() }).where(eq(documents.id, id));
+    // La version en cours est supprimée : la précédente redevient la version en cours.
+    if (doc.versionGroupId && !doc.replacedAt) {
+      const [prev] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.versionGroupId, doc.versionGroupId), isNull(documents.deletedAt))).orderBy(desc(documents.versionNo)).limit(1);
+      if (prev) await tx.update(documents).set({ replacedAt: null }).where(eq(documents.id, prev.id));
+    }
     await record(tx, ctx, { type: "document.deleted", entityType: "document", entityId: id, payload: { siteId: doc.siteId, name: doc.name } });
     return { ok: true, siteId: doc.siteId };
   });
@@ -397,7 +458,11 @@ export async function purgeDocuments(limit = 2000) {
   let orphans = 0;
   const batch: string[] = [];
   const flush = async () => {
-    const known = new Set((await withSystem((tx) => tx.select({ key: documents.storageKey }).from(documents).where(inArray(documents.storageKey, batch)))).map((r) => r.key));
+    const known = new Set((await withSystem(async (tx) => [
+      ...(await tx.select({ key: documents.storageKey }).from(documents).where(inArray(documents.storageKey, batch))),
+      ...(await tx.select({ key: absences.proofKey }).from(absences).where(inArray(absences.proofKey, batch))),
+      ...(await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(inArray(workerCertifications.fileKey, batch))),
+    ])).map((r) => r.key));
     for (const key of batch) if (!known.has(key)) {
       await storage().remove(key);
       orphans++;
@@ -425,7 +490,7 @@ export async function saveAnnotatedPhoto(ctx: Ctx, originalId: string, png: Uint
     if (!orig.mimeType.startsWith("image/") || orig.mimeType === "image/vnd.dwg") throw new AppError("Seules les photos peuvent être annotées");
     if (sniff(png)?.mime !== "image/png") throw new AppError("Image annotée invalide");
     const base = orig.name.replace(/\.[^.]+$/, "").replace(/ \(annotée\)$/, "");
-    const doc = await storeDocument(tx, ctx, { siteId: orig.siteId, folderId: orig.folderId, kind: "photo", visibility: orig.visibility as (typeof VISIBILITIES)[number], description: orig.description }, { name: `${base} (annotée).png`, bytes: png });
+    const doc = await storeDocument(tx, ctx, { siteId: orig.siteId, folderId: orig.folderId, clientId: orig.clientId, kind: "photo", visibility: orig.visibility as (typeof VISIBILITIES)[number], description: orig.description }, { name: `${base} (annotée).png`, bytes: png });
     const [out] = await tx.update(documents).set({ annotatedFromId: orig.annotatedFromId ?? orig.id, annotations }).where(eq(documents.id, doc.id)).returning();
     if (replaceOriginal) {
       if (orig.kind === "invoice_pdf") throw new AppError("Document protégé", "conflict");

@@ -7,7 +7,9 @@ import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from 
 import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
+import { LINE_KIND_KEYS } from "@/lib/quote-lines";
 import { clientInput, insertClient, type ClientInput } from "./clients";
+import { followQuote } from "./crm";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
@@ -21,6 +23,7 @@ export const lineInput = z.object({
   unitCostCents: z.number().int().min(0).max(100_000_000).nullish(),
   vatRate: z.number().min(0).max(100).default(20),
   section: zOptText(200),
+  kind: z.enum(LINE_KIND_KEYS).nullish(),
   priceItemId: zId.nullish(),
   priceStatus: z.enum(["confirmed", "estimate", "missing"]).default("confirmed"),
 });
@@ -180,8 +183,15 @@ export async function getQuote(ctx: Ctx, id: string) {
   });
 }
 
-async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLineInput[]) {
-  const lines = input.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
+async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLineInput[], known: QuoteLineInput[] = []) {
+  let lines = input.map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate) }));
+  // Une personne qui ne voit pas les coûts ne doit pas les effacer en enregistrant : on reprend ceux du devis, puis de la base de prix.
+  if (!can(ctx, "field.site.budget")) {
+    const before: QuoteLineInput[] = [...(await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId))) as QuoteLineInput[], ...known];
+    const ids = lines.flatMap((l) => l.priceItemId ?? []);
+    const base = ids.length ? await tx.select({ id: priceItems.id, cost: priceItems.purchasePriceCents }).from(priceItems).where(inArray(priceItems.id, ids)) : [];
+    lines = lines.map((l) => ({ ...l, unitCostCents: before.find((b) => b.label === l.label && b.unitCostCents != null)?.unitCostCents ?? base.find((b) => b.id === l.priceItemId)?.cost ?? null }));
+  }
   await tx.delete(quoteLines).where(eq(quoteLines.quoteId, quoteId));
   if (lines.length) {
     await tx.insert(quoteLines).values(
@@ -196,6 +206,7 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLi
         unitCostCents: l.unitCostCents ?? null,
         vatRate: l.vatRate,
         section: l.section ?? null,
+        kind: l.kind ?? null,
         priceItemId: l.priceItemId ?? null,
         priceStatus: l.priceStatus ?? "confirmed",
       })),
@@ -206,22 +217,23 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLi
   return t;
 }
 
-export async function createQuote(ctx: Ctx, input: z.input<typeof quoteInput>) {
+/** `known` : lignes d'un modèle, pour garder leurs coûts quand la personne ne les voit pas. */
+export async function createQuote(ctx: Ctx, input: z.input<typeof quoteInput>, known?: QuoteLineInput[]) {
   requirePerm(ctx, "quotes.write");
   const { lines, ...data } = parse(quoteInput, input);
-  return mutate(ctx, (tx) => createQuoteTx(tx, ctx, data, lines));
+  return mutate(ctx, (tx) => createQuoteTx(tx, ctx, data, lines, known));
 }
 
 /** Devis pour un client pas encore enregistré : la fiche et le devis sont créés ensemble, ou pas du tout. */
-export async function createQuoteForNewClient(ctx: Ctx, client: ClientInput, input: Omit<z.input<typeof quoteInput>, "clientId">) {
+export async function createQuoteForNewClient(ctx: Ctx, client: ClientInput, input: Omit<z.input<typeof quoteInput>, "clientId">, known?: QuoteLineInput[]) {
   requirePerm(ctx, "quotes.write");
   requirePerm(ctx, "clients.write");
   const c = parse(clientInput, client);
   const { lines, ...data } = parse(quoteInput.omit({ clientId: true }), input);
-  return mutate(ctx, async (tx) => createQuoteTx(tx, ctx, { ...data, clientId: (await insertClient(tx, ctx, c)).id }, lines));
+  return mutate(ctx, async (tx) => createQuoteTx(tx, ctx, { ...data, clientId: (await insertClient(tx, ctx, c)).id }, lines, known));
 }
 
-async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteInput>, "lines">, lines: z.infer<typeof lineInput>[]) {
+async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteInput>, "lines">, lines: z.infer<typeof lineInput>[], known?: QuoteLineInput[]) {
   const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
   if (!c) throw notFound("Client");
   if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
@@ -229,7 +241,7 @@ async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteIn
   const issueDate = data.issueDate ?? today();
   const validUntil = data.validUntil ?? new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10);
   const [q] = await tx.insert(quotes).values({ ...data, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
-  const totals = await writeQuoteLines(tx, ctx, q.id, lines);
+  const totals = await writeQuoteLines(tx, ctx, q.id, lines, known);
   await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents } });
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return { ...q, ...totals, linesNeedingReview: flagged };
@@ -284,7 +296,7 @@ export async function createQuoteVariant(ctx: Ctx, quoteId: string, label: strin
       .insert(quotes)
       .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
       .returning();
-    const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[]);
+    const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[], lines as QuoteLineInput[]);
     await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents, variantOf: src.id, variantLabel } });
     return { ...q, ...totals };
   });
@@ -370,6 +382,7 @@ export async function setQuoteStatus(
       })
       .where(eq(quotes.id, id))
       .returning();
+    await followQuote(tx, ctx, q);
     await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", ...(late && status === "accepted" ? { afterExpiry: true } : {}), pdfSha256: signature?.pdfSha256 } });
     return q;
   });

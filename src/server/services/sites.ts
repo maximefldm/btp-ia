@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { periodFr } from "@/lib/format";
+import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   absences,
+  agencies,
   appointments,
   auditLogs,
   channels,
@@ -28,11 +29,13 @@ import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilt
 import { record } from "../events/record";
 import { openAlerts } from "./alerts";
 import { visibilityScope } from "./documents";
-import { siteKindsFor } from "./messaging";
+import { audienceFilter, siteKindsFor } from "./messaging";
+import { assertAgency } from "./agencies";
+import { expiredCertifications } from "./certifications";
 import { seesPurchasePrices } from "./stock";
 import { AppError, notFound } from "../lib/errors";
 import { geocode, unambiguous } from "../lib/geocode";
-import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
+import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
 export const DEFAULT_SITE_FOLDERS = ["Plans", "Photos", "Devis", "Factures", "Contrats", "Comptes rendus", "Documents administratifs"];
@@ -50,6 +53,9 @@ export const siteInput = z.object({
   longitude: z.number().min(-180).max(180).nullish(),
   startDate: zDate.nullish(),
   endDate: zDate.nullish(),
+  actualStartDate: zDate.nullish(),
+  actualEndDate: zDate.nullish(),
+  agencyId: zId.nullish(),
   progress: z.number().int().min(0).max(100).optional(),
   budgetCents: z.number().int().min(0).nullish(),
   managerEmployeeId: zId.nullish(),
@@ -59,11 +65,12 @@ export const siteInput = z.object({
 });
 export type SiteInput = z.input<typeof siteInput>;
 
-function checkDates(d: { startDate?: string | null; endDate?: string | null }) {
+function checkDates(d: { startDate?: string | null; endDate?: string | null; actualStartDate?: string | null; actualEndDate?: string | null }) {
+  if (d.actualStartDate && d.actualEndDate && d.actualEndDate < d.actualStartDate) throw new AppError("La fin réelle précède le démarrage réel");
   if (d.startDate && d.endDate && d.endDate < d.startDate) throw new AppError("La date de fin précède la date de début");
 }
 
-export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; includeArchived?: boolean; page?: number } = {}) {
+export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; agencyId?: string; includeArchived?: boolean; page?: number } = {}) {
   requirePerm(ctx, "sites.read");
   const w = pageWindow(opts.page, 500);
   const closed = sql`${sites.status} in ('completed', 'archived')`;
@@ -80,6 +87,7 @@ export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; c
           siteFilter(sites.id, ids),
           opts.status ? eq(sites.status, opts.status) : opts.includeArchived ? undefined : sql`${sites.status} <> 'archived'`,
           opts.clientId ? eq(sites.clientId, opts.clientId) : undefined,
+          opts.agencyId ? eq(sites.agencyId, opts.agencyId) : undefined,
           q ? or(ilike(sites.name, `%${q}%`), ilike(sites.reference, `%${q}%`), ilike(sites.address, `%${q}%`), ilike(sites.city, `%${q}%`), ilike(clients.name, `%${q}%`)) : undefined,
         ),
       )
@@ -100,8 +108,9 @@ export async function getSite360(ctx: Ctx, id: string) {
   requirePerm(ctx, "sites.read");
   return read(ctx, async (tx) => {
     await assertSiteAccess(tx, ctx, "sites.read", id);
-    const [site] = await tx.select().from(sites).where(and(eq(sites.id, id), isNull(sites.deletedAt)));
-    if (!site) throw notFound("Chantier");
+    const [row] = await tx.select({ site: sites, agencyName: agencies.name }).from(sites).leftJoin(agencies, eq(agencies.id, sites.agencyId)).where(and(eq(sites.id, id), isNull(sites.deletedAt)));
+    if (!row) throw notFound("Chantier");
+    const site = { ...row.site, agencyName: row.agencyName };
     const showMoney = can(ctx, "field.site.budget");
     const [client] = site.clientId ? await tx.select().from(clients).where(eq(clients.id, site.clientId)) : [null];
     const team = await tx
@@ -122,14 +131,14 @@ export async function getSite360(ctx: Ctx, id: string) {
         canInvoices ? tx.select().from(invoices).where(eq(invoices.siteId, id)).orderBy(desc(invoices.createdAt)) : [],
         canExpenses ? tx.select().from(expenses).where(eq(expenses.siteId, id)).orderBy(desc(expenses.spentOn)) : [],
         can(ctx, "documents.read")
-          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt), visibilityScope(ctx))).orderBy(desc(documents.createdAt)).limit(100)
+          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt), isNull(documents.replacedAt), visibilityScope(ctx))).orderBy(desc(documents.createdAt)).limit(100)
           : [],
         tx.select().from(siteEvents).where(eq(siteEvents.siteId, id)).orderBy(desc(siteEvents.createdAt)).limit(100),
         tx.select().from(appointments).where(eq(appointments.siteId, id)).orderBy(asc(appointments.startsAt)),
         can(ctx, "stock.read") ? tx.select().from(purchaseOrders).where(eq(purchaseOrders.siteId, id)).orderBy(desc(purchaseOrders.createdAt)) : [],
         can(ctx, "stock.read") ? tx.select().from(stockItems).where(eq(stockItems.currentSiteId, id)) : [],
         openAlerts(tx, ctx, { siteId: id }),
-        can(ctx, "messaging.read") ? tx.select().from(channels).where(and(eq(channels.siteId, id), inArray(channels.kind, siteKindsFor(ctx)))) : [],
+        can(ctx, "messaging.read") ? tx.select().from(channels).where(and(eq(channels.siteId, id), eq(channels.archived, false), inArray(channels.kind, [...siteKindsFor(ctx), "topic"]), audienceFilter(ctx))) : [],
         !can(ctx, "sites.write") ? [] : tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.companyId, ctx.companyId))).orderBy(desc(auditLogs.createdAt)).limit(50),
         tx
           .select({
@@ -178,6 +187,11 @@ async function resolveGeo<T extends { address?: string | null; city?: string | n
   return { data: { ...data, latitude: best.latitude, longitude: best.longitude, city: data.city ?? best.city ?? null, postalCode: data.postalCode ?? best.postalCode ?? null } };
 }
 
+async function assertManager(tx: Tx, id: string) {
+  const [w] = await tx.select({ id: workers.id }).from(workers).where(and(eq(workers.id, id), isNull(workers.deletedAt)));
+  if (!w) throw notFound("Responsable du chantier");
+}
+
 export async function createSite(ctx: Ctx, input: SiteInput) {
   const g = requirePerm(ctx, "sites.write");
   if (g.scope !== "all") throw new AppError("Seuls les rôles disposant d'un accès global peuvent créer un chantier", "forbidden");
@@ -189,6 +203,8 @@ export async function createSite(ctx: Ctx, input: SiteInput) {
       const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
       if (!c) throw notFound("Client");
     }
+    await assertAgency(tx, data.agencyId);
+    if (data.managerEmployeeId) await assertManager(tx, data.managerEmployeeId);
     const reference = await nextNumber(tx, ctx.companyId, "site", "CH");
     const [s] = await tx.insert(sites).values({ ...data, companyId: ctx.companyId, reference, createdBy: ctx.userId }).returning();
     // Dossier documentaire et canal de chantier créés automatiquement (interconnexion).
@@ -213,7 +229,15 @@ export async function updateSite(ctx: Ctx, id: string, input: Partial<SiteInput>
     if (expectedVersion !== undefined && expectedVersion !== before.version) {
       throw new AppError("Le chantier a été modifié entre-temps. Rechargez avant d'enregistrer.", "conflict");
     }
-    checkDates({ startDate: data.startDate ?? before.startDate, endDate: data.endDate ?? before.endDate });
+    await assertAgency(tx, data.agencyId);
+    if (data.managerEmployeeId && data.managerEmployeeId !== before.managerEmployeeId) await assertManager(tx, data.managerEmployeeId);
+    // Dates réelles : posées quand le chantier démarre et se termine, sauf si la personne les a saisies.
+    if (data.status && data.status !== before.status) {
+      if (["in_progress", "completed"].includes(data.status) && !before.actualStartDate && !data.actualStartDate) data.actualStartDate = data.status === "completed" && before.startDate && before.startDate <= today() ? before.startDate : today();
+      if (data.status === "completed" && !data.actualEndDate) data.actualEndDate = today();
+      if (before.status === "completed" && !["completed", "archived"].includes(data.status)) data.actualEndDate = null;
+    }
+    checkDates({ startDate: data.startDate ?? before.startDate, endDate: data.endDate ?? before.endDate, actualStartDate: data.actualStartDate === undefined ? before.actualStartDate : data.actualStartDate, actualEndDate: data.actualEndDate === undefined ? before.actualEndDate : data.actualEndDate });
     const [s] = await tx.update(sites).set({ ...data, version: before.version + 1 }).where(eq(sites.id, id)).returning();
     const datesChanged = (data.startDate !== undefined && data.startDate !== before.startDate) || (data.endDate !== undefined && data.endDate !== before.endDate);
     await record(tx, ctx, {
@@ -340,12 +364,14 @@ export async function unassignWorker(ctx: Ctx, siteId: string, workerId: string)
 
 /** Conflits d'affectation : absences et chevauchement avec d'autres chantiers. */
 export async function findConflicts(tx: Tx, workerIds: string[], start: string, end: string, excludeSiteId?: string) {
-  const out: { workerId: string; kind: "absence" | "other_site"; detail: string }[] = [];
+  const out: { workerId: string; kind: "absence" | "other_site" | "certification"; detail: string }[] = [];
   const abs = await tx
     .select()
     .from(absences)
     .where(and(inArray(absences.workerId, workerIds), sql`${absences.startDate} <= ${end}`, sql`${absences.endDate} >= ${start}`, sql`${absences.status} <> 'rejected'`));
   abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `${a.status === "requested" ? "Absence demandée" : "Absent"} ${periodFr(a.startDate, a.endDate)}` }));
+  const expired = await expiredCertifications(tx, workerIds, end);
+  expired.forEach((c) => out.push({ workerId: c.workerId, kind: "certification", detail: `Habilitation « ${c.name} » expirée le ${dateFr(c.expiresOn)}` }));
   const other = await tx
     .select({ a: siteAssignments, name: sites.name })
     .from(siteAssignments)

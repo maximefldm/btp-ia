@@ -14,6 +14,8 @@ const NEEDS: Record<string, Permission> = {
   quote_followup: "quotes.read",
   quote_renewal: "quotes.read",
   absence_proof: "absences.write",
+  certification: "team.write",
+  opportunity_followup: "clients.write",
   budget: "field.site.budget",
   cost_risk: "field.site.budget",
   expense_unusual: "expenses.read",
