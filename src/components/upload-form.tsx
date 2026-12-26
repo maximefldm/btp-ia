@@ -47,13 +47,13 @@ export function UploadForm({ siteId, folders, canShare }: { siteId?: string; fol
     <ActionForm action={send} submit="Envoyer">
       {siteId && <input type="hidden" name="siteId" value={siteId} />}
       <label className="block text-sm">
-        <span className="mb-1 block text-xs font-medium text-muted">Fichiers, photos, plans, maquettes IFC, relevés de drone (TIFF, LAS, LAZ)</span>
+        <span className="mb-1 block text-xs font-medium text-muted">Fichiers, photos, plans (PDF, DWG, DXF), maquettes (IFC, GLB), relevés de drone (TIFF, LAS, LAZ)</span>
         <input
           type="file"
           name="files"
           multiple
           required
-          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.docx,.xlsx,.pptx,.odt,.ods,.ifc,.tif,.tiff,.las,.laz"
+          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.dxf,.glb,.docx,.xlsx,.pptx,.odt,.ods,.ifc,.tif,.tiff,.las,.laz"
           className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm"
         />
       </label>

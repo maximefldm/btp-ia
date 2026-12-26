@@ -23,6 +23,8 @@ export const IFC_MIME = "model/ifc";
 /** Pas « image/… » : ces fichiers ne s'affichent pas comme une photo. */
 export const TIFF_MIME = "application/geotiff";
 export const LAS_MIME = "application/vnd.las";
+export const DXF_MIME = "application/dxf";
+export const GLB_MIME = "model/gltf-binary";
 
 /** Justificatif privé (arrêt maladie) : PDF ou photo, contrôlé puis stocké hors du module Documents. */
 export async function storePrivateFile(ctx: Ctx, file: FileInput) {
@@ -51,6 +53,9 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   // Relevés de drone : orthophoto ou modèle d'élévation (TIFF, BigTIFF), nuage de points (LAS, LAZ).
   if (/^(49492a00|4d4d002a|49492b00|4d4d002b)/.test(hex)) return { mime: TIFF_MIME, ext: "tif" };
   if (ascii.startsWith("LASF")) return { mime: LAS_MIME, ext: (b[104] ?? 0) & 0x80 ? "laz" : "las" };
+  // Plan DXF en texte : une section dès les premières lignes, parfois après des commentaires.
+  if (/^\uFEFF?(\s*999\r?\n[^\n]*\n)*\s*0\r?\n\s*SECTION\b/.test(Buffer.from(b.subarray(0, 4000)).toString("utf8"))) return { mime: DXF_MIME, ext: "dxf" };
+  if (ascii.startsWith("glTF")) return { mime: GLB_MIME, ext: "glb" };
   if (ascii.startsWith("AC10")) return { mime: "image/vnd.dwg", ext: "dwg" };
   if (hex.startsWith("504b0304")) return { mime: "application/zip", ext: "zip" }; // docx, xlsx, odt… (conteneur zip)
   // Messages vocaux : WebM/Opus (Chrome, Android), MP4/AAC (Safari, iPhone), Ogg.
@@ -161,11 +166,11 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
   const n = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (kind === "quote_pdf" || /\bdevis\b/.test(n)) return "Devis";
   if (kind === "invoice_pdf" || /\b(facture|avoir)\b/.test(n)) return "Factures";
-  if (kind === "plan" || ["image/vnd.dwg", IFC_MIME, TIFF_MIME, LAS_MIME].includes(mime) || /\b(plan|coupe|facade|elevation)s?\b/.test(n)) return "Plans";
+  if (kind === "plan" || ["image/vnd.dwg", DXF_MIME, IFC_MIME, GLB_MIME, TIFF_MIME, LAS_MIME].includes(mime) || /\b(plan|coupe|facade|elevation)s?\b/.test(n)) return "Plans";
   if (kind === "report" || /compte[ -]?rendu|\bcr\b|proces[ -]verbal|\bpv\b/.test(n)) return "Comptes rendus";
   if (kind === "contract" || /\b(contrat|avenant|marche)\b/.test(n)) return "Contrats";
   if (/\b(kbis|attestation|assurance|urssaf|decennale|dict|permis)\b/.test(n)) return "Documents administratifs";
-  if (kind === "photo" || (mime.startsWith("image/") && mime !== "image/vnd.dwg")) return "Photos";
+  if (kind === "photo" || mime.startsWith("image/")) return "Photos";
   return null;
 }
 
@@ -182,7 +187,7 @@ export async function storeDocument(
   if (file.bytes.length > max) throw new AppError(`Fichier trop volumineux (${max / 1024 / 1024} Mo maximum)`, "limit");
   await assertQuota(ctx.companyId, "storage", file.bytes.length);
   const type = sniff(file.bytes);
-  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG, maquettes IFC, relevés TIFF, LAS ou LAZ, documents Office, audio, vidéo)", "invalid");
+  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG ou DXF, maquettes IFC ou GLB, relevés TIFF, LAS ou LAZ, documents Office, audio, vidéo)", "invalid");
 
   let mime = type.mime;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -216,7 +221,7 @@ export async function storeDocument(
   const id = extra.storedKey?.split("/")[1] ?? randomUUID();
   const key = `${ctx.companyId}/${id}`;
   if (!extra.storedKey) await storage().put(key, file.bytes, mime);
-  const kind = meta.kind ?? (mime === IFC_MIME ? "model" : mime === TIFF_MIME || mime === LAS_MIME ? "survey" : mime.startsWith("image/") && mime !== "image/vnd.dwg" ? "photo" : mime === "image/vnd.dwg" ? "plan" : "file");
+  const kind = meta.kind ?? (mime === IFC_MIME || mime === GLB_MIME ? "model" : mime === TIFF_MIME || mime === LAS_MIME ? "survey" : mime === "image/vnd.dwg" || mime === DXF_MIME ? "plan" : mime.startsWith("image/") ? "photo" : "file");
   const [doc] = await tx
     .insert(documents)
     .values({
