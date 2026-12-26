@@ -2,9 +2,12 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { absences, siteAssignments, sites, taskAssignees, tasks, timeEntries, workers } from "../db/schema";
-import { can, redact, requirePerm, type Ctx } from "../permissions";
+import { accessibleSiteIds, can, grantOf, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
+import type { Tx } from "../db";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
+import { storage } from "../lib/storage";
+import { storePrivateFile, type FileInput } from "./documents";
 import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const workerInput = z.object({
@@ -53,6 +56,11 @@ export async function getWorker(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const [w] = await tx.select().from(workers).where(and(eq(workers.id, id), isNull(workers.deletedAt)));
     if (!w) throw notFound("Intervenant");
+    const mySites = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
+    const seen = (siteId: string | null) => !!siteId && (mySites === null || mySites.includes(siteId));
+    // Heures : les siennes, sinon celles que le droit « pointage » laisse voir (chantiers de son périmètre).
+    const time = grantOf(ctx, "time.read");
+    const timeSites = self ? null : time && time.scope !== "own" ? await accessibleSiteIds(tx, ctx, "time.read") : [];
     const [assignments, workerTasks, workerAbsences, entries] = await Promise.all([
       tx
         .select({ a: siteAssignments, site: { id: sites.id, name: sites.name, status: sites.status, startDate: sites.startDate, endDate: sites.endDate } })
@@ -65,13 +73,13 @@ export async function getWorker(ctx: Ctx, id: string) {
         .from(taskAssignees)
         .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
         .leftJoin(sites, eq(sites.id, tasks.siteId))
-        .where(and(eq(taskAssignees.workerId, id), isNull(tasks.deletedAt), sql`${tasks.status} not in ('validated','cancelled')`))
+        .where(and(eq(taskAssignees.workerId, id), isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} not in ('validated','cancelled')`))
         .orderBy(asc(tasks.dueDate)),
       // Absences : la personne elle-même ou quelqu'un qui a le droit de les voir (nature et motif sont sensibles).
       self || can(ctx, "absences.read") ? tx.select().from(absences).where(eq(absences.workerId, id)).orderBy(desc(absences.startDate)).limit(50) : [],
-      tx.select().from(timeEntries).where(eq(timeEntries.workerId, id)).orderBy(desc(timeEntries.startedAt)).limit(50),
+      tx.select().from(timeEntries).where(and(eq(timeEntries.workerId, id), siteFilter(timeEntries.siteId, timeSites))).orderBy(desc(timeEntries.startedAt)).limit(50),
     ]);
-    return { worker: hideCost(ctx, w), assignments, tasks: workerTasks, absences: workerAbsences, timeEntries: entries };
+    return { worker: hideCost(ctx, w), assignments: assignments.map((a) => ({ ...a, canOpenSite: seen(a.site.id) })), tasks: workerTasks, absences: workerAbsences, timeEntries: entries.map((t) => redact(ctx, t, { "field.worker.cost": ["hourlyCostCents"] })) };
   });
 }
 
@@ -137,23 +145,158 @@ export async function createAbsence(ctx: Ctx, input: z.input<typeof absenceInput
   const data = parse(absenceInput, input);
   const self = ctx.workerId === data.workerId;
   if (!self) requirePerm(ctx, "absences.write");
-  if (self && !can(ctx, "absences.write")) data.status = "requested";
+  else if (!can(ctx, "absences.write")) requirePerm(ctx, "absences.read");
+  // Sa propre absence passe par un responsable. Un arrêt maladie se déclare, il ne se demande pas.
+  data.status = self && !isBoss(ctx) && data.type !== "sick" ? "requested" : "approved";
   // Donnée de santé : le motif d'un arrêt maladie n'est jamais enregistré, seules les dates servent au planning et à la paie.
   if (data.type === "sick") data.reason = null;
   if (data.endDate < data.startDate) throw new AppError("La date de fin précède la date de début");
+  // Arrêt maladie : un responsable ne peut pas le refuser, mais il doit confirmer l'avoir vu. Saisi par un responsable, il l'est déjà.
+  const seen = data.type === "sick" && (!self || isBoss(ctx)) ? { decidedBy: ctx.userId, decidedAt: new Date() } : {};
   return mutate(ctx, async (tx) => {
-    const [w] = await tx.select().from(workers).where(eq(workers.id, data.workerId));
+    const [w] = await tx.select().from(workers).where(and(eq(workers.id, data.workerId), isNull(workers.deletedAt)));
     if (!w) throw notFound("Intervenant");
-    const [a] = await tx.insert(absences).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+    if (data.status === "requested") {
+      const [same] = await tx
+        .select({ id: absences.id })
+        .from(absences)
+        .where(and(eq(absences.workerId, data.workerId), sql`${absences.status} <> 'rejected'`, sql`${absences.startDate} <= ${data.endDate} and ${absences.endDate} >= ${data.startDate}`))
+        .limit(1);
+      if (same) throw new AppError("Vous avez déjà une absence ou une demande sur ces dates", "conflict");
+    }
+    const [a] = await tx.insert(absences).values({ ...data, ...seen, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     const impacted = await impactOfAbsence(tx, data.workerId, data.startDate, data.endDate);
-    await record(tx, ctx, {
-      type: "absence.created",
-      entityType: "absence",
-      entityId: a.id,
-      payload: { workerId: w.id, workerName: workerName(w), startDate: a.startDate, endDate: a.endDate, siteIds: impacted.sites.map((s) => s.id), taskIds: impacted.tasks.map((t) => t.id) },
-    });
+    await record(tx, ctx, { type: a.status === "requested" ? "absence.requested" : "absence.created", entityType: "absence", entityId: a.id, payload: absencePayload(a, w, impacted) });
+    if (a.type === "sick" && !a.decidedAt) await record(tx, ctx, { type: "absence.sick_declared", entityType: "absence", entityId: a.id, payload: absencePayload(a, w, impacted), audit: false });
     return { absence: a, worker: workerName(w), impacted };
   });
+}
+
+/** Patron et administrateur : personne ne valide leurs propres absences. */
+const isBoss = (ctx: Ctx) => ctx.role === "owner" || ctx.role === "admin";
+
+const absencePayload = (a: typeof absences.$inferSelect, w: typeof workers.$inferSelect, impacted: Awaited<ReturnType<typeof impactOfAbsence>>) => ({
+  workerId: w.id,
+  workerName: workerName(w),
+  startDate: a.startDate,
+  endDate: a.endDate,
+  siteIds: [...new Set([...impacted.sites.map((s) => s.id), ...impacted.tasks.flatMap((t) => t.siteId ?? [])])],
+  taskIds: impacted.tasks.map((t) => t.id),
+});
+
+/** Accepte ou refuse une demande. Acceptée, elle suit le même chemin qu'une absence saisie par un responsable (alerte, automatisations). */
+export async function decideAbsence(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "absences.write");
+  const d = parse(z.object({ id: zId, approve: z.boolean(), note: zOptText(500) }), input);
+  return mutate(ctx, async (tx) => {
+    const [cur] = await tx.select().from(absences).where(eq(absences.id, d.id)).for("update");
+    if (!cur) throw notFound("Absence");
+    if (cur.status !== "requested") throw new AppError("Cette demande a déjà reçu une réponse", "conflict");
+    if (cur.workerId === ctx.workerId && !isBoss(ctx)) throw forbidden("Votre demande doit être acceptée par un autre responsable");
+    const [a] = await tx.update(absences).set({ status: d.approve ? "approved" : "rejected", decidedBy: ctx.userId, decidedAt: new Date(), decisionNote: d.note }).where(eq(absences.id, d.id)).returning();
+    const [w] = await tx.select().from(workers).where(eq(workers.id, a.workerId));
+    const payload = { ...absencePayload(a, w, await impactOfAbsence(tx, a.workerId, a.startDate, a.endDate)), note: d.note };
+    await record(tx, ctx, { type: d.approve ? "absence.approved" : "absence.rejected", entityType: "absence", entityId: a.id, payload });
+    if (d.approve) await record(tx, ctx, { type: "absence.created", entityType: "absence", entityId: a.id, payload, audit: false });
+    return { absence: a, worker: workerName(w) };
+  });
+}
+
+/** Seuls l'intéressé et les responsables des absences touchent à un arrêt maladie. */
+async function loadSick(tx: Tx, ctx: Ctx, id: string) {
+  const [a] = await tx.select().from(absences).where(eq(absences.id, parse(zId, id))).for("update");
+  if (!a || (a.workerId !== ctx.workerId && !can(ctx, "absences.write"))) throw notFound("Absence");
+  if (a.type !== "sick") throw new AppError("Un justificatif n'est demandé que pour un arrêt maladie", "invalid");
+  return a;
+}
+
+/** « J'ai vu » : le responsable confirme avoir pris connaissance de l'arrêt. Il ne peut pas le refuser. */
+export async function acknowledgeSick(ctx: Ctx, id: string) {
+  requirePerm(ctx, "absences.write");
+  return mutate(ctx, async (tx) => {
+    const cur = await loadSick(tx, ctx, id);
+    if (cur.workerId === ctx.workerId && !isBoss(ctx)) throw forbidden("Un autre responsable doit confirmer avoir vu votre arrêt");
+    if (cur.decidedAt) throw new AppError("Cet arrêt est déjà marqué comme vu", "conflict");
+    await tx.update(absences).set({ decidedBy: ctx.userId, decidedAt: new Date() }).where(eq(absences.id, cur.id));
+    await record(tx, ctx, { type: "absence.acknowledged", entityType: "absence", entityId: cur.id, payload: { workerId: cur.workerId, startDate: cur.startDate, endDate: cur.endDate } });
+  });
+}
+
+/** Justificatif joint par le salarié ou un responsable, ou reçu sur papier (sans fichier, responsable seulement). */
+export async function addSickProof(ctx: Ctx, id: string, file: FileInput | null) {
+  requirePerm(ctx, file ? "absences.read" : "absences.write");
+  // Contrôle des droits avant d'accepter le fichier.
+  await read(ctx, (tx) => loadSick(tx, ctx, id));
+  const stored = file ? await storePrivateFile(ctx, file) : null;
+  let old: string | null;
+  try {
+    old = await mutate(ctx, async (tx) => {
+      const cur = await loadSick(tx, ctx, id);
+      if (!file && cur.workerId === ctx.workerId && !isBoss(ctx)) throw forbidden("Un autre responsable doit confirmer la réception du papier");
+      await tx.update(absences).set({ proofAt: new Date(), ...(stored ? { proofKey: stored.key, proofName: stored.name, proofMime: stored.mime } : {}) }).where(eq(absences.id, cur.id));
+      const [w] = await tx.select().from(workers).where(eq(workers.id, cur.workerId));
+      await record(tx, ctx, { type: "absence.proof_added", entityType: "absence", entityId: cur.id, payload: { workerId: w.id, workerName: workerName(w), startDate: cur.startDate, endDate: cur.endDate, paper: !file } });
+      return stored ? cur.proofKey : null;
+    });
+  } catch (e) {
+    if (stored) await storage().remove(stored.key).catch(() => undefined);
+    throw e;
+  }
+  if (old) await storage().remove(old).catch(() => undefined);
+}
+
+export async function readSickProof(ctx: Ctx, id: string) {
+  requirePerm(ctx, "absences.read");
+  const a = await read(ctx, (tx) => loadSick(tx, ctx, id));
+  if (!a.proofKey) throw notFound("Justificatif");
+  return { name: a.proofName ?? "justificatif", mime: a.proofMime ?? "application/octet-stream", bytes: await storage().get(a.proofKey) };
+}
+
+/** Arrêts à voir ou sans justificatif, avec ce qu'ils touchent. */
+export async function sickLeaves(ctx: Ctx) {
+  requirePerm(ctx, "absences.write");
+  return read(ctx, async (tx) => {
+    const rows = await tx
+      .select({ a: absences, w: workers })
+      .from(absences)
+      .innerJoin(workers, eq(workers.id, absences.workerId))
+      .where(and(eq(absences.type, "sick"), sql`(${absences.decidedAt} is null or (${absences.proofAt} is null and ${absences.endDate} >= current_date - 30))`))
+      .orderBy(sql`${absences.decidedAt} is not null`, absences.startDate)
+      .limit(100);
+    const out = [];
+    for (const { a, w } of rows) out.push({ ...a, workerName: workerName(w), impacted: await impactOfAbsence(tx, a.workerId, a.startDate, a.endDate), own: a.workerId === ctx.workerId && !isBoss(ctx) });
+    return out;
+  });
+}
+
+/** Demandes en attente, avec ce qu'elles touchent : de quoi décider sans ouvrir le planning. */
+export async function pendingAbsences(ctx: Ctx) {
+  requirePerm(ctx, "absences.write");
+  return read(ctx, async (tx) => {
+    const rows = await tx
+      .select({ a: absences, w: workers })
+      .from(absences)
+      .innerJoin(workers, eq(workers.id, absences.workerId))
+      .where(eq(absences.status, "requested"))
+      .orderBy(absences.startDate)
+      .limit(100);
+    const out = [];
+    for (const { a, w } of rows) {
+      const impacted = await impactOfAbsence(tx, a.workerId, a.startDate, a.endDate);
+      const others = await tx
+        .select({ firstName: workers.firstName, lastName: workers.lastName })
+        .from(absences)
+        .innerJoin(workers, eq(workers.id, absences.workerId))
+        .where(and(eq(absences.status, "approved"), sql`${absences.workerId} <> ${a.workerId}`, sql`${absences.startDate} <= ${a.endDate} and ${absences.endDate} >= ${a.startDate}`));
+      out.push({ ...a, workerName: workerName(w), impacted, alsoAbsent: [...new Set(others.map(workerName))], own: a.workerId === ctx.workerId && !isBoss(ctx) });
+    }
+    return out;
+  });
+}
+
+export async function pendingAbsenceCount(ctx: Ctx) {
+  if (!can(ctx, "absences.write")) return 0;
+  return read(ctx, async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(absences).where(sql`${absences.status} = 'requested' or (${absences.type} = 'sick' and ${absences.decidedAt} is null)`))[0].n);
 }
 
 export async function impactOfAbsence(tx: Parameters<Parameters<typeof read>[1]>[0], workerId: string, start: string, end: string) {
@@ -174,10 +317,12 @@ export async function impactOfAbsence(tx: Parameters<Parameters<typeof read>[1]>
     .select({ id: tasks.id, title: tasks.title, siteId: tasks.siteId, dueDate: tasks.dueDate })
     .from(taskAssignees)
     .innerJoin(tasks, eq(tasks.id, taskAssignees.taskId))
+    .leftJoin(sites, eq(sites.id, tasks.siteId))
     .where(
       and(
         eq(taskAssignees.workerId, workerId),
         isNull(tasks.deletedAt),
+        isNull(sites.deletedAt),
         sql`${tasks.status} in ('todo','in_progress','blocked')`,
         sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= ${end}`,
         sql`coalesce(${tasks.dueDate}, ${tasks.startDate}) >= ${start}`,
@@ -208,11 +353,20 @@ export async function listAbsences(ctx: Ctx, opts: { from?: string; to?: string;
 }
 
 export async function deleteAbsence(ctx: Ctx, id: string) {
-  requirePerm(ctx, "absences.write");
+  requirePerm(ctx, "absences.read");
   return mutate(ctx, async (tx) => {
-    const [a] = await tx.delete(absences).where(eq(absences.id, id)).returning();
-    if (!a) throw notFound("Absence");
+    const [cur] = await tx.select().from(absences).where(eq(absences.id, parse(zId, id))).for("update");
+    if (!cur) throw notFound("Absence");
+    // Chacun peut retirer sa demande tant qu'elle n'a pas reçu de réponse.
+    if (!(cur.workerId === ctx.workerId && cur.status === "requested")) {
+      requirePerm(ctx, "absences.write");
+      if (cur.workerId === ctx.workerId && !isBoss(ctx)) throw forbidden("Votre absence est déjà validée : demandez à un autre responsable de l'annuler");
+    }
+    const [a] = await tx.delete(absences).where(eq(absences.id, cur.id)).returning();
     await record(tx, ctx, { type: "absence.deleted", entityType: "absence", entityId: id, payload: { workerId: a.workerId } });
+    return a;
+  }).then(async (a) => {
+    if (a.proofKey) await storage().remove(a.proofKey).catch(() => undefined);
     return a;
   });
 }

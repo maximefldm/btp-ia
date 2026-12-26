@@ -1,4 +1,5 @@
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
@@ -13,6 +14,7 @@ export const metadata = { title: "Nouvelle facture" };
 
 export default async function NewInvoice({ searchParams }: { searchParams: Promise<{ clientId?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "invoices.write");
   requirePerm(ctx, "invoices.write");
   const { clientId } = await searchParams;
   const [clients, sites, prices] = await Promise.all([clientChoices(ctx), listSites(ctx, {}), searchPrices(ctx, undefined, 500)]);

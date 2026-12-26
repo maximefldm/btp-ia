@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getClient } from "@/server/services/clients";
 import { clientPermissions } from "@/server/services/contacts";
@@ -7,7 +8,7 @@ import { ActionForm } from "@/components/action-form";
 import { ClientFields } from "@/components/client-fields";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { inviteClientAction } from "@/app/_actions/portal";
-import { QUOTE_STATUS, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
+import { quoteStatus, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 import { setClientPermissionAction, updateClientAction } from "@/app/_actions/core";
 import { eraseClientAction } from "@/app/_actions/privacy";
 
@@ -16,7 +17,7 @@ export const metadata = { title: "Client" };
 export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { client: c, sites, quotes, invoices } = await getClient(ctx, id);
+  const { client: c, sites, quotes, invoices } = await orNotFound(getClient(ctx, id));
   const contact = await clientPermissions(ctx, c);
   const due = invoices.filter((i) => ["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note").reduce((s, i) => s + i.totalTtcCents - i.paidCents - i.creditedCents, 0);
   return (
@@ -39,7 +40,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
             <Card title={`Devis (${quotes.length})`}>
               {quotes.length ? quotes.map((q) => (
                 <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-2 py-1.5 text-sm hover:underline">
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge> {q.number} · {q.title} · {euros(q.totalHtCents)} HT
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge> {q.number} · {q.title} · {euros(q.totalHtCents)} HT
                 </Link>
               )) : <Empty>Aucun devis.</Empty>}
             </Card>

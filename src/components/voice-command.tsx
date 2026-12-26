@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Mic, Square, X } from "lucide-react";
+import { Keyboard, Mic, Square, X } from "lucide-react";
 import clsx from "clsx";
 import { toWav } from "@/lib/wav";
+import { openAssistant } from "@/lib/assistant";
 import { ActionForm } from "./action-form";
 import { AssistantActions, type AssistantAction } from "./assistant-actions";
 import { AssistantTrustForm } from "./assistant-trust";
@@ -20,7 +21,7 @@ type Step = "trust" | "listening" | "transcribing" | "working" | "done" | "stopp
 type Recorder = { stop: () => void; cancel: () => void };
 
 /**
- * Gros bouton de l'accueil sur téléphone : on appuie, on parle, on appuie de nouveau, l'assistant agit.
+ * Gros bouton en haut de l'accueil sur téléphone, juste sous le bonjour, qui reste visible quand on fait défiler : on appuie, on parle, on appuie de nouveau, l'assistant agit.
  * Plein écran pendant l'échange, avec de grandes cibles pour des doigts gantés.
  */
 export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) {
@@ -127,16 +128,17 @@ export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) 
 
   const busy = step === "transcribing" || step === "working";
   return (
-    <div className="mt-5 md:hidden">
-      <button type="button" onClick={open} className="press flex w-full items-center gap-5 rounded-2xl bg-ink p-5 text-left text-white">
-        <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-white text-ink"><Mic size={40} aria-hidden /></span>
-        <span className="min-w-0">
-          <span className="block text-2xl font-semibold leading-tight">Appuyer et parler</span>
-          <span className="mt-1 block text-sm leading-snug text-white/85">{leader ? "Un message à l'équipe, une tâche, une question" : "Un message au patron, un problème, vos heures"}</span>
-        </span>
-      </button>
+    <div className="sticky top-14 z-10 -mx-4 mb-3 px-4 py-2 backdrop-blur-md md:hidden">
+      <div className="flex gap-2">
+        <button type="button" onClick={open} className="press flex h-15 flex-1 items-center justify-center gap-3 rounded-[18px] brand-fill text-lg font-semibold">
+          <Mic size={26} aria-hidden /> Appuyer et parler
+        </button>
+        <button type="button" onClick={openAssistant} aria-label="Écrire à l'assistant" className="press flex h-15 w-15 shrink-0 items-center justify-center rounded-[18px] border border-line-2 bg-paper">
+          <Keyboard size={24} aria-hidden />
+        </button>
+      </div>
 
-      <dialog ref={dialog} onCancel={(e) => { e.preventDefault(); close(); }} aria-label="Parler à l'assistant" className="m-0 h-dvh max-h-none w-full max-w-none bg-paper p-0 text-ink">
+      <dialog ref={dialog} onCancel={(e) => { e.preventDefault(); close(); }} aria-label="Parler à l'assistant" className="m-0 h-dvh max-h-none w-full max-w-none bg-canvas p-0 text-ink">
         <div className="flex h-full flex-col px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex items-center justify-between">
             <span className="text-base font-semibold">Assistant</span>
@@ -177,7 +179,7 @@ export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) 
               type="button"
               disabled={busy}
               onClick={() => (step === "listening" ? recorder.current?.stop() : void listen())}
-              className={clsx("press flex h-24 w-full shrink-0 items-center justify-center gap-3 rounded-2xl text-xl font-semibold text-white disabled:opacity-40", step === "listening" ? "bg-danger" : "bg-ink")}
+              className={clsx("press flex h-24 w-full shrink-0 items-center justify-center gap-3 rounded-2xl text-xl font-semibold text-white disabled:opacity-40", step === "listening" ? "bg-danger-fill" : "bg-brand")}
             >
               {step === "listening" ? <><Square size={28} fill="currentColor" aria-hidden /> J&apos;ai fini</> : <><Mic size={30} aria-hidden /> {step === "done" ? "Répondre" : "Parler"}</>}
             </button>

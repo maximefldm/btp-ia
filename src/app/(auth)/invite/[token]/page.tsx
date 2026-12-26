@@ -32,7 +32,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
             <Field label="Mot de passe" name="password" type="password" minLength={10} required />
           </ActionForm>
           <p className="mt-4 text-sm text-muted">
-            Vous avez déjà un compte BTP Pro ? <Link className="text-accent" href={`/login?next=/invite/${token}`}>Connectez-vous</Link>, il sera rattaché à cette entreprise.
+            Vous avez déjà un compte BTP IA ? <Link className="text-accent" href={`/login?next=/invite/${token}`}>Connectez-vous</Link>, il sera rattaché à cette entreprise.
           </p>
         </>
       )}

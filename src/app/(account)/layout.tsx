@@ -4,7 +4,7 @@ import Link from "next/link";
 export default function AccountLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      <Link href="/" className="mb-6 inline-block text-sm text-muted hover:text-ink">← Retour à BTP Pro</Link>
+      <Link href="/" className="mb-6 inline-block text-sm text-muted hover:text-ink">← Retour à BTP IA</Link>
       {children}
     </main>
   );

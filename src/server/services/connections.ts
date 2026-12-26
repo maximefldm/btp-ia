@@ -37,7 +37,7 @@ export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_
 export function startOAuth(ctx: Ctx, p: OAuthProvider) {
   guard(ctx);
   const ready = providerReady(p);
-  if (!ready.ok) throw new AppError(`Branchement pas encore activé par BTP Pro (manque : ${ready.missing.join(", ")})`, "invalid");
+  if (!ready.ok) throw new AppError(`Branchement pas encore activé par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
   const { state, nonce } = makeOAuthState(ctx.companyId, ctx.userId, p);
   return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : p === "meta_ads" ? metaAdsAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
 }
@@ -138,7 +138,7 @@ export async function connectPhone(ctx: Ctx, input: unknown) {
   guard(ctx);
   const d = parse(phoneInput, input);
   const ready = providerReady("twilio");
-  if (!ready.ok) throw new AppError(`Téléphonie pas encore activée par BTP Pro (manque : ${ready.missing.join(", ")})`, "invalid");
+  if (!ready.ok) throw new AppError(`Téléphonie pas encore activée par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
   const existing = await getConnection(ctx.companyId, "twilio");
   if (existing?.status === "connected") throw new AppError("Un numéro est déjà attribué : retirez-le d'abord", "invalid");
   if (d.mode === "attach" && !d.number) throw new AppError("Numéro manquant", "invalid");
@@ -147,7 +147,7 @@ export async function connectPhone(ctx: Ctx, input: unknown) {
     const [taken] = await withSystem((tx) => tx.select({ id: companyConnections.id }).from(companyConnections).where(and(eq(companyConnections.provider, "twilio"), eq(companyConnections.externalId, d.number!), eq(companyConnections.status, "connected"))));
     if (taken) throw new AppError("Ce numéro est déjà utilisé", "invalid");
   }
-  const n = d.mode === "buy" ? await buyNumber(`BTP Pro ${ctx.companyName}`) : await attachNumber(d.number!);
+  const n = d.mode === "buy" ? await buyNumber(`BTP IA ${ctx.companyName}`) : await attachNumber(d.number!);
   await mutate(ctx, async (tx) => {
     await upsertConnection(tx, { companyId: ctx.companyId, provider: "twilio", label: n.phoneNumber, externalId: n.phoneNumber, config: { ...n, greeting: d.greeting ?? null, voiceAgent: true }, createdBy: ctx.userId });
     await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: "twilio" } });

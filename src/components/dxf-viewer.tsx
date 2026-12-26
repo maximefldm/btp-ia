@@ -177,7 +177,7 @@ export function DxfViewer({ documentId, name, can3d }: { documentId: string; nam
         <button type="button" className={button} onClick={() => { view.current = null; draw(); }}>Tout voir</button>
         <button type="button" aria-pressed={measuring} className={clsx(button, measuring && "border-accent text-accent")} onClick={() => { setMeasuring(!measuring); setMarks([]); }}>Mesurer</button>
         <label className="flex items-center gap-1.5 text-sm">Dessin en<select className="rounded-md border border-line bg-paper px-2 py-1.5 text-sm" value={unit} onChange={(e) => setUnit(Number(e.target.value))}>{DXF_UNITS.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}</select></label>
-        {can3d && <button type="button" onClick={to3d} disabled={pending} aria-busy={pending} className="press rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">{pending ? "Lecture du plan, une à deux minutes…" : "Passer en 3D avec l'IA"}</button>}
+        {can3d && <button type="button" onClick={to3d} disabled={pending} aria-busy={pending} className="press rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">{pending ? "Lecture du plan, une à deux minutes…" : "Passer en 3D avec l'IA"}</button>}
       </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       {measuring && <p role="status" className="text-sm text-accent">{length != null ? `Distance : ${n2(length)} m. Touchez un autre point pour recommencer.` : marks.length ? "Touchez le deuxième point." : "Touchez le premier point du plan."}</p>}

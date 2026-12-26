@@ -5,7 +5,7 @@ import { placeDefectAction } from "@/app/_actions/trades";
 
 type Pin = { id: string; n: number; title: string; status: string; planId: string | null; page: number | null; x: number | null; y: number | null };
 type Plan = { id: string; name: string; pdf: boolean };
-const COLOR: Record<string, string> = { suggested: "bg-accent", open: "bg-danger", fixed: "bg-warn", verified: "bg-ok" };
+const COLOR: Record<string, string> = { suggested: "bg-brand", open: "bg-danger-fill", fixed: "bg-[#8f4d00]", verified: "bg-ok-fill" };
 
 /** Défauts sur le plan : choisir un défaut dans la liste, puis toucher le plan à l'endroit voulu (flèches et Entrée au clavier). */
 export function PlanMap({ plans, pins, canPlace }: { plans: Plan[]; pins: Pin[]; canPlace: boolean }) {
@@ -129,7 +129,7 @@ export function PlanMap({ plans, pins, canPlace }: { plans: Plan[]; pins: Pin[];
           <canvas ref={canvas} role="img" aria-label={`Plan ${plan.name}, page ${page}`} className="block h-auto w-full" />
           {state === "loading" && <p className="absolute inset-0 flex items-center justify-center bg-soft text-sm text-muted">Chargement du plan…</p>}
           {state === "ready" && here.map((p) => (
-            <a key={p.id} href={`#defaut-${p.id}`} title={p.title} aria-label={`Défaut ${p.n} : ${p.title}`} onClick={(e) => picked && e.preventDefault()} className={clsx("absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-xs font-semibold text-white shadow", COLOR[p.status] ?? "bg-ink")} style={{ left: `${p.x! * 100}%`, top: `${p.y! * 100}%` }}>{p.n}</a>
+            <a key={p.id} href={`#defaut-${p.id}`} title={p.title} aria-label={`Défaut ${p.n} : ${p.title}`} onClick={(e) => picked && e.preventDefault()} className={clsx("absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-xs font-semibold text-white shadow", COLOR[p.status] ?? "bg-brand")} style={{ left: `${p.x! * 100}%`, top: `${p.y! * 100}%` }}>{p.n}</a>
           ))}
           {picked && state === "ready" && <span aria-hidden className="pointer-events-none absolute hidden h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent [div:focus-visible>&]:block" style={{ left: `${aim.x * 100}%`, top: `${aim.y * 100}%` }} />}
         </div>

@@ -17,7 +17,7 @@ export default async function PrivacyPage() {
   const aiOff = ctx.disabledModules.has("ai");
   return (
     <>
-      <PageHeader title="Données personnelles" subtitle="Votre entreprise est responsable des données de ses clients et salariés. BTP Pro les traite pour vous, selon vos réglages." />
+      <PageHeader title="Données personnelles" subtitle="Votre entreprise est responsable des données de ses clients et salariés. BTP IA les traite pour vous, selon vos réglages." />
       {s.closure && (
         <Card title={`Fermeture prévue le ${dateFr(s.closure.eraseOn)}`} className="mb-4">
           <p className="text-sm">Ce jour-là, toutes les données de l&apos;entreprise seront effacées, factures et documents compris. Téléchargez avant ce que vous devez conserver.</p>
@@ -66,7 +66,7 @@ export default async function PrivacyPage() {
             <a href="https://www.cnil.fr/fr/services-en-ligne/notifier-une-violation-de-donnees-personnelles" target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm underline">Déclarer une fuite à la CNIL</a>
           </Card>
           <Card title="À remettre à vos salariés">
-            <p className="whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{`${ctx.companyName} utilise BTP Pro pour organiser les chantiers, compter les heures et échanger des documents. L'application enregistre votre nom, vos coordonnées, vos affectations, vos heures et vos absences. Le motif d'un arrêt maladie n'est pas enregistré.\n\nVotre position est relevée seulement quand vous pointez, si vous l'acceptez, ou quand vous la partagez vous-même dans un message. Celle des pointages est effacée après ${duration(retentionDays(s, "geo"))}. Vous n'êtes jamais suivi en continu.\n\n${aiOff ? "" : "Un assistant IA peut lire ces informations pour aider à l'organisation. Les décisions importantes qui vous concernent restent prises par une personne.\n\n"}Vous pouvez demander à voir, corriger ou effacer vos données auprès de votre employeur, ou saisir la CNIL.`}</p>
+            <p className="whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{`${ctx.companyName} utilise BTP IA pour organiser les chantiers, compter les heures et échanger des documents. L'application enregistre votre nom, vos coordonnées, vos affectations, vos heures et vos absences. Le motif d'un arrêt maladie n'est pas enregistré.\n\nVotre position est relevée seulement quand vous pointez, si vous l'acceptez, ou quand vous la partagez vous-même dans un message. Celle des pointages est effacée après ${duration(retentionDays(s, "geo"))}. Vous n'êtes jamais suivi en continu.\n\n${aiOff ? "" : "Un assistant IA peut lire ces informations pour aider à l'organisation. Les décisions importantes qui vous concernent restent prises par une personne.\n\n"}Vous pouvez demander à voir, corriger ou effacer vos données auprès de votre employeur, ou saisir la CNIL.`}</p>
             <p className="mt-2 text-xs text-muted">Modèle à relire et à adapter. S&apos;il y a un CSE, consultez-le avant la mise en service.</p>
           </Card>
         </div>
@@ -83,7 +83,7 @@ export default async function PrivacyPage() {
               </tr>
             ))}
           </Table>
-          <p className="mt-3 text-xs text-muted">Prérempli avec ce que fait BTP Pro. Relisez-le et ajoutez vos autres traitements (paie, vidéosurveillance…).</p>
+          <p className="mt-3 text-xs text-muted">Prérempli avec ce que fait BTP IA. Relisez-le et ajoutez vos autres traitements (paie, vidéosurveillance…).</p>
         </Card>
 
         {isOwner && !s.closure && (

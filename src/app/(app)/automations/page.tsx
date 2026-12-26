@@ -2,11 +2,11 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { BUILT_IN, autoActivity, listAutomations, listRuns } from "@/server/services/automations";
 import { Stat } from "@/components/ui";
-import { Bell, Bot, CheckCircle2, Radar } from "lucide-react";
+import { Bell, Bot, CheckCircle2, History, Radar, ShieldCheck, Zap } from "lucide-react";
 import { PALETTE } from "@/components/charts";
 import { ActionForm } from "@/components/action-form";
 import Link from "next/link";
-import { Badge, Card, Empty, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, Empty, Lead, LinkButton, PageHeader } from "@/components/ui";
 import { AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
 import { dateTimeFr } from "@/lib/format";
 import { toggleAutomationAction } from "@/app/_actions/admin";
@@ -38,6 +38,25 @@ const RUN: Record<string, { label: string; tone: "green" | "red" | "amber" | "bl
   cancelled: { label: "Annulée", tone: "gray" },
 };
 
+/** Le déroulé en étiquettes : déclencheur, puis chaque étape. */
+function Steps({ trigger, steps }: { trigger: string; steps: string[] }) {
+  return (
+    <ol className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px]">
+      <li className="rounded-md bg-accent-soft px-2 py-0.5 font-medium text-accent">{trigger}</li>
+      {steps.map((x, i) => <li key={i} className="flex items-center gap-1.5"><span aria-hidden className="text-muted">→</span><span className="rounded-md bg-soft px-2 py-0.5 text-ink">{x[0].toUpperCase() + x.slice(1)}</span></li>)}
+    </ol>
+  );
+}
+
+function Always({ title, icon, items, note }: { title: string; icon: React.ReactNode; items: string[]; note?: string }) {
+  return (
+    <Card title={title} icon={icon}>
+      <ul className="space-y-2.5 text-sm">{items.map((x) => <li key={x}><Lead>{x}</Lead></li>)}</ul>
+      {note && <p className="mt-3 border-t border-line pt-3 text-[13px] text-ink-2">{note}</p>}
+    </Card>
+  );
+}
+
 export default async function AutomationsPage() {
   const ctx = await requireCtx();
   const [autos, runs, act] = await Promise.all([listAutomations(ctx), listRuns(ctx), autoActivity(ctx)]);
@@ -45,80 +64,74 @@ export default async function AutomationsPage() {
     <>
       <PageHeader
         title="Automatisations"
-        subtitle="Créez-les avec l'éditeur, ou décrivez-les à l'assistant : « Quand un devis est accepté, crée le chantier et préviens le chef de chantier. »"
+        subtitle="Ce que BTP IA fait à votre place, sans que vous ayez à y penser."
         actions={can(ctx, "automations.write") ? <LinkButton href="/automations/edit">Nouvelle automatisation</LinkButton> : undefined}
+        stats={<>
+        <Stat label="Exécutées en 7 jours" icon={<CheckCircle2 size={17} aria-hidden />} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
+        <Stat label="Problèmes détectés" icon={<Radar size={17} aria-hidden />} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
+        <Stat label="Tâches des agents IA" icon={<Bot size={17} aria-hidden />} value={act.agentTasks} />
+        <Stat label="Relances et messages" icon={<Bell size={17} aria-hidden />} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
+        </>}
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Automatisations exécutées (7 j)" icon={<CheckCircle2 size={14} aria-hidden />} color={PALETTE.ok} value={act.runs} hint={act.toApprove ? <span className="text-warn">{act.toApprove} à valider</span> : `${act.runsDone} terminée(s)`} />
-        <Stat label="Problèmes détectés (7 j)" icon={<Radar size={14} aria-hidden />} color={PALETTE.warn} value={act.alerts} hint={`${act.alertsResolved} résolu(s) d'eux-mêmes`} />
-        <Stat label="Tâches des agents IA (7 j)" icon={<Bot size={14} aria-hidden />} color={PALETTE.revenue} value={act.agentTasks} />
-        <Stat label="Relances et messages traités (7 j)" icon={<Bell size={14} aria-hidden />} color={PALETTE.collected} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title={`Vos automatisations (${autos.filter((a) => a.enabled).length} actives)`}>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <Card title="Vos automatisations" icon={<Zap size={17} />} className="lg:col-span-2" actions={<span className="text-sm font-semibold text-ok">{autos.filter((a) => a.enabled).length} actives</span>}>
           {autos.length ? (
             <ul className="divide-y divide-line">
               {autos.map((a) => (
                 <li key={a.id} className="py-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-start gap-3 [&_form>div]:mt-0">
+                    <div className="min-w-0 flex-1">
+                      {can(ctx, "automations.write") ? (
+                        <Link href={`/automations/edit?id=${a.id}`} className={`font-semibold hover:underline ${a.enabled ? "" : "text-muted"}`}>{a.name}</Link>
+                      ) : (
+                        <span className="font-semibold">{a.name}</span>
+                      )}
+                      <Steps trigger={AUTOMATION_TRIGGERS.find((t) => t.key === a.trigger)?.label ?? a.trigger} steps={a.steps.map((s) => STEP(s as Parameters<typeof STEP>[0]))} />
+                      {a.description && (
+                        <details className="mt-1.5 text-[13px]">
+                          <summary className="cursor-pointer text-accent">En détail</summary>
+                          <p className="mt-1 text-ink-2">{a.description}</p>
+                        </details>
+                      )}
+                    </div>
                     {can(ctx, "automations.write") ? (
-                      <Link href={`/automations/edit?id=${a.id}`} className="flex-1 text-sm font-medium hover:underline">{a.name}</Link>
-                    ) : (
-                      <span className="flex-1 text-sm font-medium">{a.name}</span>
-                    )}
-                    <Badge tone={a.enabled ? "green" : "gray"}>{a.enabled ? "Active" : "Désactivée"}</Badge>
-                    {can(ctx, "automations.write") && (
                       <ActionForm action={toggleAutomationAction} hideSubmit>
                         <input type="hidden" name="id" value={a.id} />
                         <input type="hidden" name="enabled" value={a.enabled ? "0" : "1"} />
-                        <button className="press rounded-md border border-line px-2 py-1 text-xs">{a.enabled ? "Désactiver" : "Activer"}</button>
+                        <button role="switch" aria-checked={a.enabled} aria-label={a.name} title={a.enabled ? "Active : appuyer pour arrêter" : "Arrêtée : appuyer pour activer"} className="press inline-flex items-center">
+                          <span className={`inline-flex h-6 w-10 items-center rounded-full p-0.5 ${a.enabled ? "justify-end bg-ok-fill" : "justify-start bg-line-2"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
+                        </button>
                       </ActionForm>
-                    )}
+                    ) : <Badge tone={a.enabled ? "green" : "gray"}>{a.enabled ? "Active" : "Arrêtée"}</Badge>}
                   </div>
-                  {a.description && <p className="text-xs text-muted">{a.description}</p>}
-                  <p className="mt-1 text-xs text-muted">
-                    Quand : {AUTOMATION_TRIGGERS.find((t) => t.key === a.trigger)?.label ?? a.trigger} → {a.steps.map((s) => STEP(s as Parameters<typeof STEP>[0])).join(" → ")}
-                  </p>
                 </li>
               ))}
             </ul>
           ) : <Empty>Aucune automatisation.</Empty>}
         </Card>
-        <Card title="Dernières exécutions">
+        <Card title="Dernières exécutions" icon={<History size={17} />}>
           {runs.length ? (
             <ul className="divide-y divide-line">
               {runs.map((r) => (
                 <li key={r.id} className="py-2 text-sm">
                   <div className="flex items-center gap-2">
                     <Badge tone={RUN[r.status]?.tone}>{RUN[r.status]?.label ?? r.status}</Badge>
-                    <span className="flex-1">{autos.find((a) => a.id === r.automationId)?.name}</span>
+                    <span className="min-w-0 flex-1 font-semibold">{autos.find((a) => a.id === r.automationId)?.name}</span>
                     <span className="text-xs text-muted">{dateTimeFr(r.createdAt)}</span>
                   </div>
-                  {r.log.length > 0 && <p className="mt-1 text-xs text-muted">{r.log[r.log.length - 1].message}</p>}
+                  {r.log.length > 0 && <p className="mt-1 text-[13px] text-ink-2">{r.log[r.log.length - 1].message}</p>}
                   {r.error && <p className="text-xs text-danger">{r.error}</p>}
                 </li>
               ))}
             </ul>
           ) : <Empty>Aucune exécution pour l&apos;instant.</Empty>}
         </Card>
-        <Card title="Toujours actif : réactions intégrées">
-          <ul className="list-disc space-y-1.5 pl-4 text-sm text-ink-2">
-            {BUILT_IN.reactions.map((r) => <li key={r}>{r}</li>)}
-          </ul>
-        </Card>
-        <div className="space-y-4">
-          <Card title="Surveillance automatique (toutes les 15 minutes, même application fermée)">
-            <ul className="grid gap-1 text-sm text-ink-2 sm:grid-cols-2">
-              {BUILT_IN.monitoring.map((r) => <li key={r} className="flex items-start gap-1.5"><span className="mt-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: PALETTE.ok }} />{r}</li>)}
-            </ul>
-          </Card>
-          <Card title="Agents IA en arrière-plan">
-            <ul className="list-disc space-y-1.5 pl-4 text-sm text-ink-2">
-              {BUILT_IN.agents.map((r) => <li key={r}>{r}</li>)}
-            </ul>
-            <p className="mt-2 text-xs text-muted">Les actions qui touchent vos clients ou vos données attendent votre validation, selon le niveau d&apos;autonomie choisi dans Paramètres.</p>
-          </Card>
-        </div>
+      </div>
+      <h2 className="mb-3 mt-8 text-lg font-semibold">Toujours actif, sans rien régler</h2>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <Always title="Réactions immédiates" icon={<Zap size={17} />} items={BUILT_IN.reactions} />
+        <Always title="Surveillance" icon={<ShieldCheck size={17} />} items={BUILT_IN.monitoring} note="Vérifié régulièrement, même application fermée." />
+        <Always title="Agents IA" icon={<Bot size={17} />} items={BUILT_IN.agents} note="Ce qui touche vos clients ou vos données attend votre accord, selon le niveau d'autonomie choisi dans Paramètres." />
       </div>
     </>
   );

@@ -8,8 +8,8 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import type { Ctx } from "../permissions";
 
 /**
- * Abonnement BTP Pro payé en ligne (Stripe Checkout + portail client Stripe).
- * Aucune donnée de carte ne transite par BTP Pro. Le statut fait foi après réception du webhook signé.
+ * Abonnement BTP IA payé en ligne (Stripe Checkout + portail client Stripe).
+ * Aucune donnée de carte ne transite par BTP IA. Le statut fait foi après réception du webhook signé.
  * Variables : STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, APP_URL.
  */
 export const onlinePaymentConfigured = () => !!process.env.STRIPE_SECRET_KEY;
@@ -53,7 +53,7 @@ export async function startCheckout(ctx: Ctx, planId: string) {
     mode: "subscription",
     client_reference_id: ctx.companyId,
     ...(sub?.providerCustomerId ? { customer: sub.providerCustomerId } : { customer_email: email }),
-    line_items: [{ quantity: 1, price_data: { currency: "eur", unit_amount: plan.priceMonthlyCents, recurring: { interval: "month" }, product_data: { name: `BTP Pro ${plan.name}` } } }],
+    line_items: [{ quantity: 1, price_data: { currency: "eur", unit_amount: plan.priceMonthlyCents, recurring: { interval: "month" }, product_data: { name: `BTP IA ${plan.name}` } } }],
     subscription_data: { metadata: { companyId: ctx.companyId, planId: plan.id } },
     metadata: { companyId: ctx.companyId, planId: plan.id, company: company.legalName || company.name },
     tax_id_collection: { enabled: true },
@@ -147,7 +147,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         const r = await applySubscription(tx, event.data.object);
         companyId = r?.companyId ?? null;
         if (r && r.status === "cancelled" && r.previous !== "cancelled") {
-          await notify(tx, r.companyId, await ownerIds(tx, r.companyId), { type: "billing.cancelled", title: "Abonnement BTP Pro résilié", body: "Vos données restent accessibles en lecture. Réabonnez-vous depuis Paramètres → Abonnement.", link: "/settings/billing", priority: 1 });
+          await notify(tx, r.companyId, await ownerIds(tx, r.companyId), { type: "billing.cancelled", title: "Abonnement BTP IA résilié", body: "Vos données restent accessibles en lecture. Réabonnez-vous depuis Paramètres → Abonnement.", link: "/settings/billing", priority: 1 });
         }
         break;
       }

@@ -1,4 +1,4 @@
-# BTP Pro
+# BTP IA
 
 Logiciel SaaS tout-en-un pour les entreprises du BTP (1 à 20 personnes, extensible à 100+). Le chantier est au centre, et l'assistant IA exécute réellement les actions en passant par les mêmes services métier que l'interface.
 

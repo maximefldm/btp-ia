@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { drawingGallery } from "@/server/services/drawings";
 import { listDocuments } from "@/server/services/documents";
@@ -21,6 +22,8 @@ export const maxDuration = 300;
 export default async function DrawingsPage({ searchParams }: { searchParams: Promise<{ siteId?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
+  if (ctx.role === "subcontractor") notFound();
+  requirePage(ctx, "documents.read");
   const { siteId } = await searchParams;
   const canWrite = can(ctx, "documents.write");
   const allSites = await listSites(ctx, {}), site = allSites.find((s) => s.id === siteId);

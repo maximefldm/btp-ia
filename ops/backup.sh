@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sauvegarde BTP Pro : base PostgreSQL (format custom, compressé) + fichiers (stockage local).
+# Sauvegarde BTP IA : base PostgreSQL (format custom, compressé) + fichiers (stockage local).
 # Le stockage S3 se sauvegarde côté fournisseur (versionnement + réplication), voir BTP_Project/DEPLOYMENT.md.
 #
 # Usage : ops/backup.sh [dossier_de_destination]

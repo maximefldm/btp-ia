@@ -13,7 +13,7 @@ export function RenderPlayer({ kind, files, stops, base }: { kind: RenderKind; f
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src("image.jpg")} alt={label} className="mx-auto max-h-[78vh] rounded-lg" />
       )}
-      {kind === "film" && <video src={src("film.mp4")} poster={files.includes("affiche.jpg") ? src("affiche.jpg") : undefined} controls playsInline preload="metadata" className="mx-auto max-h-[78vh] w-full rounded-lg bg-ink" />}
+      {kind === "film" && <video src={src("film.mp4")} poster={files.includes("affiche.jpg") ? src("affiche.jpg") : undefined} controls playsInline preload="metadata" className="mx-auto max-h-[78vh] w-full rounded-lg bg-night" />}
       {kind === "visit" && <Panorama stops={stops.filter((_, i) => files.includes(`piece-${i}.jpg`))} src={(i) => src(files.filter((f) => f.startsWith("piece-")).sort((a, b) => parseInt(a.slice(6)) - parseInt(b.slice(6)))[i])} />}
       <figcaption className="text-xs text-muted">Image de synthèse d&apos;un projet, sans valeur contractuelle. <ModelCredit /></figcaption>
     </figure>
@@ -111,7 +111,7 @@ function Panorama({ stops, src }: { stops: RenderStop[]; src: (i: number) => str
         tabIndex={0}
         role="application"
         aria-label={`${stops[at].name}, vue à 360 degrés. Glissez ou utilisez les flèches pour regarder autour de vous.`}
-        className="relative h-[70vh] cursor-grab touch-none select-none overflow-hidden rounded-lg bg-ink active:cursor-grabbing"
+        className="relative h-[70vh] cursor-grab touch-none select-none overflow-hidden rounded-lg bg-night active:cursor-grabbing"
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); }}
         onPointerMove={(e) => {
           const f = fingers.current, p = f.get(e.pointerId);
@@ -138,7 +138,7 @@ function Panorama({ stops, src }: { stops: RenderStop[]; src: (i: number) => str
         {state !== "ready" && <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-white">{state === "busy" ? "Chargement…" : "Image indisponible, réessayez plus tard."}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {stops.map((s, i) => <button key={i} type="button" aria-pressed={i === at} onClick={() => setAt(i)} className={clsx("press rounded-md border px-3 py-1.5 text-sm", i === at ? "border-ink bg-ink text-white" : "border-line bg-paper")}>{s.name}</button>)}
+        {stops.map((s, i) => <button key={i} type="button" aria-pressed={i === at} onClick={() => setAt(i)} className={clsx("press rounded-md border px-3 py-1.5 text-sm", i === at ? "border-brand bg-brand text-white" : "border-line bg-paper")}>{s.name}</button>)}
         <span className="ml-auto flex gap-2">
           {[["Rapprocher", "+", 0.85], ["Éloigner", "−", 1.18]].map(([l, t, k]) => <button key={l} type="button" aria-label={String(l)} onClick={() => zoom(Number(k))} className="press rounded-md border border-line bg-paper px-3 py-1.5 text-sm">{t}</button>)}
         </span>

@@ -4,7 +4,7 @@ import { AppError } from "../lib/errors";
 import { appUrl } from "./connections";
 
 /**
- * Téléphonie (Twilio, compte de l'éditeur) : BTP Pro attribue un numéro à chaque entreprise.
+ * Téléphonie (Twilio, compte de l'éditeur) : BTP IA attribue un numéro à chaque entreprise.
  * Le patron renvoie son portable vers ce numéro (sur non-réponse ou en permanence) ; l'agent vocal décroche,
  * prend le message et le dépose dans la boîte de réception. Les SMS reçus sur ce numéro y arrivent aussi.
  */
@@ -54,7 +54,7 @@ export async function buyNumber(friendlyName: string, kind: "Local" | "Mobile" =
 export async function attachNumber(e164: string): Promise<TwilioNumber> {
   const r = await twilio<{ incoming_phone_numbers: { sid: string; phone_number: string }[] }>(`/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(e164)}`);
   const n = r.incoming_phone_numbers[0];
-  if (!n) throw new AppError("Ce numéro n'existe pas dans le compte téléphonique de BTP Pro", "not_found");
+  if (!n) throw new AppError("Ce numéro n'existe pas dans le compte téléphonique de BTP IA", "not_found");
   await twilio(`/IncomingPhoneNumbers/${n.sid}.json`, { form: hooks() });
   return { sid: n.sid, phoneNumber: n.phone_number, purchased: false };
 }

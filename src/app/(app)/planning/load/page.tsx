@@ -1,6 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { suggestTeamMoves, teamLoad } from "@/server/services/forecast";
 import { ActionForm } from "@/components/action-form";
@@ -15,14 +16,15 @@ const WEEKS = 6;
 const nowIso = () => new Date().toISOString().slice(0, 10);
 const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 const state = (rate: number | null, planned: number) =>
-  rate == null ? (planned > 0 ? { label: "Prévu mais absent", cls: "bg-[#fdeeee] text-danger" } : { label: "Absent", cls: "bg-soft text-muted" })
-  : rate > 110 ? { label: "Surchargé", cls: "bg-[#fdeeee] text-danger" }
-  : rate >= 70 ? { label: "Bien rempli", cls: "bg-[#ecf7ef] text-ok" }
-  : rate > 0 ? { label: "Peut prendre plus", cls: "bg-[#fdf5e8] text-warn" }
-  : { label: "Disponible", cls: "bg-accent-soft text-accent" };
+  rate == null ? (planned > 0 ? { label: "Prévu mais absent", cls: "bg-danger-soft text-danger" } : { label: "Absent", cls: "text-muted" })
+  : rate > 110 ? { label: "Surchargé", cls: "bg-danger-soft text-danger" }
+  : rate >= 70 ? { label: "Bien rempli", cls: "bg-ok-soft text-ok" }
+  : rate > 0 ? { label: "Peut prendre plus", cls: "bg-warn-soft text-warn" }
+  : { label: "Disponible", cls: "bg-soft text-ink-2" };
 
 export default async function LoadPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "team.read");
   const { w } = await searchParams;
   const from = mondayOf(w && /^\d{4}-\d{2}-\d{2}$/.test(w) && !Number.isNaN(Date.parse(w)) ? w : nowIso());
   const people = await teamLoad(ctx, from, WEEKS);

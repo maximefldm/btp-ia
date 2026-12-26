@@ -13,7 +13,7 @@ export function ChannelList({ rows, activeId }: { rows: ChannelRow[]; activeId?:
           <Link href={`/messages/${r.channel.id}`} className={clsx("block px-3 py-2.5 hover:bg-soft", r.channel.id === activeId && "bg-soft")} aria-current={r.channel.id === activeId ? "page" : undefined}>
             <span className="flex items-center gap-2">
               <span className={clsx("min-w-0 flex-1 truncate text-sm", r.unread ? "font-semibold" : "font-medium")}>{r.title}</span>
-              {r.unread > 0 && <span className="rounded-full bg-ink px-1.5 text-[10px] font-semibold text-white">{r.unread}</span>}
+              {r.unread > 0 && <span className="rounded-full bg-brand px-1.5 text-[10px] font-semibold text-white">{r.unread}</span>}
             </span>
             <span className="flex gap-2 text-xs text-muted">
               <span className="min-w-0 flex-1 truncate">{r.lastBody ?? "Aucun message"}</span>

@@ -6,7 +6,7 @@ import { Matters, type Matter, type Pile } from "./furniture-3d";
 import { bulbShape } from "./bulbs-3d";
 import type { Bulb } from "./styles-3d";
 import { Daylight, type Echo, type Look } from "./daylight-3d";
-import type { View3D } from "./three-view";
+import { backdrop, type View3D } from "./three-view";
 import { NETWORKS, bounds, routeNetwork, type DrawingData, type Room } from "@/lib/drawing";
 import { def, doorSwings, footprint, roomGaps } from "@/lib/furniture";
 
@@ -124,7 +124,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   sun.shadow.radius = 3;
   const sky = new THREE.HemisphereLight("#ffffff", "#d8d2c8", 1);
   scene.add(sun, sun.target, sky);
-  const day = new THREE.Color("#f3f6f9"), blue = new THREE.Color("#d6e6f3"), dusk = new THREE.Color("#1d2740"), deep = new THREE.Color("#4a566e");
+  const day = new THREE.Color(backdrop()), blue = new THREE.Color("#d6e6f3"), dusk = new THREE.Color("#1d2740"), deep = new THREE.Color("#4a566e");
 
   // Lumière réelle, calculée en arrière-plan pour chacune des deux vues : l'image simple reste affichée en attendant.
   // Une lumière par vue (à pied ou d'ensemble) et par heure (jour ou soir).

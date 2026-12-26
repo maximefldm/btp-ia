@@ -9,6 +9,14 @@ export function onAskAssistant(fn: (text: string) => void) {
   return () => window.removeEventListener(EVENT, h);
 }
 
+/** Ouvre l'assistant sans rien lui demander. */
+const OPEN = "btp:assistant-ouvrir";
+export const openAssistant = () => window.dispatchEvent(new Event(OPEN));
+export function onOpenAssistant(fn: () => void) {
+  window.addEventListener(OPEN, fn);
+  return () => window.removeEventListener(OPEN, fn);
+}
+
 export const PAGE_TEXT_MAX = 12_000;
 const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG", "svg", "CANVAS", "DATALIST", "TEMPLATE", "IFRAME"]);
 const INLINE = new Set(["SPAN", "A", "B", "STRONG", "EM", "I", "SMALL", "CODE", "LABEL", "SUMMARY"]);

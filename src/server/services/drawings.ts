@@ -84,6 +84,12 @@ export async function drawingsOf(ctx: Ctx, documentId: string) {
   );
 }
 
+/** Dernier plan dessiné d'un chantier, pour la vue 3D de l'accueil. */
+export async function sitePlan(ctx: Ctx, siteId: string) {
+  const last = (await listDrawings(ctx, siteId)).find((r) => r.rooms > 0);
+  return last && getDrawing(ctx, last.id);
+}
+
 /** Plans avec leur tracé, pour les vignettes. */
 export async function drawingGallery(ctx: Ctx, siteId?: string) {
   const rows = await listDrawings(ctx, siteId);

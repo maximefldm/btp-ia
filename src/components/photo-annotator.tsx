@@ -183,7 +183,7 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
     }, "image/png");
   }
 
-  const btn = (active: boolean) => `press rounded-lg border px-3 py-1.5 text-sm ${active ? "border-ink bg-ink text-paper" : "border-line bg-paper"}`;
+  const btn = (active: boolean) => `press rounded-lg border px-3 py-1.5 text-sm ${active ? "border-brand bg-brand text-brand-ink" : "border-line bg-paper"}`;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Outils d'annotation">
@@ -218,7 +218,7 @@ export function PhotoAnnotator({ docId, src, canReplace }: { docId: string; src:
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Remplacer la photo originale par la version annotée</label>
       )}
       {msg && <p role="alert" className="text-sm text-danger">{msg.text}</p>}
-      <button type="button" onClick={save} disabled={!shapes.length || pending} className="press rounded-lg bg-ink px-4 py-2 text-sm font-medium text-paper disabled:opacity-50">
+      <button type="button" onClick={save} disabled={!shapes.length || pending} className="press rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-ink disabled:opacity-50">
         {pending ? "Enregistrement…" : "Enregistrer la version annotée"}
       </button>
     </div>

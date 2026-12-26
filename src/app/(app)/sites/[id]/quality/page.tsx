@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { PLAN_MIMES, listDefects } from "@/server/services/quality";
 import { listDocuments, listFolders } from "@/server/services/documents";
@@ -19,7 +20,7 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const { photo } = await searchParams;
-  const { site } = await getSite360(ctx, id);
+  const { site } = await orNotFound(getSite360(ctx, id));
   const manage = can(ctx, "sites.write");
   const [defects, photos, workers] = await Promise.all([
     listDefects(ctx, { siteId: id }),

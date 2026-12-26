@@ -1,6 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
+import { requirePage } from "@/server/lib/page";
 import { listTasks } from "@/server/services/tasks";
 import { listSites } from "@/server/services/sites";
 import { Card, Empty, PageHeader } from "@/components/ui";
@@ -12,10 +13,11 @@ const DAYS = 56;
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 const ms = (d: string) => Date.parse(`${d}T12:00:00Z`);
 const nowMs = () => Date.now();
-const BAR: Record<string, string> = { todo: "bg-[#d9d9de]", in_progress: "bg-accent", blocked: "bg-danger", done: "bg-ok", validated: "bg-ok", cancelled: "bg-line" };
+const BAR: Record<string, string> = { todo: "bg-line-2", in_progress: "bg-serie-1", blocked: "bg-danger", done: "bg-serie-3", validated: "bg-serie-3", cancelled: "bg-line" };
 
 export default async function GanttPage({ searchParams }: { searchParams: Promise<{ from?: string; site?: string }> }) {
   const ctx = await requireCtx();
+  requirePage(ctx, "tasks.read");
   const p = await searchParams;
   const base = p.from && /^\d{4}-\d{2}-\d{2}$/.test(p.from) ? ms(p.from) : nowMs() - 7 * 86_400_000;
   const monday = base - ((new Date(base).getUTCDay() + 6) % 7) * 86_400_000;
@@ -100,7 +102,7 @@ export default async function GanttPage({ searchParams }: { searchParams: Promis
           </div>
         )}
       </Card>
-      <p className="mt-3 text-xs text-muted">Barre sombre : période du chantier. Couleurs des tâches : gris à faire, bleu en cours, rouge bloquée, vert terminée. Trait bleu : aujourd&apos;hui.</p>
+      <p className="mt-3 text-xs text-muted">Première barre : période du chantier. Couleurs des tâches : gris à faire, bleu en cours, rouge bloquée, vert terminée. Trait bleu : aujourd&apos;hui.</p>
     </>
   );
 }

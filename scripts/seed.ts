@@ -36,7 +36,7 @@ async function seedPlatform() {
   const adminEmail = "admin@btp-pro.fr";
   const [a] = await db.select({ id: users.id }).from(users).where(eq(users.email, adminEmail));
   if (!a) {
-    await db.insert(users).values({ email: adminEmail, name: "Équipe BTP Pro", passwordHash: await hashPassword("admin-btp-pro"), isPlatformAdmin: true });
+    await db.insert(users).values({ email: adminEmail, name: "Équipe BTP IA", passwordHash: await hashPassword("admin-btp-pro"), isPlatformAdmin: true });
     console.log("Admin plateforme créé : admin@btp-pro.fr / admin-btp-pro");
   }
 }

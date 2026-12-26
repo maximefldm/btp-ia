@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { drawingsOf, getDrawing } from "@/server/services/drawings";
 import { getDocument } from "@/server/services/documents";
@@ -18,7 +19,7 @@ export default async function DrawingPage({ params, searchParams }: { params: Pr
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const start3d = (await searchParams).vue === "3d";
-  const [d, sites] = await Promise.all([getDrawing(ctx, id), listSites(ctx, {})]);
+  const [d, sites] = await Promise.all([orNotFound(getDrawing(ctx, id)), listSites(ctx, {})]);
   // Le plan d'origine a pu être supprimé, ou ne pas être visible par cette personne.
   const source = d.data.origin ? await getDocument(ctx, d.data.origin.documentId).then((r) => ({ id: r.doc.id, name: r.doc.name }), () => null) : null;
   const levels = source ? (await drawingsOf(ctx, source.id)).filter((l) => l.id !== d.id) : [];

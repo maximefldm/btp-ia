@@ -1,10 +1,12 @@
 import "server-only";
+import { dateFr, quoteExpired, roundCents } from "@/lib/format";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { clients, domainEvents, invoiceDue, invoiceLines, invoiceOpen, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
+import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
-import { AppError, notFound } from "../lib/errors";
+import { AppError, forbidden, notFound } from "../lib/errors";
 import { clientInput, insertClient, type ClientInput } from "./clients";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
@@ -29,13 +31,13 @@ export function computeTotals(lines: { quantity: number; unitPriceCents: number;
   let cost = 0;
   const vatByRate = new Map<number, number>();
   for (const l of lines) {
-    const lineHt = Math.round(l.quantity * l.unitPriceCents);
+    const lineHt = roundCents(l.quantity * l.unitPriceCents);
     ht += lineHt;
-    cost += Math.round(l.quantity * (l.unitCostCents ?? 0));
+    cost += roundCents(l.quantity * (l.unitCostCents ?? 0));
     vatByRate.set(l.vatRate, (vatByRate.get(l.vatRate) ?? 0) + lineHt);
   }
   let vat = 0;
-  for (const [rate, base] of vatByRate) vat += Math.round((base * rate) / 100);
+  for (const [rate, base] of vatByRate) vat += roundCents((base * rate) / 100);
   return { totalHtCents: ht, totalVatCents: vat, totalTtcCents: ht + vat, estimatedCostCents: cost, vatBreakdown: [...vatByRate].map(([rate, base]) => ({ rate, baseCents: base })) };
 }
 
@@ -106,8 +108,8 @@ export const quoteInput = z.object({
   lines: z.array(lineInput).max(1000).default([]),
 });
 
-async function quoteScope(tx: Tx, ctx: Ctx) {
-  const ids = await accessibleSiteIds(tx, ctx, "quotes.read");
+async function quoteScope(tx: Tx, ctx: Ctx, perm: Permission = "quotes.read") {
+  const ids = await accessibleSiteIds(tx, ctx, perm);
   if (ids === null) return undefined;
   const clientCond = ctx.role === "client" ? sql`${quotes.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})` : sql`false`;
   return or(ids.length ? inArray(quotes.siteId, ids) : sql`false`, clientCond);
@@ -137,6 +139,20 @@ export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: s
       .orderBy(desc(quotes.createdAt), asc(quotes.id))
       .limit(w.limit)
       .offset(w.offset);
+  });
+}
+
+/** Montants HT par statut. Les variantes d'une même demande comptent une fois, pour la plus élevée. */
+export async function quoteTotals(ctx: Ctx) {
+  requirePerm(ctx, "quotes.read");
+  return read(ctx, async (tx) => {
+    const g = tx
+      .select({ status: quotes.status, ht: sql<number>`max(${quotes.totalHtCents})`.as("ht") })
+      .from(quotes)
+      .where(and(isNull(quotes.deletedAt), await quoteScope(tx, ctx), ctx.role === "client" ? ne(quotes.status, "draft") : undefined))
+      .groupBy(quotes.status, sql`coalesce(${quotes.variantGroupId}, ${quotes.id})`)
+      .as("g");
+    return tx.select({ status: g.status, count: sql<number>`count(*)::int`, htCents: sql<number>`coalesce(sum(${g.ht}), 0)::float8` }).from(g).groupBy(g.status);
   });
 }
 
@@ -223,9 +239,14 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
   requirePerm(ctx, "quotes.write");
   const { lines, ...data } = parsePartial(quoteInput, input);
   return mutate(ctx, async (tx) => {
-    const [before] = await tx.select().from(quotes).where(eq(quotes.id, id)).for("update");
+    const [before] = await tx.select().from(quotes).where(and(eq(quotes.id, id), isNull(quotes.deletedAt), await quoteScope(tx, ctx, "quotes.write"))).for("update");
     if (!before) throw notFound("Devis");
     if (before.status === "accepted") throw new AppError("Un devis accepté n'est plus modifiable : créez un avenant", "conflict");
+    if (data.siteId && data.siteId !== before.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
+    if (data.clientId && data.clientId !== before.clientId) {
+      const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
+      if (!c) throw notFound("Client");
+    }
     const [q] = await tx.update(quotes).set({ ...data, version: before.version + 1 }).where(eq(quotes.id, id)).returning();
     const totals = lines ? await writeQuoteLines(tx, ctx, id, lines) : null;
     await record(tx, ctx, { type: "quote.updated", entityType: "quote", entityId: id, payload: { changes: Object.keys(data), linesChanged: !!lines } });
@@ -286,6 +307,7 @@ export async function compareQuoteVariants(ctx: Ctx, quoteId: string) {
       number: q.number,
       label: q.variantLabel ?? "Base",
       status: q.status,
+      validUntil: q.validUntil,
       totalHtCents: q.totalHtCents,
       totalTtcCents: q.totalTtcCents,
       marginCents: showCost ? q.totalHtCents - q.estimatedCostCents : null,
@@ -296,7 +318,7 @@ export async function compareQuoteVariants(ctx: Ctx, quoteId: string) {
     for (const l of lines) {
       const row = rows.get(l.label) ?? { label: l.label, amounts: list.map(() => null) };
       const i = list.findIndex((q) => q.id === l.quoteId);
-      row.amounts[i] = (row.amounts[i] ?? 0) + Math.round(l.quantity * l.unitPriceCents);
+      row.amounts[i] = (row.amounts[i] ?? 0) + roundCents(l.quantity * l.unitPriceCents);
       rows.set(l.label, row);
     }
     return { title: src.title, variants, rows: [...rows.values()].map((r) => ({ ...r, differs: r.amounts.some((a) => a !== r.amounts[0]) })) };
@@ -315,7 +337,7 @@ export async function setQuoteStatus(
     // Variantes : tout le groupe est verrouillé dans le même ordre, deux acceptations simultanées ne peuvent pas passer.
     const [g] = await tx.select({ v: quotes.variantGroupId }).from(quotes).where(eq(quotes.id, id));
     if (g?.v) await tx.select({ id: quotes.id }).from(quotes).where(eq(quotes.variantGroupId, g.v)).orderBy(asc(quotes.id)).for("update");
-    const [before] = await tx.select().from(quotes).where(eq(quotes.id, id)).for("update");
+    const [before] = await tx.select().from(quotes).where(and(eq(quotes.id, id), isNull(quotes.deletedAt), ctx.role === "client" ? undefined : await quoteScope(tx, ctx, "quotes.send"))).for("update");
     if (!before) throw notFound("Devis");
     if (ctx.role === "client") {
       const scope = await quoteScope(tx, ctx);
@@ -323,6 +345,9 @@ export async function setQuoteStatus(
       if (!ok.length || !["accepted", "refused"].includes(status) || before.status !== "sent") throw new AppError("Action impossible sur ce devis", "forbidden");
       if (status === "accepted" && !signature?.name.trim()) throw new AppError("Indiquez votre nom pour accepter le devis", "invalid");
     }
+    const late = quoteExpired(before);
+    if (late && ctx.role === "client" && status === "accepted") throw new AppError(`Ce devis n'est plus valable depuis le ${dateFr(before.validUntil)} : demandez sa mise à jour`, "conflict");
+    if (late && status === "sent") throw new AppError("La date de validité est dépassée : prolongez le devis avant de l'envoyer", "conflict");
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
     if (status === "sent" || status === "accepted") {
@@ -345,10 +370,52 @@ export async function setQuoteStatus(
       })
       .where(eq(quotes.id, id))
       .returning();
-    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", pdfSha256: signature?.pdfSha256 } });
+    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", ...(late && status === "accepted" ? { afterExpiry: true } : {}), pdfSha256: signature?.pdfSha256 } });
     return q;
   });
 }
+
+/** Repousse la date de validité, aux mêmes prix. Pour changer un prix, on modifie les lignes du devis. */
+export async function extendQuote(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "quotes.send");
+  const d = parse(z.object({ id: zId, validUntil: zDate }), input);
+  if (d.validUntil < today()) throw new AppError("Choisissez une date à venir", "invalid");
+  return mutate(ctx, async (tx) => {
+    const [before] = await tx.select().from(quotes).where(and(eq(quotes.id, d.id), isNull(quotes.deletedAt), await quoteScope(tx, ctx, "quotes.send"))).for("update");
+    if (!before) throw notFound("Devis");
+    if (before.status === "accepted") throw new AppError("Ce devis est déjà accepté", "conflict");
+    const [q] = await tx
+      .update(quotes)
+      .set({ validUntil: d.validUntil, status: before.status === "expired" ? "sent" : before.status, version: before.version + 1 })
+      .where(eq(quotes.id, d.id))
+      .returning();
+    await record(tx, ctx, { type: "quote.extended", entityType: "quote", entityId: q.id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, from: before.validUntil, validUntil: q.validUntil, sent: q.status === "sent" } });
+    return q;
+  });
+}
+
+/** Le client demande la mise à jour d'un devis expiré, une fois par semaine au plus. */
+export async function requestQuoteRenewal(ctx: Ctx, id: string) {
+  requirePerm(ctx, "quotes.read");
+  if (ctx.role !== "client") throw forbidden();
+  return mutate(ctx, async (tx) => {
+    const [q] = await tx.select().from(quotes).where(and(eq(quotes.id, parse(zId, id)), isNull(quotes.deletedAt), await quoteScope(tx, ctx))).for("update");
+    if (!q || q.status === "draft") throw notFound("Devis");
+    if (q.status !== "expired" && !(q.status === "sent" && quoteExpired(q))) throw new AppError("Ce devis est toujours valable", "conflict");
+    if (await renewalAsked(tx, q.id)) throw new AppError("Votre demande est déjà transmise à l'entreprise", "conflict");
+    await record(tx, ctx, { type: "quote.renewal_requested", entityType: "quote", entityId: q.id, payload: { number: q.number, title: q.title, clientId: q.clientId, siteId: q.siteId } });
+  });
+}
+
+async function renewalAsked(tx: Tx, quoteId: string) {
+  const [e] = await tx
+    .select({ id: domainEvents.id })
+    .from(domainEvents)
+    .where(and(eq(domainEvents.entityId, quoteId), eq(domainEvents.type, "quote.renewal_requested"), sql`${domainEvents.createdAt} > now() - interval '7 days'`))
+    .limit(1);
+  return !!e;
+}
+export const quoteRenewalAsked = (ctx: Ctx, quoteId: string) => read(ctx, (tx) => renewalAsked(tx, quoteId));
 
 // ---------- Factures ----------
 
@@ -363,8 +430,8 @@ export const invoiceInput = z.object({
   lines: z.array(lineInput).min(1).max(1000),
 });
 
-async function invoiceScope(tx: Tx, ctx: Ctx) {
-  const ids = await accessibleSiteIds(tx, ctx, "invoices.read");
+async function invoiceScope(tx: Tx, ctx: Ctx, perm: Permission = "invoices.read") {
+  const ids = await accessibleSiteIds(tx, ctx, perm);
   if (ids === null) return undefined;
   const clientCond = ctx.role === "client" ? sql`${invoices.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})` : sql`false`;
   return or(ids.length ? inArray(invoices.siteId, ids) : sql`false`, clientCond);
@@ -395,6 +462,20 @@ export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?:
       .orderBy(desc(invoices.createdAt), asc(invoices.id))
       .limit(w.limit)
       .offset(w.offset);
+  });
+}
+
+/** Reste à encaisser (TTC), réparti selon le retard par rapport à l'échéance. */
+export async function receivables(ctx: Ctx) {
+  requirePerm(ctx, "invoices.read");
+  return read(ctx, async (tx) => {
+    const late = sql`coalesce(current_date - ${invoices.dueDate}, 0)`;
+    const bucket = sql<"due" | "d30" | "d60" | "more">`case when ${late} <= 0 then 'due' when ${late} <= 30 then 'd30' when ${late} <= 60 then 'd60' else 'more' end`;
+    return tx
+      .select({ bucket, count: sql<number>`count(*)::int`, cents: sql<number>`coalesce(sum(${invoiceDue}), 0)::float8` })
+      .from(invoices)
+      .where(and(invoiceOpen, await invoiceScope(tx, ctx)))
+      .groupBy(sql`1`);
   });
 }
 
@@ -441,12 +522,15 @@ export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput
 export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: "deposit" | "final" | "invoice"; percent?: number }) {
   requirePerm(ctx, "invoices.write");
   return mutate(ctx, async (tx) => {
-    const [q] = await tx.select().from(quotes).where(eq(quotes.id, quoteId)).for("update");
+    const [q] = await tx.select().from(quotes).where(and(eq(quotes.id, quoteId), isNull(quotes.deletedAt), await quoteScope(tx, ctx, "invoices.write"))).for("update");
     if (!q) throw notFound("Devis");
     if (q.status !== "accepted") throw new AppError("Seul un devis accepté peut être facturé", "conflict");
     const qLines = await tx.select().from(quoteLines).where(eq(quoteLines.quoteId, quoteId)).orderBy(asc(quoteLines.position));
     // Jamais plus que le devis : une facture totale ou finale par devis, acomptes déduits. Une facture annulée par avoir ne compte plus.
-    const existing = await tx.select().from(invoices).where(and(eq(invoices.quoteId, quoteId), ne(invoices.kind, "credit_note"), ne(invoices.status, "cancelled")));
+    const all = await tx.select().from(invoices).where(and(eq(invoices.quoteId, quoteId), ne(invoices.status, "cancelled")));
+    // Montant réellement annulé par avoir émis, que la facture ait déjà été payée (somme à rendre) ou non.
+    const credited = (invoiceId: string) => -all.filter((i) => i.creditedInvoiceId === invoiceId && i.status !== "draft").reduce((s, i) => s + i.totalTtcCents, 0);
+    const existing = all.filter((i) => i.kind !== "credit_note" && !(i.totalTtcCents > 0 && credited(i.id) >= i.totalTtcCents));
     const full = existing.find((i) => i.kind !== "deposit");
     if (full) throw new AppError(`Ce devis est déjà facturé (${full.number ?? "brouillon en cours"}). Pour corriger, faites un avoir ou supprimez le brouillon.`, "conflict");
     const deposited = existing.filter((i) => i.kind === "deposit");
@@ -458,12 +542,12 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
     if (opts.kind === "deposit") {
       const pct = opts.percent ?? 30;
       if (!(pct > 0 && pct <= 100)) throw new AppError("Pourcentage d'acompte invalide");
-      const already = deposited.reduce((s, i) => s + i.totalTtcCents - i.creditedCents, 0);
+      const already = deposited.reduce((s, i) => s + i.totalTtcCents - credited(i.id), 0);
       if (already + Math.round((q.totalTtcCents * pct) / 100) > q.totalTtcCents + 1) throw new AppError(`Les acomptes dépasseraient le montant du devis (déjà ${(already / 100).toFixed(2).replace(".", ",")} € demandés)`, "invalid");
       // Un acompte par taux de TVA pour une ventilation exacte.
       const byRate = new Map<number, number>();
-      qLines.forEach((l) => byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + Math.round(l.quantity * l.unitPriceCents)));
-      lines = [...byRate].map(([rate, base]) => ({ label: `Acompte ${pct} % sur devis ${q.number}${byRate.size > 1 ? ` (TVA ${rate} %)` : ""}`, unit: "forfait", quantity: 1, unitPriceCents: Math.round((base * pct) / 100), vatRate: rate, priceStatus: "confirmed" as const, section: null, priceItemId: null, unitCostCents: null }));
+      qLines.forEach((l) => byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + roundCents(l.quantity * l.unitPriceCents)));
+      lines = [...byRate].map(([rate, base]) => ({ label: `Acompte ${pct} % sur devis ${q.number}${byRate.size > 1 ? ` (TVA ${rate} %)` : ""}`, unit: "forfait", quantity: 1, unitPriceCents: roundCents((base * pct) / 100), vatRate: rate, priceStatus: "confirmed" as const, section: null, priceItemId: null, unitCostCents: null }));
       title = `Acompte ${pct} % – ${q.title}`;
     } else {
       lines = qLines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate, priceStatus: "confirmed" as const, section: l.section, priceItemId: l.priceItemId, unitCostCents: null }));
@@ -472,7 +556,7 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
           const dLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, d.id));
           dLines.forEach((dl) => lines.push({ label: `Déduction acompte ${d.number}`, unit: "forfait", quantity: -1, unitPriceCents: dl.unitPriceCents, vatRate: dl.vatRate, priceStatus: "confirmed", section: null, priceItemId: null, unitCostCents: null }));
           // Acompte en partie annulé par avoir : seule la part restante est déduite.
-          const credits = d.creditedCents ? await tx.select({ l: invoiceLines, number: invoices.number }).from(invoiceLines).innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId)).where(and(eq(invoices.creditedInvoiceId, d.id), ne(invoices.status, "draft"))) : [];
+          const credits = credited(d.id) ? await tx.select({ l: invoiceLines, number: invoices.number }).from(invoiceLines).innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId)).where(and(eq(invoices.creditedInvoiceId, d.id), ne(invoices.status, "draft"))) : [];
           credits.forEach(({ l, number }) => lines.push({ label: `Avoir ${number} sur acompte ${d.number}`, unit: "forfait", quantity: -l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate, priceStatus: "confirmed", section: null, priceItemId: null, unitCostCents: null }));
         }
       }
@@ -495,9 +579,10 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
 export async function issueInvoice(ctx: Ctx, id: string) {
   requirePerm(ctx, "invoices.issue");
   return mutate(ctx, async (tx) => {
-    const [before] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
+    const [before] = await tx.select().from(invoices).where(and(eq(invoices.id, id), await invoiceScope(tx, ctx, "invoices.issue"))).for("update");
     if (!before) throw notFound("Facture");
     if (before.status !== "draft") throw new AppError("Facture déjà émise", "conflict");
+    if (before.kind === "invoice" && before.totalTtcCents < 0) throw new AppError("Le total de cette facture est négatif : pour rendre une somme au client, faites un avoir", "invalid");
     const prefix = before.kind === "credit_note" ? "AV" : (ctx.settings.invoicePrefix ?? "FA");
     const number = await nextNumber(tx, ctx.companyId, before.kind === "credit_note" ? "credit_note" : "invoice", prefix);
     const issueDate = today();
@@ -512,7 +597,8 @@ export async function issueInvoice(ctx: Ctx, id: string) {
       imputed = Math.min(-before.totalTtcCents, due);
       if (imputed > 0) await tx.update(invoices).set({ creditedCents: orig.creditedCents + imputed, status: imputed < due ? orig.status : orig.paidCents > 0 ? "paid" : "cancelled" }).where(eq(invoices.id, orig.id));
     }
-    const settled = before.kind === "credit_note" && imputed === -before.totalTtcCents;
+    // Rien à encaisser (ex. facture finale après 100 % d'acomptes) : soldée dès l'émission, sinon elle passerait en retard.
+    const settled = before.kind === "credit_note" ? imputed === -before.totalTtcCents : before.totalTtcCents <= 0;
     const [inv] = await tx.update(invoices).set({ number, status: settled ? "paid" : "issued", creditedCents: -imputed, issueDate, dueDate, issuedAt: new Date() }).where(eq(invoices.id, id)).returning();
     await record(tx, ctx, { type: "invoice.issued", entityType: "invoice", entityId: id, payload: { number, clientId: inv.clientId, siteId: inv.siteId, totalTtcCents: inv.totalTtcCents, dueDate } });
     return inv;
@@ -522,7 +608,7 @@ export async function issueInvoice(ctx: Ctx, id: string) {
 export async function deleteDraftInvoice(ctx: Ctx, id: string) {
   requirePerm(ctx, "invoices.write");
   return mutate(ctx, async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id));
+    const [inv] = await tx.select().from(invoices).where(and(eq(invoices.id, id), await invoiceScope(tx, ctx, "invoices.write"))).for("update");
     if (!inv) throw notFound("Facture");
     if (inv.status !== "draft") throw new AppError("Une facture émise ne peut pas être supprimée : émettez un avoir", "conflict");
     await tx.delete(invoices).where(eq(invoices.id, id));
@@ -535,7 +621,7 @@ export async function deleteDraftInvoice(ctx: Ctx, id: string) {
 export async function createCreditNote(ctx: Ctx, invoiceId: string, opts: { amountHtCents?: number; reason: string }) {
   requirePerm(ctx, "invoices.issue");
   return mutate(ctx, async (tx) => {
-    const [orig] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+    const [orig] = await tx.select().from(invoices).where(and(eq(invoices.id, invoiceId), await invoiceScope(tx, ctx, "invoices.issue"))).for("update");
     if (!orig) throw notFound("Facture");
     if (orig.kind === "credit_note") throw new AppError("Impossible de faire un avoir sur un avoir");
     if (orig.status === "draft") throw new AppError("Supprimez simplement le brouillon au lieu de créer un avoir");
@@ -582,7 +668,7 @@ export async function recordPayment(ctx: Ctx, invoiceId: string, input: z.input<
 
 /** Enregistrement d'un paiement dans une transaction existante (rapprochement bancaire). */
 export async function recordPaymentTx(tx: Tx, ctx: Ctx, invoiceId: string, data: z.infer<typeof paymentInput>) {
-  const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+  const [inv] = await tx.select().from(invoices).where(and(eq(invoices.id, invoiceId), await invoiceScope(tx, ctx, "payments.write"))).for("update");
   if (!inv) throw notFound("Facture");
   if (!["issued", "partially_paid"].includes(inv.status)) throw new AppError("Cette facture n'attend pas de paiement", "conflict");
   // Avoir : la somme est rendue au client, le paiement est donc négatif.

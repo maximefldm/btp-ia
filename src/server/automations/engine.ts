@@ -188,6 +188,24 @@ export async function resumeWaitingRuns() {
       .returning(),
   );
   for (const run of due) await resume(run);
+  await recoverInterruptedRuns();
+}
+
+/** Exécutions coupées en route (serveur arrêté ou endormi) : reprises, sauf si une action a pu partir, pour ne jamais la faire deux fois. */
+async function recoverInterruptedRuns() {
+  const stuck = await withSystem((tx) =>
+    tx
+      .update(automationRuns)
+      .set({ updatedAt: new Date() })
+      .where(and(eq(automationRuns.status, "running"), lte(automationRuns.updatedAt, new Date(Date.now() - 15 * 60_000))))
+      .returning(),
+  );
+  for (const run of stuck) {
+    const [a] = await withSystem((tx) => tx.select({ steps: automations.steps }).from(automations).where(eq(automations.id, run.automationId)));
+    if (a?.steps[run.currentStep]?.type === "action") {
+      await appendLog(run, run.currentStep, "Interrompue pendant une action : vérifiez si elle a été faite", false, { status: "failed", error: "interrupted" });
+    } else await resume(run);
+  }
 }
 
 export async function resumeRunAfterApproval(runId: string, ok: boolean) {
