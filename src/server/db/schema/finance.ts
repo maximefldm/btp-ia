@@ -1,3 +1,4 @@
+import type { Claim } from "@/lib/recovery";
 import { sql } from "drizzle-orm";
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
@@ -198,6 +199,30 @@ export const payments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("payments_invoice_idx").on(t.invoiceId)],
+);
+
+/** Lettre telle qu'elle est partie : elle doit pouvoir être réimprimée à l'identique. */
+export interface NoticeLetter { channel: "email" | "registered" | "hand"; date: string; signer: string; deadlineDays: number; since: string; claim: Claim; pro: boolean; extra: string | null; reminders: string[] }
+
+/** Relances et mises en demeure d'une facture : preuve de ce qui a été envoyé, quand et comment. */
+export const invoiceReminders = pgTable(
+  "invoice_reminders",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+    level: integer("level").notNull(), // 1 rappel | 2 relance ferme | 3 mise en demeure
+    channel: text("channel").notNull(), // email | registered (recommandé) | hand (remise en main propre)
+    recipient: text("recipient"),
+    text: text("text"),
+    letter: jsonb("letter").$type<NoticeLetter>(),
+    trackingNumber: text("tracking_number"),
+    deadlineOn: date("deadline_on"),
+    sentOn: date("sent_on").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invoice_reminders_invoice_idx").on(t.invoiceId, t.createdAt)],
 );
 
 export const expenses = pgTable(

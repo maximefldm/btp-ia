@@ -1,108 +1,91 @@
 import Link from "next/link";
-import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
-import { listTasks } from "@/server/services/tasks";
-import { listSites } from "@/server/services/sites";
-import { Card, Empty, PageHeader } from "@/components/ui";
-import { TASK_STATUS, dateFr } from "@/lib/format";
+import { ganttData, previewReplan } from "@/server/services/planning";
+import { ActionForm } from "@/components/action-form";
+import { Gantt } from "@/components/gantt";
+import { Card, Empty, PageHeader, Select } from "@/components/ui";
+import { applyReplanAction, chainTasksAction } from "@/app/_actions/planning";
+import { isOver, spanOf } from "@/lib/schedule";
+import { addDays } from "@/lib/workdays";
+import { dateFr, periodFr } from "@/lib/format";
+import { can } from "@/server/permissions";
 
-export const metadata = { title: "Planning Gantt" };
+export const metadata = { title: "Planning en barres" };
 
 const DAYS = 56;
-const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-const ms = (d: string) => Date.parse(`${d}T12:00:00Z`);
-const nowMs = () => Date.now();
-const BAR: Record<string, string> = { todo: "bg-line-2", in_progress: "bg-serie-1", blocked: "bg-danger", done: "bg-serie-3", validated: "bg-serie-3", cancelled: "bg-line" };
+const btn = "press rounded-lg border border-line bg-paper px-3 py-2 text-sm";
 
 export default async function GanttPage({ searchParams }: { searchParams: Promise<{ from?: string; site?: string }> }) {
   const ctx = await requireCtx();
   requirePage(ctx, "tasks.read");
   const p = await searchParams;
-  const base = p.from && /^\d{4}-\d{2}-\d{2}$/.test(p.from) ? ms(p.from) : nowMs() - 7 * 86_400_000;
-  const monday = base - ((new Date(base).getUTCDay() + 6) % 7) * 86_400_000;
-  const from = iso(monday);
-  const to = iso(monday + (DAYS - 1) * 86_400_000);
-  const [sites, tasks] = await Promise.all([listSites(ctx, {}), listTasks(ctx, { from, to, siteId: p.site })]);
-  const active = sites.filter((s) => (!p.site || s.id === p.site) && !["cancelled", "archived"].includes(s.status));
-  const pos = (s: string | null, e: string | null) => {
-    const a = Math.max(0, (ms(s ?? e!) - monday) / 86_400_000);
-    const b = Math.min(DAYS, (ms(e ?? s!) - monday) / 86_400_000 + 1);
-    return b <= 0 || a >= DAYS ? null : { left: `${(a / DAYS) * 100}%`, width: `${(Math.max(b - a, 0.6) / DAYS) * 100}%` };
-  };
-  const weeks = Array.from({ length: DAYS / 7 }, (_, i) => iso(monday + i * 7 * 86_400_000));
-  const todayPct = ((nowMs() - monday) / 86_400_000 / DAYS) * 100;
-  const title = new Map(tasks.map((t) => [t.id, t.title]));
-  const groups = active
-    .map((s) => ({ site: s, tasks: tasks.filter((t) => t.siteId === s.id && (t.startDate || t.dueDate)) }))
-    .filter((g) => g.tasks.length || pos(g.site.startDate, g.site.endDate));
-  const nav = (days: number) => `/planning/gantt?from=${iso(monday + days * 86_400_000)}${p.site ? `&site=${p.site}` : ""}`;
+  const site = p.site && /^[0-9a-f-]{36}$/i.test(p.site) ? p.site : undefined;
+  const data = await ganttData(ctx, { siteId: site });
+  const plan = can(ctx, "tasks.write") ? await previewReplan(ctx, { siteId: site }) : null;
+  const wanted = p.from && /^\d{4}-\d{2}-\d{2}$/.test(p.from) && !Number.isNaN(Date.parse(p.from)) ? p.from : addDays(data.today, -7);
+  const from = addDays(wanted, -((new Date(`${wanted}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const nav = (days: number) => `/planning/gantt?from=${addDays(from, days)}${site ? `&site=${site}` : ""}`;
+  const loose = data.sites.filter((s) => s.canWrite && data.tasks.filter((t) => t.siteId === s.id && !isOver(t) && spanOf(t)).length > 1 && data.tasks.some((t) => t.siteId === s.id && !isOver(t) && spanOf(t) && !t.dependsOnIds.length && data.tasks.some((o) => o.siteId === s.id && spanOf(o) && spanOf(o)!.dueDate < spanOf(t)!.startDate)));
+  const outside = data.tasks.some((t) => t.outdoor && !isOver(t));
+  const lost = data.sites.filter((s) => !s.located && data.tasks.some((t) => t.siteId === s.id && t.outdoor && !isOver(t)));
 
   return (
     <>
       <PageHeader
-        title="Planning Gantt"
-        subtitle={`Du ${dateFr(from)} au ${dateFr(to)} · chantiers et tâches datées`}
+        title="Planning en barres"
+        subtitle={site ? data.sites[0]?.name : `Du ${dateFr(from)} au ${dateFr(addDays(from, DAYS - 1))}`}
         actions={
           <>
-            <Link href={nav(-28)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Quatre semaines plus tôt">←</Link>
-            <Link href={`/planning/gantt${p.site ? `?site=${p.site}` : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Aujourd&apos;hui</Link>
-            <Link href={nav(28)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Quatre semaines plus tard">→</Link>
-            <Link href="/planning" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Vue semaine</Link>
+            <Link href={nav(-28)} className={btn} aria-label="Quatre semaines plus tôt">←</Link>
+            <Link href={`/planning/gantt${site ? `?site=${site}` : ""}`} className={btn}>Aujourd&apos;hui</Link>
+            <Link href={nav(28)} className={btn} aria-label="Quatre semaines plus tard">→</Link>
+            {site && <Link href="/planning/gantt" className={btn}>Tous les chantiers</Link>}
+            <Link href="/planning" className={btn}>Vue semaine</Link>
           </>
         }
       />
-      <Card className="overflow-x-auto p-0">
-        {groups.length === 0 ? (
-          <div className="p-5"><Empty>Aucun chantier ni tâche datée sur cette période.</Empty></div>
-        ) : (
-          <div className="min-w-[960px] text-xs">
-            <div className="grid grid-cols-[240px_1fr] border-b border-line text-muted">
-              <div className="p-2 font-medium">Chantier / tâche</div>
-              <div className="relative grid" style={{ gridTemplateColumns: `repeat(${weeks.length}, 1fr)` }}>
-                {weeks.map((w) => <div key={w} className="border-l border-line p-2">{dateFr(w, { day: "2-digit", month: "short" })}</div>)}
-              </div>
-            </div>
-            {groups.map(({ site, tasks: list }) => {
-              const sp = pos(site.startDate, site.endDate);
-              return (
-                <div key={site.id} className="border-b border-line">
-                  <div className="grid grid-cols-[240px_1fr] bg-soft/60">
-                    <Link href={`/sites/${site.id}`} className="truncate p-2 text-sm font-semibold hover:underline">{site.name}</Link>
-                    <div className="relative">
-                      {todayPct >= 0 && todayPct <= 100 && <div className="absolute inset-y-0 w-px bg-accent" style={{ left: `${todayPct}%` }} aria-hidden />}
-                      {sp && <div className="absolute top-2.5 h-3 rounded-sm bg-ink/80" style={sp} title={`${site.name} : ${dateFr(site.startDate)} → ${dateFr(site.endDate)}`} />}
-                    </div>
-                  </div>
-                  {list.map((t) => {
-                    const tp = pos(t.startDate, t.dueDate);
-                    const deps = t.dependsOnIds.map((id) => title.get(id)).filter(Boolean);
-                    return (
-                      <div key={t.id} className="grid grid-cols-[240px_1fr]">
-                        <div className="truncate py-1.5 pl-5 pr-2" title={t.title}>
-                          {t.title}
-                          {deps.length > 0 && <span className="block truncate text-[11px] text-muted">après : {deps.join(", ")}</span>}
-                        </div>
-                        <div className="relative">
-                          {todayPct >= 0 && todayPct <= 100 && <div className="absolute inset-y-0 w-px bg-accent/40" style={{ left: `${todayPct}%` }} aria-hidden />}
-                          {tp && (
-                            <div
-                              className={clsx("absolute top-2 h-4 rounded", BAR[t.status] ?? "bg-line")}
-                              style={tp}
-                              title={`${t.title} · ${TASK_STATUS[t.status]?.label ?? t.status} · ${dateFr(t.startDate)} → ${dateFr(t.dueDate)} · ${t.assignees.map((a) => a.name).join(", ") || "non affectée"}`}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        )}
+      {plan && plan.changes.length > 0 && (
+        <Card title="Tâches à replacer" count={plan.changes.length} className="mb-4">
+          <ul className="divide-y divide-line">
+            {plan.changes.slice(0, 12).map((c) => (
+              <li key={c.id} className="grid gap-x-4 py-2 text-sm sm:grid-cols-[1fr_auto]">
+                <span><strong className="font-medium">{c.title}</strong> <span className="text-muted">· {c.siteName}</span><span className="block text-muted">{c.reasons.join(", ")}</span></span>
+                <span className="tabular-nums sm:text-right"><span className="text-muted">{periodFr(c.from.startDate ?? c.from.dueDate, c.from.dueDate)}</span><span className="block font-medium">{periodFr(c.startDate, c.dueDate)}</span></span>
+              </li>
+            ))}
+          </ul>
+          {plan.changes.length > 12 && <p className="pt-2 text-sm text-muted">Et {plan.changes.length - 12} autres.</p>}
+          {(plan.late.length > 0 || plan.overlaps.length > 0) && (
+            <ul className="mt-2 space-y-1 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">
+              {plan.late.map((l) => <li key={l.siteId}>« {l.name} » finirait le {dateFr(l.newEnd)} au lieu du {dateFr(l.endDate)}. La date promise au client n&apos;est pas modifiée.</li>)}
+              {plan.overlaps.slice(0, 5).map((o) => <li key={o}>{o}.</li>)}
+            </ul>
+          )}
+          <ActionForm action={applyReplanAction} submit="Appliquer ce planning">
+            {site && <input type="hidden" name="siteId" value={site} />}
+            <input type="hidden" name="signature" value={plan.signature} />
+          </ActionForm>
+        </Card>
+      )}
+      <Card className="p-0">
+        {data.sites.some((s) => s.startDate || s.endDate) || data.tasks.some((t) => spanOf(t)) ? <Gantt data={data} from={from} days={DAYS} /> : <div className="p-5"><Empty>Aucun chantier ni tâche datée.</Empty></div>}
       </Card>
-      <p className="mt-3 text-xs text-muted">Première barre : période du chantier. Couleurs des tâches : gris à faire, bleu en cours, rouge bloquée, vert terminée. Trait bleu : aujourd&apos;hui.</p>
+      <p className="mt-3 text-xs text-muted">Gris : à faire. Bleu : en cours. Rouge : bloquée. Vert : terminée. Contour ambre : météo défavorable. La flèche va d&apos;une tâche à celle qui l&apos;attend.</p>
+      {outside && (
+        <p className="mt-1 text-xs text-muted">
+          Météo : <a href="https://www.met.no/en" target="_blank" rel="noopener" className="underline">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noopener" className="underline">CC BY 4.0</a>), résumée par jour de travail. Repères indicatifs : l&apos;arrêt du chantier reste votre décision.
+          {lost.length > 0 && ` Adresse à compléter pour la météo : ${lost.map((s) => s.name).join(", ")}.`}
+        </p>
+      )}
+      {loose.length > 0 && (
+        <Card title="Relier les tâches entre elles" className="mt-4 max-w-xl">
+          <p className="mb-3 text-sm">Sans lien, un retard ne repousse rien. Chaque tâche attendra celle qui se termine juste avant elle ; vous pourrez changer chaque lien en ouvrant la tâche.</p>
+          <ActionForm action={chainTasksAction} submit="Relier à la suite" variant="secondary">
+            <Select label="Chantier" name="siteId" options={loose.map((s) => ({ value: s.id, label: s.name }))} />
+          </ActionForm>
+        </Card>
+      )}
     </>
   );
 }

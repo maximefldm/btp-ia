@@ -714,12 +714,4 @@ export async function recordPaymentTx(tx: Tx, ctx: Ctx, invoiceId: string, data:
   return { payment: p, status, remainingCents: remaining - data.amountCents };
 }
 
-export async function markReminderSent(ctx: Ctx, invoiceId: string) {
-  return mutate(ctx, async (tx) => {
-    const [inv] = await tx.update(invoices).set({ remindersSent: sql`${invoices.remindersSent} + 1`, lastReminderAt: new Date() }).where(eq(invoices.id, invoiceId)).returning();
-    if (!inv) throw notFound("Facture");
-    await record(tx, ctx, { type: "invoice.reminder_sent", entityType: "invoice", entityId: invoiceId, payload: { count: inv.remindersSent } });
-    return inv;
-  });
-}
 

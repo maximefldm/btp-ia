@@ -8,12 +8,12 @@ import { storeDocument } from "./documents";
 import { mutate, read } from "./_base";
 import { withSystem } from "../db";
 
-async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
+export async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
   const [c] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
   return { name: c.legalName || c.name, address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
 }
 
-const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
+export const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
   kind: c.kind,
   name: c.name,
   contactName: c.contactName,

@@ -177,3 +177,7 @@ summary::marker { color: var(--color-brand); }
 /* Listes : le sujet de chaque ligne (première colonne) et les montants ressortent, le reste se lit ensuite. */
 tbody td:first-child { font-weight: 600; }
 tbody td.tabular-nums { font-weight: 500; }
+
+/* Planning en barres : largeur de la colonne des noms (w-32, puis w-60). */
+[data-gantt] { --lab: 8rem; }
+@media (min-width: 40rem) { [data-gantt] { --lab: 15rem; } }

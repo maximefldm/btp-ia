@@ -3,6 +3,7 @@ import { issueInvoiceWithPdf, sendInvoiceByEmail, sendQuoteByEmail } from "@/ser
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import * as billing from "@/server/services/billing";
+import * as reminders from "@/server/services/reminders";
 import * as finance from "@/server/services/finance";
 import { AppError } from "@/server/lib/errors";
 import { cents, num, str, type ActionState } from "@/lib/forms";
@@ -137,8 +138,26 @@ export async function savePriceAction(_: ActionState, fd: FormData): Promise<Act
 export async function resumeRemindersAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    const { resumeReminders } = await import("@/server/services/flows");
-    await resumeReminders(ctx, str(fd, "id") ?? "");
+    await reminders.resumeReminders(ctx, str(fd, "id") ?? "");
     return "Relances reprises";
+  });
+}
+
+export async function sendNoticeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await reminders.sendNotice(ctx, str(fd, "id") ?? "", {
+      channel: (str(fd, "channel") ?? "registered") as "registered", deadlineDays: num(fd, "deadlineDays") ?? 15, penalties: fd.get("penalties") === "1", extra: str(fd, "extra"),
+      to: str(fd, "to") ?? undefined, sentOn: str(fd, "sentOn") ?? undefined, trackingNumber: str(fd, "trackingNumber"),
+    });
+    return `Mise en demeure ${r.channel === "email" ? "envoyée" : "enregistrée"}. Le client a jusqu'au ${dateFr(r.deadlineOn)} : vous serez prévenu s'il ne paie pas.`;
+  });
+}
+
+export async function saveReminderDelaysAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await reminders.saveReminderDelays(ctx, { first: num(fd, "first") ?? 0, second: num(fd, "second") ?? 0, notice: num(fd, "notice") ?? 0, deadline: num(fd, "deadline") ?? 0 });
+    return "Étapes enregistrées";
   });
 }

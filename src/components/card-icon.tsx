@@ -11,6 +11,8 @@ const RULES: [RegExp, LucideIcon][] = [
   [/^(modifier|corriger|noter|notes)/i, PenLine],
   [/défaut|contrôle|qualité/i, ClipboardCheck],
   [/absence|absent/i, CalendarX2],
+  [/lettre|réclamer|ne paie/i, Scale],
+  [/replacer|relier/i, CalendarDays],
   [/automatiquement|automatique|relances/i, Zap],
   [/projection|assistant|mémoire/i, Sparkles],
   [/agent|\bIA\b|mission|autonomie|programmées/i, Bot],
