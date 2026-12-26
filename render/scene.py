@@ -22,6 +22,7 @@ from PIL import Image, ImageChops, ImageFilter
 TURN = Matrix.Rotation(math.pi / 2, 4, "X")  # app : hauteur sur y ; Blender : hauteur sur z
 SUN = Vector((-0.55, -0.6, 1.15)).normalized()
 P = lambda v: Vector((v[0], -v[2], v[1]))
+rgb = lambda v: srgb(v) if isinstance(v, str) else tuple(map(float, v))
 srgb = lambda h: tuple((v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for v in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 
 QUALITY = {
@@ -60,8 +61,11 @@ TILES = {"tile": ("#cdc6ba", "#aaa296", 0.6, 0.6, 0.24), "stone": ("#a0a3a6", "#
 class Matters:
     """Matières Cycles, créées à la demande."""
 
-    def __init__(self, assets):
+    def __init__(self, assets, tones=None):
         self.assets, self.made = assets, {}
+        # Teintes du style choisi (src/components/styles-3d.ts).
+        self.photo = {k: {**v, "tint": tones[k]} if k in tones else v for k, v in PHOTO.items()} if tones else PHOTO
+        self.plain = {k: {**v, "color": tones[k]} if k in tones else v for k, v in PLAIN.items()} if tones else PLAIN
         with open(os.path.join(assets, "moyennes.json")) as f:
             self.means = json.load(f)
 
@@ -145,7 +149,7 @@ class Matters:
             finish({}, deep.outputs[0])
             return m
 
-        o = PHOTO.get(name)
+        o = self.photo.get(name)
         if o or name.startswith("paint:"):
             file = o["file"] if o else "mur"
             size = o["size"] if o else 2.2
@@ -183,7 +187,7 @@ class Matters:
                 link(color, hue.inputs["Color"])
                 color = hue.outputs[0]
             if "tint" in o:
-                color = mix("MULTIPLY", color, (*srgb(o["tint"]), 1))
+                color = mix("MULTIPLY", color, (*rgb(o["tint"]), 1))
             link(color, p.inputs["Base Color"])
             p.inputs["Roughness"].default_value = o.get("rough", 0.9)
             if "gloss" in o:
@@ -214,15 +218,15 @@ class Matters:
                 link(color, lit.inputs["Color"]), link(p.outputs[0], k.inputs[1]), link(lit.outputs[0], k.inputs[2]), link(k.outputs[0], out.inputs[0])
             return m
 
-        o = PLAIN.get(name, dict(color="#cccccc", rough=0.8))
-        p.inputs["Base Color"].default_value = (*srgb(o["color"]), 1)
+        o = self.plain.get(name, dict(color="#cccccc", rough=0.8))
+        p.inputs["Base Color"].default_value = (*rgb(o["color"]), 1)
         p.inputs["Roughness"].default_value = o["rough"]
         p.inputs["Metallic"].default_value = o.get("metal", 0)
         p.inputs["Coat Weight"].default_value = o.get("coat", 0)
         if o.get("grain"):
             uv, n = t.nodes.new("ShaderNodeTexCoord"), node("ShaderNodeTexNoise", Scale=90, Detail=6, Roughness=0.7)
             link(uv.outputs["UV"], n.inputs["Vector"])
-            link(mix("SOFT_LIGHT", (*srgb(o["color"]), 1), n.outputs["Color"], 0.8), p.inputs["Base Color"])
+            link(mix("SOFT_LIGHT", (*rgb(o["color"]), 1), n.outputs["Color"], 0.8), p.inputs["Base Color"])
         if name.startswith("book"):
             island, ramp = t.nodes.new("ShaderNodeNewGeometry"), t.nodes.new("ShaderNodeValToRGB")
             colors = ["#8a4b3c", "#e4dccb", "#3f5a6b", "#d6c7a5", "#2f3336", "#b9853f", "#efece4", "#5c6b52", "#9c9184", "#6d3140", "#cdd3d4", "#c2603f"]
@@ -248,6 +252,8 @@ def read(path):
     # Le fichier vient d'un navigateur : aucun nom de modèle ne doit sortir du dossier des modèles.
     if any(not re.fullmatch(r"[a-z0-9-]{1,40}(#[a-z_]{1,30})?", p["name"]) for p in head["placed"]) or len(head["placed"]) > 5000:
         raise ValueError("modèle inconnu")
+    if len(head.get("bulbs", [])) > 2000:
+        raise ValueError("trop de lampes")
     return head
 
 
@@ -259,7 +265,8 @@ def link(o, group):
 def build(head, assets, sewn):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s = bpy.context.scene
-    matters = Matters(assets)
+    tones = head.get("tones", {})
+    matters = Matters(assets, tones)
     house, roof = bpy.data.collections.new("maison"), bpy.data.collections.new("toit")
     s.collection.children.link(house), s.collection.children.link(roof)
     for i, m in enumerate(head["meshes"]):
@@ -288,7 +295,7 @@ def build(head, assets, sewn):
             me.polygons.foreach_set("use_smooth", np.zeros(len(me.polygons), dtype=bool))
         link(bpy.data.objects.new(me.name, me), roof if m["roof"] else house)
     for k, rug in enumerate(head.get("rugs", [])[:40]):
-        fibres(rug, k, house)
+        fibres(rug, k, house, rgb(tones.get("rug", "#d8d0c3")))
     models = {}
     for p in head["placed"]:
         name = p["name"]
@@ -301,7 +308,7 @@ def build(head, assets, sewn):
     return s, house, roof
 
 
-def fibres(rug, seed, group):
+def fibres(rug, seed, group, tint):
     """Tapis à poils courts : des fibres une par une."""
     x, y, w, d, angle = rug
     rng, n = np.random.default_rng(seed), int(min(900_000, w * d * 150_000))
@@ -321,7 +328,7 @@ def fibres(rug, seed, group):
     c.attributes.new("radius", "FLOAT", "POINT").data.foreach_set("value", np.tile(np.array([0.0013, 0.0012, 0.0007], dtype=np.float32), n))
     # Laine écrue, avec les nuances d'un tissage à la main.
     band = 1 + 0.05 * np.sin(v * 55 + np.sin(u * 3)) + 0.04 * np.sin(v * 17)
-    color = np.array(srgb("#d8d0c3")) * (rng.uniform(0.8, 1.1, n) * band)[:, None]
+    color = np.array(tint) * (rng.uniform(0.8, 1.1, n) * band)[:, None]
     c.attributes.new("teinte", "FLOAT_COLOR", "CURVE").data.foreach_set("color", np.concatenate([color, np.ones((n, 1))], 1).astype(np.float32).ravel())
     m = bpy.data.materials.new("fibres")
     m.use_nodes = True
@@ -361,7 +368,10 @@ def load(name, assets, sewn, matters):
     return parts
 
 
-def world(s, assets, inside):
+DUSK = (0.16, 0.27, 0.62, 1)  # heure bleue
+
+
+def world(s, assets, inside, evening=False):
     """Dedans : le jardin photographié éclaire par les fenêtres. Vue d'ensemble : ciel doux de studio."""
     w = s.world or bpy.data.worlds.new("ciel")
     s.world = w
@@ -374,12 +384,18 @@ def world(s, assets, inside):
         im.image = bpy.data.images.load(os.path.join(assets, "jardin.hdr"), check_existing=True)
         turn.inputs["Rotation"].default_value = (0, 0, GARDEN)
         t.links.new(at.outputs["Generated"], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], sky.inputs[0])
-        sky.inputs[1].default_value = 1.0
+        sky.inputs[1].default_value = 0.6
+        if evening:
+            sky.inputs[0].default_value, sky.inputs[1].default_value = DUSK, 0.12
+            t.links.remove(sky.inputs[0].links[0])
     else:
         # Fond clair à l'image, ciel plus doux pour l'éclairage.
         path, seen, mix = t.nodes.new("ShaderNodeLightPath"), t.nodes.new("ShaderNodeBackground"), t.nodes.new("ShaderNodeMixShader")
         sky.inputs[0].default_value, sky.inputs[1].default_value = (0.82, 0.9, 1, 1), 0.85
         seen.inputs[0].default_value, seen.inputs[1].default_value = (0.9, 0.93, 0.96, 1), 1.25
+        if evening:
+            sky.inputs[0].default_value, sky.inputs[1].default_value = DUSK, 0.1
+            seen.inputs[0].default_value, seen.inputs[1].default_value = (0.05, 0.07, 0.12, 1), 0.3
         t.links.new(path.outputs["Is Camera Ray"], mix.inputs[0]), t.links.new(sky.outputs[0], mix.inputs[1]), t.links.new(seen.outputs[0], mix.inputs[2])
         t.links.new(mix.outputs[0], out.inputs[0])
         return
@@ -420,8 +436,15 @@ def garden(s, head, assets):
     im.image = bpy.data.images.load(os.path.join(assets, "jardin.hdr"), check_existing=True)
     # Pelouse arrosée, et dehors moins éblouissant, comme un photographe équilibre ses poses.
     fresh.inputs["Hue"].default_value, fresh.inputs["Saturation"].default_value, fresh.inputs["Value"].default_value = 0.535, 1.35, 0.72
-    em.inputs[1].default_value = 1.0
+    em.inputs[1].default_value = 2.0
+    if head.get("evening"):
+        fresh.inputs["Saturation"].default_value = 0.6
+        blue = t.nodes.new("ShaderNodeMix")
+        blue.data_type, blue.blend_type, blue.inputs[0].default_value, blue.inputs[7].default_value = "RGBA", "MULTIPLY", 1, (0.2, 0.3, 0.56, 1)
+        em.inputs[1].default_value = 0.2
     t.links.new(geo.outputs["Position"], sub.inputs[0]), t.links.new(sub.outputs[0], turn.inputs[0]), t.links.new(turn.outputs[0], im.inputs[0]), t.links.new(im.outputs[0], fresh.inputs["Color"]), t.links.new(fresh.outputs[0], em.inputs[0]), t.links.new(em.outputs[0], out.inputs[0])
+    if head.get("evening"):
+        t.links.new(fresh.outputs[0], blue.inputs[6]), t.links.new(blue.outputs[2], em.inputs[0])
     me.materials.append(m)
     o = link(bpy.data.objects.new("jardin", me), s.collection)
     # Seulement vu : l'éclairage vient du ciel, mieux échantillonné.
@@ -429,11 +452,68 @@ def garden(s, head, assets):
     return o
 
 
+def shine(bulb, group, boost):
+    """Partie lumineuse d'un luminaire allumé : elle éclaire vraiment la pièce. Rend le réglage de sa clarté à l'image."""
+    shape, x, y, z, r, h, power, _ = bulb
+    power *= boost
+    b = bmesh.new()
+    if shape == "globe":
+        bmesh.ops.create_uvsphere(b, u_segments=32, v_segments=16, radius=r)
+        area = 4 * math.pi * r * r
+    elif shape == "drum":
+        bmesh.ops.create_cone(b, cap_ends=True, segments=48, radius1=r, radius2=r, depth=h, matrix=Matrix.Translation((0, 0, h / 2)))
+        area = 2 * math.pi * r * (h + r)
+    elif shape == "dome":
+        bmesh.ops.create_uvsphere(b, u_segments=32, v_segments=16, radius=r)
+        bmesh.ops.delete(b, geom=[v for v in b.verts if v.co.z < -1e-5], context="VERTS")
+        for v in b.verts:
+            v.co.z *= h / r
+        area = 2 * math.pi * r * r
+    else:
+        bmesh.ops.create_circle(b, cap_ends=True, segments=40, radius=r)
+        area = 2 * math.pi * r * r
+    me = bpy.data.meshes.new("ampoule")
+    b.to_mesh(me)
+    b.free()
+    me.polygons.foreach_set("use_smooth", np.full(len(me.polygons), shape in ("globe", "dome")))
+    m = bpy.data.materials.new("ampoule")
+    m.use_nodes = True
+    t = m.node_tree
+    t.nodes.clear()
+    # Pour la pièce, toute la puissance ; à l'image, la clarté que garderait un photographe (voir `glow`) : plus vive au cœur, plus douce aux bords.
+    path, em, seen, edge, k, at, axes, up, dim, mix, out = (t.nodes.new("ShaderNode" + n) for n in ("LightPath", "Emission", "Emission", "LayerWeight", "MapRange", "TexCoord", "SeparateXYZ", "FloatCurve", "Math", "MixShader", "OutputMaterial"))
+    em.inputs[0].default_value, em.inputs[1].default_value = (1, 0.7, 0.41, 1), power / (math.pi * area)
+    seen.inputs[0].default_value = (1, 0.7, 0.4, 1)
+    edge.inputs[0].default_value = 0.5
+    k.inputs["To Min"].default_value, k.inputs["To Max"].default_value = 1, 0.45
+    # Abat-jour : l'ampoule est au milieu de la hauteur.
+    curve = up.mapping.curves[0].points
+    curve[0].location, curve[1].location = (0, 0.5), (1, 0.4)
+    curve.new(0.5, 1)
+    up.mapping.update()
+    dim.operation = "MULTIPLY"
+    level = t.nodes.new("ShaderNodeMath")
+    level.operation = "MULTIPLY"
+    t.links.new(at.outputs["Generated"], axes.inputs[0]), t.links.new(edge.outputs["Facing"], k.inputs["Value"]), t.links.new(k.outputs[0], dim.inputs[0])
+    dim.inputs[1].default_value = 1
+    if shape == "drum":
+        t.links.new(axes.outputs["Z"], up.inputs["Value"]), t.links.new(up.outputs[0], dim.inputs[1])
+    t.links.new(dim.outputs[0], level.inputs[0]), t.links.new(level.outputs[0], seen.inputs[1])
+    t.links.new(path.outputs["Is Camera Ray"], mix.inputs[0]), t.links.new(em.outputs[0], mix.inputs[1]), t.links.new(seen.outputs[0], mix.inputs[2]), t.links.new(mix.outputs[0], out.inputs[0])
+    me.materials.append(m)
+    o = link(bpy.data.objects.new("ampoule", me), group)
+    o.location = P((x, y, z))
+    return level.inputs[1]
+
+
 def lights(s, head, roof):
     data = bpy.data.lights.new("soleil", "SUN")
-    data.energy, data.angle, data.color = 4.2, math.radians(0.8), (1, 0.93, 0.84)
+    evening = head.get("evening", False)
+    data.energy, data.angle, data.color = 0 if evening else 5.5, math.radians(0.8), (1, 0.9, 0.77)
+    # De jour aussi, les lampes restent allumées, comme sur une photo de magazine : elles comptent moins que le soleil mais réchauffent les coins.
+    glows = [shine(b, roof if b[7] else s.collection, 1 if evening else 2) for b in head.get("bulbs", [])]
     sun = link(bpy.data.objects.new("soleil", data), s.collection)
-    for x, y, z, r in head["lamps"]:
+    for x, y, z, r in [] if head.get("bulbs") else head["lamps"]:
         a = bpy.data.lights.new("plafonnier", "AREA")
         a.shape, a.size, a.energy, a.color = "DISK", r * 2, 5, (1, 0.82, 0.64)
         o = link(bpy.data.objects.new("plafonnier", a), roof)
@@ -450,7 +530,7 @@ def lights(s, head, roof):
         o.location = P(((x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2))
         inward = P(((0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0))[side])
         o.rotation_euler = inward.to_track_quat("-Z", "Z").to_euler()
-    return sun
+    return sun, glows
 
 
 def engine(s, samples, noise):
@@ -516,8 +596,8 @@ def hour(head, position, look):
     out = Vector(((0, -1), (0, 1), (-1, 0), (1, 0))[side])
     along = Vector((-out.y, out.x))
     to = Vector((look[0] - at[0], look[2] - at[1]))
-    h = (out - along * (0.75 if to.dot(along) > 0 else -0.75)).normalized() * math.cos(math.radians(36))
-    return Vector((h.x, -h.y, math.sin(math.radians(36))))
+    h = (out - along * (0.75 if to.dot(along) > 0 else -0.75)).normalized() * math.cos(math.radians(27))
+    return Vector((h.x, -h.y, math.sin(math.radians(27))))
 
 
 def develop(path, seed, film):
@@ -576,7 +656,7 @@ def main():
     head = read(a.scene)
     os.makedirs(a.out, exist_ok=True)
     s, house, roof = build(head, a.assets, a.sewn)
-    sun = lights(s, head, roof)
+    sun, glows = lights(s, head, roof)
     lawn = garden(s, head, a.assets)
     ground = bpy.data.meshes.new("sol")
     ground.from_pydata([(-200, -200, -0.06), (200, -200, -0.06), (200, 200, -0.06), (-200, 200, -0.06)], [], [(0, 1, 2, 3)])
@@ -592,6 +672,11 @@ def main():
     cam.data.sensor_fit, cam.data.clip_start = "VERTICAL", 0.03
     kind = head["kind"]
     engine(s, a.samples or q[kind], q["noise"])
+    evening = head.get("evening", False)
+    if evening:
+        # Entre le blanc des lampes et le bleu du dehors, comme une photo d'intérieur prise à la tombée du jour.
+        s.view_settings.white_balance_temperature = 5100
+    level, night = 0.15 if evening else 0.28, 0
     r = s.render
     r.image_settings.file_format, r.image_settings.quality = "JPEG", 94
 
@@ -599,7 +684,12 @@ def main():
         sun.rotation_euler = (hour(head, position, look) if inside and look else SUN).to_track_quat("Z", "Y").to_euler()
         roof.hide_render = lawn.hide_render = not inside
         ground.hide_render = inside
-        world(s, a.assets, inside)
+        world(s, a.assets, inside, evening)
+
+    def expose_for(room):
+        s.view_settings.exposure = expose(s, level) - night if room else (2.5 if evening else 0.1)
+        for g in glows:
+            g.default_value = 3.4 / 2 ** s.view_settings.exposure
 
     def shoot(name, seed=None):
         t0 = time.time()
@@ -614,11 +704,14 @@ def main():
         e = head["eye"]
         scene_for(e["inside"], e["position"], e["look"])
         cam.data.angle = math.radians(e["fov"])
+        x, _, y = e["position"]
+        if evening and not any(r[0] - 0.3 <= x <= r[2] + 0.3 and r[1] - 0.3 <= y <= r[3] + 0.3 for r in head["rooms"]):
+            night = 1.1  # Du jardin, la nuit reste la nuit : ce sont les fenêtres qui éclairent.
         w = a.width or q["w"]
         # Format 3:2 ou 2:3, celui de la vue la plus proche.
         r.resolution_x, r.resolution_y = (w, round(w * 2 / 3)) if e["aspect"] >= 1 else (round(w * 2 / 3), w)
         aim(cam, e["position"], e["look"], e["inside"])
-        s.view_settings.exposure = expose(s) if e["inside"] else 0.1
+        expose_for(e["inside"])
         shoot("image.jpg", 1 if e["inside"] else None)
     elif kind == "visit":
         scene_for(True)
@@ -629,7 +722,7 @@ def main():
             if i % parts != part or (a.only is not None and i != a.only):
                 continue
             aim(cam, stop["at"], [stop["at"][0], stop["at"][1], stop["at"][2] - 1])
-            s.view_settings.exposure = expose(s)
+            expose_for(True)
             shoot(f"piece-{i}.jpg")
     else:
         w = a.width or q["fw"]
@@ -646,7 +739,7 @@ def main():
             scene_for(room, shot["from"], shot["lookFrom"])
             cam.data.angle = math.radians(shot["fov"])
             aim(cam, shot["from"], shot["lookFrom"], room)
-            s.view_settings.exposure = expose(s) if room else 0.1
+            expose_for(room)
             cam.animation_data_clear()
             for f in range(n):
                 follow(cam, shot, f / (n - 1), f / q["fps"], room)

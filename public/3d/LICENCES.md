@@ -21,7 +21,7 @@ Ils viennent de Poly Haven (polyhaven.com), sous licence CC0 : usage commercial 
 | poires.glb, planche.glb, coupe.glb | food_pears_asian_01, wooden_cutting_board, wooden_bowl_01 |
 | plante-basse.glb | potted_plant_02 |
 
-Lit de 90, couette et plaid (lit-90.glb, linge-160.glb) et marbre (marbre.webp) : faits par nous (render/tissus.py, render/matieres.py).
+Lit de 90, couette et plaid (lit-90.glb, linge-160*.glb) et marbre (marbre.webp) : faits par nous (render/tissus.py, render/matieres.py).
 
 Le serveur d'images télécharge les mêmes modèles en haute définition, plus quelques objets du quotidien (liste dans render/matieres.py), sous les mêmes licences.
 
@@ -63,3 +63,52 @@ Modifications : modèles allégés, images réduites, dimensions parfois ajusté
 | coussin-sable.glb | B07JKJSTYT |
 | tableau.glb | B075HWJ4K7 |
 | tableau-large.glb | B075HXSXNV |
+| canape-angle-bois.glb | B07B4MG9CQ |
+| canape-3-bois.glb | B082QCW3NJ |
+| fauteuil-bois.glb | B082QCSFK7 |
+| lounge-bois.glb | B07QBMQCP1 |
+| chaise-bois.glb | B084RZVHD2 |
+| tabouret-bois.glb | B085565X2N |
+| table-repas-bois.glb | B07QGWMTDY |
+| table-basse-bois.glb | B07QF9X1KF |
+| meuble-tv-bois.glb | B07QHKJP7P |
+| buffet-bois.glb | B07QF9Y23Z |
+| lit-160-bois.glb | B075QFCHM9 |
+| chevet-bois.glb | B07HSM6C1J |
+| bureau-bois.glb | B07HSCRFTN |
+| lampe-bureau-bois.glb | B07HK83QRB |
+| lampadaire-bois.glb | B0825DZN66 |
+| coussin-bois.glb | B07JKJSRQD |
+| vase-bois.glb | B07JLBDT51 |
+| vases-bois.glb | B075HWDT2Z |
+| tableau-bois.glb | B075HX4D73 |
+| tableau-large-bois.glb | B075HWHVN6 |
+| canape-angle-metal.glb | B07BWKFN7N |
+| canape-3-metal.glb | B07B4MF2N5 |
+| canape-2-metal.glb | B07P6JVMJL |
+| fauteuil-metal.glb | B071J7Q9WN |
+| lounge-metal.glb | B07QJXK4CD |
+| chaise-metal.glb | B08568W87M |
+| tabouret-metal.glb | B08568W6MS |
+| table-repas-metal.glb | B075Z9QB8P |
+| table-basse-metal.glb | B07B7GYMQL |
+| meuble-tv-metal.glb | B07HSG5DGP |
+| buffet-metal.glb | B072ZNPRTC |
+| lit-160-metal.glb | B07B51H792 |
+| chevet-metal.glb | B072ZLCB32 |
+| bureau-metal.glb | B075Z6YS29 |
+| lampe-chevet-metal.glb | B0825F3GC7 |
+| lampe-bureau-metal.glb | B07B4YHYQV |
+| lampadaire-metal.glb | B073P484RR |
+| suspension-metal.glb | B07374P5NP |
+| suspension-dome-metal.glb | B071F6VV2T |
+| coussin-metal.glb | B07JLSSWDN |
+| tableau-metal.glb | B073P1CJGC |
+| tableau-large-metal.glb | B075HRFFRL |
+| horloge-metal.glb | B07B8PXMRT |
+| miroir.glb | B073WHYS32 |
+| paniers.glb | B07HSMVFKY |
+| paniers-metal.glb | B07HSJX4TG |
+| pouf.glb | B082QCPWG3 |
+| pouf-metal.glb | B07J2VY53W |
+| plateau.glb | B07B8NV9TK |
