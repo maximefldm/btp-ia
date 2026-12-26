@@ -27,7 +27,8 @@ export async function arModel(three: Three, d: DrawingData, roomId: string | nul
   for (const r of rooms) for (const i of d.items) {
     if (i.roomId !== r.id || def(i.kind).layer === "ceiling" || (roomId != null && def(i.kind).group === "tech")) continue;
     const f = footprint(i);
-    furnish3d(pile, pile, r, i, { left: f.x0 < 0.05, right: r.w - f.x1 < 0.05, window: roomId != null, ceiling: d.height });
+    // Rien de suspendu : il n'y a pas de plafond.
+    furnish3d(pile, new Pile(three), r, i, { left: f.x0 < 0.05, right: r.w - f.x1 < 0.05, window: roomId != null, ceiling: d.height });
   }
   if (roomId == null) {
     for (const r of rooms) {

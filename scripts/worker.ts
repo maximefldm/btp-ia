@@ -19,6 +19,7 @@ import { deliverPendingEmails } from "../src/server/services/notification-prefs"
 import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
+import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
 import { refreshEInvoiceStatuses } from "../src/server/services/connections";
 
@@ -60,6 +61,7 @@ void loop("mailboxes", 2 * 60_000, syncAllMailboxes);
 void loop("einvoices", 10 * 60_000, refreshEInvoiceStatuses);
 // Publicités Facebook, Instagram et Google : résultats, refus, demandes manquées.
 void loop("ads", 30 * 60_000, refreshAds);
+void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);
 // Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).

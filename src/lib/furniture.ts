@@ -54,6 +54,8 @@ export const ITEMS = define({
   table6: { label: "Table, 6 chaises", group: "living", w: 1.8, d: 1.8, h: 0.75 },
   table4: { label: "Table, 4 chaises", group: "living", w: 1.2, d: 1.7, h: 0.75 },
   shelf: { label: "Bibliothèque", group: "living", w: 1, d: 0.34, h: 2, wall: true, front: 0.5 },
+  sideboard: { label: "Buffet", group: "living", w: 1.6, d: 0.5, h: 0.94, wall: true, front: 0.6 },
+  floorlamp: { label: "Lampadaire", group: "living", w: 0.35, d: 0.35, h: 1.5 },
   rug: { label: "Tapis", group: "living", w: 2.4, d: 1.7, h: 0.012, layer: "floor" },
   bed: { label: "Lit double", group: "bed", w: 1.7, d: 2.08, h: 1.05, wall: true, front: 0.6 },
   bed1: { label: "Lit simple", group: "bed", w: 0.98, d: 1.98, h: 0.95, wall: true, front: 0.5 },
@@ -73,7 +75,7 @@ export const ITEMS = define({
   rack: { label: "Étagère de rangement", group: "other", w: 1, d: 0.4, h: 1.9, wall: true, front: 0.6 },
   car: { label: "Voiture", group: "other", w: 1.8, d: 4.3, h: 1.5 },
 });
-export type ItemKind = "basin" | "basin2" | "handbasin" | "wc" | "shower" | "bath" | "towel" | "washer" | "sink" | "base" | "hob" | "dishwasher" | "fridge" | "upper" | "hood" | "island" | "sofa" | "corner" | "armchair" | "coffee" | "tv" | "table6" | "table4" | "shelf" | "rug" | "bed" | "bed1" | "bedside" | "wardrobe" | "dresser" | "desk" | "radiator" | "socket" | "switch" | "light" | "heater" | "panel" | "plant" | "art" | "shoes" | "rack" | "car";
+export type ItemKind = "basin" | "basin2" | "handbasin" | "wc" | "shower" | "bath" | "towel" | "washer" | "sink" | "base" | "hob" | "dishwasher" | "fridge" | "upper" | "hood" | "island" | "sofa" | "corner" | "armchair" | "coffee" | "tv" | "table6" | "table4" | "shelf" | "sideboard" | "floorlamp" | "rug" | "bed" | "bed1" | "bedside" | "wardrobe" | "dresser" | "desk" | "radiator" | "socket" | "switch" | "light" | "heater" | "panel" | "plant" | "art" | "shoes" | "rack" | "car";
 export const def = (k: ItemKind): Def => ITEMS[k];
 
 // ---------- Usage et finitions d'une pièce, d'après son nom ----------
@@ -515,10 +517,11 @@ export function symbol({ kind, w, d }: Pick<Item, "kind" | "w" | "d">): Shape[] 
     case "coffee": return [rect(L, T, w, d, 0.06), rect(L + 0.05, T + 0.05, w - 0.1, d - 0.1, 0.04, true)];
     case "tv": return [all, rect(-w * 0.36, T + 0.08, w * 0.72, 0.06, 0.01)];
     case "table6": case "table4": { const n = kind === "table6" ? 3 : 2, t = d - 0.85; return [...Array.from({ length: n }, (_, i) => L + (w * (i + 0.5)) / n).flatMap((x) => [chair(x, T + 0.21), chair(x, -T - 0.21)]), rect(L, -t / 2, w, t, 0.04)]; }
-    case "shelf": case "rack": case "wardrobe": case "dresser": case "shoes": return [all, ...(kind === "wardrobe" ? [line(L, 0, -L, 0), ...Array.from({ length: Math.floor(w / 0.16) }, (_, i) => line(L + 0.1 + i * 0.16, T + 0.12, L + 0.06 + i * 0.16, -T - 0.12))] : [line(L, T, -L, -T)])];
+    case "shelf": case "rack": case "wardrobe": case "dresser": case "sideboard": case "shoes": return [all, ...(kind === "wardrobe" ? [line(L, 0, -L, 0), ...Array.from({ length: Math.floor(w / 0.16) }, (_, i) => line(L + 0.1 + i * 0.16, T + 0.12, L + 0.06 + i * 0.16, -T - 0.12))] : [line(L, T, -L, -T)])];
     case "rug": return [rect(L, T, w, d, 0.03, true), rect(L + 0.1, T + 0.1, w - 0.2, d - 0.2, 0.02, true)];
     case "bed": case "bed1": { const n = kind === "bed" ? 2 : 1, pw = (w - 0.12 - 0.08 * (n - 1)) / n; return [all, rect(L, T, w, 0.06, 0.01), ...Array.from({ length: n }, (_, i) => rect(L + 0.06 + i * (pw + 0.08), T + 0.12, pw, 0.42, 0.08)), line(L, T + 0.68, -L, T + 0.68), line(L, T + 0.86, -L, T + 0.86)]; }
     case "bedside": return [all, oval(0, 0, 0.11, 0.11)];
+    case "floorlamp": return [oval(0, 0, w / 2, d / 2), oval(0, 0, w / 5, d / 5), line(L * 0.7, T * 0.7, -L * 0.7, -T * 0.7), line(-L * 0.7, T * 0.7, L * 0.7, -T * 0.7)];
     case "desk": return [chair(0, -T - 0.24), rect(L, T, w, d - 0.5), rect(-0.3, T + 0.08, 0.6, 0.05, 0.01)];
     case "light": return [oval(0, 0, w / 2, d / 2, true), line(L * 0.7, T * 0.7, -L * 0.7, -T * 0.7), line(-L * 0.7, T * 0.7, L * 0.7, -T * 0.7)];
     case "socket": return [oval(0, 0.05, 0.07, 0.07), line(-0.07, 0.05, 0.07, 0.05)];

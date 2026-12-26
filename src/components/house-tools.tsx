@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { RenderPanel } from "./render-panel";
 import type { TakePhoto } from "./three-view";
+import type { Eye } from "./scene-file";
 import type { DrawingData } from "@/lib/drawing";
 import { renderViewAction } from "@/app/_actions/trades";
 
@@ -8,11 +10,12 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
 const save = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
 
 /** Photo de la vue, image réaliste par IA et réalité augmentée. */
-export function HouseTools({ photo, data, roomId, name, drawingId, renders }: { photo: TakePhoto; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
+export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders, server }: { /** Serveur d'images relié. */ server: boolean; photo: TakePhoto; eye: () => Eye | null; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
-  const [ar, setAr] = useState(false);
+  const [panel, setPanel] = useState<"ar" | "server" | null>(null);
+  const toggle = (p: "ar" | "server") => setPanel(panel === p ? null : p);
   const act = (what: string, fn: () => Promise<void>) => async () => {
     setBusy(what);
     setError(null);
@@ -41,9 +44,11 @@ export function HouseTools({ photo, data, roomId, name, drawingId, renders }: { 
     <>
       <button type="button" onClick={shoot} disabled={!!busy} className={button}>{busy === "photo" ? "…" : "Photo"}</button>
       {renders && <button type="button" onClick={dream} disabled={!!busy} className={button}>{busy === "ia" ? "Image en cours…" : "Image réaliste (IA)"}</button>}
-      <button type="button" onClick={() => setAr(!ar)} aria-expanded={ar} className={button}>Voir chez vous</button>
+      {server && <button type="button" onClick={() => toggle("server")} aria-expanded={panel === "server"} className={button}>Images et film</button>}
+      <button type="button" onClick={() => toggle("ar")} aria-expanded={panel === "ar"} className={button}>Voir chez vous</button>
       {error && <p role="alert" className="order-last w-full text-right text-sm text-danger"><span className="inline-block rounded-md bg-paper px-3 py-1.5">{error}</span></p>}
-      {ar && <Reality data={data} roomId={roomId} />}
+      {panel === "ar" && <Reality data={data} roomId={roomId} />}
+      {panel === "server" && <RenderPanel data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
         <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-ink/80 p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
