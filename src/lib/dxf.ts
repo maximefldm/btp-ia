@@ -177,9 +177,10 @@ export function flattenDxf(dxf: IDxf): DxfPlan {
   const span = (list: number[]): [number, number] => {
     if (!list.length) return [0, 1];
     list.sort((a, b) => a - b);
-    const [lo, hi] = [list[0], list[list.length - 1]], [a, b] = [list[Math.floor(list.length * 0.01)], list[Math.ceil(list.length * 0.99) - 1]];
     // Un trait oublié très loin du plan ne doit pas réduire tout le reste à un point.
-    return b > a && hi - lo > 20 * (b - a) ? [a - (b - a) * 0.1, b + (b - a) * 0.1] : [lo, hi > lo ? hi : lo + 1];
+    const at = (q: number) => list[Math.round((list.length - 1) * q)], a = at(0.05), b = at(0.95), room = (b - a) * 3;
+    const kept = room > 0 ? list.filter((v) => v >= a - room && v <= b + room) : list, [lo, hi] = [kept[0], kept[kept.length - 1]];
+    return [lo, hi > lo ? hi : lo + 1];
   };
   const [x0, x1] = span(xs), [y0, y1] = span(ys);
   const said = INSUNITS[Number(dxf.header?.$INSUNITS)], size = Math.max(x1 - x0, y1 - y0);
