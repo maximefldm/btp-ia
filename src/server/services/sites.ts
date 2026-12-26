@@ -92,6 +92,10 @@ export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; c
 }
 
 /** Vue centrale du chantier : toutes les informations reliées en un seul appel. */
+/** Chantiers ouverts visibles par la personne, pour le choix de la vue 3D de l'accueil. */
+export const activeSiteNames = (ctx: Ctx) =>
+  read(ctx, async (tx) => tx.select({ id: sites.id, name: sites.name }).from(sites).where(and(isNull(sites.deletedAt), siteFilter(sites.id, await accessibleSiteIds(tx, ctx, "sites.read")), sql`${sites.status} in ('planned','in_progress','delayed','paused')`)).orderBy(asc(sites.name)).limit(100));
+
 export async function getSite360(ctx: Ctx, id: string) {
   requirePerm(ctx, "sites.read");
   return read(ctx, async (tx) => {

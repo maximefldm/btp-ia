@@ -22,7 +22,7 @@ export function AssistantTrustForm({ groups, trust, onSaved, submit = "Enregistr
             <div className="text-sm text-ink-2">{TRUST_LABELS[k].hint}</div>
             <div className="mt-2 grid grid-cols-2 gap-2 text-sm font-medium">
               {([["auto", "Le fait tout de suite"], ["ask", "Me demande avant"]] as const).map(([v, label]) => (
-                <label key={v} className="flex min-h-12 cursor-pointer items-center justify-center rounded-lg border border-line-2 px-2 text-center has-checked:border-ink has-checked:bg-ink has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
+                <label key={v} className="flex min-h-12 cursor-pointer items-center justify-center rounded-lg border border-line-2 px-2 text-center has-checked:border-brand has-checked:bg-brand has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent">
                   <input type="radio" name={k} value={v} defaultChecked={(trust?.[k] ?? TRUST_LABELS[k].preset) === v} className="sr-only" />
                   {label}
                 </label>

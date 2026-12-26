@@ -11,7 +11,7 @@ export default function AppError({ reset }: { error: Error & { digest?: string }
         <button onClick={reset} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">
           Réessayer
         </button>
-        <Link href="/" className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
+        <Link href="/" className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">
           Accueil
         </Link>
       </div>

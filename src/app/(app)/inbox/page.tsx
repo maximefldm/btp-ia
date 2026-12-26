@@ -45,7 +45,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       } />
       <div className="mb-4 flex flex-wrap gap-1">
         {TABS.map((t) => (
-          <Link key={t.key} href={t.key ? `/inbox?c=${t.key}` : "/inbox"} className={clsx("press rounded-full px-3 py-1 text-sm", tab === t.key ? "bg-ink text-white" : "border border-line bg-paper text-ink-2 hover:bg-soft")}>
+          <Link key={t.key} href={t.key ? `/inbox?c=${t.key}` : "/inbox"} className={clsx("press rounded-full px-3 py-1 text-sm", tab === t.key ? "bg-brand text-white" : "border border-line bg-paper text-ink-2 hover:bg-soft")}>
             {t.label}
           </Link>
         ))}

@@ -47,8 +47,8 @@ export function ActionForm({
             aria-busy={pending}
             className={clsx(
               "press rounded-lg px-3.5 py-2 text-sm font-medium disabled:opacity-50",
-              variant === "primary" && "bg-ink text-white hover:bg-ink-2",
-              variant === "secondary" && "border border-line bg-paper hover:bg-soft",
+              variant === "primary" && "bg-brand text-white hover:opacity-90",
+              variant === "secondary" && "border border-line-2 bg-paper text-ink hover:bg-soft",
               variant === "danger" && "border border-danger-line bg-paper text-danger hover:bg-danger-soft",
             )}
           >

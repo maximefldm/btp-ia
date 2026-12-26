@@ -2,48 +2,100 @@
 /* Les skills de développement ne doivent pas ajouter de classes au CSS de l'app. */
 @source not "../../.claude";
 
-/* Couleurs de BTP IA : TOUT se règle dans ce bloc, l'app entière suit (menu, boutons, graphiques).
-   Interface sobre ; ce sont les graphiques (serie-*) qui portent la couleur. Vert, ambre et rouge : états seulement. */
+/* Couleurs de BTP IA : TOUT se règle dans ces deux blocs, l'app entière suit (menu, boutons, graphiques).
+   Le mode sombre est celui par défaut ; le mode clair, au choix de chaque personne, remplace les mêmes noms.
+   Vert, ambre et rouge : états seulement. Texte posé sur un fond plein : brand-ink sur brand, on-ink sur ink, blanc sur *-fill. */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 @theme static {
-  --color-ink: #131820;
-  --color-ink-2: #37404d;
-  --color-muted: #5f6a7a;
-  --color-line: #e4e7ec;
-  --color-line-2: #cdd3db;
-  --color-soft: #f2f4f6;
-  --color-canvas: #f3f4f6;
-  --color-track: #e6e9ee;
-  --color-paper: #ffffff;
-  --color-side: #ffffff;
-  --color-accent: #2b5c94;
-  --color-accent-soft: #eaf1f8;
-  --color-brand: #2b5c94;
+  --color-ink: #f5f7fd;
+  --color-on-ink: #080c18;
+  --color-ink-2: #c3cbe0;
+  --color-muted: #97a2bf;
+  --color-line: #ffffff14;
+  --color-line-2: #ffffff24;
+  --color-soft: #1c2742;
+  --color-canvas: #080c18;
+  --color-track: #2a3350;
+  --color-paper: #141d33;
+  --color-side: #0a0f1e;
+  --color-card-low: #0f1628;
+  --color-accent: #a5b4ff;
+  --color-accent-soft: #202b5c;
+  --color-accent-line: #7088ff3d;
+  --color-brand: #5468f0;
+  --color-brand-2: #6478fb;
   --color-brand-ink: #ffffff;
-  --color-serie-1: #2f6fb5;
-  --color-serie-2: #e08a3e;
-  --color-serie-3: #3d9a74;
-  --color-serie-4: #98a2b0;
-  --color-ok: #17743a;
-  --color-warn: #a15c07;
-  --color-danger: #b91c1c;
+  --color-badge: #f6b26b;
+  --color-badge-ink: #231203;
+  --color-serie-1: #7088ff;
+  --color-serie-2: #d9822b;
+  --color-serie-3: #1fa971;
+  --color-serie-4: #c25bb0;
+  --color-ok: #7fdb9c;
+  --color-warn: #f6b26b;
+  --color-danger: #ff938a;
+  --color-ok-fill: #14784a;
+  --color-danger-fill: #b3332c;
+  /* Fond des images, des films et des vues 3D : la nuit, dans les deux modes. */
+  --color-night: #080c18;
   /* Fonds et filets d'état : déduits des couleurs ci-dessus, rien à régler. */
-  --color-accent-line: color-mix(in srgb, var(--color-accent) 22%, white);
-  --color-ok-soft: color-mix(in srgb, var(--color-ok) 8%, white);
-  --color-ok-line: color-mix(in srgb, var(--color-ok) 24%, white);
-  --color-warn-soft: color-mix(in srgb, var(--color-warn) 9%, white);
-  --color-warn-line: color-mix(in srgb, var(--color-warn) 28%, white);
-  --color-warn-mark: color-mix(in srgb, var(--color-warn) 78%, white);
-  --color-danger-soft: color-mix(in srgb, var(--color-danger) 7%, white);
-  --color-danger-line: color-mix(in srgb, var(--color-danger) 22%, white);
+  --color-ok-soft: color-mix(in srgb, var(--color-ok) 12%, var(--color-card-low));
+  --color-ok-line: color-mix(in srgb, var(--color-ok) 28%, var(--color-card-low));
+  --color-warn-soft: color-mix(in srgb, var(--color-warn) 12%, var(--color-card-low));
+  --color-warn-line: color-mix(in srgb, var(--color-warn) 28%, var(--color-card-low));
+  --color-warn-mark: color-mix(in srgb, var(--color-warn) 88%, var(--color-card-low));
+  --color-danger-soft: color-mix(in srgb, var(--color-danger) 13%, var(--color-card-low));
+  --color-danger-line: color-mix(in srgb, var(--color-danger) 30%, var(--color-card-low));
   --font-sans: var(--font-geist), -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --radius-card: 14px;
+  /* Arrondis : boutons 11, champs 14, cartes 18. */
+  --radius-lg: 11px;
+  --radius-card: 18px;
+}
+:root {
+  color-scheme: dark;
+  --page: radial-gradient(900px 620px at 88% 80px, #131b3a, transparent 72%) no-repeat var(--color-canvas);
+  --card: linear-gradient(180deg, var(--color-paper), var(--color-card-low) min(62%, 26rem));
+  --card-shadow: inset 0 1px 0 #ffffff0d;
+}
+/* Vaut aussi pour un îlot clair dans une page sombre (feuille de plan) : data-theme="light" sur le cadre. */
+[data-theme="light"] {
+  color-scheme: light;
+  --color-ink: #0c0e16;
+  --color-on-ink: #ffffff;
+  --color-ink-2: #363b4d;
+  --color-muted: #565c70;
+  --color-line: #0c0e1614;
+  --color-line-2: #0c0e1626;
+  --color-soft: #f0f0f4;
+  --color-canvas: #ebebef;
+  --color-track: #dfe0e7;
+  --color-paper: #ffffff;
+  --color-side: #f5f5f8;
+  --color-card-low: #ffffff;
+  --color-accent: #3345c4;
+  --color-accent-soft: #e2e5fb;
+  --color-accent-line: #4a5de63d;
+  --color-brand: #4a5de6;
+  --color-brand-2: #4a5de6;
+  --color-serie-1: #4f63e6;
+  --color-serie-2: #d07a1c;
+  --color-serie-3: #0f8a5c;
+  --color-serie-4: #a8439a;
+  --color-ok: #12713d;
+  --color-warn: #8f4d00;
+  --color-danger: #b3261e;
+  --color-ok-fill: #12713d;
+  --color-danger-fill: #b3261e;
+  --page: var(--color-canvas);
+  --card: var(--color-paper);
+  --card-shadow: 0 1px 2px #0c0e160a;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
 }
 body {
-  background: var(--color-canvas);
+  background: var(--page);
   color: var(--color-ink);
   font-family: var(--font-sans);
   letter-spacing: -0.005em;
@@ -54,8 +106,8 @@ h1, h2, h3 {
 @utility card {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
-  background: var(--color-paper);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 24px -20px rgba(0, 0, 0, 0.3);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
 }
 :focus-visible {
   outline: 2px solid var(--color-accent);
@@ -65,11 +117,6 @@ h1, h2, h3 {
 .press:active {
   transform: scale(0.97);
   transition: transform 100ms ease-out;
-}
-.glass {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 /* Une grille ou une colonne ne s'élargit jamais au-delà de l'écran à cause d'un contenu long. */
 @layer base {
@@ -121,8 +168,10 @@ summary::marker { color: var(--color-brand); }
 .stats { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-card); background: var(--color-line); }
 .stats > .stat { border: 0; border-radius: 0; box-shadow: none; }
 
-.nav-on { background: var(--color-accent-soft); color: var(--color-accent); }
-.nav-on svg { color: inherit; }
+.nav-on { background: var(--color-accent-soft); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-accent-line); }
+.nav-on svg { color: var(--color-accent); }
+/* Initiale de l'entreprise, bouton vocal : le bleu de BTP IA, plus clair en haut. */
+.brand-fill { background: linear-gradient(180deg, var(--color-brand-2), var(--color-brand)); color: var(--color-brand-ink); }
 .page-head { margin-bottom: 1.25rem; }
 
 /* Listes : le sujet de chaque ligne (première colonne) et les montants ressortent, le reste se lit ensuite. */

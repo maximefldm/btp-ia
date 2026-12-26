@@ -18,7 +18,7 @@ export default async function SuspendedPage() {
           <select name="companyId" aria-label="Autre entreprise" className="w-full rounded-lg border border-line bg-paper px-2 py-2 text-sm">
             {others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button className="press rounded-lg bg-ink px-3 text-sm text-white">Ouvrir</button>
+          <button className="press rounded-lg bg-brand px-3 text-sm text-white">Ouvrir</button>
         </form>
       )}
       <form action={logoutAction} className="mt-4">

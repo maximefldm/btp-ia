@@ -8,7 +8,7 @@ import { FieldDocuments } from "./field-documents";
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const card = "card p-4";
 const input = "w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-base";
-const primary = "press w-full rounded-lg bg-ink px-4 py-3 text-base font-medium text-white disabled:opacity-50";
+const primary = "press w-full rounded-lg bg-brand px-4 py-3 text-base font-medium text-white disabled:opacity-50";
 
 /**
  * Espace terrain utilisable sans réseau : la journée est gardée sur le téléphone, chaque action part
@@ -232,7 +232,7 @@ export function FieldApp() {
                     </button>
                   )}
                   {(st === "todo" || st === "in_progress" || st === "blocked") && (
-                    <button type="button" onClick={() => void enqueue({ kind: "task_status", payload: { taskId: t.id, status: "done" }, label: `Tâche terminée : ${t.title}` }, "Tâche terminée")} className="rounded-lg bg-ink px-3 py-2 text-sm text-white">
+                    <button type="button" onClick={() => void enqueue({ kind: "task_status", payload: { taskId: t.id, status: "done" }, label: `Tâche terminée : ${t.title}` }, "Tâche terminée")} className="rounded-lg bg-brand px-3 py-2 text-sm text-white">
                       Terminée
                     </button>
                   )}

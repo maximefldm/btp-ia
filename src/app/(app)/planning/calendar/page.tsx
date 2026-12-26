@@ -66,12 +66,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                 <h2 className={clsx("mb-2 text-xs font-semibold", d === today ? "text-accent" : "text-muted")}>{dateFr(d, { weekday: "short", day: "2-digit", month: "2-digit" })}</h2>
                 <ul className="space-y-1.5 text-xs">
                   {dayAppts.map(({ a, siteName, clientName }) => (
-                    <li key={a.id} className="rounded-md bg-ink px-2 py-1.5 text-paper">
+                    <li key={a.id} className="rounded-md bg-brand px-2 py-1.5 text-brand-ink">
                       <div className="font-medium">{parisParts(a.startsAt).time}–{parisParts(a.endsAt).time} · {a.title}</div>
                       <div className="opacity-75">{[siteName, clientName, a.location].filter(Boolean).join(" · ")}</div>
                       {a.workerIds.length > 0 && <div className="opacity-75">{a.workerIds.map((w) => workerName.get(w) ?? "?").join(", ")}</div>}
                       {writer && (
-                        <ActionForm action={deleteAppointmentAction} submit="Annuler" variant="secondary" className="mt-1 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_p]:text-paper">
+                        <ActionForm action={deleteAppointmentAction} submit="Annuler" variant="secondary" className="mt-1 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_p]:text-white">
                           <input type="hidden" name="id" value={a.id} />
                         </ActionForm>
                       )}

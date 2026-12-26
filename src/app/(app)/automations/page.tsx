@@ -99,7 +99,7 @@ export default async function AutomationsPage() {
                         <input type="hidden" name="id" value={a.id} />
                         <input type="hidden" name="enabled" value={a.enabled ? "0" : "1"} />
                         <button role="switch" aria-checked={a.enabled} aria-label={a.name} title={a.enabled ? "Active : appuyer pour arrêter" : "Arrêtée : appuyer pour activer"} className="press inline-flex items-center">
-                          <span className={`inline-flex h-6 w-10 items-center rounded-full p-0.5 ${a.enabled ? "justify-end bg-ok" : "justify-start bg-line-2"}`}><span className="h-5 w-5 rounded-full bg-paper shadow-sm" /></span>
+                          <span className={`inline-flex h-6 w-10 items-center rounded-full p-0.5 ${a.enabled ? "justify-end bg-ok-fill" : "justify-start bg-line-2"}`}><span className="h-5 w-5 rounded-full bg-white" /></span>
                         </button>
                       </ActionForm>
                     ) : <Badge tone={a.enabled ? "green" : "gray"}>{a.enabled ? "Active" : "Arrêtée"}</Badge>}

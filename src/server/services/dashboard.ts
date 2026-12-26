@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { aiPendingActions, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
@@ -43,7 +43,7 @@ export async function overview(ctx: Ctx) {
       : [];
 
     const finance = can(ctx, "invoices.read") && can(ctx, "finance.read");
-    const [unpaid, quotesToFollow, siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
+    const [unpaid, quotesToFollow, [waiting], siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
             .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, clientId: invoices.clientId })
@@ -59,6 +59,9 @@ export async function overview(ctx: Ctx) {
             .where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt), sql`${quotes.sentAt} < now() - interval '7 days'`))
             .orderBy(asc(quotes.sentAt))
             .limit(20)
+        : [],
+      can(ctx, "quotes.send")
+        ? tx.select({ n: count(), clients: sql<number>`count(distinct ${quotes.clientId})::int`, htCents: sql<number>`coalesce(sum(${quotes.totalHtCents}), 0)::float8` }).from(quotes).where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt)))
         : [],
       openAlerts(tx, ctx, { limit: 30 }),
       tx.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, ctx.userId), eq(aiPendingActions.status, "pending"))).orderBy(desc(aiPendingActions.createdAt)).limit(20),
@@ -91,7 +94,7 @@ export async function overview(ctx: Ctx) {
         : [],
     ]);
 
-    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, alerts: siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
+    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, waitingQuotes: waiting, alerts: siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
   });
 }
 

@@ -2,8 +2,8 @@
  * - ressources statiques versionnées de Next : cache d'abord ;
  * - navigation : réseau d'abord, repli sur la page Terrain en cache puis sur la page hors ligne ;
  * - aucune réponse d'API ni aucun document n'est mis en cache (données sensibles). */
-const STATIC = "btp-static-v2";
-const PAGES = "btp-pages-v1";
+const STATIC = "btp-static-v3";
+const PAGES = "btp-pages-v2";
 const OFFLINE_PAGES = ["/field"];
 
 self.addEventListener("install", (e) => {

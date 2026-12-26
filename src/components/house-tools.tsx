@@ -50,7 +50,7 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
       {panel === "ar" && <Reality data={data} roomId={roomId} />}
       {panel === "server" && <RenderPanel data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
-        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-ink/80 p-4">
+        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={made} alt={`Image réaliste de ${name}`} className="min-h-0 max-w-full rounded-lg object-contain" />
           <p className="text-xs text-white">Image créée par IA, sans valeur contractuelle.</p>

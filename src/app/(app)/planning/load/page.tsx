@@ -16,11 +16,11 @@ const WEEKS = 6;
 const nowIso = () => new Date().toISOString().slice(0, 10);
 const mondayOf = (d: string) => addDays(d, -((new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7));
 const state = (rate: number | null, planned: number) =>
-  rate == null ? (planned > 0 ? { label: "Prévu mais absent", cls: "bg-danger-soft text-danger" } : { label: "Absent", cls: "bg-soft text-muted" })
+  rate == null ? (planned > 0 ? { label: "Prévu mais absent", cls: "bg-danger-soft text-danger" } : { label: "Absent", cls: "text-muted" })
   : rate > 110 ? { label: "Surchargé", cls: "bg-danger-soft text-danger" }
   : rate >= 70 ? { label: "Bien rempli", cls: "bg-ok-soft text-ok" }
   : rate > 0 ? { label: "Peut prendre plus", cls: "bg-warn-soft text-warn" }
-  : { label: "Disponible", cls: "bg-accent-soft text-accent" };
+  : { label: "Disponible", cls: "bg-soft text-ink-2" };
 
 export default async function LoadPage({ searchParams }: { searchParams: Promise<{ w?: string }> }) {
   const ctx = await requireCtx();

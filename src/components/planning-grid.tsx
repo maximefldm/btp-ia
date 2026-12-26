@@ -118,7 +118,7 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
                               </label>
                             )}
                             <div className="flex gap-1">
-                              <button className="rounded bg-ink px-1.5 py-0.5 text-white">Valider</button>
+                              <button className="rounded bg-brand px-1.5 py-0.5 text-white">Valider</button>
                               <button type="button" onClick={() => setForm(null)} className="rounded border border-line bg-paper px-1.5 py-0.5">Annuler</button>
                             </div>
                           </form>

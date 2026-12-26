@@ -103,7 +103,7 @@ export default async function AbsencesPage() {
                             <input type="hidden" name="id" value={a.id} />
                             <Field label="Message au salarié (facultatif)" name="note" maxLength={500} />
                             <div className="mt-2 flex gap-2">
-                              <button name="decision" value="approve" className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">Accepter</button>
+                              <button name="decision" value="approve" className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Accepter</button>
                               <button name="decision" value="reject" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Refuser</button>
                             </div>
                           </ActionForm>

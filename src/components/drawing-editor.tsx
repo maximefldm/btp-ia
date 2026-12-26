@@ -181,9 +181,9 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Affichage" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {(["2d", "3d"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={clsx("px-3 py-1.5", mode === m ? "bg-ink text-white" : "bg-paper")}>{m === "2d" ? "Plan" : "Vue 3D"}</button>)}
+            {(["2d", "3d"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={clsx("px-3 py-1.5", mode === m ? "bg-brand text-white" : "bg-paper")}>{m === "2d" ? "Plan" : "Vue 3D"}</button>)}
           </div>
-          {canWrite && <button type="button" onClick={save} disabled={saving || !dirty} className="press rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">{saving ? "…" : "Enregistrer"}</button>}
+          {canWrite && <button type="button" onClick={save} disabled={saving || !dirty} className="press rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">{saving ? "…" : "Enregistrer"}</button>}
           {canWrite && <button type="button" onClick={undo} disabled={!past.length} className={button}>Annuler</button>}
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={furnished} onChange={(e) => setFurnished(e.target.checked)} />Meubles</label>
           <p role="status" className={clsx("text-sm", msg?.error ? "text-danger" : "text-muted")}>{msg?.error ?? (dirty ? "Modifications non enregistrées" : msg?.ok ?? "")}</p>
@@ -194,10 +194,11 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
         ) : (
           <svg
             ref={svg}
+            data-theme="light"
             viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
             role="group"
             aria-label={`Plan ${name}`}
-            className={clsx("tracking-normal max-h-[70vh] w-full touch-none select-none rounded-lg border border-line bg-paper", tool && "cursor-crosshair")}
+            className={clsx("tracking-normal max-h-[70vh] w-full touch-none select-none rounded-lg border border-line bg-paper text-ink", tool && "cursor-crosshair")}
             onPointerDown={(e) => {
               if (!tool) return;
               const p = at(e);
@@ -351,7 +352,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="space-y-4">
         <fieldset disabled={!canWrite} className="space-y-3 card p-4">
           <div role="group" aria-label="Que modifier" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-ink text-white" : "bg-paper")}>{l}</button>)}
+            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-brand text-white" : "bg-paper")}>{l}</button>)}
           </div>
 
           {tab !== "networks" && data.rooms.length > 0 && (

@@ -29,7 +29,7 @@ export default async function PortalPage() {
                 <span className="flex-1">
                   {q.title} · {euros(q.totalTtcCents)} TTC{q.validUntil && ` · ${quoteExpired(q) ? "n'est plus valable depuis le" : "valable jusqu'au"} ${dateFr(q.validUntil)}`}
                 </span>
-                <Link href={`/portal/quotes/${q.id}`} className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">
+                <Link href={`/portal/quotes/${q.id}`} className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">
                   {quoteExpired(q) ? "Demander une mise à jour" : "Consulter et répondre"}
                 </Link>
               </li>

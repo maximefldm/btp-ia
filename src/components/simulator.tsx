@@ -34,7 +34,7 @@ export function Simulator({
       >
         <input type="hidden" name="kind" value={kind} />
         {children}
-        <button disabled={pending} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white disabled:opacity-50">
+        <button disabled={pending} className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white disabled:opacity-50">
           {pending ? "Calcul…" : "Simuler"}
         </button>
         {state?.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}

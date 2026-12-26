@@ -14,6 +14,7 @@ import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
 import { mutate, parse, read } from "./_base";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
+import type { Theme } from "@/lib/theme";
 
 const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
@@ -262,6 +263,10 @@ export async function myPreferences(ctx: Ctx) {
   const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
   return m?.p ?? {};
 }
+
+/** Sombre ou clair : retenu dans toutes les entreprises de la personne. */
+export const saveTheme = (userId: string, theme: Theme) =>
+  db.update(memberships).set({ preferences: sql`${memberships.preferences} || ${JSON.stringify({ theme })}::jsonb` }).where(eq(memberships.userId, userId));
 
 export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
   const keys = new Set<string>(DASHBOARD_WIDGETS.map((w) => w.key));

@@ -77,7 +77,7 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
       {state === "off" && (
         <>
           <p className="text-muted">Recevez les alertes sur ce téléphone ou cet ordinateur, même application fermée.</p>
-          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-ink px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
+          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-brand px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
         </>
       )}
       {state === "on" && (

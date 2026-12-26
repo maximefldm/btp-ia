@@ -60,7 +60,7 @@ function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ad
   return (
     <>
       {c?.lastError && c.status === "error" && <p className="mt-3 text-sm text-danger">{c.lastError}</p>}
-      <a href={`/api/integrations/oauth/${p}/start`} className="press mt-3 inline-block rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">{label}</a>
+      <a href={`/api/integrations/oauth/${p}/start`} className="press mt-3 inline-block rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">{label}</a>
     </>
   );
 }

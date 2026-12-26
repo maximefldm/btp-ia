@@ -187,7 +187,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                           </button>
                         )}
                         {t.status === "done" && can(ctx, "tasks.validate") && (
-                          <button name="status" value="validated" className="press rounded-md bg-ink px-2 py-1 text-xs text-white">
+                          <button name="status" value="validated" className="press rounded-md bg-brand px-2 py-1 text-xs text-white">
                             Valider
                           </button>
                         )}
@@ -225,14 +225,14 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             <Card title="Devis, factures et dépenses" icon={<FileText size={17} />}>
               <div className="divide-y divide-line">
               {d.quotes.map((q) => (
-                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
+                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-soft">
                   <span className="min-w-0 flex-1"><span className="font-semibold">{q.title}</span> <span className="block text-[13px] text-ink-2">Devis {q.number}</span></span>
                   <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
                   <Amount value={euros(q.totalHtCents)} unit="HT" />
                 </Link>
               ))}
               {d.invoices.map((i) => (
-                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-2 hover:bg-canvas">
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-2 hover:bg-soft">
                   <span className="min-w-0 flex-1 font-semibold">{i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"}</span>
                   <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
                   <Amount value={euros(i.totalTtcCents)} unit="TTC" />
@@ -537,7 +537,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     )}
                     <Field label="Avancement à enregistrer (%)" name="percent" type="number" min={0} max={100} required defaultValue={estimate.percent} />
                     <div className="flex flex-wrap gap-2">
-                      <button name="decision" value="apply" className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">Confirmer</button>
+                      <button name="decision" value="apply" className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Confirmer</button>
                       <button name="decision" value="dismiss" formNoValidate className="press rounded-lg border border-line px-3 py-1.5 text-sm">Écarter</button>
                     </div>
                   </ActionForm>

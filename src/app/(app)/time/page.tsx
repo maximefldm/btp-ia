@@ -129,7 +129,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
                 </Table>
                 {canReview && pending.length > 0 && (
                   <div className="mt-3 flex gap-2">
-                    <button name="status" value="validated" className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
+                    <button name="status" value="validated" className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">
                       Valider la sélection
                     </button>
                     <button name="status" value="rejected" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">

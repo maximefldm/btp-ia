@@ -50,7 +50,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                   <span className="mb-0.5 text-xs text-muted">
                     {m.authorKind === "ai" ? `Assistant${authorName ? ` (pour ${authorName})` : ""}` : m.authorKind === "system" ? "BTP IA" : mine ? "Vous" : authorName ?? "—"} · {dateTimeFr(m.createdAt)}
                   </span>
-                  <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-ink text-white" : "bg-soft"}`}>
+                  <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-brand text-white" : "bg-soft"}`}>
                     {m.body}
                     {m.attachments.map((a) =>
                       a.mimeType.startsWith("audio/") ? (

@@ -8,6 +8,7 @@ import { memberships, sessions, users } from "../db/schema";
 import { randomToken, sha256 } from "../lib/crypto";
 import { loadCtx, type Ctx } from "../permissions";
 import { AppError } from "../lib/errors";
+import { THEME_COOKIE, asTheme, type Theme } from "@/lib/theme";
 import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
 
 const COOKIE = "btp_session";
@@ -32,6 +33,13 @@ export async function createSession(userId: string, companyId: string | null, mf
     path: "/",
     maxAge: TTL_MS / 1000,
   });
+  const [pref] = await db.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.userId, userId)).limit(1);
+  await rememberTheme(asTheme(pref?.p.theme));
+}
+
+/** Mode sombre ou clair, lu par la page avant son premier affichage. */
+export async function rememberTheme(theme: Theme) {
+  (await cookies()).set(THEME_COOKIE, theme, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
 }
 
 export async function destroySession() {

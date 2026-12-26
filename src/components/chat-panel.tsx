@@ -112,7 +112,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP IA
@@ -149,7 +149,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-white" : "")}>
+          <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-brand px-3.5 py-2 text-white" : "")}>
             <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
             {m.actions?.length ? (
               <AssistantActions actions={m.actions} conversationId={conversationId!} />
@@ -189,7 +189,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
-          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
+          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-brand p-1.5 text-white disabled:opacity-40">
             <ArrowUp size={16} />
           </button>
         </div>
@@ -203,14 +203,14 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 }
 
 /** Ces pages affichent déjà l'assistant : pas de second bouton. */
-const hasOwnAssistant = (path: string) => path === "/assistant" || path === "/setup";
+export const hasOwnAssistant = (path: string) => path === "/assistant" || path === "/setup";
 
 /** Bouton placé dans le menu (ordinateur) ou l'en-tête (téléphone) : il ne recouvre jamais la page. */
 export function AssistantButton({ className, label = "Assistant", notOnHome }: { className?: string; label?: string; notOnHome?: boolean }) {
   const path = usePathname();
   if (hasOwnAssistant(path) || (notOnHome && path === "/")) return null;
   return (
-    <button onClick={openAssistant} aria-label="Ouvrir l'assistant" className={clsx("press flex items-center justify-center gap-2 rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white", className)}>
+    <button onClick={openAssistant} aria-label="Ouvrir l'assistant" className={clsx("press flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white", className)}>
       <Sparkles size={16} aria-hidden /> {label}
     </button>
   );

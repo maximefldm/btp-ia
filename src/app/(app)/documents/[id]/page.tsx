@@ -57,7 +57,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
           )}
           {(doc.kind === "plan" || (doc.kind === "file" && doc.mimeType === "application/pdf")) && doc.mimeType !== "image/vnd.dwg" && staff && can(ctx, "quotes.write") && can(ctx, "ai.use") && <LinkButton href={`/quotes/takeoffs/new?plan=${doc.id}${doc.siteId ? `&siteId=${doc.siteId}` : ""}`}>Faire le métré</LinkButton>}
-          <a href={`${url}?download=1`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">
+          <a href={`${url}?download=1`} className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">
             Télécharger
           </a>
           </>

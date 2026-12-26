@@ -13,7 +13,7 @@ const DAYS = 56;
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
 const ms = (d: string) => Date.parse(`${d}T12:00:00Z`);
 const nowMs = () => Date.now();
-const BAR: Record<string, string> = { todo: "bg-line-2", in_progress: "bg-accent", blocked: "bg-danger", done: "bg-ok", validated: "bg-ok", cancelled: "bg-line" };
+const BAR: Record<string, string> = { todo: "bg-line-2", in_progress: "bg-serie-1", blocked: "bg-danger", done: "bg-serie-3", validated: "bg-serie-3", cancelled: "bg-line" };
 
 export default async function GanttPage({ searchParams }: { searchParams: Promise<{ from?: string; site?: string }> }) {
   const ctx = await requireCtx();
@@ -102,7 +102,7 @@ export default async function GanttPage({ searchParams }: { searchParams: Promis
           </div>
         )}
       </Card>
-      <p className="mt-3 text-xs text-muted">Barre sombre : période du chantier. Couleurs des tâches : gris à faire, bleu en cours, rouge bloquée, vert terminée. Trait bleu : aujourd&apos;hui.</p>
+      <p className="mt-3 text-xs text-muted">Première barre : période du chantier. Couleurs des tâches : gris à faire, bleu en cours, rouge bloquée, vert terminée. Trait bleu : aujourd&apos;hui.</p>
     </>
   );
 }

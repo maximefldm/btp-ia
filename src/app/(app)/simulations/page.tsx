@@ -28,7 +28,7 @@ export default async function SimulationsPage({ searchParams }: { searchParams: 
   const compareIds = (Array.isArray(sp.compare) ? sp.compare : sp.compare ? [sp.compare] : []).slice(0, 4);
   const [saved, compared] = await Promise.all([listScenarios(ctx), getScenarios(ctx, compareIds).catch(() => [])]);
   const today = inTwoWeeks();
-  const tab = "rounded-full border border-line px-3 py-1 text-sm aria-[current=page]:bg-ink aria-[current=page]:text-white";
+  const tab = "rounded-full border border-line px-3 py-1 text-sm aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white";
   const results = compared.map((s) => ({ s, r: s.result as unknown as SimResult }));
   const metricKeys = [...new Map(results.flatMap(({ r }) => r.metrics.map((m) => [m.key, m.label] as const))).entries()];
   return (
