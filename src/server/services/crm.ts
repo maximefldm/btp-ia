@@ -42,7 +42,7 @@ export async function clientTimeline(ctx: Ctx, clientId: string, limit = 80): Pr
     const CHANNEL: Record<string, string> = { email: "Email", whatsapp: "WhatsApp", sms: "SMS", call: "Appel" };
     const out: TimelineItem[] = [
       ...notes.map(({ n, author }) => ({ id: `n${n.id}`, noteId: n.id, at: n.happenedAt, kind: n.kind, title: NOTE_KINDS[n.kind] ?? "Note", detail: n.body, author })),
-      ...mails.map((m) => ({ id: `m${m.id}`, at: m.receivedAt, kind: m.channel === "call" ? "call" : "email", title: `${CHANNEL[m.channel] ?? m.channel} ${m.direction === "in" ? "reçu" : "envoyé"}`, detail: m.subject || m.body.slice(0, 180), href: `/inbox/${m.id}` })),
+      ...mails.map((m) => ({ id: `m${m.id}`, at: m.receivedAt, kind: m.channel === "call" ? "call" : "email", title: `${CHANNEL[m.channel] ?? m.channel} ${m.direction === "in" ? "reçu" : "envoyé"}`, detail: m.subject || m.body.slice(0, 180), href: `/inbox?m=${m.id}` })),
       ...rdv.map((a) => ({ id: `a${a.id}`, at: a.startsAt, kind: "meeting", title: "Rendez-vous", detail: [a.title, a.location].filter(Boolean).join(" · ") })),
       ...qs.flatMap((q) => {
         const base = { kind: "quote", href: `/quotes/${q.id}`, detail: `${q.title} · ${euros(q.totalHtCents)} HT` };

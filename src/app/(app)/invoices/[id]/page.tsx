@@ -81,7 +81,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <TextArea label="Message" name="message" rows={7} required defaultValue={invoiceEmailText(ctx, i, client)} />
                 </ActionForm>
               ) : (
-                <p className="text-xs text-muted">Pour l&apos;envoyer d&apos;ici, <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link>. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
+                <p className="text-xs text-muted">Pour l&apos;envoyer d&apos;ici, {can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link> : "demandez à la direction de relier la boîte mail"}. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
               )}
             </Card>
           )}

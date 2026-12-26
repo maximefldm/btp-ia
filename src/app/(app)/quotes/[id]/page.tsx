@@ -124,7 +124,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     </ActionForm>
                   </details>
                 ) : (
-                  <p className="text-xs text-muted">Pour envoyer vos devis d&apos;ici, <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link>. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
+                  <p className="text-xs text-muted">Pour envoyer vos devis d&apos;ici, {can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link> : "demandez à la direction de relier la boîte mail"}. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
                 )}
                 {!late && ["draft", "refused", "expired"].includes(q.status) && (
                   <ActionForm action={quoteStatusAction} submit="Marquer comme envoyé" variant="secondary">

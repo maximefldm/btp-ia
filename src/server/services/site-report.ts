@@ -8,7 +8,7 @@ import { can, requirePerm, type Ctx } from "../permissions";
 import { forbidden } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { renderReportPdf, type ReportInput } from "../pdf/report-pdf";
-import { DEFECT_STATUS, PO_STATUS_LABEL, SITE_STATUS, TASK_STATUS, dateFr, datesFr } from "@/lib/format";
+import { DEFECT_STATUS, PO_STATUS_LABEL, SITE_STATUS, TASK_STATUS, dateFr } from "@/lib/format";
 import { parse, read, today, zDate, zId } from "./_base";
 import { getSite360 } from "./sites";
 import { visibilityScope } from "./documents";
@@ -21,6 +21,9 @@ const MAX_PHOTOS = 12;
  * Rapport d'un chantier sur une période (7 derniers jours par défaut). Jamais de montant.
  * Version client : l'avancement, les travaux et les photos déjà partagées avec lui ; ni heures, ni incidents, ni commandes, ni équipe.
  */
+/** La police du PDF n'a pas de flèche : la période est écrite en mots. */
+const period = (a: string | null, b: string | null) => (a && b ? `du ${dateFr(a)} au ${dateFr(b)}` : a ? `à partir du ${dateFr(a)}` : b ? `pour le ${dateFr(b)}` : null);
+
 export async function siteReportPdf(ctx: Ctx, raw: z.input<typeof input>) {
   requirePerm(ctx, "sites.read");
   if (ctx.role === "client" || ctx.role === "subcontractor") throw forbidden();
@@ -55,14 +58,14 @@ export async function siteReportPdf(ctx: Ctx, raw: z.input<typeof input>) {
   const day = today();
   const taskRow = (t: (typeof tasksSeen)[number]) => {
     const late = !isDone(t) && !!t.dueDate && t.dueDate < day;
-    return { text: t.title, note: [datesFr(t.startDate, t.dueDate), team ? t.blockedReason : null].filter(Boolean).join(" · "), tag: late && team ? "En retard" : TASK_STATUS[t.status]?.label, tone: isDone(t) ? ("green" as const) : (late || t.status === "blocked") && team ? ("red" as const) : ("gray" as const) };
+    return { text: t.title, note: [period(t.startDate, t.dueDate), team ? t.blockedReason : null].filter(Boolean).join(" · "), tag: late && team ? "En retard" : TASK_STATUS[t.status]?.label, tone: isDone(t) ? ("green" as const) : (late || t.status === "blocked") && team ? ("red" as const) : ("gray" as const) };
   };
   const facts: [string, string | null | undefined][] = [
     ["Statut", SITE_STATUS[s.status]?.label],
     ["Référence", s.reference],
     ["Client", s360.client?.name],
     ["Adresse", [s.address, [s.postalCode, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")],
-    ["Dates prévues", datesFr(s.startDate, s.endDate)],
+    ["Dates prévues", period(s.startDate, s.endDate) ?? "à fixer"],
     ["Dates réelles", s.actualStartDate ? `${dateFr(s.actualStartDate)}${s.actualEndDate ? ` au ${dateFr(s.actualEndDate)}` : ", en cours"}` : null],
     ["Responsable", manager[0]?.name],
     ["Travaux", s.workType],

@@ -80,7 +80,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
     adsCommitted(ctx),
   ]);
   const needMail = !mail && (
-    <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Reliez d&apos;abord la boîte mail qui reçoit ces messages : <Link href="/settings/connections" className="underline">Connexions</Link>.</p>
+    <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Reliez d&apos;abord la boîte mail qui reçoit ces messages : {can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">Connexions</Link> : "à demander à la direction"}.</p>
   );
   const page = leadPageUrl(ctx.companyId);
   return (
