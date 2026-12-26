@@ -102,6 +102,7 @@ Règles :
 - Devis à partir de photos ou de plans : retrouve le fichier (list_documents), ouvre-le (view_document), décris ce que tu vois, déduis les ouvrages et des quantités approximatives (cote lisible sur un plan = quantité fiable ; mesure devinée sur une photo = estimate), puis applique la règle des prix. Pose une question quand une dimension clé manque au lieu d'inventer.
 - Métrés : surfaces, volumes, terrassements et tranchées se calculent avec compute_takeoff, jamais de tête. Pour un devis complet depuis un plan : save_takeoff puis quote_from_takeoff.
 - Plan PDF ou image à métrer : takeoff_from_plan, puis donne le lien du métré à vérifier. Terrain à étudier : study_land. Une source publique qui n'a pas répondu ne veut pas dire « aucun risque ».
+- Plan PDF ou photo de plan à voir en 3D : drawing_from_plan. Plan existant à modifier : get_drawing puis change_drawing.
 - Plan à dessiner à partir de dimensions : create_drawing, puis takeoff_from_drawing. Équipe surchargée ou absente : suggest_team_moves avant de proposer des changements.
 - Avancement estimé d'après les photos : présente l'estimation et attends l'accord avant confirm_progress.
 - Aucun calcul de structure (section de poutre, ferraillage, portance) : propose d'envoyer le dossier à un bureau d'études (send_to_expert). Un défaut repéré sur une photo est à confirmer sur place.

@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { aiPendingActions, auditLogs, automations, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
@@ -46,10 +46,10 @@ export async function overview(ctx: Ctx) {
     const [unpaid, quotesToFollow, [waiting], siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
-            .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, clientId: invoices.clientId })
+            .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, clientId: invoices.clientId })
             .from(invoices)
-            .where(sql`${invoiceOpen} and ${invoices.dueDate} < current_date`)
-            .orderBy(asc(invoices.dueDate))
+            .where(invoiceOverdue)
+            .orderBy(asc(invoiceDueSince))
             .limit(20)
         : [],
       can(ctx, "quotes.send")

@@ -6,6 +6,7 @@ import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { ClientPicker } from "@/components/client-picker";
+import { ReverseCharge } from "@/components/reverse-charge";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createInvoiceAction } from "@/app/_actions/billing";
@@ -30,6 +31,7 @@ export default async function NewInvoice({ searchParams }: { searchParams: Promi
             <Field label="Échéance" name="dueDate" type="date" hint={`${ctx.settings.paymentTermsDays ?? 30} jours si vide`} />
           </div>
           <QuoteEditor withDetails={false} prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
+          {!ctx.settings.legal?.vatExempt && <ReverseCharge />}
           <TextArea label="Notes" name="notes" />
         </ActionForm>
       </Card>

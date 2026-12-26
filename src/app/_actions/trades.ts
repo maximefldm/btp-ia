@@ -14,6 +14,7 @@ import { createLandStudy, deleteLandStudy } from "@/server/services/land";
 import { decideEstimate } from "@/server/services/progress";
 import { MAX_UPLOAD_BYTES, getDocument, uploadDocument } from "@/server/services/documents";
 import { takeoffFromPlan } from "@/server/ai/plan";
+import { drawingsFromPlan } from "@/server/ai/plan-3d";
 import { estimateProgress } from "@/server/ai/progress";
 import { createRenders, renderView } from "@/server/ai/render";
 import * as renders from "@/server/services/renders";
@@ -198,6 +199,25 @@ export async function createDrawingAction(_: ActionState, fd: FormData): Promise
   });
   if (res?.error) return res;
   redirect(`/sites/drawings/${id}`);
+}
+
+/** Plan PDF, photo ou DXF (image préparée par l'écran) → un plan 3D modifiable par niveau. */
+export async function planTo3dAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  let id = "";
+  const res = await run(async () => {
+    const siteId = str(fd, "siteId"), file = fd.get("file"), shot = fd.get("picture");
+    let documentId = str(fd, "documentId") ?? "";
+    if (file instanceof File && file.size > 0) {
+      if (file.size > MAX_UPLOAD_BYTES) throw new AppError("Plan trop volumineux", "limit");
+      documentId = (await uploadDocument(ctx, { siteId, kind: "plan" }, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) })).id;
+    }
+    if (!documentId) throw new AppError("Choisissez un plan ou déposez un fichier", "invalid");
+    const picture = shot instanceof File && shot.size > 0 && shot.size < 5_000_000 ? new Uint8Array(await shot.arrayBuffer()) : undefined;
+    id = (await drawingsFromPlan(ctx, { documentId, siteId, request: str(fd, "request"), picture, metresPerPixel: Number(fd.get("metresPerPixel")) || undefined }))[0].id;
+  });
+  if (res?.error) return res;
+  redirect(`/sites/drawings/${id}?vue=3d`);
 }
 
 export async function importScanAction(input: { name: string; siteId: string | null; scan: string }): Promise<{ error?: string; id?: string; notes?: string[] }> {

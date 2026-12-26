@@ -7,6 +7,7 @@ import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
 import { notFound } from "../lib/errors";
 import { mutate, read } from "./_base";
+import { canSeeCash } from "./cash";
 
 /** Alertes qui citent des montants ou des affaires commerciales : visibles seulement avec le droit correspondant. */
 const NEEDS: Record<string, Permission> = {
@@ -25,6 +26,7 @@ const NEEDS: Record<string, Permission> = {
 export async function openAlerts(tx: Tx, ctx: Ctx, opts: { id?: string; siteId?: string; limit?: number } = {}) {
   const ids = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
   const hidden = Object.entries(NEEDS).filter(([, perm]) => !can(ctx, perm)).map(([type]) => type);
+  if (!canSeeCash(ctx)) hidden.push("cash_low"); // cite le solde de l'entreprise
   return tx
     .select()
     .from(alerts)

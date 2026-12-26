@@ -2,7 +2,8 @@ import "server-only";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
+import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
+import { cashPlanTx } from "../services/cash";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
 import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
@@ -49,9 +50,9 @@ async function monitorCompany(companyId: string) {
 
     // Factures en retard : alerte + événements J+7 / J+14 pour les relances.
     const overdue = await tx
-      .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, days: sql<number>`(current_date - ${invoices.dueDate})::int`, siteId: invoices.siteId })
+      .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, days: sql<number>`(current_date - ${invoiceDueSince})::int`, siteId: invoices.siteId })
       .from(invoices)
-      .where(and(c(invoices), sql`${invoiceOpen} and ${invoices.dueDate} < current_date`));
+      .where(and(c(invoices), invoiceOverdue));
     for (const i of overdue) {
       const key = `invoice_overdue:${i.id}`;
       track(key, "invoice_overdue");
@@ -176,6 +177,18 @@ async function monitorCompany(companyId: string) {
       }
     }
 
+    // Compte bientôt à découvert : prévenu tant qu'il reste du temps pour relancer ou décaler.
+    const [company] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId));
+    if (company?.settings.cash) {
+      const p = await cashPlanTx(tx, company.settings, companyId);
+      if (p.likely.firstNegative) {
+        const key = "cash_low";
+        track(key, "cash_low");
+        const get = [...p.chase, ...p.toBill].reduce((s, x) => s + x.cents, 0);
+        await upsertAlert(tx, companyId, { key, type: "cash_low", severity: 1, title: `Trésorerie sous zéro prévue le ${dateFr(p.likely.firstNegative)}`, body: `Au plus bas : ${eur(p.likely.low.balance)} le ${dateFr(p.likely.low.date)}.${get ? ` ${eur(get)} à relancer ou à facturer dès maintenant.` : ""}`, entityType: "company", entityId: companyId, suggestion: { text: "Ma trésorerie va passer sous zéro : que puis-je faire dès maintenant ?" } });
+      }
+    }
+
     // Défauts graves ou dont la reprise a dépassé sa date.
     const defects = await tx
       .select({ id: siteDefects.id, title: siteDefects.title, severity: siteDefects.severity, dueDate: siteDefects.dueDate, siteId: siteDefects.siteId, siteName: sites.name })
@@ -268,7 +281,7 @@ async function monitorCompany(companyId: string) {
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "certification", "opportunity_followup"];
+    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup"];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

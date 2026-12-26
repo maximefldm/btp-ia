@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { can, grantOf } from "@/server/permissions";
-import { cashForecast, listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
+import { canSeeCash, cashPlan } from "@/server/services/cash";
+import { listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
 import { AreaChart, Bars, Legend, Measure, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
 import { Banknote, CircleDollarSign, Receipt, TrendingUp } from "lucide-react";
 import { listSites } from "@/server/services/sites";
@@ -43,7 +44,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const from = sp.from ?? new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString("sv-SE");
   const to = sp.to ?? now.toLocaleDateString("sv-SE");
   const presets = financePresets(now);
-  const [sum, forecast, sites, expenses, series] = await Promise.all([periodSummary(ctx, from, to), cashForecast(ctx, 60), listSites(ctx, {}), can(ctx, "expenses.read") ? listExpenses(ctx, { from, to }) : Promise.resolve([]), grantOf(ctx, "finance.read")?.scope === "all" ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null)]);
+  const [sum, cash, sites, expenses, series] = await Promise.all([periodSummary(ctx, from, to), canSeeCash(ctx) ? cashPlan(ctx) : null, listSites(ctx, {}), can(ctx, "expenses.read") ? listExpenses(ctx, { from, to }) : Promise.resolve([]), grantOf(ctx, "finance.read")?.scope === "all" ? monthlySeries(ctx, 6).catch(() => null) : Promise.resolve(null)]);
   const sv = (k: "invoicedHtCents" | "collectedCents" | "expensesHtCents") => series?.map((m) => m[k]) ?? [];
   const last = series?.at(-1);
   const prev = series?.at(-2);
@@ -110,12 +111,21 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           </Table>
         </Card>
         <div className="space-y-4">
-          <Card title="Trésorerie à 60 jours">
-            <Bars rows={[{ id: "in", label: "À recevoir", parts: [{ label: "À recevoir", value: forecast.expectedInflowCents, color: PALETTE.collected }], text: euros(forecast.expectedInflowCents) }, { id: "out", label: "À payer (estimé)", parts: [{ label: "À payer", value: forecast.estimatedOutflowCents, color: PALETTE.expenses }], text: euros(forecast.estimatedOutflowCents) }]} />
-            <p className="mt-2 text-xs text-muted">{forecast.assumptions.join(" ; ")}</p>
-          </Card>
+          {cash && (
+            <Card title="Trésorerie à 13 semaines" actions={<Link href="/finance/cash" className="text-xs text-accent hover:underline">Voir le détail</Link>}>
+              {cash.configured ? (
+                <>
+                  <div className={`text-2xl font-semibold tabular-nums ${cash.likely.low.balance < 0 ? "text-danger" : ""}`}>{euros(cash.likely.low.balance)}</div>
+                  <p className="mt-1 text-sm">Point le plus bas, le {dateFr(cash.likely.low.date)}. Aujourd&apos;hui : {euros(cash.balanceCents)}.</p>
+                  {!cash.likely.firstNegative && cash.careful.firstNegative && <p className="mt-1 text-sm text-warn">Sous zéro le {dateFr(cash.careful.firstNegative)} si les clients paient en retard.</p>}
+                </>
+              ) : (
+                <p className="text-sm">Indiquez le solde de votre compte pour voir, jour par jour, l&apos;argent disponible. <Link href="/finance/cash" className="underline">Commencer</Link></p>
+              )}
+            </Card>
+          )}
           {can(ctx, "expenses.write") && (
-            <Card title="Enregistrer une dépense">
+            <Card title="Enregistrer une dépense" actions={<Link href="/finance/receipt" className="press rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-medium">Photo du ticket</Link>}>
               <ActionForm action={createExpenseAction} className="space-y-2">
                 <Field label="Libellé" name="label" required />
                 <Select label="Chantier" name="siteId" options={[{ value: "", label: "— Frais généraux —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />

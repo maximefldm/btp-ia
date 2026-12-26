@@ -1,4 +1,5 @@
 import "server-only";
+import { dueNow } from "@/lib/progress-billing";
 import { z } from "zod";
 import { quoteExpired, dateFr, euros } from "@/lib/format";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -125,14 +126,17 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
     await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "invoice_difficulty", title: `Facture ${inv.number} toujours impayée après 2 relances`, link: `/invoices/${inv.id}`, priority: 1 }));
     return { skipped: true, reason: "Deux relances déjà faites : patron prévenu" };
   }
-  const remaining = ((inv.totalTtcCents - inv.paidCents - inv.creditedCents) / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+  // La retenue de garantie n'est réclamée qu'une fois libérée.
+  const due = dueNow(inv);
+  if (!due.cents) return { skipped: true, reason: "Il ne reste que la retenue de garantie, pas encore exigible : aucune relance" };
+  const remaining = euros(due.cents);
   const n = inv.remindersSent + 1;
   const text = [
     `Bonjour${client?.contactName ? ` ${client.contactName}` : ""},`,
     "",
     n === 1
-      ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${dateFr(inv.dueDate)} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
-      : `Nous revenons vers vous au sujet de la facture ${inv.number} (échéance ${dateFr(inv.dueDate)}), toujours en attente de règlement (${remaining}). Merci de nous indiquer quand le paiement pourra être effectué.`,
+      ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${dateFr(due.since)} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
+      : `Nous revenons vers vous au sujet de la facture ${inv.number} (échéance ${dateFr(due.since)}), toujours en attente de règlement (${remaining}). Merci de nous indiquer quand le paiement pourra être effectué.`,
     "",
     "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
     "",
@@ -151,10 +155,10 @@ const signature = (ctx: Ctx) => `Cordialement,\n${ctx.userName}\n${ctx.companyNa
 /** Texte proposé avant l'envoi : la personne le relit et le modifie. */
 export const quoteEmailText = (ctx: Ctx, q: { number: string; title: string; totalTtcCents: number; validUntil: string | null }, client: Parameters<typeof greeting>[0]) =>
   `${greeting(client)}\n\nVoici notre devis ${q.number} pour « ${q.title} », d'un montant de ${euros(q.totalTtcCents)} TTC${q.validUntil ? `. Il est valable jusqu'au ${dateFr(q.validUntil)}` : ""}.\n\nPour l'accepter, renvoyez-le signé avec la mention « Bon pour accord », ou répondez simplement à cet email si vous avez une question.\n\n${signature(ctx)}`;
-export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0]) =>
+export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; retentionCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0]) =>
   i.kind === "credit_note"
     ? `${greeting(client)}\n\nVoici l'avoir ${i.number}, d'un montant de ${euros(Math.abs(i.totalTtcCents))} TTC.\n\n${signature(ctx)}`
-    : `${greeting(client)}\n\nVoici la facture ${i.number} (${i.title}), d'un montant de ${euros(i.totalTtcCents)} TTC${i.dueDate ? `, à régler avant le ${dateFr(i.dueDate)}` : ""}.\n\n${signature(ctx)}`;
+    : `${greeting(client)}\n\nVoici la facture ${i.number} (${i.title}), d'un montant de ${euros(i.totalTtcCents)} TTC${i.retentionCents ? `, dont ${euros(i.retentionCents)} de retenue de garantie : ${euros(i.totalTtcCents - i.retentionCents)} à payer maintenant` : ""}${i.dueDate ? `, à régler avant le ${dateFr(i.dueDate)}` : ""}.\n\n${signature(ctx)}`;
 
 const sendInput = z.object({ to: z.string().trim().toLowerCase().pipe(z.email()), message: zText(5000) });
 

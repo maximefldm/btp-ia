@@ -6,10 +6,16 @@ import { PAGE_SIZE } from "@/server/services/_base";
 import { can } from "@/server/permissions";
 import { listInvoices, receivables } from "@/server/services/billing";
 import { Badge, Card, Empty, LinkButton, PageHeader, Pager, Table, Td } from "@/components/ui";
+import { dueNow } from "@/lib/progress-billing";
 import { INVOICE_KIND, INVOICE_STATUS, dateFr, euros, euros0, invoiceStatus } from "@/lib/format";
 import { Breakdown, PALETTE } from "@/components/charts";
 
 export const metadata = { title: "Factures" };
+
+const isLate = (i: Parameters<typeof dueNow>[0]) => {
+  const d = dueNow(i);
+  return d.cents > 0 && !!d.since && d.since < new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+};
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; overdue?: string; page?: string }> }) {
   const ctx = await requireCtx();
@@ -54,7 +60,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 <Td className="tabular-nums">{euros(i.totalTtcCents)}</Td>
                 <Td className="tabular-nums">{i.status === "draft" ? "—" : euros(i.totalTtcCents - i.paidCents - i.creditedCents)}</Td>
                 <Td>
-                  {["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note" && i.dueDate && i.dueDate < new Date().toISOString().slice(0, 10) ? <Badge tone="red">En retard</Badge> : <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>}
+                  {["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note" && isLate(i) ? <Badge tone="red">En retard</Badge> : <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>}
                 </Td>
               </tr>
             ))}

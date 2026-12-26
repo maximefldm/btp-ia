@@ -11,6 +11,8 @@ import * as workersSvc from "../services/workers";
 import * as tasksSvc from "../services/tasks";
 import * as billing from "../services/billing";
 import * as finance from "../services/finance";
+import { cashSummary } from "../services/cash";
+import { createSituation, situationBoard, situationInput } from "../services/progress-billing";
 import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
@@ -31,6 +33,7 @@ import * as forecastSvc from "../services/forecast";
 import * as landSvc from "../services/land";
 import * as progressSvc from "../services/progress";
 import * as drawingsSvc from "../services/drawings";
+import { drawingsFromPlan } from "./plan-3d";
 import * as expertsSvc from "../services/experts";
 import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
@@ -249,12 +252,12 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "cash_forecast",
-    description: "Prévision de trésorerie sur N jours.",
+    description: "Prévision de trésorerie jour par jour sur 13 semaines : solde, point le plus bas, scénario prudent, semaines, factures à relancer, travaux faits à facturer.",
     agent: "finance",
     kind: "read",
     permission: "finance.read",
-    input: z.object({ days: z.number().int().min(7).max(365).default(60) }),
-    run: (ctx, i) => finance.cashForecast(ctx, i.days),
+    input: z.object({}),
+    run: (ctx) => cashSummary(ctx),
   }),
   tool({
     name: "simulate_site_shift",
@@ -552,6 +555,29 @@ export const TOOLS: ToolDef[] = [
       return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}` };
     },
     summarize: (i) => `Dessiner le plan « ${i.name} » (${i.rooms.length} pièce(s))`,
+  }),
+  tool({
+    name: "drawing_from_plan",
+    description: "Transforme un plan PDF ou une photo de plan déjà déposé (id de list_documents) en plan 3D modifiable et meublé, un par niveau. Prend une à deux minutes. Donne le lien et cite les points de toCheck, à contrôler avant tout métré.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ documentId: zId, siteId: zId.nullish(), request: z.string().optional().describe("Précisions de la personne, ex. « seulement l'étage »") }),
+    run: async (ctx, i) => (await drawingsFromPlan(ctx, i)).map((d) => ({ ...d, toCheck: d.toCheck.slice(0, 12), url: `/sites/drawings/${d.id}?vue=3d` })),
+    summarize: () => "Transformer un plan en maquette 3D",
+  }),
+  tool({
+    name: "change_drawing",
+    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, hauteur sous plafond, style. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ id: zId, changes: z.array(drawingsSvc.drawingChange).min(1).max(30) }),
+    run: async (ctx, i) => {
+      const d = await drawingsSvc.changeDrawing(ctx, i.id, i.changes);
+      return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}?vue=3d` };
+    },
+    summarize: (i) => `Modifier un plan (${i.changes.length} changement(s))`,
   }),
   tool({
     name: "takeoff_from_drawing",
@@ -1016,7 +1042,7 @@ export const TOOLS: ToolDef[] = [
     agent: "sales",
     kind: "write",
     permission: "quotes.write",
-    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), lines: z.array(lineSchema) }),
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createQuote(ctx, i),
     summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne(s))`,
   }),
@@ -1071,12 +1097,31 @@ export const TOOLS: ToolDef[] = [
     summarize: (i) => `Préparer une facture (${i.kind}) depuis un devis`,
   }),
   tool({
+    name: "get_progress_billing",
+    description: "Situations de travaux d'un devis accepté : avancement facturé ligne par ligne, acomptes à reprendre, retenue de garantie, avancement du chantier.",
+    agent: "finance",
+    kind: "read",
+    permission: "invoices.read",
+    input: z.object({ quoteId: zId }),
+    run: (ctx, i) => situationBoard(ctx, i.quoteId),
+  }),
+  tool({
+    name: "create_progress_invoice",
+    description: "Prépare la situation de travaux suivante (brouillon) d'un devis accepté. Avancement CUMULÉ à ce jour : globalPercent pour tout le chantier, ou percents par identifiant de ligne (voir get_progress_billing). Acompte repris automatiquement. retentionRate : retenue de garantie prévue au contrat, 5 % maximum, sinon 0.",
+    agent: "finance",
+    kind: "write",
+    permission: "invoices.write",
+    input: situationInput,
+    run: (ctx, i) => createSituation(ctx, i),
+    summarize: (i) => `Préparer une situation de travaux${i.globalPercent != null ? ` à ${i.globalPercent} %` : ""}`,
+  }),
+  tool({
     name: "create_invoice",
     description: "Prépare une facture brouillon libre.",
     agent: "finance",
     kind: "write",
     permission: "invoices.write",
-    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), lines: z.array(lineSchema) }),
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createInvoice(ctx, i),
     summarize: (i) => `Préparer la facture « ${i.title} »`,
   }),

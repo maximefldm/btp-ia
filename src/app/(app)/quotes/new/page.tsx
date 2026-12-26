@@ -9,6 +9,7 @@ import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { ClientPicker } from "@/components/client-picker";
+import { ReverseCharge } from "@/components/reverse-charge";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createQuoteAction } from "@/app/_actions/billing";
@@ -43,6 +44,7 @@ export default async function NewQuote({ searchParams }: { searchParams: Promise
             <Field label="Valable jusqu'au" name="validUntil" type="date" hint="30 jours si vide" />
           </div>
           <QuoteEditor initial={t?.lines} showCosts={can(ctx, "field.site.budget")} prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
+          {!ctx.settings.legal?.vatExempt && <ReverseCharge />}
           <TextArea label="Conditions / notes" name="notes" defaultValue={t?.notes ?? undefined} />
         </ActionForm>
       </Card>
