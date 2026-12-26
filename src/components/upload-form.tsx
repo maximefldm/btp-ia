@@ -42,7 +42,7 @@ async function send(prev: ActionState, fd: FormData): Promise<ActionState> {
   return { ok: done > 1 ? `${done} fichiers ajoutés` : "Fichier ajouté" };
 }
 
-export function UploadForm({ siteId, clientId, folders, canShare }: { siteId?: string; clientId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
+export function UploadForm({ siteId, clientId, folders, canShare, sites, clients }: { sites?: { id: string; name: string }[]; clients?: { id: string; name: string }[]; siteId?: string; clientId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
   return (
     <ActionForm action={send} submit="Envoyer">
       {siteId && <input type="hidden" name="siteId" value={siteId} />}
@@ -59,6 +59,8 @@ export function UploadForm({ siteId, clientId, folders, canShare }: { siteId?: s
         />
       </label>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {sites && <Select label="Chantier" name="siteId" options={sites.map((s) => ({ value: s.id, label: s.name }))} />}
+        {clients && clients.length > 0 && <Select label="Client" name="clientId" options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
         <Select label="Catégorie" name="kind" options={[{ value: "", label: "Selon le fichier" }, ...Object.entries(DOC_CATEGORY).map(([value, label]) => ({ value, label }))]} />
         {folders && folders.length > 0 && <Select label="Dossier" name="folderId" options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />}
         {canShare && <Select label="Visibilité" name="visibility" options={Object.entries(VISIBILITY_LABEL).map(([value, label]) => ({ value, label }))} />}

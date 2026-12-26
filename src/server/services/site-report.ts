@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { companies, documents, purchaseOrders, siteDefects, siteEvents, sites, suppliers, tasks, timeEntries, workers } from "../db/schema";
+import { companies, documents, purchaseOrders, siteDefects, siteEvents, suppliers, timeEntries, workers } from "../db/schema";
 import { withSystem } from "../db";
 import { can, requirePerm, type Ctx } from "../permissions";
 import { forbidden } from "../lib/errors";

@@ -11,12 +11,14 @@ import { IfcViewer } from "@/components/ifc-viewer";
 import { TiffViewer } from "@/components/tiff-viewer";
 import { Badge, Card, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { VISIBILITY_LABEL, fileSize } from "@/components/documents";
-import { commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
+import { FileInput } from "@/components/file-input";
+import { clientChoices } from "@/server/services/clients";
+import { addVersionAction, commentDocumentAction, deleteDocumentAction, updateDocumentAction } from "@/app/_actions/documents";
 import { PLAN_MIMES, listDefects } from "@/server/services/quality";
 import { drawingsOf } from "@/server/services/drawings";
 import { createRendersAction, inspectPhotoAction, planTo3dAction } from "@/app/_actions/trades";
 import { MAX_VARIANTS, rendersConfigured } from "@/server/ai/render";
-import { DEFECT_STATUS, dateTimeFr } from "@/lib/format";
+import { DEFECT_STATUS, DOC_CATEGORY, HISTORY_LABEL, dateTimeFr } from "@/lib/format";
 
 export const metadata = { title: "Document" };
 // Contrôle d'une photo et création d'images : le service peut répondre lentement.
@@ -25,8 +27,13 @@ export const maxDuration = 300;
 export default async function DocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const { doc, comments } = await orNotFound(getDocument(ctx, id));
+  const { doc, comments, versions, history } = await orNotFound(getDocument(ctx, id));
   const folders = doc.siteId ? await listFolders(ctx, doc.siteId) : [];
+  const chat = doc.visibility === "chat"; // fichier d'une conversation privée : rien d'autre à en faire que le lire
+  const canEdit = can(ctx, "documents.write") && !chat;
+  const clients = canEdit && can(ctx, "clients.read") ? await clientChoices(ctx) : [];
+  const clientName = clients.find((c) => c.id === doc.clientId)?.name;
+  const current = versions.find((v) => !v.replacedAt);
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const sharedWith = doc.visibility === "client" ? "Visible par le client et les sous-traitants" : "Visible par les sous-traitants";
   const url = `/api/documents/${doc.id}`;
@@ -55,7 +62,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
             <span>
               {fileSize(doc.sizeBytes)} · ajouté le {dateTimeFr(doc.createdAt)}
             </span>
-            <Badge tone={doc.visibility === "internal" ? "gray" : "blue"}>{VISIBILITY_LABEL[doc.visibility]}</Badge>
+            {DOC_CATEGORY[doc.kind] && doc.kind !== "file" && <Badge>{DOC_CATEGORY[doc.kind]}</Badge>}
+            {clientName && <Link href={`/clients/${doc.clientId}`} className="hover:underline">{clientName}</Link>}
+            {doc.taskId && <Link href={`/planning/tasks/${doc.taskId}`} className="hover:underline">Voir la tâche</Link>}
+            <Badge tone={doc.visibility === "internal" ? "gray" : "blue"}>{chat ? "Conversation privée" : VISIBILITY_LABEL[doc.visibility]}</Badge>
+            {doc.versionNo > 1 || doc.replacedAt ? <Badge tone={doc.replacedAt ? "amber" : "gray"}>Version {doc.versionNo}{doc.replacedAt ? ", remplacée" : ""}</Badge> : null}
           </span>
         }
         actions={
@@ -70,6 +81,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           </>
         }
       />
+      {doc.replacedAt && current && <p className="mb-4 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm text-warn">Ce n&apos;est plus la version en cours. <Link href={`/documents/${current.id}`} className="font-semibold underline">Ouvrir la version {current.versionNo}</Link></p>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card className="min-w-0">
           {isImg ? (
@@ -185,11 +197,35 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
               {!staff && <p className="mt-2 text-xs text-muted">Votre commentaire est lu par l&apos;entreprise.</p>}
             </ActionForm>
           </Card>
-          {can(ctx, "documents.write") && (
+          {(versions.length > 1 || (canEdit && !doc.replacedAt && !["quote_pdf", "invoice_pdf"].includes(doc.kind))) && (
+            <Card title="Versions" count={versions.length || 1}>
+              {versions.length > 1 && (
+                <ol className="mb-3 space-y-1.5 text-sm">
+                  {versions.map((v) => (
+                    <li key={v.id} className="flex flex-wrap items-baseline gap-x-2">
+                      {v.id === doc.id ? <span className="font-semibold">Version {v.versionNo}</span> : <Link href={`/documents/${v.id}`} className="font-medium text-accent hover:underline">Version {v.versionNo}</Link>}
+                      {!v.replacedAt && <Badge tone="green">En cours</Badge>}
+                      <span className="text-xs text-muted">{dateTimeFr(v.createdAt)}{v.author ? `, ${v.author}` : ""}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {canEdit && !doc.replacedAt && !["quote_pdf", "invoice_pdf"].includes(doc.kind) && (
+                <ActionForm action={addVersionAction} submit="Remplacer par cette version" variant="secondary">
+                  <input type="hidden" name="id" value={doc.id} />
+                  <FileInput name="file" label="Nouvelle version du fichier" required accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.docx,.xlsx,.pptx,.odt,.ods,.ifc,.tif,.tiff,.las,.laz" />
+                  <p className="mt-1 text-xs text-muted">L&apos;ancienne version reste consultable ici.</p>
+                </ActionForm>
+              )}
+            </Card>
+          )}
+          {canEdit && (
             <Card title="Modifier">
               <ActionForm action={updateDocumentAction}>
                 <input type="hidden" name="id" value={doc.id} />
                 <Field label="Nom" name="name" defaultValue={doc.name} required maxLength={200} />
+                {DOC_CATEGORY[doc.kind] && <Select label="Catégorie" name="kind" className="mt-2" defaultValue={doc.kind} options={Object.entries(DOC_CATEGORY).map(([value, label]) => ({ value, label }))} />}
+                {clients.length > 0 && <Select label="Client" name="clientId" className="mt-2" defaultValue={doc.clientId ?? ""} options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
                 {folders.length > 0 && (
                   <Select label="Dossier" name="folderId" className="mt-2" defaultValue={doc.folderId ?? ""} options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />
                 )}
@@ -200,7 +236,14 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
               </ActionForm>
             </Card>
           )}
-          {can(ctx, "documents.delete") && doc.kind !== "invoice_pdf" && (
+          {history.length > 0 && (
+            <Card title="Historique">
+              <ul className="space-y-1.5 text-sm">
+                {history.map((h) => <li key={h.id}><span>{HISTORY_LABEL[h.action] ?? "Modification"}{h.author ? `, ${h.author}` : ""}{h.actor === "ai" ? " (IA)" : ""}</span> <span className="text-xs text-muted">{dateTimeFr(h.createdAt)}</span></li>)}
+              </ul>
+            </Card>
+          )}
+          {can(ctx, "documents.delete") && !chat && doc.kind !== "invoice_pdf" && (
             <Card title="Zone sensible">
               <ActionForm action={deleteDocumentAction} submit="Supprimer le document" variant="danger">
                 <input type="hidden" name="id" value={doc.id} />
