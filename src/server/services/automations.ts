@@ -84,7 +84,7 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
   },
   {
     name: "Relances factures impayées",
-    description: "Première relance à J+7, deuxième à J+14 ; arrêt au paiement ou dès que le client répond ; patron prévenu après deux relances.",
+    description: "Rappel puis relance ferme, sept et quatorze jours après l'échéance (réglable) ; ensuite, mise en demeure préparée, envoyée seulement après votre relecture. Arrêt au paiement ou dès que le client répond.",
     trigger: "invoice.overdue",
     steps: [{ type: "action", tool: "send_invoice_reminder", input: { invoiceId: "{{event.entityId}}" } }],
   },

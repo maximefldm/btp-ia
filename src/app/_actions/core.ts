@@ -246,6 +246,6 @@ export async function moveTaskAction(input: { taskId: string; shiftDays: number;
   const ctx = await requireCtx();
   return run(async () => {
     const r = await tasks.moveTask(ctx, input.taskId, { shiftDays: input.shiftDays, fromWorkerId: input.fromWorkerId, toWorkerId: input.toWorkerId });
-    return r.warning ?? "Tâche déplacée";
+    return [r.pushed.length ? `Tâche déplacée, ainsi que ${r.pushed.length} tâche(s) qui l'attendent : ${r.pushed.map((p) => p.title).join(", ")}` : "Tâche déplacée", r.warning].filter(Boolean).join(". ");
   });
 }

@@ -1,9 +1,8 @@
 import "server-only";
-import { dueNow } from "@/lib/progress-billing";
 import { z } from "zod";
 import { quoteExpired, dateFr, euros } from "@/lib/format";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { clients, invoices, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
+import { clients, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
 import { record } from "../events/record";
 import { requirePerm, type Ctx } from "../permissions";
 import { AppError, notFound } from "../lib/errors";
@@ -11,7 +10,7 @@ import { sendEmail } from "../integrations/email";
 import { notify } from "../events/processor";
 import { createSite } from "./sites";
 import { createTask } from "./tasks";
-import { getInvoice, getQuote, issueInvoice, markReminderSent, setQuoteStatus } from "./billing";
+import { getInvoice, getQuote, issueInvoice, setQuoteStatus } from "./billing";
 import { archiveInvoicePdf, invoicePdf, quotePdf } from "./pdf";
 import { mutate, parse, read, zText } from "./_base";
 
@@ -96,57 +95,6 @@ export async function createSiteFromQuote(ctx: Ctx, quoteId: string) {
 export async function siteSchedule(ctx: Ctx, siteId: string) {
   requirePerm(ctx, "invoices.read");
   return read(ctx, (tx) => tx.select().from(paymentSchedules).where(eq(paymentSchedules.siteId, siteId)).orderBy(paymentSchedules.createdAt));
-}
-
-/** Reprise manuelle des relances après une réponse du client. */
-export async function resumeReminders(ctx: Ctx, invoiceId: string) {
-  requirePerm(ctx, "invoices.write");
-  await mutate(ctx, async (tx) => {
-    await tx.update(invoices).set({ remindersPausedAt: null }).where(eq(invoices.id, invoiceId));
-    await record(tx, ctx, { type: "invoice.reminders_resumed", entityType: "invoice", entityId: invoiceId });
-  });
-}
-
-/**
- * Relance de facture impayée (J+7, J+14). Prépare le texte ; l'envoie seulement si un fournisseur email est branché.
- * S'arrête si la facture est payée.
- */
-export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
-  requirePerm(ctx, "invoices.read");
-  const data = await read(ctx, async (tx) => {
-    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
-    if (!inv) throw notFound("Facture");
-    const [client] = await tx.select().from(clients).where(eq(clients.id, inv.clientId));
-    return { inv, client };
-  });
-  const { inv, client } = data;
-  if (inv.kind === "credit_note" || !["issued", "partially_paid"].includes(inv.status)) return { skipped: true, reason: "Facture réglée ou non émise : relance annulée" };
-  if (inv.remindersPausedAt) return { skipped: true, reason: "Relances suspendues : le client a répondu. Reprenez-les depuis la facture si besoin." };
-  if (inv.remindersSent >= 2) {
-    await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "invoice_difficulty", title: `Facture ${inv.number} toujours impayée après 2 relances`, link: `/invoices/${inv.id}`, priority: 1 }));
-    return { skipped: true, reason: "Deux relances déjà faites : patron prévenu" };
-  }
-  // La retenue de garantie n'est réclamée qu'une fois libérée.
-  const due = dueNow(inv);
-  if (!due.cents) return { skipped: true, reason: "Il ne reste que la retenue de garantie, pas encore exigible : aucune relance" };
-  const remaining = euros(due.cents);
-  const n = inv.remindersSent + 1;
-  const text = [
-    `Bonjour${client?.contactName ? ` ${client.contactName}` : ""},`,
-    "",
-    n === 1
-      ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${dateFr(due.since)} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
-      : `Nous revenons vers vous au sujet de la facture ${inv.number} (échéance ${dateFr(due.since)}), toujours en attente de règlement (${remaining}). Merci de nous indiquer quand le paiement pourra être effectué.`,
-    "",
-    "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
-    "",
-    "Cordialement,",
-    ctx.companyName,
-  ].join("\n");
-  const result = client?.email ? await sendEmail({ to: client.email, subject: `Facture ${inv.number} – relance`, text, companyId: ctx.companyId }) : ({ sent: false, reason: "Client sans adresse email" } as const);
-  if (result.sent) await markReminderSent(ctx, invoiceId);
-  else await mutate(ctx, async (tx) => notify(tx, ctx.companyId, [ctx.userId], { type: "reminder_draft", title: `Relance ${n} prête pour la facture ${inv.number}`, body: `${result.reason}.\n\n${text}`, link: `/invoices/${inv.id}` }));
-  return { reminder: n, sent: result.sent, detail: result.sent ? "Relance envoyée" : result.reason, text };
 }
 
 const greeting = (c: { contactName: string | null; name: string; kind: string }) => `Bonjour${c.contactName ? ` ${c.contactName}` : c.kind === "individual" ? ` ${c.name}` : ""},`;

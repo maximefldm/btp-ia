@@ -44,15 +44,15 @@ export const clean = (s: string) =>
     .replace(/[^\x20-\x7e\u00a0-\u00ff\u20ac\u0152\u0153\u0178]/g, "");
 const money = (c: number) => clean(euros(c));
 
-const A4 = { w: 595.28, h: 841.89 };
-const M = 42; // marge
+export const A4 = { w: 595.28, h: 841.89 };
+export const M = 42; // marge
 const INK = rgb(0.07, 0.07, 0.08);
 const MUTED = rgb(0.42, 0.42, 0.45);
 const LINE = rgb(0.86, 0.86, 0.88);
 
 export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
-  for (const para of clean(text).split(/\r?\n/)) {
+  for (const para of text.split(/\r?\n/).map(clean)) {
     let line = "";
     for (const word of para.split(/\s+/)) {
       const test = line ? `${line} ${word}` : word;

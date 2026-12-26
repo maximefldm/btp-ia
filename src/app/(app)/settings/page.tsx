@@ -8,6 +8,8 @@ import { companies, memberships, users } from "@/server/db/schema";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
+import { saveReminderDelaysAction } from "@/app/_actions/billing";
+import { delaysOf } from "@/server/services/reminders";
 import { inviteAction, saveAutonomyAction, saveLegalAction, saveModulesAction, saveSettingsAction } from "@/app/_actions/admin";
 
 export const metadata = { title: "Paramètres" };
@@ -25,6 +27,7 @@ const AUTONOMY_KEYS: [string, string][] = [
 
 export default async function SettingsPage() {
   const ctx = await requireCtx();
+  const delays = delaysOf(ctx);
   const [company] = await db.select().from(companies).where(eq(companies.id, ctx.companyId));
   const members = can(ctx, "admin.users")
     ? await db.select({ id: memberships.id, role: memberships.role, status: memberships.status, name: users.name, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.companyId, ctx.companyId)).orderBy(desc(memberships.createdAt))
@@ -61,6 +64,17 @@ export default async function SettingsPage() {
               <Field label="TVA par défaut (%)" name="defaultVatRate" defaultValue={String(ctx.settings.defaultVatRate ?? 20)} />
               <Field label="Délai de paiement (jours)" name="paymentTermsDays" defaultValue={String(ctx.settings.paymentTermsDays ?? 30)} />
               <Field label="Heure du brief quotidien" name="dailyBriefHour" type="number" min={0} max={23} defaultValue={String(ctx.settings.dailyBriefHour ?? 7)} />
+            </ActionForm>
+          </Card>
+        )}
+        {["owner", "admin"].includes(ctx.role) && (
+          <Card title="Relances des factures impayées">
+            <p className="mb-3 text-sm">Les deux premières partent seules de votre boîte mail. La mise en demeure attend toujours votre relecture.</p>
+            <ActionForm action={saveReminderDelaysAction} className="grid gap-3 sm:grid-cols-2">
+              <Field label="Rappel (jours après l'échéance)" name="first" type="number" min={1} max={90} required defaultValue={delays.first} />
+              <Field label="Relance ferme (jours)" name="second" type="number" min={2} max={120} required defaultValue={delays.second} />
+              <Field label="Mise en demeure à relire (jours)" name="notice" type="number" min={3} max={180} required defaultValue={delays.notice} />
+              <Field label="Délai laissé par la lettre (jours)" name="deadline" type="number" min={8} max={60} required defaultValue={delays.deadline} />
             </ActionForm>
           </Card>
         )}

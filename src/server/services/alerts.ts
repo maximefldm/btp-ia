@@ -12,6 +12,8 @@ import { canSeeCash } from "./cash";
 /** Alertes qui citent des montants ou des affaires commerciales : visibles seulement avec le droit correspondant. */
 const NEEDS: Record<string, Permission> = {
   invoice_overdue: "invoices.read",
+  notice_expired: "invoices.read",
+  claim_limit: "invoices.read",
   quote_followup: "quotes.read",
   quote_renewal: "quotes.read",
   absence_proof: "absences.write",

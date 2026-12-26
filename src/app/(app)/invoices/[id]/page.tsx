@@ -8,10 +8,12 @@ import { einvoiceState } from "@/server/services/connections";
 import { submitEInvoiceAction } from "@/app/_actions/connections";
 import { BrandIcon } from "@/components/brand-icons";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { Badge, Card, Field, LinkButton, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { dueNow } from "@/lib/progress-billing";
 import { INVOICE_KIND, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { emailReady } from "@/server/integrations/email";
+import { delaysOf } from "@/server/services/reminders";
+import { today } from "@/server/services/_base";
 import { invoiceEmailText } from "@/server/services/flows";
 import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction, resumeRemindersAction, sendInvoiceAction } from "@/app/_actions/billing";
 
@@ -32,6 +34,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const { invoice: i, client, siteName, lines, payments, quote, totals } = await orNotFound(getInvoice(ctx, id));
   const now = dueNow(i);
+  const delays = delaysOf(ctx);
   const credit = i.kind === "credit_note";
   const remaining = (credit ? -1 : 1) * (i.totalTtcCents - i.paidCents - i.creditedCents);
   const canEmail = i.status !== "draft" && can(ctx, "invoices.issue") && (await emailReady(ctx.companyId));
@@ -90,8 +93,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <p className="text-xs text-muted">
                 {i.remindersPausedAt
                   ? `Le client a répondu le ${dateFr(i.remindersPausedAt)} : plus de relance automatique tant que vous ne les reprenez pas.`
-                  : `Relance à J+7 puis J+14 après l'échéance, arrêt dès le paiement ou si le client répond. ${i.remindersSent} relance(s) faite(s).`}
+                  : `Rappel ${delays.first} jours après l'échéance, relance ferme à ${delays.second} jours, puis mise en demeure à relire à ${delays.notice} jours. Arrêt dès le paiement ou si le client répond. ${i.remindersSent} relance(s) faite(s).`}
               </p>
+              {now.cents > 0 && now.since && now.since < today() && can(ctx, "invoices.issue") && <LinkButton href={`/invoices/${i.id}/notice`} variant="secondary" className="mt-3">Mise en demeure</LinkButton>}
               {i.remindersPausedAt && can(ctx, "invoices.write") && (
                 <ActionForm action={resumeRemindersAction} submit="Reprendre les relances" variant="secondary">
                   <input type="hidden" name="id" value={i.id} />

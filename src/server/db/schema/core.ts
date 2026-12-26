@@ -199,6 +199,10 @@ export const tasks = pgTable(
     estimatedHours: doublePrecision("estimated_hours"),
     blockedReason: text("blocked_reason"),
     requiresValidation: boolean("requires_validation").notNull().default(false),
+    // Travail dehors, sensible à la météo. Vide = deviné d'après l'intitulé (lib/weather).
+    outdoor: boolean("outdoor"),
+    // Jours perdus (météo, absence) déjà ajoutés à la durée par un recalcul ; vidé dès qu'une personne change les dates.
+    skippedDays: jsonb("skipped_days").$type<string[]>().notNull().default([]),
     leadWorkerId: uuid("lead_worker_id"), // responsable, toujours parmi les personnes affectées
     requiresProof: boolean("requires_proof").notNull().default(false), // une photo ou un fichier de preuve avant « terminée »
     validatedBy: uuid("validated_by"),

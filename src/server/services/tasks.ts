@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { auditLogs, documents, siteDefects, sites, taskAssignees, taskComments, taskDependencies, tasks, users, workers, TASK_STATUSES } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -8,6 +8,8 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import { storeDocument, visibleDocumentScope, type FileInput } from "./documents";
 import type { Tx } from "../db";
+import { pushFollowers, spanOf, type Change, type PlanTask } from "@/lib/schedule";
+import { looksOutdoor } from "@/lib/weather";
 
 export const taskInput = z.object({
   siteId: zId.nullish(),
@@ -19,6 +21,7 @@ export const taskInput = z.object({
   dueDate: zDate.nullish(),
   estimatedHours: z.number().min(0).max(10000).nullish(),
   requiresValidation: z.boolean().default(false),
+  outdoor: z.boolean().nullish(),
   requiresProof: z.boolean().default(false),
   leadWorkerId: zId.nullish(),
   assigneeIds: z.array(zId).max(50).default([]),
@@ -159,7 +162,7 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     const start = data.startDate !== undefined ? data.startDate : before.startDate;
     const due = data.dueDate !== undefined ? data.dueDate : before.dueDate;
     if (start && due && due < start) throw new AppError("L'échéance précède la date de début");
-    const [t] = await tx.update(tasks).set({ ...data, version: before.version + 1 }).where(eq(tasks.id, id)).returning();
+    const [t] = await tx.update(tasks).set({ ...data, ...((start !== before.startDate || due !== before.dueDate) && { skippedDays: [] }), version: before.version + 1 }).where(eq(tasks.id, id)).returning();
     if (data.siteId !== undefined || data.estimatedHours !== undefined) for (const s of new Set([before.siteId, t.siteId])) if (s) await refreshSiteProgress(tx, s, true);
     if (assigneeIds || leadWorkerId !== undefined) {
       const team = assigneeIds ?? (await tx.select({ id: taskAssignees.workerId }).from(taskAssignees).where(eq(taskAssignees.taskId, id))).map((a) => a.id);
@@ -167,9 +170,42 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     }
     if (dependsOnIds) await setDependencies(tx, ctx, id, dependsOnIds);
     const rescheduled = data.dueDate !== undefined && data.dueDate !== before.dueDate;
-    await record(tx, ctx, { type: rescheduled ? "task.rescheduled" : "task.updated", entityType: "task", entityId: id, payload: { changes: [...Object.keys(data), ...(assigneeIds || leadWorkerId !== undefined ? ["assigneeIds"] : []), ...(dependsOnIds ? ["dependsOnIds"] : [])], title: t.title, siteId: t.siteId, assigneeIds } });
-    return t;
+    // Une échéance repoussée repousse les tâches qui attendent celle-ci, quelle que soit la page (ou l'assistant) qui l'a changée.
+    const pushed = (t.dueDate ?? t.startDate ?? "") > (before.dueDate ?? before.startDate ?? "") ? await pushNext(tx, ctx, t) : [];
+    await record(tx, ctx, { type: rescheduled ? "task.rescheduled" : "task.updated", entityType: "task", entityId: id, payload: { changes: [...Object.keys(data), ...(assigneeIds || leadWorkerId !== undefined ? ["assigneeIds"] : []), ...(dependsOnIds ? ["dependsOnIds"] : [])], title: t.title, siteId: t.siteId, assigneeIds, ...(pushed.length && { pushed: pushed.map((p) => p.title) }) } });
+    return { ...t, pushed };
   });
+}
+
+/** Ouvre le planning d'un chantier (ou des tâches hors chantier) sous la forme attendue par lib/schedule. */
+export async function planTasks(tx: Tx, where: SQL | undefined): Promise<PlanTask[]> {
+  const rows = await tx.select().from(tasks).where(and(isNull(tasks.deletedAt), where)).orderBy(asc(tasks.startDate), asc(tasks.sortOrder), asc(tasks.createdAt)).limit(3000);
+  const ids = rows.map((r) => r.id);
+  const deps = ids.length ? await tx.select().from(taskDependencies).where(inArray(taskDependencies.taskId, ids)) : [];
+  const people = ids.length ? await tx.select({ taskId: taskAssignees.taskId, workerId: taskAssignees.workerId }).from(taskAssignees).where(inArray(taskAssignees.taskId, ids)) : [];
+  return rows.map((t) => ({
+    id: t.id, title: t.title, siteId: t.siteId, status: t.status, startDate: t.startDate, dueDate: t.dueDate,
+    dependsOnIds: deps.filter((d) => d.taskId === t.id).map((d) => d.dependsOnId),
+    assigneeIds: people.filter((p) => p.taskId === t.id).map((p) => p.workerId),
+    outdoor: t.outdoor ?? looksOutdoor(t.title), skippedDays: t.skippedDays,
+  }));
+}
+
+/** Enregistre de nouvelles dates (glissement, recalcul, annulation). */
+export async function writeDates(tx: Tx, list: { id: string; startDate: string | null; dueDate: string | null; skippedDays?: string[] }[]) {
+  for (const c of list) await tx.update(tasks).set({ startDate: c.startDate, dueDate: c.dueDate, skippedDays: c.skippedDays ?? [], version: sql`${tasks.version} + 1` }).where(eq(tasks.id, c.id));
+}
+
+/** Repousse, dans le même chantier, les tâches qui dépendent de celle-ci si elle finit maintenant trop tard. */
+async function pushNext(tx: Tx, ctx: Ctx, t: typeof tasks.$inferSelect) {
+  const at = spanOf(t);
+  if (!t.siteId || !at) return [];
+  const site = await assertSiteAccess(tx, ctx, "tasks.write", t.siteId).then(() => true, () => false);
+  if (!site) return []; // tâche confiée hors de son périmètre : ses droits s'arrêtent à elle
+  const all = await planTasks(tx, eq(tasks.siteId, t.siteId));
+  const pushed = pushFollowers(all, { [t.id]: at });
+  await writeDates(tx, pushed);
+  return pushed;
 }
 
 export const taskStatusInput = z.object({ status: z.enum(TASK_STATUSES), blockedReason: zOptText(1000) });
@@ -268,7 +304,7 @@ export async function moveTask(ctx: Ctx, id: string, input: { shiftDays: number;
     if (to) next.add(to);
     patch.assigneeIds = [...next];
   }
-  if (Object.keys(patch).length === 1) return { task: current.t, warning: null as string | null };
+  if (Object.keys(patch).length === 1) return { task: current.t, warning: null as string | null, pushed: [] as Change[] };
   const task = await updateTask(ctx, id, patch);
   let warning: string | null = null;
   if (to && (task.startDate || task.dueDate)) {
@@ -279,7 +315,7 @@ export async function moveTask(ctx: Ctx, id: string, input: { shiftDays: number;
     );
     if (abs.rows.length) warning = "Attention : l'intervenant est absent sur une partie de la période.";
   }
-  return { task, warning };
+  return { task, warning, pushed: task.pushed };
 }
 
 // ---------- Fiche d'une tâche ----------

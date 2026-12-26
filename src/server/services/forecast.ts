@@ -6,7 +6,9 @@ import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import type { Tx } from "../db";
 import { addDays, endAfter, nextWorkday, workdays } from "@/lib/workdays";
-import { moveTask } from "./tasks";
+import { placeAround } from "@/lib/schedule";
+import { moveTask, planTasks } from "./tasks";
+import { weatherFor } from "./planning";
 import { mutate, read, today } from "./_base";
 
 /** Journée de travail de référence : 35 h sur 5 jours. */
@@ -286,8 +288,10 @@ export async function applyTeamMove(ctx: Ctx, m: { taskId: string; fromWorkerId:
  */
 export async function autoPlanSite(ctx: Ctx, siteId: string) {
   requirePerm(ctx, "tasks.write");
+  // Météo demandée avant d'ouvrir la transaction : le réseau ne doit pas retenir la base.
+  const place = await read(ctx, async (tx) => (await assertSiteAccess(tx, ctx, "tasks.write", siteId), tx.select({ id: sites.id, latitude: sites.latitude, longitude: sites.longitude }).from(sites).where(eq(sites.id, siteId))));
+  const forecast = (await weatherFor(place))[siteId] ?? [];
   return mutate(ctx, async (tx) => {
-    await assertSiteAccess(tx, ctx, "tasks.write", siteId);
     const [site] = await tx.select().from(sites).where(and(eq(sites.id, siteId), isNull(sites.deletedAt))).for("update");
     if (!site) throw notFound("Chantier");
     if (!site.startDate) throw new AppError("Indiquez d'abord la date de début du chantier", "invalid");
@@ -298,12 +302,16 @@ export async function autoPlanSite(ctx: Ctx, siteId: string) {
     const ids = all.map((t) => t.id);
     const deps = await tx.select().from(taskDependencies).where(inArray(taskDependencies.taskId, ids));
     const people = await tx.select({ taskId: taskAssignees.taskId }).from(taskAssignees).where(inArray(taskAssignees.taskId, ids));
+    const plans = new Map((await planTasks(tx, eq(tasks.siteId, siteId))).map((t) => [t.id, t]));
+    const away = await tx.select({ workerId: absences.workerId, startDate: absences.startDate, endDate: absences.endDate }).from(absences).where(and(eq(absences.status, "approved"), sql`${absences.endDate} >= current_date`));
+    const obstacles = { today: today(), absences: away, weather: { [siteId]: forecast } };
+    const avoided = new Set<string>();
     const [{ n: crew }] = await tx.select({ n: sql<number>`count(*)::int` }).from(siteAssignments).where(eq(siteAssignments.siteId, siteId));
 
     const ends = new Map(all.map((t) => [t.id, t.dueDate ?? t.startDate]));
     const lastDated = open.map((t) => ends.get(t.id)).filter((d): d is string => !!d).sort().at(-1);
     let cursor = nextWorkday([site.startDate, today(), lastDated ? addDays(lastDated, 1) : ""].sort().at(-1)!);
-    const plan: { id: string; title: string; startDate: string; dueDate: string; estimated: boolean }[] = [];
+    const plan: { id: string; title: string; startDate: string; dueDate: string; skippedDays: string[]; estimated: boolean }[] = [];
     const left = [...todo];
     while (left.length) {
       // Première tâche dont les préalables sont déjà placés (les cycles sont refusés à la saisie).
@@ -311,19 +319,19 @@ export async function autoPlanSite(ctx: Ctx, siteId: string) {
       const [t] = left.splice(i, 1);
       const team = people.filter((p) => p.taskId === t.id).length || crew || 1;
       const days = Math.max(1, Math.ceil((t.estimatedHours ?? DAY_HOURS * team) / (DAY_HOURS * team)));
-      const startDate = cursor;
-      const dueDate = endAfter(startDate, days);
+      const { startDate, dueDate, reasons, skippedDays } = placeAround(plans.get(t.id)!, cursor, days, obstacles);
+      reasons.forEach((r) => avoided.add(r));
       ends.set(t.id, dueDate);
-      plan.push({ id: t.id, title: t.title, startDate, dueDate, estimated: t.estimatedHours != null });
+      plan.push({ id: t.id, title: t.title, startDate, dueDate, skippedDays, estimated: t.estimatedHours != null });
       cursor = nextWorkday(addDays(dueDate, 1));
     }
-    for (const p of plan) await tx.update(tasks).set({ startDate: p.startDate, dueDate: p.dueDate, version: sql`${tasks.version} + 1` }).where(eq(tasks.id, p.id));
+    for (const p of plan) await tx.update(tasks).set({ startDate: p.startDate, dueDate: p.dueDate, skippedDays: p.skippedDays, version: sql`${tasks.version} + 1` }).where(eq(tasks.id, p.id));
     const end = plan.at(-1)!.dueDate;
     // La date de fin promise au client n'est jamais repoussée en silence : on prévient.
     const setEnd = !site.endDate && can(ctx, "sites.write");
     if (setEnd) await tx.update(sites).set({ endDate: end, version: sql`${sites.version} + 1` }).where(eq(sites.id, siteId));
     await record(tx, ctx, { type: "site.auto_planned", entityType: "site", entityId: siteId, payload: { tasks: plan.length, end } });
-    return { tasks: plan, end, siteEndSet: setEnd, exceedsEnd: !!site.endDate && end > site.endDate, siteEnd: site.endDate, withoutEstimate: plan.filter((p) => !p.estimated).length };
+    return { tasks: plan, end, siteEndSet: setEnd, exceedsEnd: !!site.endDate && end > site.endDate, siteEnd: site.endDate, withoutEstimate: plan.filter((p) => !p.estimated).length, avoided: [...avoided] };
   });
 }
 

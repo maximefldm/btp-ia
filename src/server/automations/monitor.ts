@@ -1,9 +1,14 @@
 import "server-only";
 import { dateFr, euros, periodFr } from "@/lib/format";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
+import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
+import { REMINDER_DEFAULTS, timeLimit } from "@/lib/recovery";
+import { addDays } from "@/lib/workdays";
+import { today } from "../services/_base";
+import { planTasks } from "../services/tasks";
+import { weatherRisks } from "../services/planning";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
 import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
@@ -43,7 +48,15 @@ async function emitOnce(companyId: string, type: string, entityType: string, ent
 
 async function monitorCompany(companyId: string) {
   const seen = new Set<string>();
+  const day0 = today();
   const track = (key: string, _type: string) => seen.add(key);
+
+  // Météo d'abord, hors transaction. Service en panne : les alertes déjà ouvertes restent en l'état.
+  const outside = await withSystem(async (tx) => {
+    const list = await tx.select({ id: sites.id, name: sites.name, latitude: sites.latitude, longitude: sites.longitude }).from(sites).where(and(eq(sites.companyId, companyId), isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed')`, sql`${sites.latitude} is not null`)).limit(40);
+    return { list, all: list.length ? await planTasks(tx, and(eq(tasks.companyId, companyId), inArray(tasks.siteId, list.map((s) => s.id)))) : [] };
+  });
+  const storms = await weatherRisks(outside.list, outside.all).catch((e) => (console.error("[monitor:weather]", e), null));
 
   await withSystem(async (tx) => {
     const c = (col: { companyId: unknown }) => eq(col.companyId as never, companyId);
@@ -68,8 +81,10 @@ async function monitorCompany(companyId: string) {
         suggestion: { text: "Préparer une relance", tool: "send_invoice_reminder", input: { invoiceId: i.id } },
       });
     }
-    for (const i of overdue.filter((x) => x.days >= 7)) {
-      const stage = i.days >= 14 ? 2 : 1;
+    const [co] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId));
+    const delay = { ...REMINDER_DEFAULTS, ...co?.settings.reminders };
+    for (const i of overdue.filter((x) => x.days >= delay.first)) {
+      const stage = i.days >= delay.notice ? 3 : i.days >= delay.second ? 2 : 1;
       await emitOnce(companyId, "invoice.overdue", "invoice", i.id, { number: i.number, days: i.days, stage }, `stage${stage}`);
     }
 
@@ -177,6 +192,33 @@ async function monitorCompany(companyId: string) {
       }
     }
 
+    // Mise en demeure restée sans effet, et délai pour agir en justice qui se termine.
+    const claims = await tx
+      .select({ id: invoices.id, number: invoices.number, siteId: invoices.siteId, client: clients.name, kind: clients.kind, since: invoiceDueSince, remaining: invoiceDueNow, deadline: sql<string | null>`(select max(r.deadline_on) from invoice_reminders r where r.invoice_id = invoices.id and r.level = 3)::text` })
+      .from(invoices)
+      .innerJoin(clients, eq(clients.id, invoices.clientId))
+      .where(and(c(invoices), invoiceOverdue));
+    for (const i of claims) {
+      const link = { siteId: i.siteId, entityType: "invoice", entityId: i.id };
+      if (i.deadline && i.deadline < day0) {
+        const key = `notice_expired:${i.id}`;
+        track(key, "notice_expired");
+        await upsertAlert(tx, companyId, { key, type: "notice_expired", severity: 1, title: `Mise en demeure sans effet : ${i.client}`, body: `Facture ${i.number}, ${euros(i.remaining)}. Délai dépassé depuis le ${dateFr(i.deadline)} : le dossier est prêt sur la page de la facture.`, ...link });
+      }
+      const limit = timeLimit(i.since, i.kind === "company");
+      if (addDays(day0, 90) >= limit && limit >= day0) {
+        const key = `claim_limit:${i.id}`;
+        track(key, "claim_limit");
+        await upsertAlert(tx, companyId, { key, type: "claim_limit", severity: 1, title: `Facture ${i.number} : agir avant le ${dateFr(limit)}`, body: `Après cette date, ${i.client} pourra refuser de payer ${euros(i.remaining)}. Une relance ou une mise en demeure n'arrête pas ce délai.`, ...link });
+      }
+    }
+
+    for (const r of storms?.risks ?? []) {
+      const key = `weather:${r.site.id}`;
+      track(key, "weather");
+      await upsertAlert(tx, companyId, { key, type: "weather", severity: 2, title: `Météo : ${r.tasks.length > 1 ? `${r.tasks.length} tâches à revoir` : "une tâche à revoir"} sur « ${r.site.name} »`, body: `${r.days.map((d) => `${dateFr(d.day, { weekday: "long", day: "numeric", month: "long" })} : ${d.why}`).join(" ; ")}. Concerné : ${r.tasks.slice(0, 5).join(", ")}.`, siteId: r.site.id, entityType: "site", entityId: r.site.id, suggestion: { text: `La météo gêne le chantier « ${r.site.name} » : propose un planning recalculé.` } });
+    }
+
     // Compte bientôt à découvert : prévenu tant qu'il reste du temps pour relancer ou décaler.
     const [company] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, companyId));
     if (company?.settings.cash) {
@@ -281,7 +323,7 @@ async function monitorCompany(companyId: string) {
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup"];
+    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", ...(storms?.complete ? ["weather"] : [])];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

@@ -9,6 +9,8 @@ import * as sitesSvc from "../services/sites";
 import { listOpenAlerts, setAlertStatus } from "../services/alerts";
 import * as workersSvc from "../services/workers";
 import * as tasksSvc from "../services/tasks";
+import * as remindersSvc from "../services/reminders";
+import * as planningSvc from "../services/planning";
 import * as billing from "../services/billing";
 import * as finance from "../services/finance";
 import { cashSummary } from "../services/cash";
@@ -1037,6 +1039,34 @@ export const TOOLS: ToolDef[] = [
     summarize: () => "Supprimer un chantier",
   }),
   tool({
+    name: "site_weather",
+    description: "Prévisions météo des chantiers sur neuf jours (pluie, vent, températures pendant la journée de travail) et tâches dehors menacées.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.read",
+    input: z.object({ siteId: zId.nullish() }),
+    run: (ctx, i) => planningSvc.siteWeather(ctx, i),
+  }),
+  tool({
+    name: "preview_replan",
+    description: "Propose un planning recalculé après un imprévu (retard, absence, météo, tâche préalable qui finit plus tard) : tâches à déplacer, raisons, chantiers qui finiraient en retard. N'enregistre rien.",
+    agent: "planning",
+    kind: "read",
+    permission: "tasks.write",
+    input: z.object({ siteId: zId.nullish() }),
+    run: (ctx, i) => planningSvc.previewReplan(ctx, i),
+  }),
+  tool({
+    name: "apply_replan",
+    description: "Enregistre le planning proposé par preview_replan, avec le même siteId et sa signature. Refusé si le planning ou la météo a changé entre-temps. La date de fin promise au client n'est jamais modifiée.",
+    agent: "planning",
+    kind: "write",
+    permission: "tasks.write",
+    input: z.object({ siteId: zId.nullish(), signature: z.string() }),
+    run: (ctx, i) => planningSvc.applyReplan(ctx, i),
+    summarize: () => "Enregistrer le planning recalculé",
+  }),
+  tool({
     name: "assign_workers",
     description: "Affecte des intervenants à un chantier sur une période ; renvoie les conflits (absences, autres chantiers).",
     agent: "planning",
@@ -1757,13 +1787,22 @@ export const TOOLS: ToolDef[] = [
     summarize: () => "Créer le chantier depuis le devis accepté",
   }),
   tool({
+    name: "invoice_claim",
+    description: "Ce qu'on peut réclamer sur une facture en retard : reste dû, pénalités, forfait de 40 € (client professionnel), relances déjà faites, étape suivante et date limite pour agir. La mise en demeure s'envoie depuis la page de la facture, après relecture par une personne.",
+    agent: "finance",
+    kind: "read",
+    permission: "invoices.read",
+    input: z.object({ invoiceId: zId }),
+    run: async (ctx, i) => ({ ...(await remindersSvc.recovery(ctx, i.invoiceId)), url: `/invoices/${i.invoiceId}/notice` }),
+  }),
+  tool({
     name: "send_invoice_reminder",
-    description: "Prépare (et envoie si un fournisseur email est configuré) la relance d'une facture impayée. Arrêt automatique si payée.",
+    description: "Relance une facture impayée : rappel, puis relance ferme, envoyés par email si une boîte est reliée. Ensuite, prévient que la mise en demeure est prête à relire. Arrêt automatique si payée.",
     agent: "finance",
     kind: "write",
     permission: "invoices.read",
     input: z.object({ invoiceId: zId }),
-    run: (ctx, i) => flows.sendInvoiceReminder(ctx, i.invoiceId),
+    run: (ctx, i) => remindersSvc.sendInvoiceReminder(ctx, i.invoiceId),
     summarize: () => "Relancer une facture impayée",
   }),
   tool({
