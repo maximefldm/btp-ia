@@ -1,3 +1,7 @@
+/** Sans centimes, pour les indicateurs et les graphiques. */
+export const euros0 = (cents: number) => (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+/** Arrondi au centime, symétrique : un avoir vaut exactement l'opposé de la facture (Math.round arrondit -0,5 vers 0). */
+export const roundCents = (n: number) => Math.sign(n) * Math.round(Math.abs(n)) || 0;
 export const euros = (cents: number | null | undefined) =>
   cents == null ? "—" : (cents / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
 
@@ -56,6 +60,16 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 /** Un avoir n'est pas « payé » : il est déduit de la facture d'origine ou rendu au client. */
 export const invoiceStatus = (i: { kind: string; status: string }): { label: string; tone: Tone } =>
   i.kind === "credit_note" && i.status !== "draft" ? (i.status === "paid" ? { label: "Soldé", tone: "green" } : { label: "À rembourser", tone: "amber" }) : INVOICE_STATUS[i.status] ?? { label: i.status, tone: "gray" };
+/** Devis envoyé dont la date de validité est passée (le jour indiqué compte encore). */
+export const quoteExpired = (q: { status: string; validUntil: string | null }) =>
+  ["draft", "sent", "refused", "expired"].includes(q.status) && !!q.validUntil && q.validUntil < new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+export const quoteStatus = (q: { status: string; validUntil: string | null }): { label: string; tone: Tone } =>
+  q.status === "sent" && quoteExpired(q) ? { label: "Validité dépassée", tone: "amber" } : QUOTE_STATUS[q.status] ?? { label: q.status, tone: "gray" };
+export const ABSENCE_STATUS: Record<string, { label: string; tone: Tone }> = {
+  requested: { label: "En attente", tone: "amber" },
+  approved: { label: "Acceptée", tone: "green" },
+  rejected: { label: "Refusée", tone: "red" },
+};
 export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", final: "Facture finale", credit_note: "Avoir" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
@@ -67,6 +81,7 @@ export const PO_STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
   ordered: { label: "Commandée", tone: "blue" },
   partially_delivered: { label: "Livrée en partie", tone: "amber" },
   delivered: { label: "Livrée", tone: "green" },
+  closed: { label: "Clôturée, reste annulé", tone: "gray" },
   cancelled: { label: "Annulée", tone: "gray" },
 };
 
@@ -127,6 +142,18 @@ export const fmtMetric = (m: { value: number; unit: string }) =>
           : String(m.value);
 
 const ACTION_EXACT: Record<string, string> = {
+  "absence.requested": "Absence demandée",
+  "absence.approved": "Absence acceptée",
+  "absence.rejected": "Absence refusée",
+  "absence.sick_declared": "Arrêt maladie déclaré",
+  "absence.acknowledged": "Arrêt maladie vu par un responsable",
+  "absence.proof_added": "Justificatif d'arrêt reçu",
+  "time.auto_closed": "Pointage oublié, arrêté automatiquement",
+  "time.confirmed": "Heure de fin confirmée",
+  "quote.extended": "Devis prolongé",
+  "quote.renewal_requested": "Mise à jour du devis demandée par le client",
+  "purchase_order.closed": "Commande clôturée, reste annulé",
+  "purchase_order.reopened": "Commande rouverte",
   "ai.action_proposed": "Action proposée par l'IA, en attente de validation",
   "ai.action_executed": "Action exécutée par l'IA",
   "ai.action_rejected": "Action de l'IA refusée",
@@ -196,3 +223,34 @@ export const EXPERT_STATUS: Record<string, { label: string; tone: "gray" | "blue
 };
 
 export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };
+
+/** Historique d'un chantier : le journal garde des codes, l'écran affiche une phrase. */
+export const HISTORY_LABEL: Record<string, string> = {
+  "site.created": "Chantier créé",
+  "site.updated": "Fiche modifiée",
+  "site.status_changed": "Statut modifié",
+  "site.prepared_from_quote": "Chantier préparé depuis le devis",
+  "site.rescheduled": "Dates modifiées",
+  "site.auto_planned": "Tâches datées automatiquement",
+  "site.workers_assigned": "Équipe affectée",
+  "site.worker_unassigned": "Personne retirée de l'équipe",
+  "site.setup_updated": "Fiche de démarrage complétée",
+  "site.incident_reported": "Incident signalé",
+  "site.blocker_reported": "Blocage signalé",
+  "site.change_request_reported": "Demande du client notée",
+  "site.report_reported": "Compte rendu ajouté",
+  "site.note_reported": "Note ajoutée",
+  "site.event_resolved": "Point du journal résolu",
+  "site.archived": "Chantier archivé",
+  "site.deleted": "Chantier supprimé",
+  "site.restored": "Chantier rétabli",
+  "progress.suggested": "Avancement proposé d'après les photos",
+  "progress.applied": "Avancement confirmé",
+  "progress.dismissed": "Avancement proposé écarté",
+  "defect.suggested": "Défaut possible repéré sur une photo",
+  "photo.inspected": "Photo contrôlée",
+  "expert.prepared": "Dossier préparé pour un bureau d'études",
+  "expert.sent": "Dossier envoyé au bureau d'études",
+  "expert.answered": "Réponse du bureau d'études reçue",
+  "expert.revoked": "Lien du bureau d'études coupé",
+};

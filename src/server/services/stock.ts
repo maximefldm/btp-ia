@@ -104,7 +104,10 @@ export async function getStockItem(ctx: Ctx, id: string) {
       .where(eq(stockMovements.stockItemId, id))
       .orderBy(desc(stockMovements.createdAt))
       .limit(100);
-    return { ...row, item: seesPurchasePrices(ctx) ? row.item : { ...row.item, unitCostCents: null }, moves };
+    // Chantiers qui peuvent en rendre au dépôt, dans la limite de ce que la personne gère.
+    const onSites = row.item.kind === "consumable" && can(ctx, "stock.write") ? (await itemOnSites(tx, row.item, await accessibleSiteIds(tx, ctx, "stock.write"))).map(({ siteId, siteName, quantity }) => ({ siteId, siteName, quantity })) : [];
+    const prices = seesPurchasePrices(ctx);
+    return { ...row, item: prices ? row.item : { ...row.item, unitCostCents: null }, moves: prices ? moves : moves.map((x) => ({ ...x, m: { ...x.m, costCents: null } })), onSites };
   });
 }
 
@@ -143,16 +146,39 @@ export async function upsertStockItem(ctx: Ctx, input: z.input<typeof stockItemI
 
 const grantScope = (ctx: Ctx, perm: "stock.write") => ctx.grants.get(perm)?.scope;
 
+/** Quantités au millième : sans cela, 9,7 devient 9,700000000000001 et le dernier sac ne peut plus sortir. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const addQty = (delta: number) => sql`round((${stockItems.quantity} + ${delta})::numeric, 3)::double precision`;
+
 export const movementInput = z.object({
   stockItemId: zId,
-  reason: z.enum(["in", "out", "adjustment", "transfer"]),
+  reason: z.enum(["in", "out", "return", "adjustment", "transfer"]).describe("return : matériel rendu au dépôt par un chantier (siteId obligatoire)"),
   quantity: z.number().min(-1_000_000).max(1_000_000),
   siteId: zId.nullish(),
   note: zOptText(500),
 });
 
+/** Quantités sorties vers des chantiers et pas encore rendues, avec leur coût restant. */
+async function itemOnSites(tx: Tx, item: typeof stockItems.$inferSelect, siteIds: string[] | null) {
+  const rows = await tx
+    .select({ siteId: stockMovements.siteId, siteName: sites.name, reason: stockMovements.reason, delta: stockMovements.delta, costCents: stockMovements.costCents })
+    .from(stockMovements)
+    .innerJoin(sites, eq(sites.id, stockMovements.siteId))
+    .where(and(eq(stockMovements.stockItemId, item.id), inArray(stockMovements.reason, ["out", "return"]), isNull(sites.deletedAt), siteFilter(stockMovements.siteId, siteIds)));
+  const by = new Map<string, { siteId: string; siteName: string; quantity: number; costCents: number }>();
+  for (const m of rows) {
+    const x = by.get(m.siteId!) ?? { siteId: m.siteId!, siteName: m.siteName, quantity: 0, costCents: 0 };
+    x.quantity = round3(x.quantity - m.delta);
+    // Sorties d'avant l'enregistrement du coût : prix actuel de l'article.
+    x.costCents += m.costCents ?? Math.round(-m.delta * (item.unitCostCents ?? 0));
+    by.set(m.siteId!, x);
+  }
+  return [...by.values()].filter((x) => x.quantity > 0).map((x) => ({ ...x, costCents: Math.max(0, x.costCents) }));
+}
+
 /**
  * Mouvement de stock. Une sortie vers un chantier crée la dépense correspondante (coût réel du chantier).
+ * Un retour au dépôt retire du chantier exactement le coût compté à la sortie.
  * Équipement : « transfer » change le chantier où il se trouve (siteId vide = retour au dépôt).
  */
 export async function moveStock(ctx: Ctx, input: z.input<typeof movementInput>) {
@@ -172,12 +198,24 @@ export async function moveStock(ctx: Ctx, input: z.input<typeof movementInput>) 
       return { item: { ...item, currentSiteId: d.siteId ?? null } };
     }
 
+    if (item.kind === "equipment" && d.reason === "return") throw new AppError("Un équipement revient au dépôt avec « Déplacer »", "invalid");
     if (d.reason !== "adjustment" && d.quantity <= 0) throw new AppError("Quantité positive attendue", "invalid");
     if (d.reason === "adjustment" && grantScope(ctx, "stock.write") !== "all") throw forbidden("Les ajustements d'inventaire sont réservés aux responsables");
     const delta = d.reason === "out" ? -d.quantity : d.quantity;
-    if (item.quantity + delta < 0) throw new AppError(`Stock insuffisant : ${item.quantity} ${item.unit} disponible(s)`, "conflict");
-    const [updated] = await tx.update(stockItems).set({ quantity: sql`${stockItems.quantity} + ${delta}`, updatedAt: new Date() }).where(eq(stockItems.id, item.id)).returning();
-    await tx.insert(stockMovements).values({ companyId: ctx.companyId, stockItemId: item.id, siteId: d.siteId ?? null, delta, reason: d.reason, note: d.note, createdBy: ctx.userId });
+    if (round3(item.quantity + delta) < 0) throw new AppError(`Stock insuffisant : ${item.quantity} ${item.unit} disponible(s)`, "conflict");
+    let refund = 0;
+    if (d.reason === "return") {
+      if (!d.siteId) throw new AppError("Indiquez le chantier qui rend le matériel", "invalid");
+      const [on] = await itemOnSites(tx, item, [d.siteId]);
+      if (!on || d.quantity > on.quantity) throw new AppError(`Ce chantier a reçu ${on ? on.quantity : 0} ${item.unit} du dépôt : il ne peut pas en rendre plus`, "conflict");
+      // Tout est rendu : le coût restant part en entier, sans centime oublié.
+      refund = d.quantity === on.quantity ? on.costCents : Math.round((on.costCents * d.quantity) / on.quantity);
+    }
+    const [updated] = await tx.update(stockItems).set({ quantity: addQty(delta), updatedAt: new Date() }).where(eq(stockItems.id, item.id)).returning();
+    await tx.insert(stockMovements).values({ companyId: ctx.companyId, stockItemId: item.id, siteId: d.siteId ?? null, delta, reason: d.reason, costCents: d.reason === "return" ? -refund : d.reason === "out" && d.siteId ? Math.round(d.quantity * (item.unitCostCents ?? 0)) : null, note: d.note, createdBy: ctx.userId });
+    if (refund > 0) {
+      await tx.insert(expenses).values({ companyId: ctx.companyId, siteId: d.siteId, supplierId: item.supplierId, category: "material", label: `${item.name} rendu au dépôt × ${d.quantity} ${item.unit}`, amountHtCents: -refund, spentOn: today(), notes: "Retour au dépôt", createdBy: ctx.userId });
+    }
     if (d.reason === "out" && d.siteId && item.unitCostCents) {
       await tx.insert(expenses).values({ companyId: ctx.companyId, siteId: d.siteId, supplierId: item.supplierId, category: "material", label: `${item.name} (stock) × ${d.quantity} ${item.unit}`, amountHtCents: Math.round(d.quantity * item.unitCostCents), spentOn: today(), notes: "Sortie de stock", createdBy: ctx.userId });
     }
@@ -188,7 +226,7 @@ export async function moveStock(ctx: Ctx, input: z.input<typeof movementInput>) 
 
 // ---------- Commandes fournisseurs ----------
 
-export const PO_STATUS = ["draft", "requested", "approved", "ordered", "partially_delivered", "delivered", "cancelled"] as const;
+export const PO_STATUS = ["draft", "requested", "approved", "ordered", "partially_delivered", "delivered", "closed", "cancelled"] as const;
 
 export const poInput = z.object({
   supplierId: zId,
@@ -201,7 +239,7 @@ export const poInput = z.object({
     .max(200),
 });
 
-async function poScope(tx: Tx, ctx: Ctx) {
+export async function poScope(tx: Tx, ctx: Ctx) {
   const ids = await accessibleSiteIds(tx, ctx, "stock.read");
   return ids === null ? undefined : siteFilter(purchaseOrders.siteId, ids);
 }
@@ -269,10 +307,14 @@ const TRANSITIONS: Record<string, { from: string[]; perm: "purchasing.approve" |
   approved: { from: ["requested"], perm: "purchasing.approve" },
   ordered: { from: ["approved"], perm: "purchasing.order" },
   cancelled: { from: ["draft", "requested", "approved", "ordered"], perm: "purchasing.approve" },
+  // Le reste n'arrivera jamais : on garde ce qui est reçu. Réversible si le fournisseur livre finalement.
+  closed: { from: ["partially_delivered"], perm: "purchasing.approve" },
+  partially_delivered: { from: ["closed"], perm: "purchasing.approve" },
 };
 
-export async function setPurchaseOrderStatus(ctx: Ctx, id: string, status: "approved" | "ordered" | "cancelled") {
+export async function setPurchaseOrderStatus(ctx: Ctx, id: string, status: "approved" | "ordered" | "cancelled" | "closed" | "partially_delivered") {
   const t = TRANSITIONS[status];
+  if (!t) throw new AppError("Action inconnue", "invalid");
   requirePerm(ctx, t.perm);
   return mutate(ctx, async (tx) => {
     const [po] = await tx.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, id), await poScope(tx, ctx))).for("update");
@@ -283,7 +325,7 @@ export async function setPurchaseOrderStatus(ctx: Ctx, id: string, status: "appr
       .set({ status, updatedAt: new Date(), ...(status === "approved" ? { approvedBy: ctx.userId } : {}) })
       .where(eq(purchaseOrders.id, id))
       .returning();
-    await record(tx, ctx, { type: `purchase_order.${status}`, entityType: "purchase_order", entityId: id, payload: { number: po.number, siteId: po.siteId } });
+    await record(tx, ctx, { type: status === "partially_delivered" ? "purchase_order.reopened" : `purchase_order.${status}`, entityType: "purchase_order", entityId: id, payload: { number: po.number, siteId: po.siteId } });
     return out;
   });
 }
@@ -324,10 +366,10 @@ export async function receivePurchaseOrder(ctx: Ctx, id: string, input: unknown)
       const l = lines.find((x) => x.id === r.lineId);
       if (!l) throw new AppError("Ligne inconnue", "invalid");
       if (l.receivedQuantity + r.quantity > l.quantity * 1.1) throw new AppError(`« ${l.label} » : quantité reçue supérieure à la commande`, "invalid");
-      await tx.update(purchaseOrderLines).set({ receivedQuantity: l.receivedQuantity + r.quantity }).where(eq(purchaseOrderLines.id, l.id));
-      l.receivedQuantity += r.quantity;
+      await tx.update(purchaseOrderLines).set({ receivedQuantity: round3(l.receivedQuantity + r.quantity) }).where(eq(purchaseOrderLines.id, l.id));
+      l.receivedQuantity = round3(l.receivedQuantity + r.quantity);
       if (l.stockItemId) {
-        await tx.update(stockItems).set({ quantity: sql`${stockItems.quantity} + ${r.quantity}`, ...(l.unitPriceCents ? { unitCostCents: l.unitPriceCents } : {}), updatedAt: new Date() }).where(eq(stockItems.id, l.stockItemId));
+        await tx.update(stockItems).set({ quantity: addQty(r.quantity), ...(l.unitPriceCents ? { unitCostCents: l.unitPriceCents } : {}), updatedAt: new Date() }).where(eq(stockItems.id, l.stockItemId));
         await tx.insert(stockMovements).values({ companyId: ctx.companyId, stockItemId: l.stockItemId, delta: r.quantity, reason: "delivery", note: `Commande ${po.number}`, createdBy: ctx.userId });
       } else if (po.siteId) {
         expenseCents += Math.round(r.quantity * l.unitPriceCents);

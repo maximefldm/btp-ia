@@ -51,7 +51,7 @@ export function ClockInForm({ action, sites }: { action: (p: ActionState, fd: Fo
         <input type="checkbox" name="gps" defaultChecked={false} /> Joindre ma position (preuve de présence sur le chantier)
       </label>
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={pending || locating} className="press rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={pending || locating} className="press rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">
           {locating ? "Localisation…" : pending ? "…" : "Commencer"}
         </button>
         {state?.error && (

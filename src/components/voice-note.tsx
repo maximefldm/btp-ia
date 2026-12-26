@@ -73,7 +73,7 @@ export function VoiceNote({ channelId }: { channelId: string }) {
       ) : (
         <>
           <span role="status" className="text-xs text-danger tabular-nums">● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>
-          <button type="button" onClick={() => stop(false)} className="press rounded-lg bg-ink px-3 py-2 text-sm text-paper">Envoyer</button>
+          <button type="button" onClick={() => stop(false)} className="press rounded-lg bg-brand px-3 py-2 text-sm text-brand-ink">Envoyer</button>
           <button type="button" onClick={() => stop(true)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Annuler</button>
         </>
       )}

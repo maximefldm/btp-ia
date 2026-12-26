@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listQuotes, searchPrices } from "@/server/services/billing";
 import { clientChoices } from "@/server/services/clients";
@@ -15,7 +16,7 @@ export const metadata = { title: "Métré" };
 export default async function TakeoffPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const t = await getTakeoff(ctx, id);
+  const t = await orNotFound(getTakeoff(ctx, id));
   const write = can(ctx, "quotes.write");
   const [sites, prices, clients, drafts] = await Promise.all([
     listSites(ctx, {}),

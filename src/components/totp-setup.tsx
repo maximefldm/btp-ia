@@ -16,7 +16,7 @@ export function TotpSetup({ next }: { next?: string }) {
             if ("error" in r) setError(r.error);
             else setData(r);
           }}
-          className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white"
+          className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white"
         >
           Activer la double authentification
         </button>

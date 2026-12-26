@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
-import { onAskAssistant, pageStarters, readPage } from "@/lib/assistant";
+import { onAskAssistant, onOpenAssistant, openAssistant, pageStarters, readPage } from "@/lib/assistant";
 import { VoiceButton } from "./voice-button";
 import { AssistantActions, type AssistantAction } from "./assistant-actions";
 import { AssistantTrustForm } from "./assistant-trust";
@@ -30,7 +30,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
   const path = usePathname();
   const router = useRouter();
   const suggestions = starters ?? (inline ? null : pageStarters(path)) ?? (team ? TEAM_STARTERS : DEFAULT_STARTERS);
@@ -47,7 +47,8 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   useEffect(() => {
     if (inline || wasOpen.current === open) return;
     wasOpen.current = open;
-    (open ? field.current : opener.current)?.focus();
+    if (open) field.current?.focus();
+    else if (opener.current instanceof HTMLElement) opener.current.focus();
   }, [open, inline]);
 
   // Barre de l'accueil : la question ouvre le panneau et part tout de suite.
@@ -60,6 +61,10 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
     };
   });
   useEffect(() => (inline ? undefined : onAskAssistant((t) => ask.current(t))), [inline]);
+  useEffect(() => (inline ? undefined : onOpenAssistant(() => {
+    opener.current = document.activeElement;
+    setOpen(true);
+  })), [inline]);
 
   async function send(e?: React.FormEvent, direct?: string) {
     e?.preventDefault();
@@ -107,10 +112,10 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP Pro
+          <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP IA
         </div>
         <div className="flex items-center gap-2">
           {msgs.length > 0 && (
@@ -144,7 +149,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
           </div>
         )}
         {msgs.map((m, i) => (
-          <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-white" : "")}>
+          <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-brand px-3.5 py-2 text-white" : "")}>
             <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
             {m.actions?.length ? (
               <AssistantActions actions={m.actions} conversationId={conversationId!} />
@@ -184,7 +189,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
-          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
+          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-brand p-1.5 text-white disabled:opacity-40">
             <ArrowUp size={16} />
           </button>
         </div>
@@ -193,16 +198,20 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   );
 
   if (inline) return panel;
-  // Ces pages affichent déjà l'assistant : pas de second bouton.
-  if (path === "/assistant" || path === "/setup" || /^\/messages\/./.test(path)) return null;
+  if (hasOwnAssistant(path) || !open) return null;
+  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>;
+}
+
+/** Ces pages affichent déjà l'assistant : pas de second bouton. */
+export const hasOwnAssistant = (path: string) => path === "/assistant" || path === "/setup";
+
+/** Bouton placé dans le menu (ordinateur) ou l'en-tête (téléphone) : il ne recouvre jamais la page. */
+export function AssistantButton({ className, label = "Assistant", notOnHome }: { className?: string; label?: string; notOnHome?: boolean }) {
+  const path = usePathname();
+  if (hasOwnAssistant(path) || (notOnHome && path === "/")) return null;
   return (
-    <>
-      {!open && (
-        <button ref={opener} onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink p-3.5 text-sm font-medium text-white shadow-lg sm:px-4 sm:py-3" aria-label="Ouvrir l'assistant">
-          <Sparkles size={18} aria-hidden /> <span className="hidden sm:inline">Assistant</span>
-        </button>
-      )}
-      {open && <div role="dialog" aria-label="Assistant BTP Pro" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
-    </>
+    <button onClick={openAssistant} aria-label="Ouvrir l'assistant" className={clsx("press flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white", className)}>
+      <Sparkles size={16} aria-hidden /> {label}
+    </button>
   );
 }

@@ -24,7 +24,7 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
       <PageHeader
         title={c.name}
         subtitle={<>Créée le {dateFr(c.createdAt)}{c.siret ? ` · SIRET ${c.siret}` : ""} · {c.status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Suspendue</Badge>}</>}
-        actions={active && <Link href={`/admin/companies/${c.id}/support`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">Ouvrir la vue support</Link>}
+        actions={active && <Link href={`/admin/companies/${c.id}/support`} className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Ouvrir la vue support</Link>}
       />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Chantiers" value={usage.sites} />
@@ -111,7 +111,7 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
             </ul>
           )}
         </Card>
-        <Card title="Actions de l'équipe BTP Pro">
+        <Card title="Actions de l'équipe BTP IA">
           {d.trail.length === 0 ? (
             <Empty>Aucune action enregistrée.</Empty>
           ) : (

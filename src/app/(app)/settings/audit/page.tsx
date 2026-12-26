@@ -13,7 +13,7 @@ const ACTOR: Record<string, { label: string; tone: "gray" | "blue" | "amber" | "
   user: { label: "Personne", tone: "gray" },
   ai: { label: "IA", tone: "blue" },
   system: { label: "Système", tone: "amber" },
-  platform_admin: { label: "Support BTP Pro", tone: "red" },
+  platform_admin: { label: "Support BTP IA", tone: "red" },
 };
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ actor?: string; action?: string; from?: string; to?: string; page?: string }> }) {

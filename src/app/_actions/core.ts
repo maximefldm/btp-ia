@@ -7,6 +7,7 @@ import * as sites from "@/server/services/sites";
 import * as tasks from "@/server/services/tasks";
 import * as workers from "@/server/services/workers";
 import { cents, list, num, str, type ActionState } from "@/lib/forms";
+import { AppError } from "@/server/lib/errors";
 import { run } from "./run";
 
 // ---------- Clients ----------
@@ -175,9 +176,54 @@ export async function createAbsenceAction(_: ActionState, fd: FormData): Promise
   const ctx = await requireCtx();
   return run(async () => {
     const start = str(fd, "startDate") ?? "";
-    const r = await workers.createAbsence(ctx, { workerId: str(fd, "workerId") ?? "", type: (str(fd, "type") ?? "absence") as "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    const r = await workers.createAbsence(ctx, { workerId: str(fd, "workerId") ?? ctx.workerId ?? "", type: (str(fd, "type") ?? "absence") as "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    if (r.absence.type === "sick" && !r.absence.decidedAt) {
+      const f = fd.get("proof");
+      // L'arrêt est enregistré quoi qu'il arrive : un fichier refusé ne doit pas empêcher de prévenir le patron.
+      if (f instanceof File && f.size) {
+        try {
+          await workers.addSickProof(ctx, r.absence.id, { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+          return "Arrêt enregistré avec son justificatif. Votre responsable est prévenu.";
+        } catch (e) {
+          return `Arrêt enregistré et responsable prévenu, mais le justificatif n'est pas passé : ${e instanceof AppError ? e.message : "réessayez"}`;
+        }
+      }
+      return "Arrêt enregistré, votre responsable est prévenu. Joignez le justificatif sous 48 h.";
+    }
+    if (r.absence.status === "requested") return "Demande envoyée. Vous serez prévenu de la réponse.";
     const n = r.impacted.sites.length + r.impacted.tasks.length;
     return n ? `Absence enregistrée. Impact : ${r.impacted.sites.map((s) => s.name).join(", ") || "—"} ; ${r.impacted.tasks.length} tâche(s). Une alerte a été créée.` : "Absence enregistrée, aucun chantier impacté";
+  });
+}
+
+export async function decideAbsenceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const approve = str(fd, "decision") === "approve";
+    const r = await workers.decideAbsence(ctx, { id: str(fd, "id"), approve, note: str(fd, "note") });
+    return `Absence de ${r.worker} ${approve ? "acceptée" : "refusée"}`;
+  });
+}
+
+export async function acknowledgeSickAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await workers.acknowledgeSick(ctx, str(fd, "id") ?? "");
+    return "Arrêt marqué comme vu, le salarié est prévenu";
+  });
+}
+
+export async function sickProofAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    if (fd.get("paper")) {
+      await workers.addSickProof(ctx, str(fd, "id") ?? "", null);
+      return "Justificatif papier noté comme reçu";
+    }
+    const f = fd.get("proof");
+    if (!(f instanceof File) || !f.size) throw new AppError("Choisissez une photo ou un PDF", "invalid");
+    await workers.addSickProof(ctx, str(fd, "id") ?? "", { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
+    return "Justificatif envoyé";
   });
 }
 

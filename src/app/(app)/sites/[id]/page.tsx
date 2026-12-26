@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
@@ -12,7 +13,7 @@ import { listLandStudies } from "@/server/services/land";
 import { listDrawings } from "@/server/services/drawings";
 import { listExpertRequests } from "@/server/services/experts";
 import { autoPlanAction, decideEstimateAction, estimateProgressAction, expertStatusAction, sendToExpertAction } from "@/app/_actions/trades";
-import { Gauge, Progress, siteColor } from "@/components/charts";
+import { Legend, Measure, PALETTE, Progress, Timeline, siteColor } from "@/components/charts";
 import { listWorkers } from "@/server/services/workers";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { DocumentList, NewFolderForm, UploadForm } from "@/components/documents";
@@ -20,8 +21,9 @@ import { openSiteChannelAction } from "@/app/_actions/messaging";
 import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Empty, Field, PageHeader, Select, Stat, TextArea } from "@/components/ui";
-import { EXPERT_KINDS, EXPERT_STATUS, QUOTE_STATUS, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
+import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
+import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
   addSiteEventAction,
@@ -41,11 +43,27 @@ export const maxDuration = 300;
 
 const EVENT_KIND: Record<string, string> = { incident: "Incident", blocker: "Blocage", change_request: "Demande client", report: "Compte rendu", note: "Note" };
 
+/** Une ligne de « Outils du chantier » : l'état en gras, l'action à droite, le détail seulement s'il existe. */
+function Tool({ icon, title, action, children }: { icon: React.ReactNode; title: string; action?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <li className="py-3 first:pt-0 last:pb-0">
+      <div className="flex items-center gap-2.5">
+        <IconTile>{icon}</IconTile>
+        <h3 className="min-w-0 flex-1 text-sm font-semibold tracking-normal">{title}</h3>
+        {action}
+      </div>
+      {children && <div className="mt-1.5 sm:pl-[42px]">{children}</div>}
+    </li>
+  );
+}
+const Amount = ({ value, unit }: { value: string; unit: string }) => <span className="shrink-0 text-right tabular-nums sm:w-32"><span className="font-semibold">{value}</span> <span className="text-xs text-muted">{unit}</span></span>;
+const toolLink = "shrink-0 text-sm font-medium text-accent hover:underline";
+
 export default async function SitePage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const d = await getSite360(ctx, id);
+  const d = await orNotFound(getSite360(ctx, id));
   const s = d.site;
   const canWrite = can(ctx, "sites.write");
   const workers = can(ctx, "team.read") ? await listWorkers(ctx, { activeOnly: true }) : [];
@@ -63,6 +81,27 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
 
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const isOpen = (t: { status: string }) => !["done", "validated", "cancelled"].includes(t.status);
+  const lateTasks = d.tasks.filter((t) => isOpen(t) && t.dueDate && t.dueDate < today);
+  const datedTasks = d.tasks.filter((t) => t.status !== "cancelled" && (t.startDate || t.dueDate)).sort((a, b) => (a.startDate ?? a.dueDate!).localeCompare(b.startDate ?? b.dueDate!)).slice(0, 12).map((t) => {
+    const done = ["done", "validated"].includes(t.status);
+    const late = isOpen(t) && !!t.dueDate && t.dueDate < today;
+    return { id: t.id, name: t.title, start: t.startDate, end: t.dueDate, progress: done ? 100 : 0, late, note: late ? "En retard" : TASK_STATUS[t.status]?.label };
+  });
+  const costs = profit?.actual.totalCostCents ?? 0;
+  const costParts = profit ? [{ label: "Main-d'œuvre", value: profit.actual.laborCents, color: PALETTE.revenue }, { label: "Achats et dépenses", value: profit.actual.expensesCents, color: PALETTE.expenses }] : [];
+  const hasQuote = profit?.planned.marginRate != null;
+  // Une phrase de prévision par risque : ce qui va bien n'a pas besoin d'une ligne.
+  const points: KeyPoint[] = [
+    ...d.alerts.map((a) => ({ tone: a.severity === 1 ? ("red" as const) : ("amber" as const), title: a.title, detail: a.body })),
+    ...(lateTasks.length ? [{ tone: "red" as const, title: lateTasks.length === 1 ? "1 tâche en retard" : `${lateTasks.length} tâches en retard`, detail: lateTasks.slice(0, 3).map((t) => t.title).join(", ") + (lateTasks.length > 3 ? "…" : "") }] : []),
+    ...(forecast?.projectedEnd && ["late", "both"].includes(forecast.risk) ? [{ tone: "amber" as const, title: `Fin projetée le ${dateFr(forecast.projectedEnd)}`, detail: `${forecast.lateDays} jours ouvrés de retard au rythme actuel : ${forecast.progress} % fait, ${forecast.expectedProgress} % attendu aujourd'hui.` }] : []),
+    ...(forecast?.projectedCostCents != null && ["cost", "both"].includes(forecast.risk) ? [{ tone: "amber" as const, title: "Dépassement de budget probable", detail: `Coût final projeté ${euros(forecast.projectedCostCents)}${forecast.budgetCents != null ? ` pour ${euros(forecast.budgetCents)} prévus` : ""}. Des achats faits en début de chantier peuvent gonfler ce chiffre.` }] : []),
+    ...(profit?.missing.length ? [{ tone: "amber" as const, title: "Chiffres incomplets", detail: profit.missing.join(" ; ") }] : []),
+  ];
+  if (!points.length && forecast?.projectedEnd) points.push({ tone: "green", title: "Dans les temps", detail: `Fin projetée le ${dateFr(forecast.projectedEnd)}.` });
+
   return (
     <>
       <PageHeader
@@ -79,68 +118,58 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             </span>
           </span>
         }
-      />
-
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Avancement" value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
-        <Stat label="Heures pointées" value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
-        {profit ? (
+        stats={<>
+        <Stat label="Avancement" icon={<HardHat size={17} />} value={`${s.progress} %`} visual={<Progress value={s.progress} color={siteColor(s)} className="w-20" />} hint={`${d.tasks.filter((t) => ["done", "validated"].includes(t.status)).length}/${d.tasks.length} tâches terminées`} />
+        <Stat label="Heures pointées" icon={<Clock size={17} />} value={`${Math.round(d.hours.minutes / 60)} h`} hint={d.hours.costCents != null ? `Coût ${euros(d.hours.costCents)}` : undefined} />
+        {profit && hasQuote ? (
           <>
-            <Stat label="Marge prévue" value={euros(profit.planned.marginCents)} hint={profit.planned.marginRate != null ? `${Math.round(profit.planned.marginRate * 100)} %` : "pas de devis accepté"} />
-            <Stat label="Marge réelle" value={euros(profit.actual.marginCents)} visual={profit.budgetUsedRate != null ? <Gauge ratio={profit.budgetUsedRate} label="budget" size={84} /> : undefined} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
+            <Stat label="Marge prévue" icon={<Target size={17} />} value={euros(profit.planned.marginCents)} hint={`${Math.round(profit.planned.marginRate! * 100)} % du devis`} />
+            <Stat label="Marge réelle" icon={<Wallet size={17} />} value={euros(profit.actual.marginCents)} hint={`Coûts ${euros(profit.actual.totalCostCents)}${s.budgetCents ? ` / budget ${euros(s.budgetCents)}` : ""}`} tone={profit.actual.marginCents < 0 ? "danger" : profit.actual.marginRate != null ? "ok" : undefined} />
           </>
         ) : (
-          <Stat label="Équipe" value={d.team.length} />
+          <>
+            {profit && <Stat label="Coûts engagés" icon={<Wallet size={17} />} value={euros(profit.actual.totalCostCents)} hint={s.budgetCents ? `sur un budget de ${euros(s.budgetCents)}` : "pas de budget fixé"} />}
+            <Stat label="Équipe" icon={<UsersRound size={17} />} value={d.team.length} hint={d.team.map((m) => m.worker.firstName).join(", ") || "personne d'affecté"} />
+          </>
         )}
-      </div>
-      {profit?.missing.length ? <p className="-mt-2 mb-4 text-xs text-warn">Données manquantes : {profit.missing.join(" ; ")}</p> : null}
+        </>}
+      />
 
-      {d.alerts.length > 0 && (
-        <Card title="Alertes du chantier" className="mb-4 border-[#f6d2d2]">
-          {d.alerts.map((a) => (
-            <div key={a.id} className="py-1 text-sm">
-              <span className="font-medium">{a.title}</span> {a.body && <span className="text-muted">— {a.body}</span>}
-            </div>
-          ))}
-        </Card>
-      )}
-
-      {forecast && (forecast.projectedEnd || forecast.projectedCostCents != null) && (
-        <Card title="Prévision au rythme actuel" className="mb-4">
-          <div className="flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
-            <div>
-              <div className="text-xs text-muted">Avancement attendu aujourd&apos;hui</div>
-              <div className="tabular-nums">{forecast.expectedProgress} % <span className="text-muted">(réel {forecast.progress} %)</span></div>
-            </div>
-            {forecast.projectedEnd && (
-              <div>
-                <div className="text-xs text-muted">Fin projetée</div>
-                <div className="flex items-center gap-2">{dateFr(forecast.projectedEnd)} {["late", "both"].includes(forecast.risk) ? <Badge tone="amber">{forecast.lateDays} jours ouvrés de retard</Badge> : <Badge tone="green">Dans les temps</Badge>}</div>
-              </div>
-            )}
-            {forecast.projectedCostCents != null && (
-              <div>
-                <div className="text-xs text-muted">Coût final projeté</div>
-                <div className="flex items-center gap-2 tabular-nums">{euros(forecast.projectedCostCents)}{forecast.budgetCents != null && <span className="text-muted">/ {euros(forecast.budgetCents)}</span>} {["cost", "both"].includes(forecast.risk) && <Badge tone="amber">Dépassement probable</Badge>}</div>
-              </div>
-            )}
-          </div>
-          <p className="mt-2 text-xs text-muted">Projection d&apos;après {forecast.basis === "tasks" ? "les tâches datées" : "le temps écoulé"} et les coûts enregistrés. Des achats faits en début de chantier peuvent gonfler le coût projeté.</p>
-        </Card>
-      )}
+      <KeyPoints points={points} className="mb-4" />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Card title={`Tâches (${d.tasks.length})`}>
+          {(datedTasks.length > 1 || profit) && (
+            <Card title="Où en est le chantier" icon={null}>
+              <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+                <div>
+                  <div className="mb-2 flex items-baseline justify-between text-sm"><span className="font-semibold">Travaux</span><span className="tabular-nums text-ink-2">{s.progress} % faits</span></div>
+                  <Measure label={`${s.progress} % faits${forecast ? `, ${forecast.expectedProgress} % attendus aujourd'hui` : ""}`} max={100} parts={[{ label: "Fait", value: s.progress, color: siteColor(s) }]} mark={forecast?.expectedProgress} markLabel={forecast ? `attendu : ${forecast.expectedProgress} %` : undefined} />
+                </div>
+                {profit && costs > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-baseline justify-between text-sm"><span className="font-semibold">Coûts</span><span className="tabular-nums text-ink-2">{euros(costs)}</span></div>
+                    <Measure label={costParts.map((c) => `${c.label} ${euros(c.value)}`).join(", ")} max={Math.max(costs, s.budgetCents ?? 0)} parts={costParts} mark={s.budgetCents} markLabel={s.budgetCents ? `budget : ${euros(s.budgetCents)}` : undefined} />
+                    <div className="mt-2.5"><Legend series={costParts} /></div>
+                  </div>
+                )}
+              </div>
+              {datedTasks.length > 1 && <div className="mt-6"><Timeline fit today={today} rows={datedTasks} /></div>}
+            </Card>
+          )}
+
+          <Card title="Tâches" count={d.tasks.length} icon={<ListChecks size={17} />}>
             {d.tasks.length ? (
               <ul className="divide-y divide-line">
                 {d.tasks.map((t) => (
-                  <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
-                    <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm">{t.title}</div>
-                      <div className="text-xs text-muted">
-                        {datesFr(t.startDate, t.dueDate)} · {t.assigneeIds.map((aid) => d.team.find((m) => m.workerId === aid)?.worker.firstName ?? workers.find((w) => w.id === aid)?.firstName).filter(Boolean).join(", ") || "non affectée"}
+                  <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
+                    <div className="min-w-0 flex-1 basis-56">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className={isOpen(t) ? "font-semibold" : "text-ink-2"}>{t.title}</span>
+                        <Badge tone={TASK_STATUS[t.status]?.tone}>{TASK_STATUS[t.status]?.label}</Badge>
+                      </div>
+                      <div className="mt-0.5 text-[13px] text-ink-2">
+                        <span className={isOpen(t) && t.dueDate && t.dueDate < today ? "font-semibold text-danger" : undefined}>{datesFr(t.startDate, t.dueDate)}</span> · {t.assigneeIds.map((aid) => d.team.find((m) => m.workerId === aid)?.worker.firstName ?? workers.find((w) => w.id === aid)?.firstName).filter(Boolean).join(", ") || "non affectée"}
                         {t.blockedReason && <span className="text-danger"> · {t.blockedReason}</span>}
                       </div>
                     </div>
@@ -158,7 +187,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                           </button>
                         )}
                         {t.status === "done" && can(ctx, "tasks.validate") && (
-                          <button name="status" value="validated" className="press rounded-md bg-ink px-2 py-1 text-xs text-white">
+                          <button name="status" value="validated" className="press rounded-md bg-brand px-2 py-1 text-xs text-white">
                             Valider
                           </button>
                         )}
@@ -173,7 +202,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             {undated > 0 && ["owner", "admin", "site_manager"].includes(ctx.role) && can(ctx, "tasks.write") && (
               <ActionForm action={autoPlanAction} submit="Dater automatiquement" variant="secondary" className="mt-3 rounded-lg bg-soft p-3">
                 <input type="hidden" name="siteId" value={s.id} />
-                <p className="text-xs text-muted">{undated} tâche(s) sans date. BTP Pro les place à la suite selon les heures estimées, l&apos;équipe et les jours fériés. Les tâches déjà datées ne bougent pas.</p>
+                <p className="text-xs text-muted">{undated} tâche(s) sans date. BTP IA les place à la suite selon les heures estimées, l&apos;équipe et les jours fériés. Les tâches déjà datées ne bougent pas.</p>
               </ActionForm>
             )}
             {can(ctx, "tasks.write") && (
@@ -192,14 +221,60 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          <Card title="Journal : incidents, blocages, comptes rendus">
+          {(d.quotes.length > 0 || d.invoices.length > 0 || d.expenses.length > 0) && (
+            <Card title="Devis, factures et dépenses" icon={<FileText size={17} />}>
+              <div className="divide-y divide-line">
+              {d.quotes.map((q) => (
+                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-3 py-2 hover:bg-soft">
+                  <span className="min-w-0 flex-1"><span className="font-semibold">{q.title}</span> <span className="block text-[13px] text-ink-2">Devis {q.number}</span></span>
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
+                  <Amount value={euros(q.totalHtCents)} unit="HT" />
+                </Link>
+              ))}
+              {d.invoices.map((i) => (
+                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-3 py-2 hover:bg-soft">
+                  <span className="min-w-0 flex-1 font-semibold">{i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"}</span>
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
+                  <Amount value={euros(i.totalTtcCents)} unit="TTC" />
+                </Link>
+              ))}
+              {d.expenses.map((e) => (
+                <div key={e.id} className="flex items-center gap-3 py-2">
+                  <span className="min-w-0 flex-1"><span className="font-semibold">{e.label}</span> <span className="block text-[13px] text-ink-2">Dépense du {dateFr(e.spentOn)}</span></span>
+                  <Amount value={euros(e.amountHtCents)} unit="HT" />
+                </div>
+              ))}
+              </div>
+            </Card>
+          )}
+
+          {schedule.length > 0 && (
+            <Card title="Échéancier de paiement" icon={<CalendarDays size={17} />}>
+              <ul className="space-y-1.5 text-sm">
+                {schedule.map((e) => (
+                  <li key={e.id} className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <Badge tone={e.invoiceId ? "green" : e.dueDate && e.dueDate < new Date().toISOString().slice(0, 10) ? "red" : "amber"}>{e.invoiceId ? "Facturée" : "À facturer"}</Badge>
+                      {e.label}
+                    </span>
+                    <span className="text-right tabular-nums"><span className="font-semibold">{e.amountCents != null ? euros(e.amountCents) : ""}</span>{e.dueDate && <span className="block text-xs text-muted">{dateFr(e.dueDate)}</span>}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
+            </Card>
+          )}
+
+          {/* Les blocs encore vides tiennent à deux par ligne ; un bloc rempli reprend toute la largeur. */}
+          <div className="grid gap-4 sm:grid-flow-dense sm:grid-cols-2">
+          <Card title="Journal" className={d.events.length ? "sm:col-span-2" : undefined} icon={<NotebookPen size={17} />}>
             {d.events.length ? (
               <ul className="divide-y divide-line">
                 {d.events.map((e) => (
                   <li key={e.id} className="py-2">
                     <div className="flex items-center gap-2">
                       <Badge tone={e.kind === "blocker" || e.kind === "incident" ? (e.status === "open" ? "red" : "gray") : "blue"}>{EVENT_KIND[e.kind] ?? e.kind}</Badge>
-                      <span className="text-sm font-medium">{e.title}</span>
+                      <span className="font-semibold">{e.title}</span>
                       <span className="ml-auto text-xs text-muted">{dateTimeFr(e.createdAt)}</span>
                     </div>
                     {e.body && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-2">{e.body}</p>}
@@ -213,7 +288,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 ))}
               </ul>
             ) : (
-              <Empty>Rien de signalé.</Empty>
+              <p className="text-sm text-ink-2">Aucun incident, blocage ou compte rendu.</p>
             )}
             <details className="mt-3">
               <summary className="cursor-pointer text-sm text-accent">Signaler / ajouter</summary>
@@ -226,48 +301,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </ActionForm>
             </details>
           </Card>
-
-          {(d.quotes.length > 0 || d.invoices.length > 0 || d.expenses.length > 0) && (
-            <Card title="Devis, factures et dépenses">
-              {d.quotes.map((q) => (
-                <Link key={q.id} href={`/quotes/${q.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge> Devis {q.number} · {q.title} · {euros(q.totalHtCents)} HT
-                </Link>
-              ))}
-              {d.invoices.map((i) => (
-                <Link key={i.id} href={`/invoices/${i.id}`} className="flex items-center gap-2 py-1 text-sm hover:underline">
-                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge> {i.kind === "credit_note" ? "Avoir" : "Facture"} {i.number ?? "(brouillon)"} · {euros(i.totalTtcCents)} TTC
-                </Link>
-              ))}
-              {d.expenses.map((e) => (
-                <div key={e.id} className="flex items-center gap-2 py-1 text-sm">
-                  <Badge>Dépense</Badge> {e.label} · {euros(e.amountHtCents)} HT · {dateFr(e.spentOn)}
-                </div>
-              ))}
-            </Card>
-          )}
-
-          {schedule.length > 0 && (
-            <Card title="Échéancier de paiement">
-              <ul className="space-y-1.5 text-sm">
-                {schedule.map((e) => (
-                  <li key={e.id} className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      <Badge tone={e.invoiceId ? "green" : e.dueDate && e.dueDate < new Date().toISOString().slice(0, 10) ? "red" : "amber"}>{e.invoiceId ? "Facturée" : "À facturer"}</Badge>
-                      {e.label}
-                    </span>
-                    <span className="tabular-nums text-muted">{e.amountCents != null ? euros(e.amountCents) : ""}{e.dueDate ? ` · ${dateFr(e.dueDate)}` : ""}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted">Préparé automatiquement à l&apos;acceptation du devis.</p>
-            </Card>
-          )}
-
           {canWrite && (
-            <Card title={`Fiche de démarrage (${SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length}/${SITE_SETUP_QUESTIONS.length})`}>
+            <Card title="Fiche de démarrage" icon={<ClipboardList size={17} />} actions={<span className="text-sm font-semibold tabular-nums">{SITE_SETUP_QUESTIONS.filter((q) => s.setup[q.key]).length} / {SITE_SETUP_QUESTIONS.length}</span>}>
               <details>
-                <summary className="cursor-pointer text-sm text-muted">Ce que l&apos;équipe doit savoir pour bien démarrer. Vous pouvez aussi répondre à l&apos;assistant.</summary>
+                <summary className="cursor-pointer text-sm font-medium text-accent">Remplir ce que l&apos;équipe doit savoir</summary>
                 <ActionForm action={saveSiteSetupAction} className="mt-3 grid gap-3 sm:grid-cols-2">
                   <input type="hidden" name="siteId" value={id} />
                   {SITE_SETUP_QUESTIONS.map((q) => (
@@ -279,7 +316,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {can(ctx, "messaging.read") && (
-            <Card title="Conversations du chantier">
+            <Card title="Conversations" icon={<MessageSquare size={17} />}>
               <div className="flex flex-wrap gap-2">
                 {(ctx.role === "subcontractor" ? [["subcontractors", "Échanger avec l'équipe"]] : [["site", "Équipe"], ["subcontractors", "Sous-traitants"], ["client", "Client"]]).map(([kind, label]) => (
                   <ActionForm key={kind} action={openSiteChannelAction} submit={label} variant="secondary">
@@ -292,7 +329,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {canDocs && (
-            <Card title={`Documents et photos (${docs.length})`}>
+            <Card title="Documents et photos" className={docs.length ? "sm:col-span-2" : undefined} count={docs.length} icon={<FolderOpen size={17} />}>
               {folders.length > 0 && docs.length > 0 && (
                 <p className="mb-3 flex flex-wrap gap-1.5 text-xs text-muted">
                   {folders
@@ -305,10 +342,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     ))}
                 </p>
               )}
-              <DocumentList docs={docs} />
+              {docs.length > 0 ? <DocumentList docs={docs} /> : <p className="text-sm text-ink-2">Aucun document pour l&apos;instant.</p>}
               {can(ctx, "documents.write") && (
                 <details className="mt-4">
-                  <summary className="cursor-pointer text-sm font-medium">Ajouter des fichiers ou des photos</summary>
+                  <summary className="cursor-pointer text-sm font-medium text-accent">Ajouter des fichiers ou des photos</summary>
                   <div className="mt-3 space-y-4">
                     <UploadForm siteId={id} folders={folders} canShare={ctx.role !== "subcontractor"} />
                     <NewFolderForm siteId={id} />
@@ -317,25 +354,29 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               )}
             </Card>
           )}
+          </div>
 
           {d.history.length > 0 && (
-            <Card title="Historique">
-              <ul className="space-y-1 text-xs">
-                {d.history.map((h) => (
-                  <li key={h.id} className="flex gap-2">
-                    <span className="text-muted">{dateTimeFr(h.createdAt)}</span>
-                    <span>{h.action}</span>
-                    {h.actor !== "user" && <Badge tone="blue">{h.actor === "ai" ? `IA${h.agent ? ` · ${h.agent}` : ""}` : "système"}</Badge>}
-                  </li>
-                ))}
-              </ul>
+            <Card title="Historique" count={d.history.length} icon={<History size={17} />}>
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-accent">Voir qui a fait quoi</summary>
+                <ul className="mt-3 space-y-1.5 text-sm">
+                  {d.history.map((h) => (
+                    <li key={h.id} className="flex items-baseline gap-3">
+                      <span className="shrink-0 text-xs tabular-nums text-muted">{dateTimeFr(h.createdAt)}</span>
+                      <span>{HISTORY_LABEL[h.action] ?? "Modification"}</span>
+                      {h.actor !== "user" && <Badge tone="blue">{h.actor === "ai" ? `IA${h.agent ? ` · ${h.agent}` : ""}` : "système"}</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </Card>
           )}
         </div>
 
         <div className="space-y-4">
-          <Card title="Informations">
-            <dl className="space-y-2 text-sm">
+          <Card title="Informations" icon={<Info size={17} />}>
+            <dl className="space-y-2.5 text-sm [&_dd]:font-medium">
               <div>
                 <dt className="text-xs text-muted">Adresse</dt>
                 <dd>
@@ -366,7 +407,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               {s.instructions && (
                 <div>
                   <dt className="text-xs text-muted">Consignes</dt>
-                  <dd className="whitespace-pre-wrap">{s.instructions}</dd>
+                  <dd className="whitespace-pre-wrap !font-normal">{s.instructions}</dd>
                 </div>
               )}
             </dl>
@@ -404,9 +445,66 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             )}
           </Card>
 
-          <Card title="Contrôle qualité" actions={<Link href={`/sites/${s.id}/quality`} className="text-xs text-accent hover:underline">Ouvrir</Link>}>
+          <Card title="Équipe" count={d.team.length} icon={<UsersRound size={17} />}>
+            {d.team.length ? (
+              <ul className="space-y-1.5">
+                {d.team.map((m) => (
+                  <li key={m.id} className="flex items-center gap-2.5 text-sm [&_form>div]:mt-0">
+                    <Avatar name={`${m.worker.firstName} ${m.worker.lastName}`} />
+                    <span className="flex-1 font-semibold">
+                      {can(ctx, "team.read") ? <Link href={`/team/${m.workerId}`} className="hover:underline">{m.worker.firstName} {m.worker.lastName}</Link> : `${m.worker.firstName} ${m.worker.lastName}`}
+                      <span className="block text-xs font-normal text-ink-2">{m.role ?? m.worker.trade ?? ""}</span>
+                    </span>
+                    {canWrite && (
+                      <ActionForm action={unassignWorkerAction} hideSubmit>
+                        <input type="hidden" name="siteId" value={s.id} />
+                        <input type="hidden" name="workerId" value={m.workerId} />
+                        <button className="text-xs text-muted hover:text-danger" aria-label="Retirer">
+                          Retirer
+                        </button>
+                      </ActionForm>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm font-semibold text-warn">Personne n&apos;est affecté.</p>
+            )}
+            {canWrite && workerOpts.length > 0 && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-accent">Affecter</summary>
+                <ActionForm action={assignWorkersAction} submit="Affecter" className="mt-2 space-y-2">
+                  <input type="hidden" name="siteId" value={s.id} />
+                  <Select label="Intervenants" name="workerIds" multiple options={workerOpts} />
+                  <Field label="Rôle" name="role" placeholder="chef, ouvrier…" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Du" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
+                    <Field label="Au" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
+                  </div>
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
+          {(d.appointments.length > 0 || can(ctx, "tasks.write")) && (
+            <Card title="Rendez-vous" icon={<CalendarDays size={17} />}>
+              {d.appointments.map((a) => (
+                <div key={a.id} className="text-sm">
+                  <span className="font-semibold">{dateTimeFr(a.startsAt)}</span> {a.title}
+                </div>
+              ))}
+              {d.appointments.length === 0 && <p className="text-sm text-ink-2">Aucun rendez-vous.</p>}
+              {can(ctx, "tasks.write") && (
+                <Link href={`/planning/calendar?site=${s.id}#nouveau`} className="mt-2 inline-block text-sm text-accent hover:underline">Planifier un rendez-vous</Link>
+              )}
+            </Card>
+          )}
+
+          <Card title="Outils du chantier" icon={<Wrench size={17} />}>
+            <ul className="divide-y divide-line">
+          <Tool icon={<ClipboardCheck size={17} />} title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>
             {defects.suggested + defects.open + defects.fixed + defects.verified === 0 ? (
-              <p className="text-sm text-muted">Aucun défaut signalé.</p>
+              <p className="text-[13px] text-ink-2">Aucun défaut signalé</p>
             ) : (
               <p className="flex flex-wrap gap-1.5">
                 {defects.suggested > 0 && <Badge tone="blue">{defects.suggested} à confirmer</Badge>}
@@ -415,10 +513,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 {defects.verified > 0 && <Badge tone="green">{defects.verified} vérifié(s)</Badge>}
               </p>
             )}
-          </Card>
+          </Tool>
 
           {canWrite && canDocs && can(ctx, "ai.use") && (
-            <Card title="Avancement d'après les photos">
+            <Tool icon={<Camera size={17} />} title="Avancement d'après les photos">
               {estimate?.status === "suggested" ? (
                 <>
                   <p className="text-sm"><span className="font-semibold tabular-nums">{estimate.percent} %</span> <span className="text-muted">estimés le {dateFr(estimate.createdAt)}, contre {s.progress} % enregistrés</span></p>
@@ -439,34 +537,34 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     )}
                     <Field label="Avancement à enregistrer (%)" name="percent" type="number" min={0} max={100} required defaultValue={estimate.percent} />
                     <div className="flex flex-wrap gap-2">
-                      <button name="decision" value="apply" className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">Confirmer</button>
+                      <button name="decision" value="apply" className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Confirmer</button>
                       <button name="decision" value="dismiss" formNoValidate className="press rounded-lg border border-line px-3 py-1.5 text-sm">Écarter</button>
                     </div>
                   </ActionForm>
                 </>
               ) : (
-                <p className="text-sm text-muted">L&apos;IA regarde les photos des 30 derniers jours et propose un avancement. Rien ne change sans votre accord.</p>
+                <p className="text-[13px] text-ink-2">L&apos;IA propose un avancement, vous confirmez.</p>
               )}
               <ActionForm action={estimateProgressAction} submit={estimate?.status === "suggested" ? "Refaire l'estimation" : "Estimer"} variant="secondary">
                 <input type="hidden" name="siteId" value={s.id} />
               </ActionForm>
-            </Card>
+            </Tool>
           )}
 
           {ctx.role !== "subcontractor" && can(ctx, "quotes.read") && (
-            <Card title="Étude du terrain" actions={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouvelle étude</Link>}>
-              {lands.length ? <ul className="space-y-1 text-sm">{lands.map(({ s: l }) => <li key={l.id}><Link href={`/sites/land/${l.id}`} className="hover:underline">{l.address}</Link> <span className="text-xs text-muted">{dateFr(l.createdAt)}</span></li>)}</ul> : <p className="text-sm text-muted">Cadastre, urbanisme, risques et dénivelé du terrain.</p>}
-            </Card>
+            <Tool icon={<MapPinned size={17} />} title="Étude du terrain" action={can(ctx, "quotes.write") && <Link href={`/sites/land?siteId=${s.id}`} className={toolLink}>Nouvelle étude</Link>}>
+              {lands.length ? <ul className="space-y-1 text-sm">{lands.map(({ s: l }) => <li key={l.id}><Link href={`/sites/land/${l.id}`} className="hover:underline">{l.address}</Link> <span className="text-xs text-muted">{dateFr(l.createdAt)}</span></li>)}</ul> : <p className="text-[13px] text-ink-2">Cadastre, urbanisme, risques, dénivelé</p>}
+            </Tool>
           )}
 
           {staffDocs && (
-            <Card title="Plans et 3D" actions={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className="text-xs text-accent hover:underline">Nouveau plan</Link>}>
-              {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span> · <Link href={`/sites/drawings/${p.id}?vue=3d`} className="text-accent hover:underline">Voir en 3D</Link></li>)}</ul> : <p className="text-sm text-muted">Plan, vue 3D, réseaux et métré à partir des dimensions.</p>}
-            </Card>
+            <Tool icon={<Box size={17} />} title="Plans et 3D" action={can(ctx, "documents.write") && <Link href={`/sites/drawings?siteId=${s.id}`} className={toolLink}>Nouveau plan</Link>}>
+              {drawings.length ? <ul className="space-y-1 text-sm">{drawings.map((p) => <li key={p.id}><Link href={`/sites/drawings/${p.id}`} className="hover:underline">{p.name}</Link> <span className="text-xs text-muted">{p.rooms} pièce(s)</span> · <Link href={`/sites/drawings/${p.id}?vue=3d`} className="text-accent hover:underline">Voir en 3D</Link></li>)}</ul> : <p className="text-[13px] text-ink-2">Aucun plan pour ce chantier</p>}
+            </Tool>
           )}
 
           {staffDocs && canWrite && (
-            <Card title="Bureau d'études">
+            <Tool icon={<Ruler size={17} />} title="Bureau d'études">
               {experts.length > 0 && (
                 <ul className="mb-3 divide-y divide-line">
                   {experts.map((e) => (
@@ -502,71 +600,20 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   <p className="text-xs text-muted">Le destinataire reçoit un lien valable 30 jours, que vous pouvez couper. Il verra l&apos;adresse du chantier et seulement les documents cochés.</p>
                 </ActionForm>
               </details>
-            </Card>
+            </Tool>
           )}
-
-          <Card title={`Équipe (${d.team.length})`}>
-            {d.team.length ? (
-              <ul className="space-y-1.5">
-                {d.team.map((m) => (
-                  <li key={m.id} className="flex items-center gap-2 text-sm">
-                    <span className="flex-1">
-                      {can(ctx, "team.read") ? <Link href={`/team/${m.workerId}`} className="hover:underline">{m.worker.firstName} {m.worker.lastName}</Link> : `${m.worker.firstName} ${m.worker.lastName}`}
-                      <span className="text-xs text-muted"> {m.role ?? m.worker.trade ?? ""}</span>
-                    </span>
-                    {canWrite && (
-                      <ActionForm action={unassignWorkerAction} hideSubmit>
-                        <input type="hidden" name="siteId" value={s.id} />
-                        <input type="hidden" name="workerId" value={m.workerId} />
-                        <button className="text-xs text-muted hover:text-danger" aria-label="Retirer">
-                          Retirer
-                        </button>
-                      </ActionForm>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty>Personne n&apos;est affecté.</Empty>
-            )}
-            {canWrite && workerOpts.length > 0 && (
-              <details className="mt-3">
-                <summary className="cursor-pointer text-sm text-accent">Affecter</summary>
-                <ActionForm action={assignWorkersAction} submit="Affecter" className="mt-2 space-y-2">
-                  <input type="hidden" name="siteId" value={s.id} />
-                  <Select label="Intervenants" name="workerIds" multiple options={workerOpts} />
-                  <Field label="Rôle" name="role" placeholder="chef, ouvrier…" />
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Du" name="startDate" type="date" defaultValue={s.startDate ?? ""} />
-                    <Field label="Au" name="endDate" type="date" defaultValue={s.endDate ?? ""} />
-                  </div>
-                </ActionForm>
-              </details>
-            )}
+            </ul>
           </Card>
 
-          {(d.appointments.length > 0 || can(ctx, "tasks.write")) && (
-            <Card title="Rendez-vous">
-              {d.appointments.map((a) => (
-                <div key={a.id} className="text-sm">
-                  {dateTimeFr(a.startsAt)} · {a.title}
-                </div>
-              ))}
-              {d.appointments.length === 0 && <p className="text-sm text-muted">Aucun rendez-vous.</p>}
-              {can(ctx, "tasks.write") && (
-                <Link href={`/planning/calendar?site=${s.id}#nouveau`} className="mt-2 inline-block text-sm text-accent hover:underline">Planifier un rendez-vous</Link>
-              )}
-            </Card>
-          )}
-
           {can(ctx, "sites.delete") && (
-            <Card title="Zone sensible">
+            <details className="px-1 text-sm">
+              <summary className="cursor-pointer text-muted">Supprimer ce chantier</summary>
               <ActionForm action={deleteSiteAction} submit="Supprimer le chantier" variant="danger">
                 <input type="hidden" name="id" value={s.id} />
                 <p className="text-xs text-muted">Suppression restaurable. Refusée si des factures ont été émises.</p>
                 <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme la suppression</label>
               </ActionForm>
-            </Card>
+            </details>
           )}
         </div>
       </div>

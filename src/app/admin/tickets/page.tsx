@@ -14,7 +14,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
       <PageHeader title="Support" subtitle="Demandes envoyées par les entreprises depuis leurs paramètres." />
       <nav aria-label="Filtrer les tickets" className="mb-3 flex gap-2 text-sm">
         {tabs.map(([v, l]) => (
-          <Link key={v} href={v ? `/admin/tickets?status=${v}` : "/admin/tickets"} aria-current={(status ?? "") === v ? "page" : undefined} className="rounded-full border border-line px-3 py-1 aria-[current=page]:bg-ink aria-[current=page]:text-white">{l}</Link>
+          <Link key={v} href={v ? `/admin/tickets?status=${v}` : "/admin/tickets"} aria-current={(status ?? "") === v ? "page" : undefined} className="rounded-full border border-line px-3 py-1 aria-[current=page]:border-brand aria-[current=page]:bg-brand aria-[current=page]:text-white">{l}</Link>
         ))}
       </nav>
       <Card>

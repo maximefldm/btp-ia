@@ -33,7 +33,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         <input name="q" defaultValue={q} placeholder="Rechercher un document" aria-label="Rechercher un document" className="w-64 rounded-lg border border-line bg-paper px-3 py-2 text-sm" />
         <div className="flex flex-wrap gap-1">
           {tabs.map((t) => (
-            <a key={t.k} href={`/documents${t.k ? `?kind=${t.k}` : ""}`} className={`rounded-lg px-3 py-1.5 text-sm ${(kind ?? "") === t.k ? "bg-ink text-white" : "border border-line hover:bg-soft"}`}>
+            <a key={t.k} href={`/documents${t.k ? `?kind=${t.k}` : ""}`} className={`rounded-lg px-3 py-1.5 text-sm ${(kind ?? "") === t.k ? "bg-brand text-white" : "border border-line hover:bg-soft"}`}>
               {t.label}
             </a>
           ))}

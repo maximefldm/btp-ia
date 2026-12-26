@@ -43,7 +43,7 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
   return (
     <>
       <div role="group" aria-label="Lumière" className="flex overflow-hidden rounded-md border border-line text-sm">
-        {([[false, "Jour"], [true, "Soir"]] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={evening === on} onClick={() => onEvening(on)} className={`press px-3 py-1.5 ${evening === on ? "bg-ink text-white" : "bg-paper"}`}>{label}</button>)}
+        {([[false, "Jour"], [true, "Soir"]] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={evening === on} onClick={() => onEvening(on)} className={`press px-3 py-1.5 ${evening === on ? "bg-brand text-white" : "bg-paper"}`}>{label}</button>)}
       </div>
       <button type="button" onClick={shoot} disabled={!!busy} className={button}>{busy === "photo" ? "…" : "Photo"}</button>
       {renders && <button type="button" onClick={dream} disabled={!!busy} className={button}>{busy === "ia" ? "Image en cours…" : "Image réaliste (IA)"}</button>}
@@ -53,7 +53,7 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
       {panel === "ar" && <Reality data={data} roomId={roomId} />}
       {panel === "server" && <RenderPanel evening={evening} data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
-        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-ink/80 p-4">
+        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={made} alt={`Image réaliste de ${name}`} className="min-h-0 max-w-full rounded-lg object-contain" />
           <p className="text-xs text-white">Image créée par IA, sans valeur contractuelle.</p>

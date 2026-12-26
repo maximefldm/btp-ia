@@ -92,7 +92,7 @@ export function FieldDocuments({ snap, online }: { snap: Snapshot; online: boole
                     </div>
                     {isSaved ? (
                       <>
-                        <button type="button" onClick={() => void openFile(d.id)} className="press rounded-lg bg-ink px-3 py-2 text-sm font-medium text-white">Ouvrir</button>
+                        <button type="button" onClick={() => void openFile(d.id)} className="press rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white">Ouvrir</button>
                         <button type="button" onClick={() => void fileRemove(d.id).then(refresh)} aria-label={`Retirer ${d.name} du téléphone`} className="press rounded-lg border border-line px-3 py-2 text-sm">Retirer</button>
                       </>
                     ) : (

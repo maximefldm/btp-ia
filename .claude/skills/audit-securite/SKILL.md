@@ -1,9 +1,9 @@
 ---
 name: audit-securite
-description: Audit de sécurité de BTP Pro en lecture seule (accès, argent, secrets, IA, comptes tiers, coûts). À utiliser quand on demande un audit de sécurité, une recherche de failles, ou avant une mise en production. Ne pas lancer pendant le développement courant.
+description: Audit de sécurité de BTP IA en lecture seule (accès, argent, secrets, IA, comptes tiers, coûts). À utiliser quand on demande un audit de sécurité, une recherche de failles, ou avant une mise en production. Ne pas lancer pendant le développement courant.
 ---
 
-# Audit de sécurité BTP Pro
+# Audit de sécurité BTP IA
 
 Lire d'abord `BTP_Project/SECURITY.md`, `PERMISSIONS.md` et `AGENTS.md`. Ne rien modifier pendant l'audit. Ne jamais afficher un secret en entier : 4 caractères au plus.
 

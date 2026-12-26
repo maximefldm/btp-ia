@@ -32,7 +32,7 @@ const flowsUrl = (c: Connection) => {
   return `${cfg.baseUrl.replace(/\/$/, "")}${cfg.flowsPath ?? "/v1/flows"}`;
 };
 
-/** Statuts du cycle de vie (codes de la réforme) ramenés à ceux affichés dans BTP Pro. */
+/** Statuts du cycle de vie (codes de la réforme) ramenés à ceux affichés dans BTP IA. */
 export function mapLifecycle(raw: string | undefined | null): EInvoiceStatus {
   const s = (raw ?? "").toLowerCase();
   if (/(refus|reject|rejet|21[0-3]|error|erreur)/.test(s)) return /error|erreur/.test(s) ? "error" : "refused";

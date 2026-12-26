@@ -1,10 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import { periodFr } from "@/lib/format";
-import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   absences,
-  alerts,
   appointments,
   auditLogs,
   channels,
@@ -27,6 +26,10 @@ import {
 } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
+import { openAlerts } from "./alerts";
+import { visibilityScope } from "./documents";
+import { siteKindsFor } from "./messaging";
+import { seesPurchasePrices } from "./stock";
 import { AppError, notFound } from "../lib/errors";
 import { geocode, unambiguous } from "../lib/geocode";
 import { mutate, nextNumber, parse, read, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
@@ -63,7 +66,7 @@ function checkDates(d: { startDate?: string | null; endDate?: string | null }) {
 export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; clientId?: string; includeArchived?: boolean; page?: number } = {}) {
   requirePerm(ctx, "sites.read");
   const w = pageWindow(opts.page, 500);
-  const closed = sql`${sites.status} in ('done', 'cancelled', 'archived')`;
+  const closed = sql`${sites.status} in ('completed', 'archived')`;
   return read(ctx, async (tx) => {
     const ids = await accessibleSiteIds(tx, ctx, "sites.read");
     const q = opts.q?.trim();
@@ -89,6 +92,10 @@ export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; c
 }
 
 /** Vue centrale du chantier : toutes les informations reliées en un seul appel. */
+/** Chantiers ouverts visibles par la personne, pour le choix de la vue 3D de l'accueil. */
+export const activeSiteNames = (ctx: Ctx) =>
+  read(ctx, async (tx) => tx.select({ id: sites.id, name: sites.name }).from(sites).where(and(isNull(sites.deletedAt), siteFilter(sites.id, await accessibleSiteIds(tx, ctx, "sites.read")), sql`${sites.status} in ('planned','in_progress','delayed','paused')`)).orderBy(asc(sites.name)).limit(100));
+
 export async function getSite360(ctx: Ctx, id: string) {
   requirePerm(ctx, "sites.read");
   return read(ctx, async (tx) => {
@@ -115,22 +122,22 @@ export async function getSite360(ctx: Ctx, id: string) {
         canInvoices ? tx.select().from(invoices).where(eq(invoices.siteId, id)).orderBy(desc(invoices.createdAt)) : [],
         canExpenses ? tx.select().from(expenses).where(eq(expenses.siteId, id)).orderBy(desc(expenses.spentOn)) : [],
         can(ctx, "documents.read")
-          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt))).orderBy(desc(documents.createdAt)).limit(100)
+          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt), visibilityScope(ctx))).orderBy(desc(documents.createdAt)).limit(100)
           : [],
         tx.select().from(siteEvents).where(eq(siteEvents.siteId, id)).orderBy(desc(siteEvents.createdAt)).limit(100),
         tx.select().from(appointments).where(eq(appointments.siteId, id)).orderBy(asc(appointments.startsAt)),
         can(ctx, "stock.read") ? tx.select().from(purchaseOrders).where(eq(purchaseOrders.siteId, id)).orderBy(desc(purchaseOrders.createdAt)) : [],
         can(ctx, "stock.read") ? tx.select().from(stockItems).where(eq(stockItems.currentSiteId, id)) : [],
-        tx.select().from(alerts).where(and(eq(alerts.siteId, id), eq(alerts.status, "open"))).orderBy(asc(alerts.severity)),
-        can(ctx, "messaging.read") ? tx.select().from(channels).where(eq(channels.siteId, id)) : [],
-        tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.companyId, ctx.companyId))).orderBy(desc(auditLogs.createdAt)).limit(50),
+        openAlerts(tx, ctx, { siteId: id }),
+        can(ctx, "messaging.read") ? tx.select().from(channels).where(and(eq(channels.siteId, id), inArray(channels.kind, siteKindsFor(ctx)))) : [],
+        !can(ctx, "sites.write") ? [] : tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, id), eq(auditLogs.companyId, ctx.companyId))).orderBy(desc(auditLogs.createdAt)).limit(50),
         tx
           .select({
             minutes: sql<number>`coalesce(sum(extract(epoch from (coalesce(${timeEntries.endedAt}, now()) - ${timeEntries.startedAt})) / 60 - ${timeEntries.breakMinutes}), 0)::float`,
             costCents: sql<number>`coalesce(sum((extract(epoch from (coalesce(${timeEntries.endedAt}, now()) - ${timeEntries.startedAt})) / 3600 - ${timeEntries.breakMinutes} / 60.0) * coalesce(${timeEntries.hourlyCostCents}, 0)), 0)::float`,
           })
           .from(timeEntries)
-          .where(eq(timeEntries.siteId, id)),
+          .where(and(eq(timeEntries.siteId, id), ne(timeEntries.status, "rejected"))),
       ]);
 
     return {
@@ -138,14 +145,15 @@ export async function getSite360(ctx: Ctx, id: string) {
       client,
       team: team.map((t) => ({ ...t.a, worker: redact(ctx, t.w, { "field.worker.cost": ["hourlyCostCents"] }) })),
       tasks: siteTasks.map((t) => ({ ...t, assigneeIds: assignees.filter((a) => a.taskId === t.id).map((a) => a.workerId) })),
-      quotes: siteQuotes,
+      quotes: can(ctx, "field.site.budget") ? siteQuotes : siteQuotes.map((q) => ({ ...q, estimatedCostCents: 0 })),
       invoices: siteInvoices,
       expenses: siteExpenses,
       documents: siteDocs,
       events,
       appointments: siteAppointments,
-      purchaseOrders: orders,
-      equipment,
+      // Même règle que le module Stock : les équipes voient les commandes et le matériel, pas les prix d'achat.
+      purchaseOrders: seesPurchasePrices(ctx) ? orders : orders.map((o) => ({ ...o, totalHtCents: null })),
+      equipment: seesPurchasePrices(ctx) ? equipment : equipment.map((e) => ({ ...e, unitCostCents: null })),
       alerts: siteAlerts,
       channels: siteChannels,
       history,
@@ -245,7 +253,7 @@ export async function shiftSite(ctx: Ctx, id: string, days: number) {
       .returning({ id: tasks.id });
     await tx
       .update(appointments)
-      .set({ startsAt: sql`${appointments.startsAt} + ${interval}`, endsAt: sql`${appointments.endsAt} + ${interval}` })
+      .set({ startsAt: sql`(${appointments.startsAt} at time zone 'Europe/Paris' + ${interval}) at time zone 'Europe/Paris'`, endsAt: sql`(${appointments.endsAt} at time zone 'Europe/Paris' + ${interval}) at time zone 'Europe/Paris'` }) // même heure sur place, même après un changement d'heure
       .where(and(eq(appointments.siteId, id), sql`${appointments.startsAt} > now()`));
     await tx
       .update(siteAssignments)
@@ -337,7 +345,7 @@ export async function findConflicts(tx: Tx, workerIds: string[], start: string, 
     .select()
     .from(absences)
     .where(and(inArray(absences.workerId, workerIds), sql`${absences.startDate} <= ${end}`, sql`${absences.endDate} >= ${start}`, sql`${absences.status} <> 'rejected'`));
-  abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `Absent ${periodFr(a.startDate, a.endDate)}` }));
+  abs.forEach((a) => out.push({ workerId: a.workerId, kind: "absence", detail: `${a.status === "requested" ? "Absence demandée" : "Absent"} ${periodFr(a.startDate, a.endDate)}` }));
   const other = await tx
     .select({ a: siteAssignments, name: sites.name })
     .from(siteAssignments)

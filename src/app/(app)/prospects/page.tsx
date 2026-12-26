@@ -5,8 +5,9 @@ import { can } from "@/server/permissions";
 import { listProspects, PROSPECT_STATUSES, prospectStats } from "@/server/services/prospects";
 import { ActionForm } from "@/components/action-form";
 import { ProspectFields } from "@/components/prospect-fields";
-import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
 import { createProspectAction, importProspectsAction } from "@/app/_actions/prospects";
+import { Bars, PALETTE } from "@/components/charts";
 import { dateFr, PROSPECT_SOURCE, PROSPECT_STATUS } from "@/lib/format";
 
 export const metadata = { title: "Prospection" };
@@ -32,14 +33,11 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
           </>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Prospects contactés" value={st.contacted} hint={`sur ${st.total}`} />
-        <Stat label="Réponses" value={st.replied} />
-        <Stat label="Rendez-vous" value={st.meetings} />
-        <Stat label="Conversions" value={st.converted} hint={`${String(st.conversionRate).replace(".", ",")} % des contactés`} tone={st.converted ? "ok" : undefined} />
-        <Stat label="Refus" value={st.refused} hint={st.reasons[0] ? `1re raison : ${st.reasons[0].reason}` : undefined} />
-        <Stat label="Oppositions" value={st.unsubscribed} />
-      </div>
+      {st.total > 0 && (
+        <Card title="Du premier contact au client" icon={null} className="mb-4" actions={<span className="text-sm text-ink-2">{st.refused} refus{st.reasons[0] && st.reasons[0].reason !== "Non précisée" ? ` (surtout : ${st.reasons[0].reason})` : ""} · {st.unsubscribed} opposition{st.unsubscribed > 1 ? "s" : ""}</span>}>
+          <Bars rows={([["Prospects", st.total, PALETTE.neutral], ["Contactés", st.contacted, PALETTE.revenue], ["Ont répondu", st.replied, PALETTE.revenue], ["Rendez-vous", st.meetings, PALETTE.revenue], ["Clients", st.converted, PALETTE.ok]] as const).map(([label, n, color], i, all) => ({ id: label, label, parts: [{ label, value: n, color }], text: String(n), detail: i > 1 && all[i - 1][1] ? `${Math.round((n / all[i - 1][1]) * 100)} % de l'étape d'avant` : undefined }))} />
+        </Card>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <Card
           title="Prospects"

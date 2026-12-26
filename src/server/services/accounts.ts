@@ -14,6 +14,7 @@ import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
 import { mutate, parse, read } from "./_base";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
+import type { Theme } from "@/lib/theme";
 
 const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
@@ -100,7 +101,7 @@ export async function companiesOf(userId: string) {
 export async function startTotpSetup(userId: string, email: string) {
   const secret = generateSecret();
   await db.update(users).set({ totpSecretEnc: encrypt(secret), totpEnabled: false }).where(eq(users.id, userId));
-  return { secret, uri: generateURI({ issuer: "BTP Pro", label: email, secret }) };
+  return { secret, uri: generateURI({ issuer: "BTP IA", label: email, secret }) };
 }
 
 export async function verifyTotp(userId: string, token: string, enable = false) {
@@ -262,6 +263,10 @@ export async function myPreferences(ctx: Ctx) {
   const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
   return m?.p ?? {};
 }
+
+/** Sombre ou clair : retenu dans toutes les entreprises de la personne. */
+export const saveTheme = (userId: string, theme: Theme) =>
+  db.update(memberships).set({ preferences: sql`${memberships.preferences} || ${JSON.stringify({ theme })}::jsonb` }).where(eq(memberships.userId, userId));
 
 export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
   const keys = new Set<string>(DASHBOARD_WIDGETS.map((w) => w.key));

@@ -59,11 +59,11 @@ export function QrScanner() {
   return (
     <div className="max-w-md space-y-4">
       {state === "on" ? (
-        <div className="overflow-hidden rounded-xl border border-line bg-ink">
+        <div className="overflow-hidden rounded-xl border border-line bg-night">
           <video ref={video} muted playsInline className="aspect-square w-full object-cover" aria-label="Aperçu de la caméra" />
         </div>
       ) : (
-        <button type="button" onClick={startCamera} className="press w-full rounded-xl bg-ink px-4 py-3 text-sm font-medium text-paper">
+        <button type="button" onClick={startCamera} className="press w-full rounded-xl bg-brand px-4 py-3 text-sm font-medium text-brand-ink">
           Ouvrir la caméra
         </button>
       )}

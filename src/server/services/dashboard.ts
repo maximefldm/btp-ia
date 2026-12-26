@@ -1,9 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, alerts, auditLogs, automations, invoiceDue, invoiceOpen, invoices, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { aiPendingActions, auditLogs, automations, invoiceDue, invoiceOpen, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
+import { openAlerts } from "./alerts";
+import { poScope } from "./stock";
 import { findConflicts } from "./sites";
 
 /** Centre de contrôle : données hiérarchisées, filtrées selon le rôle et les permissions. */
@@ -13,7 +15,7 @@ export async function overview(ctx: Ctx) {
     const siteIds = can(ctx, "sites.read") ? await accessibleSiteIds(tx, ctx, "sites.read") : [];
     const activeSites = can(ctx, "sites.read")
       ? await tx
-          .select({ id: sites.id, name: sites.name, reference: sites.reference, status: sites.status, progress: sites.progress, startDate: sites.startDate, endDate: sites.endDate, city: sites.city })
+          .select({ id: sites.id, name: sites.name, reference: sites.reference, status: sites.status, progress: sites.progress, startDate: sites.startDate, endDate: sites.endDate, city: sites.city, address: sites.address, postalCode: sites.postalCode })
           .from(sites)
           .where(and(isNull(sites.deletedAt), siteFilter(sites.id, siteIds), sql`${sites.status} in ('planned','in_progress','delayed','paused')`))
           .orderBy(asc(sites.startDate))
@@ -24,12 +26,13 @@ export async function overview(ctx: Ctx) {
     const taskScope = can(ctx, "tasks.read") ? await accessibleSiteIds(tx, ctx, "tasks.read") : [];
     const todayTasks = can(ctx, "tasks.read")
       ? await tx
-          .select({ id: tasks.id, title: tasks.title, status: tasks.status, dueDate: tasks.dueDate, siteId: tasks.siteId, siteName: sites.name, priority: tasks.priority })
+          .select({ id: tasks.id, title: tasks.title, status: tasks.status, startDate: tasks.startDate, dueDate: tasks.dueDate, siteId: tasks.siteId, siteName: sites.name, priority: tasks.priority })
           .from(tasks)
           .leftJoin(sites, eq(sites.id, tasks.siteId))
           .where(
             and(
               isNull(tasks.deletedAt),
+              isNull(sites.deletedAt),
               taskScope === null ? undefined : ctx.workerId ? or(siteFilter(tasks.siteId, taskScope), sql`${tasks.id} in (select task_id from task_assignees where worker_id = ${ctx.workerId})`) : siteFilter(tasks.siteId, taskScope),
               sql`${tasks.status} in ('todo','in_progress','blocked')`,
               sql`coalesce(${tasks.startDate}, ${tasks.dueDate}, current_date) <= current_date`,
@@ -40,7 +43,7 @@ export async function overview(ctx: Ctx) {
       : [];
 
     const finance = can(ctx, "invoices.read") && can(ctx, "finance.read");
-    const [unpaid, quotesToFollow, openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
+    const [unpaid, quotesToFollow, [waiting], siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
             .select({ id: invoices.id, number: invoices.number, dueDate: invoices.dueDate, remaining: invoiceDue, clientId: invoices.clientId })
@@ -57,18 +60,16 @@ export async function overview(ctx: Ctx) {
             .orderBy(asc(quotes.sentAt))
             .limit(20)
         : [],
-      tx
-        .select()
-        .from(alerts)
-        .where(and(eq(alerts.status, "open"), siteIds === null ? undefined : or(can(ctx, "finance.read") ? isNull(alerts.siteId) : undefined, siteFilter(alerts.siteId, siteIds))))
-        .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
-        .limit(30),
+      can(ctx, "quotes.send")
+        ? tx.select({ n: count(), clients: sql<number>`count(distinct ${quotes.clientId})::int`, htCents: sql<number>`coalesce(sum(${quotes.totalHtCents}), 0)::float8` }).from(quotes).where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt)))
+        : [],
+      openAlerts(tx, ctx, { limit: 30 }),
       tx.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, ctx.userId), eq(aiPendingActions.status, "pending"))).orderBy(desc(aiPendingActions.createdAt)).limit(20),
       can(ctx, "stock.read")
         ? tx
             .select({ id: purchaseOrders.id, number: purchaseOrders.number, status: purchaseOrders.status, expectedDate: purchaseOrders.expectedDate })
             .from(purchaseOrders)
-            .where(sql`${purchaseOrders.status} in ('requested','approved','ordered','partially_delivered')`)
+            .where(and(sql`${purchaseOrders.status} in ('requested','approved','ordered','partially_delivered')`, await poScope(tx, ctx)))
             .orderBy(asc(purchaseOrders.expectedDate))
             .limit(20)
         : [],
@@ -93,9 +94,13 @@ export async function overview(ctx: Ctx) {
         : [],
     ]);
 
-    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, alerts: openAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
+    return { date: d, activeSites, lateSites: late, todayTasks, unpaidInvoices: unpaid, quotesToFollow, waitingQuotes: waiting, alerts: siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, availableWorkers: available };
   });
 }
+
+/** Dernières notifications de la personne, les non lues d'abord : synthèse de l'accueil sur téléphone. */
+export const recentNotifications = (ctx: Ctx, limit = 4) =>
+  read(ctx, (tx) => tx.select({ id: notifications.id, title: notifications.title, body: notifications.body, link: notifications.link, readAt: notifications.readAt, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, ctx.userId)).orderBy(sql`${notifications.readAt} is not null`, desc(notifications.createdAt)).limit(limit));
 
 /** Simulation d'un décalage : aucune écriture, uniquement l'analyse des conséquences. */
 export async function simulateShift(ctx: Ctx, siteId: string, days: number) {

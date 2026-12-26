@@ -82,7 +82,7 @@ export function ScanImport({ sites, siteId }: { sites: { id: string; name: strin
       <p className="text-ink-2">Pièce scannée avec un iPhone Pro (RoomPlan) : le plan et les meubles repérés sont dessinés pour vous.</p>
       <label className="block"><span className="mb-1 block text-xs text-muted">Fichier du scan (.usdz ou .json)</span><input type="file" accept=".usdz,.usda,.usdc,.usd,.json,application/json" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(null); }} className="w-full text-sm" /></label>
       <label className="block"><span className="mb-1 block text-xs text-muted">Chantier</span><select value={site} onChange={(e) => setSite(e.target.value)} className="w-full rounded-md border border-line bg-paper px-2 py-1.5"><option value="">— Aucun —</option>{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-      <button type="button" onClick={send} disabled={!file || busy} className="press rounded-md bg-ink px-3 py-1.5 font-medium text-white disabled:opacity-40">{busy ? "…" : "Créer le plan"}</button>
+      <button type="button" onClick={send} disabled={!file || busy} className="press rounded-md bg-brand px-3 py-1.5 font-medium text-white disabled:opacity-40">{busy ? "…" : "Créer le plan"}</button>
       {error && <p role="alert" className="text-danger">{error}</p>}
       {made && <div role="status" className="space-y-1"><p>Plan créé, à vérifier :</p><ul className="list-disc pl-5">{made.notes.map((n) => <li key={n}>{n}</li>)}</ul><Link href={`/sites/drawings/${made.id}?vue=3d`} className="text-accent underline">Ouvrir le plan</Link></div>}
     </div>

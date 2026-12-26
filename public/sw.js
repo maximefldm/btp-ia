@@ -1,9 +1,9 @@
-/* Service worker BTP Pro : coque hors ligne de l'espace Terrain.
+/* Service worker BTP IA : coque hors ligne de l'espace Terrain.
  * - ressources statiques versionnées de Next : cache d'abord ;
  * - navigation : réseau d'abord, repli sur la page Terrain en cache puis sur la page hors ligne ;
  * - aucune réponse d'API ni aucun document n'est mis en cache (données sensibles). */
-const STATIC = "btp-static-v2";
-const PAGES = "btp-pages-v1";
+const STATIC = "btp-static-v3";
+const PAGES = "btp-pages-v2";
 const OFFLINE_PAGES = ["/field"];
 
 self.addEventListener("install", (e) => {
@@ -64,9 +64,9 @@ self.addEventListener("push", (e) => {
   try {
     d = e.data ? e.data.json() : {};
   } catch {
-    d = { title: "BTP Pro", body: e.data ? e.data.text() : "" };
+    d = { title: "BTP IA", body: e.data ? e.data.text() : "" };
   }
-  e.waitUntil(self.registration.showNotification(d.title || "BTP Pro", { body: d.body || "", icon: "/icon.svg", badge: "/icon.svg", tag: d.tag, data: { link: d.link || "/notifications" } }));
+  e.waitUntil(self.registration.showNotification(d.title || "BTP IA", { body: d.body || "", icon: "/icon.svg", badge: "/icon.svg", tag: d.tag, data: { link: d.link || "/notifications" } }));
 });
 
 self.addEventListener("notificationclick", (e) => {

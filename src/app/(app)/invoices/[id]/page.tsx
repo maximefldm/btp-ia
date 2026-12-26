@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
+import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getInvoice } from "@/server/services/billing";
 import { einvoiceState } from "@/server/services/connections";
@@ -8,7 +9,7 @@ import { submitEInvoiceAction } from "@/app/_actions/connections";
 import { BrandIcon } from "@/components/brand-icons";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
-import { INVOICE_KIND, dateFr, qtyFr, euros, invoiceStatus } from "@/lib/format";
+import { INVOICE_KIND, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { emailReady } from "@/server/integrations/email";
 import { invoiceEmailText } from "@/server/services/flows";
 import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction, resumeRemindersAction, sendInvoiceAction } from "@/app/_actions/billing";
@@ -28,7 +29,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { invoice: i, client, siteName, lines, payments, quote, totals } = await getInvoice(ctx, id);
+  const { invoice: i, client, siteName, lines, payments, quote, totals } = await orNotFound(getInvoice(ctx, id));
   const credit = i.kind === "credit_note";
   const remaining = (credit ? -1 : 1) * (i.totalTtcCents - i.paidCents - i.creditedCents);
   const canEmail = i.status !== "draft" && can(ctx, "invoices.issue") && (await emailReady(ctx.companyId));
@@ -44,7 +45,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <Card className="lg:col-span-2" title="Détail">
           <Table head={["Désignation", "Qté", "PU HT", "TVA", "Total HT"]}>
             {lines.map((l) => (
-              <tr key={l.id}><Td>{l.label}</Td><Td>{qtyFr(l.quantity)} {l.unit}</Td><Td className="tabular-nums">{euros(l.unitPriceCents)}</Td><Td>{l.vatRate} %</Td><Td className="tabular-nums">{euros(Math.round(l.quantity * l.unitPriceCents))}</Td></tr>
+              <tr key={l.id}><Td>{l.label}</Td><Td>{qtyFr(l.quantity)} {l.unit}</Td><Td className="tabular-nums">{euros(l.unitPriceCents)}</Td><Td>{l.vatRate} %</Td><Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td></tr>
             ))}
           </Table>
           <div className="mt-3 text-right text-sm tabular-nums">

@@ -185,7 +185,7 @@ export function AutomationEditor({ initial, triggers, tools, roles }: { initial:
       </section>
 
       {msg && <p role={msg.error ? "alert" : "status"} className={msg.error ? "text-sm text-danger" : "text-sm text-ok"}>{msg.text}</p>}
-      <button type="button" disabled={pending} onClick={save} className="press rounded-lg bg-ink px-4 py-2 text-sm font-medium text-paper disabled:opacity-50">{pending ? "Enregistrement…" : "Enregistrer"}</button>
+      <button type="button" disabled={pending} onClick={save} className="press rounded-lg bg-brand px-4 py-2 text-sm font-medium text-brand-ink disabled:opacity-50">{pending ? "Enregistrement…" : "Enregistrer"}</button>
     </div>
   );
 }

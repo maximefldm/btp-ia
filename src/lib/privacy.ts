@@ -6,7 +6,7 @@
 export const RETENTION = {
   geo: { label: "Position GPS des pointages", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
   calls: { label: "Transcriptions d'appels", days: 180, min: 1, max: 180, note: "6 mois au maximum." },
-  inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP Pro seulement, pas celle de votre boîte mail." },
+  inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP IA seulement, pas celle de votre boîte mail." },
   ai: { label: "Conversations avec l'assistant IA", days: 365, min: 7, max: 1095, note: "Comptées depuis le dernier message." },
 } as const;
 export type RetentionKey = keyof typeof RETENTION;
@@ -23,7 +23,7 @@ export const duration = (days: number) => (days % 365 === 0 ? `${days / 365} an$
 
 /**
  * Registre des traitements de l'entreprise (article 30), prérempli avec ce que fait l'application.
- * L'entreprise reste responsable de le relire et d'y ajouter ses traitements hors BTP Pro.
+ * L'entreprise reste responsable de le relire et d'y ajouter ses traitements hors BTP IA.
  */
 export function registry(s: { retention?: Partial<Record<RetentionKey, number>> }) {
   const d = (k: RetentionKey) => duration(retentionDays(s, k));

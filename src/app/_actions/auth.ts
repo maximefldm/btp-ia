@@ -1,11 +1,12 @@
 "use server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, destroySession, getSession, requireUser, updateSession } from "@/server/auth/session";
-import { acceptInvitation, authenticate, changePassword, companiesOf, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
+import { createSession, destroySession, getSession, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
+import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { str, type ActionState } from "@/lib/forms";
+import { asTheme } from "@/lib/theme";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
@@ -54,6 +55,13 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
 export async function logoutAction() {
   await destroySession();
   redirect("/login");
+}
+
+export async function setThemeAction(raw: string) {
+  const theme = asTheme(raw);
+  await rememberTheme(theme);
+  const s = await getSession();
+  if (s) await saveTheme(s.u.id, theme);
 }
 
 export async function switchCompanyAction(fd: FormData) {

@@ -94,7 +94,7 @@ export interface AdStats { spendCents?: number; impressions?: number; clicks?: n
 
 /**
  * Annonces de gens qui cherchent une entreprise : appels d'offres publics (BOAMP), alertes et demandes reçues par email
- * de Leboncoin et des plateformes. reply_to = la personne peut être jointe par email : la réponse peut partir de BTP Pro.
+ * de Leboncoin et des plateformes. reply_to = la personne peut être jointe par email : la réponse peut partir de BTP IA.
  */
 export const jobAds = pgTable(
   "job_ads",

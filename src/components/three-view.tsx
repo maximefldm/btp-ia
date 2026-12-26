@@ -29,6 +29,8 @@ export interface View3D {
 /** Image de la vue actuelle, bien plus fine que l'écran. */
 export type TakePhoto = (width: number) => Promise<Blob>;
 
+/** Fond de la vue d'ensemble, selon le mode sombre ou clair. */
+export const backdrop = () => (document.documentElement.dataset.theme === "light" ? "#f0f0f4" : "#0b1122");
 const SPEED = 1.7; // mètres par seconde
 const TURN = 1.6; // radians par seconde
 const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm";
@@ -66,7 +68,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
       canvas.setAttribute("aria-label", label);
       el.append(canvas);
       const scene = new three.Scene();
-      scene.background = new three.Color("#f3f6f9");
+      scene.background = new three.Color(backdrop());
       const sky = new three.HemisphereLight("#ffffff", "#9a9aa2", 2.2);
       scene.add(sky);
       const sun = new three.DirectionalLight("#ffffff", 1.6);
@@ -339,6 +341,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
       className={full ? "fixed inset-0 z-50 !m-0 overflow-hidden bg-soft" : `relative overflow-hidden rounded-lg border border-line bg-soft ${className}`}
     >
       <div ref={host} className="absolute inset-0" />
+      {!ready && !error && <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-muted">Ouverture de la 3D…</p>}
       {!error && (
         <div className="pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col-reverse items-start gap-2 sm:flex-row">
           <div className="shrink-0 space-y-2">

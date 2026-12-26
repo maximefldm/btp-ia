@@ -70,7 +70,7 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
         aria-pressed={listening}
         aria-label={listening ? "Arrêter la dictée" : "Dicter le message"}
         title={listening ? "Arrêter la dictée" : "Dicter (la transcription peut être faite par l'éditeur du navigateur)"}
-        className={clsx("press rounded-lg p-1.5 disabled:opacity-40", listening ? "bg-danger text-white" : "text-ink-2 hover:bg-soft")}
+        className={clsx("press rounded-lg p-1.5 disabled:opacity-40", listening ? "bg-danger-fill text-white" : "text-ink-2 hover:bg-soft")}
       >
         {listening ? <Square size={16} /> : <Mic size={16} />}
       </button>

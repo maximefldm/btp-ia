@@ -75,7 +75,7 @@ export async function deleteDocumentAction(_: ActionState, fd: FormData): Promis
 export async function commentDocumentAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await docs.addDocumentComment(ctx, { documentId: str(fd, "documentId"), body: str(fd, "body") ?? "" });
+    await docs.addDocumentComment(ctx, { documentId: str(fd, "documentId"), body: str(fd, "body") ?? "", visibility: str(fd, "visibility") ?? undefined });
     return "Commentaire ajouté";
   });
 }

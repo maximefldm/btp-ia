@@ -7,7 +7,7 @@ import type { AdAccount } from "./meta-ads";
 
 /**
  * Annonces dans les résultats de recherche Google (API Google Ads, officielle), sur le compte Google Ads de l'entreprise.
- * Le niveau d'accès dépend du projet Google Cloud de BTP Pro (plus de jeton de développeur depuis septembre 2026).
+ * Le niveau d'accès dépend du projet Google Cloud de BTP IA (plus de jeton de développeur depuis septembre 2026).
  */
 
 const BASE = () => `https://googleads.googleapis.com/${process.env.GOOGLE_ADS_VERSION || "v26"}`;
@@ -67,7 +67,7 @@ export async function createGoogleAd(c: Connection, ad: Ad, o: { finalUrl: strin
   const budget = rn("campaignBudgets", -1);
   const campaign = rn("campaigns", -2);
   const adGroup = rn("adGroups", -3);
-  const name = `${ad.name} (BTP Pro ${ad.id.slice(0, 8)} ${Date.now()})`;
+  const name = `${ad.name} (BTP IA ${ad.id.slice(0, 8)} ${Date.now()})`;
   const r = await call<{ mutateOperationResponses: { campaignResult?: { resourceName: string } }[] }>(
     token,
     `customers/${id}/googleAds:mutate`,
