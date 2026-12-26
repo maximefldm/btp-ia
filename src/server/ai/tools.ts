@@ -11,6 +11,8 @@ import * as workersSvc from "../services/workers";
 import * as tasksSvc from "../services/tasks";
 import * as billing from "../services/billing";
 import * as finance from "../services/finance";
+import { cashSummary } from "../services/cash";
+import { createSituation, situationBoard, situationInput } from "../services/progress-billing";
 import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
@@ -249,12 +251,12 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "cash_forecast",
-    description: "Prévision de trésorerie sur N jours.",
+    description: "Prévision de trésorerie jour par jour sur 13 semaines : solde, point le plus bas, scénario prudent, semaines, factures à relancer, travaux faits à facturer.",
     agent: "finance",
     kind: "read",
     permission: "finance.read",
-    input: z.object({ days: z.number().int().min(7).max(365).default(60) }),
-    run: (ctx, i) => finance.cashForecast(ctx, i.days),
+    input: z.object({}),
+    run: (ctx) => cashSummary(ctx),
   }),
   tool({
     name: "simulate_site_shift",
@@ -1016,7 +1018,7 @@ export const TOOLS: ToolDef[] = [
     agent: "sales",
     kind: "write",
     permission: "quotes.write",
-    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), lines: z.array(lineSchema) }),
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createQuote(ctx, i),
     summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne(s))`,
   }),
@@ -1071,12 +1073,31 @@ export const TOOLS: ToolDef[] = [
     summarize: (i) => `Préparer une facture (${i.kind}) depuis un devis`,
   }),
   tool({
+    name: "get_progress_billing",
+    description: "Situations de travaux d'un devis accepté : avancement facturé ligne par ligne, acomptes à reprendre, retenue de garantie, avancement du chantier.",
+    agent: "finance",
+    kind: "read",
+    permission: "invoices.read",
+    input: z.object({ quoteId: zId }),
+    run: (ctx, i) => situationBoard(ctx, i.quoteId),
+  }),
+  tool({
+    name: "create_progress_invoice",
+    description: "Prépare la situation de travaux suivante (brouillon) d'un devis accepté. Avancement CUMULÉ à ce jour : globalPercent pour tout le chantier, ou percents par identifiant de ligne (voir get_progress_billing). Acompte repris automatiquement. retentionRate : retenue de garantie prévue au contrat, 5 % maximum, sinon 0.",
+    agent: "finance",
+    kind: "write",
+    permission: "invoices.write",
+    input: situationInput,
+    run: (ctx, i) => createSituation(ctx, i),
+    summarize: (i) => `Préparer une situation de travaux${i.globalPercent != null ? ` à ${i.globalPercent} %` : ""}`,
+  }),
+  tool({
     name: "create_invoice",
     description: "Prépare une facture brouillon libre.",
     agent: "finance",
     kind: "write",
     permission: "invoices.write",
-    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), lines: z.array(lineSchema) }),
+    input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), dueDate: zDate.nullish(), notes: z.string().nullish(), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createInvoice(ctx, i),
     summarize: (i) => `Préparer la facture « ${i.title} »`,
   }),

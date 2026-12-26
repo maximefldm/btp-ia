@@ -6,8 +6,9 @@ import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getQuote, quoteRenewalAsked, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
+import { ReverseCharge } from "@/components/reverse-charge";
 import { QuoteEditor } from "@/components/quote-editor";
-import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { Badge, Card, Field, LinkButton, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { createVariantAction } from "@/app/_actions/trades";
 import { emailReady } from "@/server/integrations/email";
@@ -41,6 +42,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <ActionForm action={updateQuoteLinesAction} submit="Enregistrer les lignes" className="space-y-3">
               <input type="hidden" name="id" value={q.id} />
               <QuoteEditor vatExempt={vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} initial={lines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, unitCostCents: l.unitCostCents, vatRate: l.vatRate, section: l.section, priceItemId: l.priceItemId, priceStatus: l.priceStatus as "confirmed" }))} prices={await searchPrices(ctx, undefined, 500)} />
+              {!vatExempt && <><input type="hidden" name="reverseChargeShown" value="1" /><ReverseCharge defaultChecked={q.reverseCharge} /></>}
               <TextArea label="Notes" name="notes" defaultValue={q.notes ?? ""} />
             </ActionForm>
           ) : (
@@ -51,7 +53,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     <Td>{l.label}</Td>
                     <Td>{qtyFr(l.quantity)} {l.unit}</Td>
                     <Td className="tabular-nums">{euros(l.unitPriceCents)}</Td>
-                    <Td>{l.vatRate} %</Td>
+                    <Td className="whitespace-nowrap">{l.vatRate} %</Td>
                     <Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td>
                   </tr>
                 ))}
@@ -59,6 +61,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <div className="mt-3 text-right text-sm tabular-nums">
                 <div>Total HT {euros(totals.totalHtCents)}</div>
                 {totals.vatBreakdown.map((v) => <div key={v.rate} className="text-muted">TVA {v.rate} % sur {euros(v.baseCents)}</div>)}
+                {q.reverseCharge && <div className="text-muted">TVA autoliquidée par le client</div>}
                 <div className="font-semibold">TTC {euros(totals.totalTtcCents)}</div>
               </div>
             </>
@@ -127,7 +130,13 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             </Card>
           )}
           {q.status === "accepted" && can(ctx, "invoices.write") && (
-            <Card title="Facturer">
+            <Card title="Facturer au fur et à mesure">
+              <p className="mb-3 text-xs text-muted">Pour un chantier qui dure : facturez l&apos;avancement chaque mois, avec reprise d&apos;acompte et retenue de garantie.</p>
+              <LinkButton href={`/quotes/${q.id}/progress`} variant="primary">Situations de travaux</LinkButton>
+            </Card>
+          )}
+          {q.status === "accepted" && can(ctx, "invoices.write") && !invoices.some((i) => i.kind === "progress") && (
+            <Card title="Facturer en une fois">
               <ActionForm action={invoiceFromQuoteAction} submit="Préparer la facture" className="space-y-2">
                 <input type="hidden" name="quoteId" value={q.id} />
                 <Select label="Type" name="kind" options={[{ value: "deposit", label: "Acompte" }, { value: "final", label: "Facture finale (déduit les acomptes)" }, { value: "invoice", label: "Facture totale" }]} />

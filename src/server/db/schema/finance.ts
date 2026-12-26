@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites } from "./core";
 import type { TakeoffItem } from "@/lib/takeoff";
@@ -69,6 +69,7 @@ export const quotes = pgTable(
     issueDate: date("issue_date"),
     validUntil: date("valid_until"),
     notes: text("notes"),
+    reverseCharge: boolean("reverse_charge").notNull().default(false), // sous-traitance : TVA autoliquidée par le donneur d'ordre
     totalHtCents: integer("total_ht_cents").notNull().default(0),
     totalVatCents: integer("total_vat_cents").notNull().default(0),
     totalTtcCents: integer("total_ttc_cents").notNull().default(0),
@@ -116,7 +117,7 @@ export const invoices = pgTable(
     id: id(),
     companyId: companyId(),
     number: text("number"), // attribué à l'émission uniquement
-    kind: text("kind").notNull().default("invoice"), // invoice | deposit | final | credit_note
+    kind: text("kind").notNull().default("invoice"), // invoice | deposit | progress (situation) | final | credit_note
     clientId: uuid("client_id").notNull().references(() => clients.id),
     siteId: uuid("site_id").references(() => sites.id),
     quoteId: uuid("quote_id"),
@@ -132,6 +133,12 @@ export const invoices = pgTable(
     // Part annulée par des avoirs émis (positive sur la facture, négative sur l'avoir imputé).
     creditedCents: integer("credited_cents").notNull().default(0),
     notes: text("notes"),
+    reverseCharge: boolean("reverse_charge").notNull().default(false),
+    // Situation de travaux : avancement cumulé par ligne de devis et part facturée ici.
+    progress: jsonb("progress").$type<ProgressDetail>(),
+    // Retenue de garantie : comprise dans le TTC, mais pas exigible avant retention_due_date (vide = réception pas encore prononcée).
+    retentionCents: integer("retention_cents").notNull().default(0),
+    retentionDueDate: date("retention_due_date"),
     issuedAt: ts("issued_at"),
     remindersSent: integer("reminders_sent").notNull().default(0),
     // Relances suspendues : le client a répondu (email, WhatsApp, SMS, appel) ; reprise manuelle.
@@ -145,10 +152,25 @@ export const invoices = pgTable(
   (t) => [uniqueIndex("invoices_number_uq").on(t.companyId, t.number), index("invoices_client_idx").on(t.clientId), index("invoices_site_idx").on(t.siteId)],
 );
 
+export interface ProgressDetail {
+  number: number; // situation n°
+  lines: { quoteLineId: string; percent: number; amountCents: number }[]; // % cumulé, HT facturé dans cette situation
+  /** Acomptes repris dans cette situation, par taux de TVA (HT, positif). */
+  deposits: { rate: number; amountCents: number }[];
+  /** Repères imprimés sur la facture. */
+  marketHtCents: number;
+  doneHtCents: number; // travaux cumulés, cette situation comprise
+}
+
 /** Reste dû : TTC moins paiements et avoirs. */
 export const invoiceDue = sql<number>`(${invoices.totalTtcCents} - ${invoices.paidCents} - ${invoices.creditedCents})::int`;
+/** Exigible aujourd'hui : le reste dû, sans la retenue de garantie tant qu'elle n'est pas libérée. */
+export const invoiceDueNow = sql<number>`greatest(${invoiceDue} - case when ${invoices.retentionDueDate} is null or ${invoices.retentionDueDate} > current_date then ${invoices.retentionCents} else 0 end, 0)::int`;
+/** Date depuis laquelle ce reste est exigible : l'échéance, ou la libération quand il ne reste que la retenue. */
+export const invoiceDueSince = sql<string>`case when ${invoices.retentionCents} > 0 and ${invoiceDue} <= ${invoices.retentionCents} then coalesce(${invoices.retentionDueDate}, ${invoices.dueDate}) else ${invoices.dueDate} end`;
 /** Factures qui attendent un paiement (un avoir n'en attend pas). */
 export const invoiceOpen = sql`${invoices.status} in ('issued','partially_paid') and ${invoices.kind} <> 'credit_note'`;
+export const invoiceOverdue = sql`${invoiceOpen} and ${invoiceDueNow} > 0 and ${invoiceDueSince} < current_date`;
 
 export const invoiceLines = pgTable("invoice_lines", {
   id: id(),

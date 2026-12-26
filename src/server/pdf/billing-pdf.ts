@@ -8,7 +8,7 @@ import type { CompanyLegal } from "../db/schema";
 import { dateFr, euros, roundCents } from "@/lib/format";
 
 export interface BillingPdfInput {
-  type: "quote" | "invoice" | "deposit" | "final" | "credit_note";
+  type: "quote" | "invoice" | "deposit" | "progress" | "final" | "credit_note";
   number: string | null;
   title: string;
   issueDate: string | null;
@@ -23,11 +23,15 @@ export interface BillingPdfInput {
   lines: { section?: string | null; label: string; unit: string; quantity: number; unitPriceCents: number; vatRate: number }[];
   totals: { totalHtCents: number; totalVatCents: number; totalTtcCents: number; vatBreakdown: { rate: number; baseCents: number }[] };
   paidCents?: number;
+  /** Sous-traitance : TVA due par le client (art. 283-2 nonies du CGI). */
+  reverseCharge?: boolean;
+  retentionCents?: number;
+  progress?: { number: number; marketHtCents: number; doneHtCents: number } | null;
   paymentTermsDays: number;
   draft: boolean;
 }
 
-const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
+const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", progress: "SITUATION DE TRAVAUX", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
 
 // Les polices standard PDF sont en WinAnsi : on remplace les espaces fines (Intl fr-FR) et tout caractère non encodable.
 const clean = (s: string) =>
@@ -108,7 +112,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
       cy -= 11;
     }
   }
-  text(TITLES[d.type], A4.w - M, y, { size: 16, f: bold, right: true });
+  text(d.progress ? `${TITLES[d.type]} N° ${d.progress.number}` : TITLES[d.type], A4.w - M, y, { size: 16, f: bold, right: true });
   text(d.number ? `N° ${d.number}` : "BROUILLON - non numéroté", A4.w - M, y - 17, { size: 10, right: true, color: d.number ? INK : rgb(0.7, 0.1, 0.1) });
   let ry = y - 31;
   const meta: [string, string | null | undefined][] = [
@@ -144,7 +148,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   y = Math.min(y - boxH, oy) - 30;
 
   // ---------- Tableau ----------
-  const cols = { label: M, qty: 360, unit: 368, pu: 455, vat: 490, total: A4.w - M };
+  const cols = { label: M, qty: 336, unit: 344, pu: 436, vat: 454, total: A4.w - M };
   const header = () => {
     page.drawRectangle({ x: M, y: y - 6, width: A4.w - 2 * M, height: 18, color: rgb(0.96, 0.96, 0.97) });
     text("Désignation", cols.label + 4, y, { size: 8, f: bold });
@@ -191,11 +195,16 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   const totalRows: [string, string, boolean?][] = [["Total HT", money(d.totals.totalHtCents)]];
   if (!exempt) {
     for (const v of d.totals.vatBreakdown.filter((b) => b.rate > 0)) totalRows.push([`TVA ${clean(v.rate.toLocaleString("fr-FR"))} % sur ${money(v.baseCents)}`, money(roundCents((v.baseCents * v.rate) / 100))]);
+    if (d.reverseCharge) totalRows.push(["TVA due par le client", money(0)]);
     totalRows.push(["Total TTC", money(d.totals.totalTtcCents), true]);
   }
   if (d.paidCents) {
     totalRows.push(["Déjà réglé", money(d.paidCents)]);
-    totalRows.push(["Reste à payer", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.paidCents), true]);
+    if (!d.retentionCents) totalRows.push(["Reste à payer", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.paidCents), true]);
+  }
+  if (d.retentionCents) {
+    totalRows.push(["Retenue de garantie", money(-d.retentionCents)]);
+    totalRows.push(["À payer maintenant", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.retentionCents - (d.paidCents ?? 0)), true]);
   }
   if (y - totalRows.length * 15 - 20 < footerTop) blankPage();
   y -= 8;
@@ -212,6 +221,9 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   // ---------- Conditions ----------
   const L = d.company.legal;
   const cond: string[] = [];
+  if (d.reverseCharge) cond.push("Autoliquidation : TVA due par le preneur, art. 283-2 nonies du CGI (travaux de sous-traitance).");
+  if (d.progress) cond.push(`Marché : ${money(d.progress.marketHtCents)} HT. Travaux faits à ce jour : ${money(d.progress.doneHtCents)} HT, soit ${clean((d.progress.marketHtCents ? (d.progress.doneHtCents / d.progress.marketHtCents) * 100 : 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 }))} %. Cette situation facture la part qui ne l'était pas encore.`);
+  if (d.retentionCents) cond.push(`Retenue de garantie de ${money(d.retentionCents)}, comprise dans le total TTC : à verser un an après la réception des travaux, sauf opposition motivée du client (loi n° 71-584 du 16 juillet 1971).`);
   if (d.notes) cond.push(d.notes);
   if (d.type === "quote") {
     cond.push(`Devis valable ${d.validUntil ? `jusqu'au ${dateFr(d.validUntil)}` : "30 jours"}. Conditions de paiement : ${d.paymentTermsDays} jours à réception de facture.`);

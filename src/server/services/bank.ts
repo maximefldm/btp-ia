@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { bankLines, clients, expenses, invoiceDue, invoices, payments } from "../db/schema";
+import { bankLines, clients, expenses, invoiceDue, invoiceDueNow, invoices, payments } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
@@ -129,7 +129,7 @@ export async function importStatement(ctx: Ctx, text: string): Promise<BankImpor
   return { imported: inserted, duplicates: values.length - inserted, skipped: skipped.slice(0, 50), autoMatched };
 }
 
-type OpenInvoice = { id: string; number: string | null; title: string; clientName: string; remaining: number; dueDate: string | null };
+type OpenInvoice = { id: string; number: string | null; title: string; clientName: string; remaining: number; now: number; dueDate: string | null };
 type OpenExpense = { id: string; label: string; ttc: number; spentOn: string };
 export type Suggestion = { kind: "invoice"; id: string; text: string; exact: boolean; strong: boolean } | { kind: "expense"; id: string; text: string; exact: boolean; strong: boolean };
 
@@ -139,7 +139,8 @@ function suggest(line: { label: string; amountCents: number; bookedOn: string },
     return inv
       .map((i) => {
         const numberIn = !!i.number && label.includes(norm(i.number));
-        const exact = i.remaining === line.amountCents;
+        // Avec une retenue de garantie, le client paie d'abord le montant sans la retenue.
+        const exact = i.remaining === line.amountCents || i.now === line.amountCents;
         const clientIn = norm(i.clientName).length >= 4 && label.includes(norm(i.clientName));
         const score = (exact ? 2 : 0) + (numberIn ? 3 : 0) + (clientIn ? 1 : 0);
         return { i, exact, strong: exact && (numberIn || clientIn), score, fits: line.amountCents <= i.remaining };
@@ -159,7 +160,7 @@ function suggest(line: { label: string; amountCents: number; bookedOn: string },
 async function openItems(ctx: Ctx) {
   return read(ctx, async (tx) => {
     const inv = await tx
-      .select({ id: invoices.id, number: invoices.number, title: invoices.title, clientName: clients.name, remaining: invoiceDue, dueDate: invoices.dueDate })
+      .select({ id: invoices.id, number: invoices.number, title: invoices.title, clientName: clients.name, remaining: invoiceDue, now: invoiceDueNow, dueDate: invoices.dueDate })
       .from(invoices)
       .innerJoin(clients, eq(clients.id, invoices.clientId))
       .where(and(inArray(invoices.status, ["issued", "partially_paid"]), sql`${invoices.kind} <> 'credit_note'`))

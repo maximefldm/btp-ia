@@ -1,3 +1,4 @@
+import { dueNow } from "@/lib/progress-billing";
 import { Progress, siteColor } from "@/components/charts";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -16,7 +17,7 @@ export default async function PortalPage() {
   if (ctx.role !== "client") redirect("/");
   const [o, docs] = await Promise.all([portalOverview(ctx), portalDocuments(ctx)]);
   const toSign = o.quotes.filter((q) => q.status === "sent");
-  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && i.totalTtcCents - i.paidCents - i.creditedCents > 0 && i.status !== "cancelled");
+  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && dueNow(i).cents > 0 && i.status !== "cancelled");
   return (
     <>
       <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={`Votre espace chez ${ctx.companyName}`} />
@@ -78,7 +79,7 @@ export default async function PortalPage() {
               ))}
             </ul>
           )}
-          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + i.totalTtcCents - i.paidCents - i.creditedCents, 0))}</p>}
+          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + dueNow(i).cents, 0))}</p>}
         </Card>
         <Card title="Devis">
           {o.quotes.length === 0 ? (

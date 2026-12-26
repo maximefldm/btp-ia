@@ -9,6 +9,7 @@ import { submitEInvoiceAction } from "@/app/_actions/connections";
 import { BrandIcon } from "@/components/brand-icons";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { dueNow } from "@/lib/progress-billing";
 import { INVOICE_KIND, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { emailReady } from "@/server/integrations/email";
 import { invoiceEmailText } from "@/server/services/flows";
@@ -30,6 +31,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
   const { invoice: i, client, siteName, lines, payments, quote, totals } = await orNotFound(getInvoice(ctx, id));
+  const now = dueNow(i);
   const credit = i.kind === "credit_note";
   const remaining = (credit ? -1 : 1) * (i.totalTtcCents - i.paidCents - i.creditedCents);
   const canEmail = i.status !== "draft" && can(ctx, "invoices.issue") && (await emailReady(ctx.companyId));
@@ -38,20 +40,23 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     <>
       <PageHeader
         title={`${INVOICE_KIND[i.kind]} ${i.number ?? "(brouillon)"}`}
-        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>{i.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{i.siteId && <Link className="hover:underline" href={`/sites/${i.siteId}`}>· {siteName}</Link>}{quote && <Link className="hover:underline" href={`/quotes/${quote.id}`}>· devis {quote.number}</Link>}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>{i.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{i.siteId && <Link className="hover:underline" href={`/sites/${i.siteId}`}>· {siteName}</Link>}{quote && <Link className="hover:underline" href={`/quotes/${quote.id}${i.kind === "progress" ? "/progress" : ""}`}>· devis {quote.number}</Link>}</span>}
         actions={<a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Détail">
           <Table head={["Désignation", "Qté", "PU HT", "TVA", "Total HT"]}>
             {lines.map((l) => (
-              <tr key={l.id}><Td>{l.label}</Td><Td>{qtyFr(l.quantity)} {l.unit}</Td><Td className="tabular-nums">{euros(l.unitPriceCents)}</Td><Td>{l.vatRate} %</Td><Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td></tr>
+              <tr key={l.id}><Td>{l.label}</Td><Td>{qtyFr(l.quantity)} {l.unit}</Td><Td className="tabular-nums">{euros(l.unitPriceCents)}</Td><Td className="whitespace-nowrap">{l.vatRate} %</Td><Td className="tabular-nums">{euros(roundCents(l.quantity * l.unitPriceCents))}</Td></tr>
             ))}
           </Table>
           <div className="mt-3 text-right text-sm tabular-nums">
             <div>Total HT {euros(totals.totalHtCents)}</div>
             {totals.vatBreakdown.map((v) => <div key={v.rate} className="text-muted">TVA {v.rate} % sur {euros(v.baseCents)}</div>)}
             <div className="font-semibold">TTC {euros(i.totalTtcCents)}</div>
+            {i.reverseCharge && <div className="text-muted">TVA autoliquidée par le client</div>}
+            {i.retentionCents > 0 && <div>Retenue de garantie − {euros(i.retentionCents)}</div>}
+            {i.retentionCents > 0 && <div className="font-semibold">À payer maintenant {euros(i.status === "draft" ? i.totalTtcCents - i.retentionCents : now.cents)}</div>}
             {!credit && i.creditedCents > 0 && <div className="text-ok">Avoirs déduits {euros(i.creditedCents)}</div>}
             {credit && i.creditedCents < 0 && <div className="text-muted">Déduit de la facture d&apos;origine {euros(-i.creditedCents)}</div>}
             {i.status !== "draft" && <div className="mt-1">Émise le {dateFr(i.issueDate)}{!credit && ` · échéance ${dateFr(i.dueDate)}`}</div>}
@@ -119,9 +124,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           )}
           {["issued", "partially_paid"].includes(i.status) && can(ctx, "payments.write") && remaining > 0 && (
             <Card title={credit ? `À rembourser au client · ${euros(remaining)}` : `Paiement · reste dû ${euros(remaining)}`}>
+              {!credit && now.held > 0 && <p className="mb-2 text-xs text-muted">Dont {euros(now.held)} de retenue de garantie, {i.retentionDueDate ? `à réclamer à partir du ${dateFr(i.retentionDueDate)}` : "gardés par le client jusqu'à un an après la réception"}.</p>}
               <ActionForm action={paymentAction} submit="Enregistrer" className="space-y-2">
                 <input type="hidden" name="id" value={i.id} />
-                <Field label="Montant (€)" name="amount" inputMode="decimal" defaultValue={(remaining / 100).toFixed(2).replace(".", ",")} required />
+                <Field label="Montant (€)" name="amount" inputMode="decimal" defaultValue={((credit || now.cents <= 0 ? remaining : now.cents) / 100).toFixed(2).replace(".", ",")} required />
                 <Field label="Date" name="paidOn" type="date" />
                 <Select label="Moyen" name="method" options={["Virement", "Chèque", "Carte", "Espèces"].map((m) => ({ value: m, label: m }))} />
                 <Field label="Référence" name="reference" />
