@@ -2,7 +2,7 @@ import "server-only";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { absences, alerts, companies, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
+import { absences, alerts, companies, connectDevices, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
 import { REMINDER_DEFAULTS, timeLimit } from "@/lib/recovery";
 import { addDays } from "@/lib/workdays";
@@ -11,6 +11,7 @@ import { planTasks } from "../services/tasks";
 import { weatherRisks } from "../services/planning";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
+import { DEFAULT_SILENT_H } from "@/lib/connect";
 import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
 
 const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR")} €`;
@@ -321,9 +322,28 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "opportunity_followup", severity: 3, title: `À faire pour ${o.client} : ${o.action ?? "relancer"}`, body: `${o.title}, prévu le ${dateFr(o.on)}`, entityType: "client", entityId: o.clientId });
     }
 
+    // Appareils connectés muets ou bientôt sans batterie. Un appareil jamais relié n'est pas « silencieux ».
+    const devices = await tx.select().from(connectDevices).where(and(c(connectDevices), isNull(connectDevices.deletedAt), eq(connectDevices.status, "active"), sql`${connectDevices.lastSeenAt} is not null`, sql`(${connectDevices.tokenHash} is not null or ${connectDevices.hubId} is not null)`));
+    for (const d of devices) {
+      const at = { siteId: d.siteId, entityType: "connect_device", entityId: d.id };
+      const limit = d.options.silentAfterH ?? DEFAULT_SILENT_H;
+      const hours = Math.floor((Date.now() - d.lastSeenAt!.getTime()) / 3_600_000);
+      if (limit > 0 && hours >= limit) {
+        const key = `device_silent:${d.id}`;
+        track(key, "device_silent");
+        await upsertAlert(tx, companyId, { key, type: "device_silent", severity: d.category === "safety" ? 1 : 2, title: `${d.name} ne répond plus`, body: `Aucun message depuis ${hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} jours`}. Vérifiez sa batterie et son réseau.${d.category === "safety" ? " Tant qu'il est muet, il ne protège personne." : ""}`, ...at });
+        await emitOnce(companyId, "device.silent", "connect_device", d.id, { name: d.name, siteId: d.siteId, hours }, d.lastSeenAt!.toISOString());
+      }
+      if (d.battery != null && d.battery < 15) {
+        const key = `device_battery:${d.id}`;
+        track(key, "device_battery");
+        await upsertAlert(tx, companyId, { key, type: "device_battery", severity: 3, title: `${d.name} : batterie à ${d.battery} %`, body: "À recharger, ou pile à changer.", ...at });
+      }
+    }
+
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", ...(storms?.complete ? ["weather"] : [])];
+    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", "device_silent", "device_battery", ...(storms?.complete ? ["weather"] : [])];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

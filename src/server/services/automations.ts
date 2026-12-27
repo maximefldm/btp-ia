@@ -180,6 +180,7 @@ export const BUILT_IN = {
     "Photo ou document ajouté : classé dans le bon dossier du chantier.",
     "Message de chantier : l'agent y repère un blocage, du matériel manquant ou une demande, et propose une action.",
     "Message client reçu : email, WhatsApp, SMS ou appel, client reconnu, patron prévenu, relances suspendues s'il a des factures en retard.",
+    "Appareil connecté : une mesure hors limites prévient le chef du chantier, un bouton SOS prévient tous les responsables, un matériel vu ailleurs propose son déplacement.",
   ],
   monitoring: [
     "Factures en retard : à 7 puis 14 jours",

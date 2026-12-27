@@ -4,7 +4,7 @@
  * enregistrements d'appels : 6 mois au plus ; journaux : 6 mois à 1 an, 3 ans au plus).
  */
 export const RETENTION = {
-  geo: { label: "Position GPS des pointages", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
+  geo: { label: "Position GPS des pointages et des appareils connectés", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
   calls: { label: "Transcriptions d'appels", days: 180, min: 1, max: 180, note: "6 mois au maximum." },
   inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP IA seulement, pas celle de votre boîte mail." },
   ai: { label: "Conversations avec l'assistant IA", days: 365, min: 7, max: 1095, note: "Comptées depuis le dernier message." },
@@ -37,6 +37,7 @@ export function registry(s: { retention?: Partial<Record<RetentionKey, number>> 
     { name: "Messagerie interne et documents", purpose: "Partager les informations de chantier", basis: "Intérêt légitime", people: "Salariés, sous-traitants, clients", data: "Messages, photos, plans, documents", keep: "Durée du chantier, puis selon votre choix. Corbeille : 30 jours" },
     { name: "Dossiers transmis aux bureaux d'études", purpose: "Obtenir une étude technique pour un chantier", basis: "Intérêt légitime", people: "Bureaux d'études, géomètres", data: "Nom, email, demande et documents transmis", keep: `Lien : 30 jours. Trace : ${duration(LOG_DAYS)}` },
     { name: "Assistant IA", purpose: "Aider à gérer l'entreprise", basis: "Intérêt légitime", people: "Utilisateurs et personnes citées", data: "Questions, réponses et données utiles à la demande. La voix est transcrite puis oubliée par l'application", keep: `Conversations : ${d("ai")}` },
+    { name: "Appareils connectés", purpose: "Suivre le matériel, l'ambiance et la sécurité des chantiers", basis: "Intérêt légitime, après information des personnes", people: "Salariés qui portent un appareil ou utilisent un matériel suivi, personnes passant devant une caméra", data: "Mesures, position du matériel, alertes, photos à intervalle réglé. Position d'une personne : seulement si elle déclenche une alerte", keep: `Position : ${d("geo")}. Relevés : ${duration(HISTORY_DAYS)}. Photos : comme les documents du chantier` },
     { name: "Sécurité et journal d'activité", purpose: "Protéger les comptes et retracer les actions", basis: "Intérêt légitime et obligation de sécurité", people: "Utilisateurs", data: "Identifiant, action, date, adresse IP, appareil", keep: `Adresse IP : ${duration(LOG_IP_DAYS)}. Journal : ${duration(LOG_DAYS)}` },
   ];
 }

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { LaserButton } from "./laser-button";
 import { TAKEOFF_KINDS, computeItem, sameUnit, type TakeoffItem } from "@/lib/takeoff";
 
 type Price = { id: string; label: string; unit: string; salePriceCents: number; category: string | null };
@@ -11,6 +12,16 @@ const box = "w-full rounded-md border border-line bg-paper px-2 py-1.5 text-sm";
 export function TakeoffEditor({ initial = [], prices }: { initial?: TakeoffItem[]; prices: Price[] }) {
   const [items, setItems] = useState<TakeoffItem[]>(initial);
   const [kind, setKind] = useState("wall");
+  // Dernière case en mètres touchée : c'est elle que le télémètre remplit.
+  const target = useRef<HTMLInputElement | null>(null);
+  const [aim, setAim] = useState<string | null>(null);
+  const fill = (m: number) => {
+    const el = target.current;
+    if (!el?.isConnected) return setAim(null);
+    // Écriture par le navigateur : la case réagit comme à une saisie au clavier.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, String(m).replace(".", ","));
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
   const set = (id: string, patch: Partial<TakeoffItem>) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   const add = () =>
     setItems((l) => [...l, { id: crypto.randomUUID(), kind, label: `${TAKEOFF_KINDS[kind].label.split(",")[0]} ${l.filter((i) => i.kind === kind).length + 1}`, values: Object.fromEntries(TAKEOFF_KINDS[kind].fields.filter((f) => f.default != null).map((f) => [f.key, f.default!])) }]);
@@ -47,6 +58,10 @@ export function TakeoffEditor({ initial = [], prices }: { initial?: TakeoffItem[
                     <input
                       className={box}
                       inputMode={f.signed ? "text" : "decimal"}
+                      onFocus={(e) => {
+                        target.current = f.unit === "m" ? e.currentTarget : null;
+                        setAim(f.unit === "m" ? `${item.label}, ${f.label.toLowerCase()}` : null);
+                      }}
                       defaultValue={item.values[f.key] != null ? String(item.values[f.key]).replace(".", ",") : ""}
                       onChange={(e) => {
                         const raw = e.target.value.trim().replace(/\s/g, "").replace(",", ".");
@@ -111,6 +126,12 @@ export function TakeoffEditor({ initial = [], prices }: { initial?: TakeoffItem[
           );
         })}
       </div>
+      {items.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <LaserButton onMeters={fill} />
+          <span>{aim ? `La mesure ira dans : ${aim}` : "Touchez une case en mètres, puis mesurez."}</span>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <select aria-label="Type d'ouvrage" value={kind} onChange={(e) => setKind(e.target.value)} className="rounded-md border border-line px-2 py-1.5 text-sm">
           {Object.entries(TAKEOFF_KINDS).map(([k, d]) => <option key={k} value={k}>{d.label}</option>)}

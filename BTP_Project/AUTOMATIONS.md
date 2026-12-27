@@ -25,3 +25,7 @@ Devis accepté → chantier (dossier, tâches, échéancier d'acompte, liste du 
 ## Exécution en ligne
 
 Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minutes.
+
+## Déclencheurs des appareils (T-104)
+
+`device.threshold`, `device.back_to_normal`, `device.alarm`, `device.located`, `device.silent`. `payload.siteId`, `payload.name` et, pour une mesure, `payload.text` et `payload.limit` sont utilisables dans les règles.

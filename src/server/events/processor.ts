@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, taskComments, tasks, users, workers } from "../db/schema";
+import { alerts, channelMembers, clients, connectDevices, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, taskComments, tasks, users, workers } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
 import { categoryOf } from "../../lib/notification-types";
 
@@ -154,6 +154,14 @@ export async function upsertAlert(
 export async function resolveAlerts(tx: Tx, companyId: string, keys: string[]) {
   if (!keys.length) return;
   await tx.update(alerts).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(alerts.companyId, companyId), inArray(alerts.key, keys), eq(alerts.status, "open")));
+}
+
+/** Une alerte ignorée ne doit pas cacher un nouvel épisode : le signal suivant la rouvre. */
+const wakeAlert = (tx: Tx, companyId: string, key: string) => tx.update(alerts).set({ status: "resolved" }).where(and(eq(alerts.companyId, companyId), eq(alerts.key, key), eq(alerts.status, "dismissed")));
+
+async function siteNamed(tx: Tx, id: unknown) {
+  if (!id) return null;
+  return (await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, id as string)))[0]?.name ?? null;
 }
 
 async function builtInReactions(tx: Tx, ev: Event) {
@@ -322,5 +330,58 @@ async function builtInReactions(tx: Tx, ev: Event) {
       await notify(tx, c, await usersOfWorkers(tx, a.map((x) => x.id)), { type: "planning", title: "Échéance de tâche modifiée", link: `/planning/tasks/${ev.entityId}` }, actor);
       break;
     }
+    // ---------- BTP IA Connect ----------
+    case "device.alarm": {
+      const [d] = await tx.select({ first: workers.firstName, last: workers.lastName }).from(connectDevices).innerJoin(workers, eq(workers.id, connectDevices.workerId)).where(eq(connectDevices.id, ev.entityId!));
+      const site = await siteNamed(tx, p.siteId);
+      const title = `${p.label} : ${d ? `${d.first} ${d.last}`.trim() : p.name}`;
+      const body = [site && `Chantier ${site}.`, `Signal reçu à ${new Date(p.at as string).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}.`, "Appelez la personne ou un collègue sur place. En cas de danger : 15, 18 ou 112."].filter(Boolean).join(" ");
+      const users = [...(await usersByRoles(tx, c, ["owner", "admin"])), ...(await siteManagerUsers(tx, p.siteId ? [p.siteId as string] : []))];
+      await notify(tx, c, users, { type: "device", title, body, link: `/connect/devices/${ev.entityId}`, priority: 1 });
+      await wakeAlert(tx, c, `device_alarm:${ev.entityId}`);
+      await upsertAlert(tx, c, { key: `device_alarm:${ev.entityId}`, type: "device_alarm", severity: 1, title, body, siteId: (p.siteId as string) ?? null, entityType: "connect_device", entityId: ev.entityId! });
+      break;
+    }
+    case "device.threshold": {
+      const site = await siteNamed(tx, p.siteId);
+      const title = `${p.label} ${p.over ? "au-dessus" : "en dessous"} de la limite : ${p.text}${site ? `, ${site}` : ""}`;
+      const body = `${p.name}. Limite réglée : ${p.limit}.`;
+      // Le chef du chantier d'abord ; sans lui, les responsables de l'entreprise.
+      const chief = await siteManagerUsers(tx, p.siteId ? [p.siteId as string] : []);
+      await notify(tx, c, chief.length ? chief : await usersByRoles(tx, c, ["owner", "admin"]), { type: "device", title, body, link: `/connect/devices/${ev.entityId}`, priority: 1 });
+      await wakeAlert(tx, c, `device_threshold:${ev.entityId}:${p.metric}`);
+      await upsertAlert(tx, c, { key: `device_threshold:${ev.entityId}:${p.metric}`, type: "device_threshold", severity: 2, title, body, siteId: (p.siteId as string) ?? null, entityType: "connect_device", entityId: ev.entityId!, suggestion: { text: `${title}. ${body} Que faut-il vérifier sur ce chantier, et faut-il décaler une tâche ?` } });
+      break;
+    }
+    case "device.back_to_normal":
+      await resolveAlerts(tx, c, ((p.metrics as string[]) ?? []).map((m) => `device_threshold:${ev.entityId}:${m}`));
+      break;
+    case "device.located": {
+      const [to, from] = [await siteNamed(tx, p.siteId), await siteNamed(tx, p.from)];
+      await wakeAlert(tx, c, `device_moved:${ev.entityId}`);
+      await upsertAlert(tx, c, { key: `device_moved:${ev.entityId}`, type: "device_moved", severity: 2, title: `${p.name} est sur ${to}`, body: `Rangé dans BTP IA : ${from ?? "au dépôt"}. Confirmez le déplacement ou corrigez.`, siteId: p.siteId as string, entityType: "connect_device", entityId: ev.entityId! });
+      break;
+    }
+    // Le matériel a changé de chantier, à la main ou d'après sa balise : l'appareil suit.
+    case "stock.equipment_moved": {
+      const moved = await tx.update(connectDevices).set({ siteId: (p.siteId as string) ?? null, state: sql`${connectDevices.state} - 'proposed' - 'place'` }).where(and(eq(connectDevices.companyId, c), eq(connectDevices.stockItemId, ev.entityId!))).returning({ id: connectDevices.id });
+      await resolveAlerts(tx, c, moved.map((d) => `device_moved:${d.id}`));
+      break;
+    }
+    case "device.paused":
+    case "device.removed":
+      await tx.update(alerts).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(alerts.companyId, c), eq(alerts.entityId, ev.entityId!), eq(alerts.entityType, "connect_device"), eq(alerts.status, "open")));
+      break;
+    case "device.discovered":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "device", title: `Nouvel appareil à identifier : ${p.name}`, body: `Vu par ${p.hub}. Ses données sont ignorées tant que vous ne l'avez pas accepté.`, link: `/connect/devices/${ev.entityId}` });
+      break;
+    case "connect.order_requested":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "device_order", title: `${p.by} demande : ${p.name}${Number(p.quantity) > 1 ? ` × ${p.quantity}` : ""}`, body: "À valider ou refuser.", link: `/connect/orders/${ev.entityId}`, priority: 1 }, actor);
+      break;
+    case "connect.order_approved":
+    case "connect.order_refused":
+    case "connect.order_received":
+      if (p.requestedBy) await notify(tx, c, [p.requestedBy as string], { type: "device_order", title: `${p.name} : ${{ approved: "demande acceptée", refused: "demande refusée", received: "bien reçu" }[ev.type.slice(14)]}`, link: `/connect/orders/${ev.entityId}` }, actor);
+      break;
   }
 }

@@ -239,6 +239,13 @@
       "when": 1798365681948,
       "tag": "0033_signature_devis",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798379688995,
+      "tag": "0035_btp_ia_connect",
+      "breakpoints": true
     }
   ]
 }

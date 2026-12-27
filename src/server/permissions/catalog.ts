@@ -21,6 +21,7 @@ export const MODULES = [
   { key: "portal", label: "Portail client" },
   { key: "ai", label: "Assistant IA" },
   { key: "sales", label: "Prospection" },
+  { key: "connect", label: "Appareils connectés" },
 ] as const;
 export type ModuleKey = (typeof MODULES)[number]["key"];
 /** Socle toujours actif : ne peut pas être masqué par une entreprise. */
@@ -78,6 +79,8 @@ export const PERMISSIONS = {
   "prospects.read": { module: "sales", label: "Voir les prospects et campagnes" },
   "prospects.write": { module: "sales", label: "Gérer les prospects et préparer les campagnes" },
   "prospects.send": { module: "sales", label: "Valider et envoyer les campagnes" },
+  "devices.read": { module: "connect", label: "Voir les appareils connectés et leurs relevés" },
+  "devices.write": { module: "connect", label: "Relier et régler les appareils connectés" },
   "field.site.budget": { module: "finance", label: "Voir budgets et marges des chantiers" },
   "field.worker.cost": { module: "team", label: "Voir le coût horaire des salariés" },
 } as const;
@@ -121,6 +124,7 @@ export const ROLE_DEFAULTS: Record<Role, Partial<Record<Permission, Grant>>> = {
     "expenses.write": ASSIGNED,
     "ai.use": ALL,
     "automations.read": ALL,
+    "devices.read": ASSIGNED,
   },
   // Secrétariat : tout l'administratif courant, sans la rentabilité, les coûts horaires ni les réglages. L'émission d'une facture reste au patron.
   office: {
@@ -157,6 +161,7 @@ export const ROLE_DEFAULTS: Record<Role, Partial<Record<Permission, Grant>>> = {
     "prospects.write": ALL,
     "ai.use": ALL,
     "automations.read": ALL,
+    "devices.read": ALL,
   },
   worker: {
     "sites.read": ASSIGNED,
