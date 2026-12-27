@@ -13,10 +13,13 @@ export type QueuedOp =
   | { id: string; owner: string; kind: "clock_out"; at: string; payload: { breakMinutes: number }; label: string }
   | { id: string; owner: string; kind: "message"; at: string; payload: { siteId: string; body: string }; label: string }
   | { id: string; owner: string; kind: "task_status"; at: string; payload: { taskId: string; status: string }; label: string }
-  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; description: string | null; file: Blob; name: string }; label: string };
+  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; description: string | null; file: Blob; name: string }; label: string }
+  | { id: string; owner: string; kind: "form"; at: string; payload: { form: string; fields: Record<string, string> }; label: string; later?: boolean };
 
 export interface Rejected {
   id: string;
+  /** Compte concerné : un refus ne s'affiche qu'à la personne qui a fait la saisie. */
+  owner?: string;
   label: string;
   message: string;
   at: string;
@@ -50,14 +53,19 @@ async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectS
   });
 }
 
+/** Prévient la page ouverte : bandeau et formulaires affichent aussitôt ce qui attend. */
+export const QUEUE_EVENT = "btp:queue";
+const changed = () => void window.dispatchEvent(new Event(QUEUE_EVENT));
+
 export const kvGet = <T>(key: string) => tx<T>("kv", "readonly", (s) => s.get(key) as IDBRequest<T>);
 export const kvSet = (key: string, value: unknown) => tx("kv", "readwrite", (s) => void s.put(value, key));
 export const queueAll = async () => ((await tx<QueuedOp[]>("queue", "readonly", (s) => s.getAll() as IDBRequest<QueuedOp[]>)) ?? []).sort((a, b) => a.at.localeCompare(b.at));
-export const queueAdd = (op: QueuedOp) => tx("queue", "readwrite", (s) => void s.put(op));
-export const queueRemove = (id: string) => tx("queue", "readwrite", (s) => void s.delete(id));
+export const queueHas = async (id: string) => !!(await tx("queue", "readonly", (s) => s.get(id)));
+export const queueAdd = (op: QueuedOp) => tx("queue", "readwrite", (s) => void s.put(op)).then(changed);
+export const queueRemove = (id: string) => tx("queue", "readwrite", (s) => void s.delete(id)).then(changed);
 export const rejectedAll = async () => (await tx<Rejected[]>("rejected", "readonly", (s) => s.getAll() as IDBRequest<Rejected[]>)) ?? [];
-export const rejectedAdd = (r: Rejected) => tx("rejected", "readwrite", (s) => void s.put(r));
-export const rejectedRemove = (id: string) => tx("rejected", "readwrite", (s) => void s.delete(id));
+export const rejectedAdd = (r: Rejected) => tx("rejected", "readwrite", (s) => void s.put(r)).then(changed);
+export const rejectedRemove = (id: string) => tx("rejected", "readwrite", (s) => void s.delete(id)).then(changed);
 
 export interface OfflineFile {
   id: string;

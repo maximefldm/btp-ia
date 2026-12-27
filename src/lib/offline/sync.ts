@@ -1,4 +1,4 @@
-import { kvGet, kvSet, queueAll, queueRemove, rejectedAdd, type QueuedOp } from "./store";
+import { kvGet, kvSet, queueAdd, queueAll, queueHas, queueRemove, rejectedAdd, rejectedRemove, type QueuedOp } from "./store";
 
 export interface Snapshot {
   at: string;
@@ -24,16 +24,63 @@ export async function refreshSnapshot(): Promise<Snapshot | null> {
 }
 
 let running: Promise<SyncOutcome> | null = null;
+let runningLater: Promise<void> | null = null;
+/** Réponses du serveur aux envois de cette page, pour les afficher dans le formulaire d'origine. */
+const answers = new Map<string, { status: string; message?: string }>();
+/** Au-delà, le réseau est considéré comme trop faible : la saisie reste dans la file et sera renvoyée. */
+const TIMEOUT = 15_000;
 
 /** Envoie la file du compte courant : opérations groupées puis photos une à une. Un seul envoi à la fois. */
 export function flush(owner: string): Promise<SyncOutcome> {
   running ??= doFlush(owner).finally(() => (running = null));
-  return running;
+  return running.then((r) => {
+    if (r.ok) runningLater ??= doLater(owner).finally(() => (runningLater = null));
+    return r;
+  });
+}
+
+const wire = ({ id, kind, at, payload }: QueuedOp) => ({ id, kind, at, payload });
+const post = (ops: QueuedOp[], signal?: AbortSignal) =>
+  fetch("/api/sync", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops: ops.map(wire) }), signal });
+
+/** Analyses longues demandées sans réseau : une par une, après les saisies, sans bloquer la suite. */
+async function doLater(owner: string) {
+  for (const op of (await queueAll()).filter((o) => o.owner === owner && o.kind === "form" && o.later)) {
+    const res = await post([op]).catch(() => null);
+    if (!res?.ok) return;
+    const { results } = (await res.json()) as { results: { id: string; status: string; message?: string }[] };
+    if (results[0]) await settle(op, results[0]);
+  }
+}
+
+export type SubmitOutcome = { state: "sent" | "refused"; message: string } | { state: "kept"; auth: boolean };
+
+/**
+ * Enregistre une saisie : d'abord dans la file de l'appareil, puis au serveur si le réseau répond.
+ * Le même identifiant sert à chaque essai, donc une coupure au mauvais moment ne crée jamais de doublon.
+ */
+export async function submitForm(o: { owner: string; form: string; fields: Record<string, string>; label: string; later?: boolean }): Promise<SubmitOutcome> {
+  const id = crypto.randomUUID();
+  await queueAdd({ id, owner: o.owner, kind: "form", at: new Date().toISOString(), payload: { form: o.form, fields: o.fields }, label: o.label, ...(o.later ? { later: true } : {}) });
+  void navigator.storage?.persist?.().catch(() => {});
+  if (!navigator.onLine || o.later) return { state: "kept", auth: false };
+  let r = await flush(o.owner);
+  // Un envoi déjà en cours a pu partir sans cette saisie.
+  if (r.ok && (await queueHas(id))) r = await flush(o.owner);
+  const a = answers.get(id);
+  answers.delete(id);
+  if (!a) return { state: "kept", auth: !r.ok && r.reason === "auth" };
+  if (a.status === "rejected") {
+    await rejectedRemove(id); // le motif s'affiche dans le formulaire, avec la saisie encore à l'écran
+    return { state: "refused", message: a.message ?? "Refusé" };
+  }
+  return { state: "sent", message: a.message ?? "Enregistré" };
 }
 
 async function settle(op: QueuedOp, r: { status: string; message?: string }) {
   if (r.status === "retry") return false;
-  if (r.status === "rejected") await rejectedAdd({ id: op.id, label: op.label, message: r.message ?? "Refusé", at: op.at });
+  if (op.kind === "form") answers.set(op.id, r);
+  if (r.status === "rejected") await rejectedAdd({ id: op.id, owner: op.owner, label: op.label, message: r.message ?? "Refusé", at: op.at });
   await queueRemove(op.id);
   return true;
 }
@@ -43,14 +90,9 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
   const mine = (await queueAll()).filter((o) => o.owner === owner);
   let sent = 0;
   try {
-    const ops = mine.filter((o) => o.kind !== "photo");
+    const ops = mine.filter((o) => o.kind !== "photo" && !(o.kind === "form" && o.later)).slice(0, 50);
     if (ops.length) {
-      const res = await fetch("/api/sync", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ops: ops.slice(0, 50).map(({ id, kind, at, payload }) => ({ id, kind, at, payload })) }),
-      });
+      const res = await post(ops, AbortSignal.timeout(TIMEOUT));
       if (res.status === 401) return { ok: false, reason: "auth" };
       if (!res.ok) return { ok: false, reason: "error" };
       const { results } = (await res.json()) as { results: { id: string; status: string; message?: string }[] };

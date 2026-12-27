@@ -5,7 +5,8 @@ import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { sameOrigin } from "@/server/lib/same-origin";
 
-export const maxDuration = 60;
+// Une lecture des pièces par l'IA demandée sans réseau passe aussi par ici.
+export const maxDuration = 300;
 
 const noStore = { "Cache-Control": "no-store" };
 

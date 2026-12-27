@@ -5,6 +5,7 @@ import { can } from "@/server/permissions";
 import { aiConfigured } from "@/server/ai/providers";
 import { canControl, listFindings } from "@/server/services/findings";
 import { siteVariance } from "@/server/services/variance";
+import { activeSiteNames } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
 import { FindingList } from "@/components/findings";
@@ -13,7 +14,13 @@ import { VarianceView } from "@/components/variance";
 import { Card, Field, LinkButton, PageHeader, TextArea } from "@/components/ui";
 import { checkSiteAction, reportExtraAction, reviewSiteAction } from "@/app/_actions/insights";
 
-export const metadata = { title: "Contrôle du chantier" };
+/** Le nom du chantier distingue les pages gardées pour le hors ligne. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireCtx();
+  const { id } = await params;
+  const site = canControl(ctx) ? (await activeSiteNames(ctx)).find((s) => s.id === id) : null;
+  return { title: site ? `Contrôle : ${site.name}` : "Contrôle du chantier" };
+}
 // La lecture croisée des pièces attend la réponse de l'IA.
 export const maxDuration = 300;
 
@@ -45,12 +52,12 @@ export default async function SiteControlPage({ params, searchParams }: { params
           <div className="space-y-4">
             <Card title="Relancer un contrôle">
               <p className="text-sm">Devis, métrés, commandes, factures, planning et messages sont comparés chaque heure.</p>
-              <ActionForm action={checkSiteAction} submit="Contrôler maintenant" variant="secondary"><input type="hidden" name="siteId" value={id} /></ActionForm>
+              <ActionForm action={checkSiteAction} offline={{ form: "site_check", label: `Contrôle : ${v.site.name}`, later: true }} submit="Contrôler maintenant" variant="secondary"><input type="hidden" name="siteId" value={id} /></ActionForm>
             </Card>
             {can(ctx, "ai.use") && can(ctx, "quotes.read") && (
               <Card title="Lecture par l'IA">
                 {aiConfigured() ? (
-                  <ActionForm action={reviewSiteAction} submit="Lire les plans et les pièces">
+                  <ActionForm action={reviewSiteAction} offline={{ form: "site_review", label: `Lecture par l'IA : ${v.site.name}`, later: true }} submit="Lire les plans et les pièces">
                     <input type="hidden" name="siteId" value={id} />
                     <p className="text-sm">L&apos;IA compare les plans, PDF et photos au devis. Tout ce qu&apos;elle trouve reste à vérifier.</p>
                   </ActionForm>
@@ -59,7 +66,7 @@ export default async function SiteControlPage({ params, searchParams }: { params
             )}
             {tab === "travaux" && (
               <Card title="Signaler un travail en plus">
-                <ActionForm action={reportExtraAction} submit="Ajouter" className="space-y-3">
+                <ActionForm action={reportExtraAction} offline={{ form: "extra_report", label: `Travail en plus, ${v.site.name}` }} submit="Ajouter" className="space-y-3">
                   <input type="hidden" name="siteId" value={id} />
                   <Field label="Travail demandé" name="title" required maxLength={200} placeholder="Ex. 3 prises en plus dans la cuisine" />
                   <Field label="Demandé par" name="requestedBy" maxLength={200} />
