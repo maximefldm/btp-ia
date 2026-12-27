@@ -1,0 +1,126 @@
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { DeviceOptions, DeviceRule } from "@/lib/connect";
+import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
+import { sites, workers } from "./core";
+import { documents, stockItems } from "./operations";
+
+// ---------- BTP IA Connect : appareils, relevés, commandes ----------
+
+/** Offres du catalogue corrigées par l'éditeur (vendeur, lien, prix). Table globale : les mêmes pour toutes les entreprises. */
+export const connectOffers = pgTable("connect_offers", {
+  productKey: text("product_key").primaryKey(),
+  seller: text("seller").notNull(),
+  url: text("url").notNull(),
+  priceCents: integer("price_cents"),
+  vat: text("vat"), // ttc | ht | vide = à confirmer
+  availability: text("availability").notNull(),
+  partner: boolean("partner").notNull().default(false), // lien commissionné
+  hidden: boolean("hidden").notNull().default(false),
+  checkedOn: date("checked_on").notNull(),
+  updatedAt: updatedAt(),
+});
+
+export const connectOrders = pgTable(
+  "connect_orders",
+  {
+    id: id(),
+    companyId: companyId(),
+    productKey: text("product_key").notNull(),
+    productName: text("product_name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    status: text("status").notNull().default("requested"), // waiting | requested | approved | ordered | received | refused | cancelled
+    seller: text("seller"),
+    paidHtCents: integer("paid_ht_cents"),
+    expenseId: uuid("expense_id"),
+    requestedBy: uuid("requested_by").notNull(),
+    decidedBy: uuid("decided_by"),
+    orderedAt: ts("ordered_at"),
+    receivedAt: ts("received_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("connect_orders_company_idx").on(t.companyId, t.createdAt), index("connect_orders_product_idx").on(t.productKey, t.status)],
+);
+
+export interface DeviceState {
+  /** Mesures hors limites en ce moment. */
+  raised?: string[];
+  /** Chantier vu lors des dernières positions, et nombre de fois de suite. */
+  place?: { siteId: string; n: number };
+  /** Dernier déplacement déjà proposé, pour ne pas le proposer deux fois. */
+  proposed?: string;
+  lastPhotoAt?: string;
+  /** Dernier relevé gardé : les envois rapprochés mettent l'état à jour sans remplir l'historique. */
+  lastRowAt?: string;
+  lastAlarm?: { label: string; at: string };
+}
+
+export const connectDevices = pgTable(
+  "connect_devices",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    category: text("category").notNull(), // lib/connect DEVICE_CATEGORIES
+    productKey: text("product_key"),
+    serial: text("serial"),
+    status: text("status").notNull().default("active"), // pending (vu par une passerelle, à identifier) | active | paused
+    // Liaison : clé propre à l'appareil, ou identifiant connu de la passerelle qui le relaie
+    tokenHash: text("token_hash"),
+    tokenAt: ts("token_at"),
+    hubId: uuid("hub_id"),
+    externalId: text("external_id"),
+    // Rattachements
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    workerId: uuid("worker_id").references(() => workers.id, { onDelete: "set null" }),
+    stockItemId: uuid("stock_item_id").references(() => stockItems.id, { onDelete: "set null" }),
+    orderId: uuid("order_id"),
+    rules: jsonb("rules").$type<DeviceRule[]>().notNull().default([]),
+    options: jsonb("options").$type<DeviceOptions>().notNull().default({}),
+    // Dernier état connu
+    state: jsonb("state").$type<DeviceState>().notNull().default({}),
+    lastSeenAt: ts("last_seen_at"),
+    lastValues: jsonb("last_values").$type<Record<string, number>>().notNull().default({}),
+    battery: integer("battery"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    positionAt: ts("position_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [
+    index("connect_devices_company_idx").on(t.companyId, t.status),
+    index("connect_devices_site_idx").on(t.siteId),
+    uniqueIndex("connect_devices_token_uq").on(t.tokenHash),
+    uniqueIndex("connect_devices_external_uq").on(t.companyId, t.hubId, t.externalId),
+  ],
+);
+
+export const connectReadings = pgTable(
+  "connect_readings",
+  {
+    id: id(),
+    companyId: companyId(),
+    deviceId: uuid("device_id").references(() => connectDevices.id, { onDelete: "cascade" }), // vide : cote prise au télémètre avec le téléphone
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // data | position | image | alarm | measure
+    at: ts("at").notNull(),
+    label: text("label"),
+    values: jsonb("values").$type<Record<string, number>>().notNull().default({}),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    key: text("key"), // anti-doublon : un message renvoyé après une coupure n'est pas compté deux fois
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("connect_readings_device_idx").on(t.deviceId, t.at),
+    index("connect_readings_site_idx").on(t.siteId, t.kind, t.at),
+    uniqueIndex("connect_readings_key_uq").on(t.companyId, t.key),
+  ],
+);

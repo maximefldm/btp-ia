@@ -24,6 +24,11 @@ const NEEDS: Record<string, Permission> = {
   expense_unusual: "expenses.read",
   findings: "sites.write",
   extra_work: "sites.write",
+  device_threshold: "devices.read",
+  device_alarm: "devices.read",
+  device_moved: "devices.read",
+  device_silent: "devices.read",
+  device_battery: "devices.read",
 };
 
 /** Alertes ouvertes que la personne a le droit de voir : ses chantiers, et ses droits sur les montants. */

@@ -25,3 +25,10 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 
 ## Ajouts de la migration 0033
 `quote_signatures` : une ligne par version de devis présentée à la signature (PDF présenté et signé, empreintes, code haché, journal des étapes, rétractation) ; une seule ligne ouverte par devis, même règle d'isolation que les autres. `seal_keys` : clé du cachet des PDF, une seule ligne, chiffrée, lisible par le système seulement.
+
+## BTP IA Connect (T-104)
+
+- `connect_devices` : inventaire, liaison (empreinte de clé ou passerelle), rattachements, limites, dernier état.
+- `connect_readings` : relevés, positions, alertes, photos, cotes. Clé unique par entreprise contre les doublons.
+- `connect_orders` : demandes et commandes.
+- `connect_offers` : table globale, lue par tous, modifiée par l'administration de la plateforme.

@@ -23,6 +23,8 @@ import { saveSiteSetupAction } from "@/app/_actions/onboarding";
 import { SITE_SETUP_QUESTIONS } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
 import { Check, PickList } from "@/components/check";
+import { SiteConnect } from "@/components/site-connect";
+import { canConnect, listConnected, siteMeasures } from "@/server/services/connect";
 import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
@@ -82,6 +84,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const lands = can(ctx, "quotes.read") ? await listLandStudies(ctx, id) : [];
   const staffDocs = ctx.role !== "subcontractor" && can(ctx, "documents.read");
   const [drawings, experts] = staffDocs ? await Promise.all([listDrawings(ctx, id), listExpertRequests(ctx, id)]) : [[], []];
+  const connects = canConnect(ctx);
+  const [connected, measures] = await Promise.all([connects && can(ctx, "devices.read") ? listConnected(ctx, { siteId: id }).catch(() => []) : [], connects && can(ctx, "documents.read") ? siteMeasures(ctx, id) : []]);
   const undated = d.tasks.filter((t) => !t.startDate && !t.dueDate && !["done", "validated", "cancelled"].includes(t.status)).length;
   const canDocs = can(ctx, "documents.read");
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
@@ -288,6 +292,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           {ctx.role !== "subcontractor" && can(ctx, "stock.read") && (
             <SiteSupplies siteId={s.id} today={today} orders={d.purchaseOrders} equipment={d.equipment} used={d.used} canOrder={can(ctx, "purchasing.request")} />
           )}
+
+          <SiteConnect siteId={s.id} devices={connected} measures={measures} canMeasure={connects && can(ctx, "documents.write")} />
 
           {/* Les blocs encore vides tiennent à deux par ligne ; un bloc rempli reprend toute la largeur. */}
           <div className="grid gap-4 sm:grid-flow-dense sm:grid-cols-2">

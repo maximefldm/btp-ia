@@ -16,6 +16,7 @@ import { Avatar } from "@/components/ui";
 import { AssistantButton, ChatPanel } from "@/components/chat-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BellLink, TopBar } from "@/components/topbar";
+import { canConnect } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
 import { LiveUpdates } from "@/components/live-updates";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
@@ -54,6 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "documents.read") && { group: "Chantiers", href: "/documents", label: "Documents", icon: "folder" },
     can(ctx, "stock.read") && { group: "Chantiers", href: "/stock", label: "Stock et achats", icon: "package" },
     ctx.role !== "subcontractor" && can(ctx, "sites.read") && { group: "Chantiers", href: "/memoire", label: "Mémoire", icon: "book" },
+    canConnect(ctx) && { group: "Chantiers", href: "/connect", label: "Connect", icon: "connect" },
     can(ctx, "clients.read") && { group: "Commercial", href: "/clients", label: "Clients", icon: "users" },
     can(ctx, "quotes.read") && { group: "Commercial", href: "/quotes", label: "Devis", icon: "file" },
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },

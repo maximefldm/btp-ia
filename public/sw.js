@@ -4,7 +4,7 @@
  * - aucune réponse d'API ni aucun document n'est mis en cache (données sensibles). */
 const STATIC = "btp-static-v3";
 const PAGES = "btp-pages-v2";
-const OFFLINE_PAGES = ["/field"];
+const OFFLINE_PAGES = ["/field", "/connect/measure"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(STATIC).then((c) => c.addAll(["/offline.html", "/icon.svg"])).then(() => self.skipWaiting()));

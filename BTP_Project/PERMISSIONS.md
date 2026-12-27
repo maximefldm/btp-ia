@@ -52,3 +52,6 @@ L'IA utilise le contexte de l'utilisateur qui lui parle : elle ne peut rien fair
 - Garde-fous : rôle patron intouchable ; seul le patron accorde « Gérer les permissions » et modifie le rôle administrateur ; un administrateur ne peut pas accorder un droit qu'il n'a pas, ni une portée plus large que la sienne ; personne ne modifie ses propres droits.
 - Chaque changement est inscrit au journal (`permissions.role_changed`, `permissions.member_changed`), consultable dans Paramètres → Journal (permission `audit.read`), avec les actions du support BTP IA.
 
+## Appareils connectés (T-104)
+
+`devices.read` : patron, administrateur, secrétaire (tout), chef de chantier (ses chantiers). `devices.write` : patron et administrateur. Les commandes Connect suivent `purchasing.request`, `purchasing.approve` et `purchasing.order` ; les cotes suivent `documents.read` et `documents.write`. Un déplacement proposé par une balise demande `stock.write`.

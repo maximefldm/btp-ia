@@ -35,7 +35,7 @@ import { parse, zId, zOptText, zText } from "./_base";
 
 const since30d = () => new Date(Date.now() - 30 * 86400000);
 
-async function audit(tx: Tx, admin: PlatformAdmin, companyId: string | null, action: string, data: Record<string, unknown> = {}, entity?: { type: string; id: string }) {
+export async function audit(tx: Tx, admin: PlatformAdmin, companyId: string | null, action: string, data: Record<string, unknown> = {}, entity?: { type: string; id: string }) {
   await tx.insert(auditLogs).values({ companyId, userId: admin.userId, actor: "platform_admin", action, entityType: entity?.type, entityId: entity?.id, data, ip: admin.ip });
 }
 

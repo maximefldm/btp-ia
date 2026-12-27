@@ -233,6 +233,8 @@ export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", s
 export const DOC_CATEGORY: Record<string, string> = { photo: "Photo", plan: "Plan", contract: "Contrat", report: "Rapport", file: "Autre" };
 export const HISTORY_LABEL: Record<string, string> = {
   "site.created": "Chantier créé",
+  "site.measures_added": "Cotes ajoutées",
+  "site.measure_removed": "Cote retirée",
   "site.updated": "Fiche modifiée",
   "site.status_changed": "Statut modifié",
   "site.prepared_from_quote": "Chantier préparé depuis le devis",

@@ -62,3 +62,7 @@
 - **Ne jamais changer `APP_SECRET` en production** : les liens déjà envoyés cesseraient de marcher et la clé du cachet serait illisible.
 - Le certificat est le nôtre : un lecteur de PDF voit qu'un document a été modifié, mais affiche un auteur non reconnu.
 - Effacement d'un client : les signatures jamais finies partent, celles qui prouvent un contrat restent. L'export de l'entreprise contient les preuves sans les PDF.
+
+## Entrée des appareils (T-104)
+
+`POST /api/connect/ingest` : clé par appareil (empreinte SHA-256 en base, montrée une fois, révocable), jamais dans l'adresse. Limites de débit par adresse et par appareil, 512 Ko de JSON ou 4 Mo d'image. Un appareil relayé inconnu reste « à identifier » et ses données sont jetées. Aucune commande n'est envoyée à un appareil.
