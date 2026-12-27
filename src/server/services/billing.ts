@@ -360,8 +360,10 @@ export async function setQuoteStatus(
   id: string,
   status: "sent" | "accepted" | "refused" | "expired",
   reason?: string,
-  signature?: { name: string; ip?: string | null; userAgent?: string | null; pdfSha256?: string },
+  /** Signature en ligne du client. `inTx` enregistre la preuve dans la même transaction que l'acceptation. */
+  signature?: { name: string; ip?: string | null; userAgent?: string | null; pdfSha256: string; signatureId: string; inTx: (tx: Tx, version: number) => Promise<void> },
 ) {
+  const online = ctx.role === "client" || ctx.agent === "signature"; // le client, sur son espace ou par son lien
   requirePerm(ctx, ctx.role === "client" ? "quotes.read" : "quotes.send");
   return mutate(ctx, async (tx) => {
     // Variantes : tout le groupe est verrouillé dans le même ordre, deux acceptations simultanées ne peuvent pas passer.
@@ -373,10 +375,11 @@ export async function setQuoteStatus(
       const scope = await quoteScope(tx, ctx);
       const ok = await tx.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.id, id), scope));
       if (!ok.length || !["accepted", "refused"].includes(status) || before.status !== "sent") throw new AppError("Action impossible sur ce devis", "forbidden");
-      if (status === "accepted" && !signature?.name.trim()) throw new AppError("Indiquez votre nom pour accepter le devis", "invalid");
+      if (status === "accepted" && !signature) throw new AppError("Signez le devis pour l'accepter", "invalid");
     }
+    if (signature && before.status !== "sent") throw new AppError("Ce devis n'attend plus de signature", "conflict");
     const late = quoteExpired(before);
-    if (late && ctx.role === "client" && status === "accepted") throw new AppError(`Ce devis n'est plus valable depuis le ${dateFr(before.validUntil)} : demandez sa mise à jour`, "conflict");
+    if (late && online && status === "accepted") throw new AppError(`Ce devis n'est plus valable depuis le ${dateFr(before.validUntil)} : demandez sa mise à jour`, "conflict");
     if (late && status === "sent") throw new AppError("La date de validité est dépassée : prolongez le devis avant de l'envoyer", "conflict");
     const allowed: Record<string, string[]> = { draft: ["sent", "accepted"], sent: ["accepted", "refused", "expired"], refused: ["sent"], expired: ["sent"], accepted: [] };
     if (!allowed[before.status]?.includes(status)) throw new AppError(`Passage de « ${before.status} » à « ${status} » impossible`, "conflict");
@@ -395,13 +398,14 @@ export async function setQuoteStatus(
         refusedAt: status === "refused" ? now : null,
         refusalReason: status === "refused" ? (reason ?? null) : null,
         signedByName: status === "accepted" && signature ? signature.name.trim().slice(0, 200) : null,
-        signatureMeta: status === "accepted" && signature ? { ip: signature.ip ?? null, userAgent: signature.userAgent?.slice(0, 300) ?? null, membershipId: ctx.membershipId, pdfSha256: signature.pdfSha256 } : null,
+        signatureMeta: status === "accepted" && signature ? { ip: signature.ip ?? null, userAgent: signature.userAgent?.slice(0, 300) ?? null, membershipId: ctx.membershipId, pdfSha256: signature.pdfSha256, signatureId: signature.signatureId } : null,
         version: before.version + 1,
       })
       .where(eq(quotes.id, id))
       .returning();
+    await signature?.inTx(tx, before.version);
     await followQuote(tx, ctx, q);
-    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: ctx.role === "client", ...(late && status === "accepted" ? { afterExpiry: true } : {}), pdfSha256: signature?.pdfSha256 } });
+    await record(tx, ctx, { type: `quote.${status}`, entityType: "quote", entityId: id, payload: { number: q.number, clientId: q.clientId, siteId: q.siteId, totalHtCents: q.totalHtCents, reason, signedByName: q.signedByName, byClient: online, ...(late && status === "accepted" ? { afterExpiry: true } : {}), pdfSha256: signature?.pdfSha256 } });
     return q;
   });
 }
@@ -428,7 +432,7 @@ export async function extendQuote(ctx: Ctx, input: unknown) {
 /** Le client demande la mise à jour d'un devis expiré, une fois par semaine au plus. */
 export async function requestQuoteRenewal(ctx: Ctx, id: string) {
   requirePerm(ctx, "quotes.read");
-  if (ctx.role !== "client") throw forbidden();
+  if (ctx.role !== "client" && ctx.agent !== "signature") throw forbidden();
   return mutate(ctx, async (tx) => {
     const [q] = await tx.select().from(quotes).where(and(eq(quotes.id, parse(zId, id)), isNull(quotes.deletedAt), await quoteScope(tx, ctx))).for("update");
     if (!q || q.status === "draft") throw notFound("Devis");

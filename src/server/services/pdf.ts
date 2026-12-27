@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { companies, documents, invoices } from "../db/schema";
 import type { Ctx } from "../permissions";
-import { renderBillingPdf, type BillingPdfInput } from "../pdf/billing-pdf";
+import { renderBillingPdf, type BillingPdfInput, type SignBox } from "../pdf/billing-pdf";
 import { getInvoice, getQuote } from "./billing";
 import { storeDocument } from "./documents";
 import { mutate, read } from "./_base";
@@ -26,7 +26,7 @@ export const clientInfo = (c: { kind: string; name: string; contactName: string 
 });
 
 /** PDF d'un devis (contrôle d'accès par getQuote). */
-export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean } = {}) {
+export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean; online?: BillingPdfInput["online"]; onBox?: (b: SignBox) => void } = {}) {
   const q = await getQuote(ctx, id);
   const bytes = await renderBillingPdf({
     type: "quote",
@@ -43,7 +43,8 @@ export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean } =
     reverseCharge: q.quote.reverseCharge,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
     draft: q.quote.status === "draft" && !opts.final, // final : exemplaire envoyé au client
-  });
+    online: opts.online,
+  }, undefined, opts.onBox);
   return { bytes, filename: `Devis ${q.quote.number}.pdf` };
 }
 

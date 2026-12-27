@@ -89,6 +89,8 @@ export interface CompanySettings {
   cash?: CashSettings;
   /** Relances de factures : jours après l'échéance, et délai laissé par la mise en demeure. */
   reminders?: { first: number; second: number; notice: number; deadline: number };
+  /** Signature en ligne : code aussi proposé par SMS (désactivé par défaut, chaque SMS est payant). */
+  signSms?: boolean;
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
   autoInspectPhotos?: boolean;
   /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */

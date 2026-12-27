@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, withSystem, withTenant } from "../db";
 import * as schema from "../db/schema";
@@ -17,7 +17,7 @@ import type { Ctx } from "../permissions";
  */
 
 const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
-const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id"]);
+const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id", "code_hash", "presented_pdf", "signed_pdf", "drawing"]);
 const MAX_ROWS = 50_000;
 
 function tenantTables() {
@@ -42,11 +42,12 @@ export async function exportCompany(ctx: Ctx) {
   await withTenant(ctx.companyId, async (tx) => {
     for (const { t, cfg } of tenantTables()) {
       const rows = (await tx
-        .select()
+        // Colonnes écartées dès la requête : un devis signé pèse deux PDF.
+        .select(Object.fromEntries(Object.entries(getTableColumns(t)).filter(([, c]) => !SECRET_COLUMNS.has(c.name))))
         .from(t)
         .where(sql`company_id = ${ctx.companyId}`)
         .limit(MAX_ROWS)) as Record<string, unknown>[];
-      if (rows.length) tables[cfg.name] = strip(rows);
+      if (rows.length) tables[cfg.name] = rows;
     }
     await record(tx, ctx, { type: "company.exported", payload: { tables: Object.keys(tables).length } });
   });

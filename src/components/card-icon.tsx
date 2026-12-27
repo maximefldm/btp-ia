@@ -9,6 +9,7 @@ const RULES: [RegExp, LucideIcon][] = [
   [/^alerte|à vérifier|fuite/i, AlertTriangle],
   [/^(import|charger)/i, Upload],
   [/^(modifier|corriger|noter|notes)/i, PenLine],
+  [/^sign(er|ature)|changer d'avis/i, PenLine],
   [/défaut|contrôle|qualité/i, ClipboardCheck],
   [/absence|absent/i, CalendarX2],
   [/lettre|réclamer|ne paie/i, Scale],

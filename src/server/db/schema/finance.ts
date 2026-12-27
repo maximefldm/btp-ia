@@ -1,7 +1,7 @@
 import type { Claim } from "@/lib/recovery";
 import { sql } from "drizzle-orm";
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
+import { bytes, companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites } from "./core";
 import type { TakeoffItem } from "@/lib/takeoff";
 
@@ -81,7 +81,7 @@ export const quotes = pgTable(
     refusalReason: text("refusal_reason"),
     // Acceptation en ligne par le client (portail) : nom saisi, horodatage, contexte technique
     signedByName: text("signed_by_name"),
-    signatureMeta: jsonb("signature_meta").$type<{ ip?: string | null; userAgent?: string | null; membershipId?: string; pdfSha256?: string }>(),
+    signatureMeta: jsonb("signature_meta").$type<{ ip?: string | null; userAgent?: string | null; membershipId?: string; pdfSha256?: string; signatureId?: string }>(),
     createdBy: uuid("created_by"),
     version: version(),
     createdAt: createdAt(),
@@ -90,6 +90,54 @@ export const quotes = pgTable(
   },
   (t) => [uniqueIndex("quotes_number_uq").on(t.companyId, t.number), index("quotes_client_idx").on(t.clientId), index("quotes_site_idx").on(t.siteId), index("quotes_variant_idx").on(t.variantGroupId)],
 );
+
+/** Étape d'une signature, gardée telle quelle comme preuve. */
+export interface SignEvent { at: string; type: "opened" | "code_sent" | "code_failed" | "code_ok" | "signed" | "copy_sent" | "withdrawn" | "ack_sent"; ip?: string | null; userAgent?: string | null; detail?: string }
+
+/**
+ * Signature en ligne d'un devis. Le PDF présenté est figé à l'ouverture du lien : c'est lui qui est signé, puis scellé.
+ * Une seule signature en cours par devis ; les signatures terminées restent, même après une rétractation.
+ */
+export const quoteSignatures = pgTable(
+  "quote_signatures",
+  {
+    id: id(),
+    companyId: companyId(),
+    quoteId: uuid("quote_id").notNull().references(() => quotes.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("open"), // open | signed | withdrawn
+    quoteVersion: integer("quote_version").notNull(),
+    consumer: boolean("consumer").notNull(), // particulier : droit de rétractation
+    presentedPdf: bytes("presented_pdf").notNull(),
+    presentedSha256: text("presented_sha256").notNull(),
+    box: jsonb("box").$type<{ page: number; x: number; y: number; w: number; h: number }>().notNull(), // cadre « Bon pour accord »
+    channel: text("channel"), // email | sms | account (connecté à son espace client)
+    contact: text("contact"), // adresse ou numéro qui a reçu le code
+    codeHash: text("code_hash"),
+    codeExpiresAt: ts("code_expires_at"),
+    codeTries: integer("code_tries").notNull().default(0),
+    signerName: text("signer_name"),
+    drawing: bytes("drawing"), // PNG ; vide = nom tapé au clavier
+    earlyStart: boolean("early_start").notNull().default(false), // le particulier demande de commencer avant la fin du délai
+    signedAt: ts("signed_at"),
+    signedPdf: bytes("signed_pdf"),
+    signedSha256: text("signed_sha256"),
+    withdrawalUntil: date("withdrawal_until"),
+    withdrawnAt: ts("withdrawn_at"),
+    withdrawal: jsonb("withdrawal").$type<{ name: string; email: string }>(),
+    events: jsonb("events").$type<SignEvent[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("quote_signatures_quote_idx").on(t.quoteId), uniqueIndex("quote_signatures_open_uq").on(t.quoteId).where(sql`status = 'open'`)],
+);
+
+/** Clé du cachet qui verrouille les PDF signés (une pour la plateforme). Clé privée chiffrée, lisible par le système seul. */
+export const sealKeys = pgTable("seal_keys", {
+  id: integer("id").primaryKey().default(1),
+  certificate: text("certificate").notNull(),
+  privateKey: text("private_key").notNull(),
+  createdAt: createdAt(),
+});
 
 export const quoteLines = pgTable("quote_lines", {
   id: id(),

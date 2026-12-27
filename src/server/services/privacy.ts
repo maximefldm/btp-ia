@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -130,6 +130,8 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
         .set({ name: sql`'Chantier ' || ${sites.reference}`, description: null, address: null, city: null, postalCode: null, latitude: null, longitude: null, accessInfo: null, instructions: null, setup: {}, quoteId: null })
         .where(eq(sites.clientId, id));
     } else {
+      // Signatures en ligne jamais finies (adresses IP, emails) : seules celles qui prouvent un contrat restent.
+      await tx.delete(quoteSignatures).where(and(eq(quoteSignatures.status, "open"), inArray(quoteSignatures.quoteId, tx.select({ id: quotes.id }).from(quotes).where(eq(quotes.clientId, id)))));
       // Codes d'accès et consignes : inutiles à la comptabilité comme à la garantie.
       await tx.update(sites).set({ accessInfo: null, instructions: null }).where(eq(sites.clientId, id));
     }

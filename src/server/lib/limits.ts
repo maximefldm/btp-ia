@@ -27,3 +27,6 @@ export async function takeDaily(kind: DailyKind, companyId: string) {
   const [env, fallback] = DAILY[kind];
   return rateLimit(`daily:${kind}:${companyId}`, envLimit(env, fallback), DAY);
 }
+
+/** Adresse et appareil du visiteur, gardés comme preuve d'une signature. */
+export const visitorOf = (h: Headers) => ({ ip: h.get("x-forwarded-for")?.split(",")[0].trim() || h.get("x-real-ip"), userAgent: h.get("user-agent") });

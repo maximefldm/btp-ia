@@ -10,6 +10,8 @@ export interface EmailMessage {
   attachment?: Attachment;
   /** Entreprise expéditrice : si elle a connecté sa boîte mail, le message part de sa propre adresse. */
   companyId?: string;
+  /** Message demandé à l'instant par la personne (code de signature, copie du contrat) : passe outre un ancien STOP commercial. */
+  requested?: boolean;
 }
 export type EmailResult = { sent: true; provider: string; id?: string } | { sent: false; reason: string };
 
@@ -28,7 +30,7 @@ export async function emailReady(companyId: string) {
 export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
   if (msg.companyId) {
     const { emailStopped } = await import("../services/contacts");
-    if (await emailStopped(msg.companyId, msg.to)) return { sent: false, reason: "Cette personne a demandé à ne plus être contactée par email (STOP)" };
+    if (!msg.requested && (await emailStopped(msg.companyId, msg.to))) return { sent: false, reason: "Cette personne a demandé à ne plus être contactée par email (STOP)" };
     if (!(await takeDaily("email", msg.companyId))) return { sent: false, reason: "Plafond d'emails du jour atteint" };
     const { getEmailConnection } = await import("./connections");
     const conn = await getEmailConnection(msg.companyId);

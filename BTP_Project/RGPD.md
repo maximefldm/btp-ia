@@ -21,7 +21,7 @@
 Non purgés automatiquement : clients, chantiers, documents, pointages, messagerie interne (dont une position partagée dans un message), mémoire de l'assistant.
 
 ## Effacement
-- Client : `eraseClient`. Les photos et documents de ses chantiers, la messagerie interne et les conversations IA qui le citent ne sont pas triés automatiquement.
+- Client : `eraseClient`. Les signatures en ligne non finies sont effacées, la preuve d'un devis signé est gardée avec le contrat (nom, email ou téléphone, adresse IP, appareil, dessin). Les photos et documents de ses chantiers, la messagerie interne et les conversations IA qui le citent ne sont pas triés automatiquement.
 - Ancien salarié : `eraseWorker` (nom et heures gardés).
 - Compte personnel : `deleteMyAccount`. Entreprise : `requestClosure`, puis `eraseClosedCompanies` après 30 jours.
 - Les sauvegardes de l'hébergeur gardent les données effacées jusqu'à leur expiration.

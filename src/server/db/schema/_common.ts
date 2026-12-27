@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { timestamp, uuid, integer } from "drizzle-orm/pg-core";
+import { customType, timestamp, uuid, integer } from "drizzle-orm/pg-core";
 
 export const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 export const companyId = () => uuid("company_id").notNull();
@@ -14,3 +14,5 @@ export const version = () => integer("version").notNull().default(1);
 export const deletedAt = () => timestamp("deleted_at", { withTimezone: true });
 
 export const ts = (name: string) => timestamp(name, { withTimezone: true });
+/** Fichier gardé dans la base (preuves de signature) : il suit les sauvegardes et ne dépend pas du stockage de fichiers. */
+export const bytes = customType<{ data: Buffer }>({ dataType: () => "bytea" });

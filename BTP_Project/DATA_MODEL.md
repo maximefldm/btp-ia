@@ -22,3 +22,6 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 
 ## Ajouts de la migration 0031
 `agencies` (établissements), `client_notes` et `opportunities` (suivi commercial), `task_comments`, `worker_certifications` (habilitations), `quote_templates`. Colonnes : dates réelles et établissement des chantiers, responsable et preuve exigée des tâches, versions et rattachements des documents (`version_group_id`, `version_no`, `replaced_at`, `client_id`, `task_id`), nature des lignes de devis, règles d'accès des conversations (`audience`, `read_only`). Les six tables ont la même règle `tenant_isolation` que les autres.
+
+## Ajouts de la migration 0033
+`quote_signatures` : une ligne par version de devis présentée à la signature (PDF présenté et signé, empreintes, code haché, journal des étapes, rétractation) ; une seule ligne ouverte par devis, même règle d'isolation que les autres. `seal_keys` : clé du cachet des PDF, une seule ligne, chiffrée, lisible par le système seulement.

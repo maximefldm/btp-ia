@@ -54,3 +54,11 @@
 - `app.erase = 'on'` lève les protections des factures émises et du journal, le temps d'une transaction. À n'utiliser que dans `services/privacy.ts`.
 - Une nouvelle table avec `company_id` est effacée à la fermeture et exportée sans rien faire. Si elle contient des données d'une personne, l'ajouter à `eraseClient` ou `eraseWorker`, et à `applyRetention` si elle grossit avec le temps.
 - **Avant le premier vrai client** : retirer `BTP_ALLOW_NO_MFA` (la double authentification redevient obligatoire pour les patrons), supprimer le compte de démonstration ou changer son mot de passe public, renseigner `DATABASE_CA_CERT` (certificat de la base vérifié), brancher un stockage S3 privé dans l'Union européenne.
+
+## Signature des devis
+- Le lien de signature porte une empreinte HMAC calculée avec `APP_SECRET` : il ne se devine pas et ne donne accès qu'à un devis. Il ouvre le devis sans compte, il se transmet donc comme un courrier.
+- Code à 6 chiffres haché, valable 10 minutes, 5 essais, 6 envois par heure. Il vaut pour la version exacte du devis affichée.
+- Le PDF signé porte un cachet PKCS#7 (RSA, SHA-256) qui interdit toute modification. La clé est créée à la première signature et chiffrée avec `APP_SECRET`.
+- **Ne jamais changer `APP_SECRET` en production** : les liens déjà envoyés cesseraient de marcher et la clé du cachet serait illisible.
+- Le certificat est le nôtre : un lecteur de PDF voit qu'un document a été modifié, mais affiche un auteur non reconnu.
+- Effacement d'un client : les signatures jamais finies partent, celles qui prouvent un contrat restent. L'export de l'entreprise contient les preuves sans les PDF.

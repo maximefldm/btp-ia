@@ -29,7 +29,10 @@ export interface BillingPdfInput {
   progress?: { number: number; marketHtCents: number; doneHtCents: number } | null;
   paymentTermsDays: number;
   draft: boolean;
+  /** Exemplaire à signer en ligne. Pour un particulier, l'information sur la rétractation fait partie du document signé. */
+  online?: { consumer: boolean };
 }
+export interface SignBox { page: number; x: number; y: number; w: number; h: number }
 
 const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", progress: "SITUATION DE TRAVAUX", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
 
@@ -75,6 +78,25 @@ export function wrap(text: string, font: PDFFont, size: number, width: number): 
   return out;
 }
 
+/** Information et formulaire de rétractation (C. conso. L221-5, L221-18 et s., modèles annexés aux art. R221-1 et R221-3). */
+function withdrawalNotice(d: BillingPdfInput): [string, string][] {
+  const who = [d.company.name, d.company.address?.replace(/\s*\n\s*/g, ", "), d.company.phone, d.company.email].filter(Boolean).join(", ");
+  return [
+    ["Droit de rétractation du client particulier", "Vous avez le droit de vous rétracter du présent contrat sans donner de motif dans un délai de quatorze jours. Le délai expire quatorze jours après le jour de la conclusion du contrat ou, si le contrat porte principalement sur la livraison de biens, quatorze jours après leur réception."],
+    ["", `Pour exercer ce droit, vous devez notifier votre décision au moyen d'une déclaration dénuée d'ambiguïté, par lettre ou par courriel, à : ${who}. Vous pouvez aussi le faire en ligne avec le bouton « Renoncer au contrat ici », sur la page où vous signez ce devis. Vous pouvez utiliser le formulaire ci-dessous, mais ce n'est pas obligatoire. Il suffit d'envoyer votre décision avant la fin du délai.`],
+    ["Effets de la rétractation", "En cas de rétractation, tous les paiements reçus de vous vous sont remboursés sans retard excessif et au plus tard quatorze jours après le jour où l'entreprise est informée de votre décision, avec le même moyen de paiement que celui utilisé, sauf accord de votre part, et sans frais pour vous."],
+    ["", "Si vous avez demandé que les travaux commencent pendant le délai de rétractation, vous devrez payer un montant proportionnel à ce qui a été fait jusqu'à votre décision. Une fois les travaux entièrement exécutés à votre demande expresse, vous perdez ce droit."],
+    ["", "Ce droit ne s'applique pas aux travaux d'entretien ou de réparation à réaliser en urgence à votre domicile et que vous avez expressément demandés, dans la limite des pièces et travaux strictement nécessaires à l'urgence, ni aux biens fabriqués sur mesure."],
+    ["Formulaire de rétractation", "(À compléter et à renvoyer seulement si vous souhaitez vous rétracter.)"],
+    ["", `À l'attention de ${who} :`],
+    ["", `Je vous notifie par la présente ma rétractation du contrat portant sur le devis n° ${d.number}, « ${d.title} ».`],
+    ["", "Devis accepté le : ........................................"],
+    ["", "Nom du client : ........................................"],
+    ["", "Adresse du client : ................................................................................"],
+    ["", "Date et signature (seulement si ce formulaire est envoyé sur papier) :"],
+  ];
+}
+
 const fonts = new Map<string, Uint8Array>();
 export function fontFile(name: string) {
   let f = fonts.get(name);
@@ -82,7 +104,7 @@ export function fontFile(name: string) {
   return f;
 }
 
-export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Promise<Uint8Array> {
+export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBox?: (b: SignBox) => void): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(clean(`${TITLES[d.type]} ${d.number ?? ""} - ${d.company.name}`));
   pdf.setAuthor(clean(d.company.name));
@@ -245,12 +267,22 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
 
   // ---------- Bon pour accord (devis) ----------
   if (d.type === "quote") {
-    if (y - 80 < footerTop) blankPage();
+    const bh = 92;
+    if (y - bh - 10 < footerTop) blankPage();
     y -= 8;
     const bx = A4.w / 2 + 10;
-    page.drawRectangle({ x: bx, y: y - 70, width: A4.w - M - bx, height: 70, borderColor: LINE, borderWidth: 1 });
+    page.drawRectangle({ x: bx, y: y - bh, width: A4.w - M - bx, height: bh, borderColor: LINE, borderWidth: 1 });
+    onBox?.({ page: pdf.getPageCount() - 1, x: bx, y: y - bh, w: A4.w - M - bx, h: bh });
     text("Bon pour accord", bx + 10, y - 14, { f: bold });
     text("Date, nom et signature du client", bx + 10, y - 27, { size: 8, color: MUTED });
+  }
+  if (d.online?.consumer) {
+    blankPage();
+    for (const [title, body] of withdrawalNotice(d)) {
+      if (title) { text(title, M, y, { size: 11, f: bold }); y -= 17; }
+      for (const w of wrap(body, font, 9, A4.w - 2 * M)) { text(w, M, y); y -= 12.5; }
+      y -= 9;
+    }
   }
 
   // ---------- Pied de page légal, sur chaque page ----------
