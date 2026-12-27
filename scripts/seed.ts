@@ -1,8 +1,8 @@
 /** Données de démonstration : npm run db:seed (compte patron demo@btp-pro.fr / demo-btp-pro). */
 import "dotenv/config";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { clients, companies, inboxMessages, invoices, memberships, plans, subscriptions, users } from "../src/server/db/schema";
+import { clients, companies, connectDevices, connectReadings, inboxMessages, invoices, memberships, plans, sites, stockItems, subscriptions, users } from "../src/server/db/schema";
 import { withTenant } from "../src/server/db";
 import { and } from "drizzle-orm";
 import { hashPassword } from "../src/server/auth/password";
@@ -52,6 +52,7 @@ async function main() {
   if (exists) {
     console.log("Démo déjà présente.");
     await seedDemoActivity(exists.id);
+    await seedDemoConnect(exists.id);
     process.exit(0);
   }
   const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
@@ -113,6 +114,7 @@ async function main() {
   await postMessage(ctx, { channelId: team.id, body: "Livraison du placo prévue demain 8 h, quelqu'un sur place pour réceptionner ?" });
 
   await seedDemoActivity(user.id);
+  await seedDemoConnect(user.id);
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
 }
@@ -170,4 +172,35 @@ async function seedDemoActivity(userId: string) {
     ]),
   );
   console.log("Activité de démonstration ajoutée.");
+}
+
+/** Appareils connectés de démonstration (idempotent) : un capteur et son historique, un traceur sur un matériel, un télémètre, un casque. */
+async function seedDemoConnect(userId: string) {
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!m) return;
+  const companyId = m.companyId;
+  await withTenant(companyId, async (tx) => {
+    if ((await tx.select({ id: connectDevices.id }).from(connectDevices).limit(1)).length) return;
+    const [site] = await tx.select().from(sites).where(and(isNull(sites.deletedAt), eq(sites.status, "in_progress"))).limit(1);
+    const [tool] = await tx.select().from(stockItems).where(and(eq(stockItems.kind, "equipment"), isNull(stockItems.deletedAt))).limit(1);
+    if (!site) return;
+    const now = Date.now();
+    const base = { companyId, siteId: site.id, createdBy: userId };
+    const [hub] = await tx.insert(connectDevices).values({ ...base, name: "Passerelle du chantier", category: "hub", productKey: "milesight-ug65", tokenHash: `demo-${companyId}`, lastSeenAt: new Date(now) }).returning();
+    const last = { temperature: 11.4, humidity: 71 };
+    const [sensor] = await tx.insert(connectDevices).values({ ...base, name: "Capteur sous-sol", category: "sensor", productKey: "milesight-em300-th", hubId: hub.id, externalId: "24E124136B000001", rules: [{ metric: "temperature", min: 5, max: 33 }, { metric: "humidity", max: 85 }], lastValues: last, battery: 88, lastSeenAt: new Date(now) }).returning();
+    await tx.insert(connectDevices).values([
+      { ...base, name: tool ? `Traceur ${tool.name}` : "Traceur GPS", category: "tracker", productKey: "milesight-at101", hubId: hub.id, externalId: "24E124136B000002", siteId: tool?.currentSiteId ?? site.id, stockItemId: tool?.id ?? null, options: { informed: true, hours: { from: 7, to: 18 } }, battery: 64, lastSeenAt: new Date(now), latitude: site.latitude, longitude: site.longitude, positionAt: new Date(now) },
+      { ...base, siteId: null, name: "Télémètre de l'équipe", category: "measure", productKey: "leica-disto-x3" },
+      { ...base, siteId: null, name: "Casque du chef", category: "voice", productKey: "peltor-ws-alert-xpv" },
+    ]);
+    await tx.insert(connectReadings).values([
+      ...Array.from({ length: 48 }, (_, i) => {
+        const at = new Date(now - (47 - i) * 3_600_000), wave = Math.sin(((at.getUTCHours() - 8) / 24) * 2 * Math.PI);
+        return { companyId, deviceId: sensor.id, siteId: site.id, kind: "data", at, values: i === 47 ? last : { temperature: Math.round((10.5 + wave * 2.4) * 10) / 10, humidity: Math.round(74 - wave * 6) } };
+      }),
+      ...[["Séjour, longueur", 5.482], ["Séjour, largeur", 3.916], ["Hauteur sous plafond", 2.507]].map(([label, distance], i) => ({ companyId, siteId: site.id, kind: "measure", at: new Date(now - (3 - i) * 60_000), label: label as string, values: { distance: distance as number }, createdBy: userId })),
+    ]);
+    console.log("Appareils connectés de démonstration ajoutés.");
+  });
 }

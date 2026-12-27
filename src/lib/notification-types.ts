@@ -8,6 +8,7 @@ export const NOTIFICATION_CATEGORIES = [
   { key: "billing", label: "Devis, factures et paiements", types: ["quote_accepted", "quote_refused", "invoice_paid", "quote_renewal", "invoice_difficulty", "reminder_draft"] },
   { key: "ai", label: "IA : brief du jour, agents et automatisations", types: ["daily_brief", "agents.report", "automation"] },
   { key: "support", label: "Support BTP IA et accès à vos données", types: ["support_reply", "support_access", "support_access_request", "support_ticket"] },
+  { key: "devices", label: "Appareils connectés : mesures, alertes et commandes", types: ["device", "device_order"] },
   { key: "other", label: "Autres", types: [] },
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number]["key"];

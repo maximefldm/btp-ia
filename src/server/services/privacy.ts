@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -51,6 +51,10 @@ export async function applyRetention() {
     const old = (k: RetentionKey) => before(retentionDays(c.settings, k));
     await withErase(async (tx) => {
       await tx.update(timeEntries).set({ latitude: null, longitude: null }).where(and(eq(timeEntries.companyId, c.id), isNotNull(timeEntries.latitude), lt(timeEntries.startedAt, old("geo"))));
+      // Positions des appareils connectés : même durée. Relevés de plus d'un an effacés, sauf les cotes, qui servent aux travaux.
+      await tx.update(connectReadings).set({ latitude: null, longitude: null }).where(and(eq(connectReadings.companyId, c.id), isNotNull(connectReadings.latitude), lt(connectReadings.at, old("geo"))));
+      await tx.update(connectDevices).set({ latitude: null, longitude: null, positionAt: null }).where(and(eq(connectDevices.companyId, c.id), lt(connectDevices.positionAt, old("geo"))));
+      await tx.delete(connectReadings).where(and(eq(connectReadings.companyId, c.id), ne(connectReadings.kind, "measure"), lt(connectReadings.at, before(HISTORY_DAYS))));
       await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, c.id), or(and(eq(inboxMessages.channel, "call"), lt(inboxMessages.receivedAt, old("calls"))), lt(inboxMessages.receivedAt, old("inbox")))));
       await tx.delete(aiConversations).where(and(eq(aiConversations.companyId, c.id), lt(aiConversations.updatedAt, old("ai"))));
       const history = before(HISTORY_DAYS);
@@ -164,6 +168,9 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     }
     await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
     await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));
+    // Appareils portés : la personne et ses alertes de détresse localisées disparaissent, l'appareil reste à l'inventaire.
+    const worn = (await tx.update(connectDevices).set({ workerId: null, latitude: null, longitude: null, positionAt: null }).where(eq(connectDevices.workerId, id)).returning({ id: connectDevices.id })).map((d) => d.id);
+    if (worn.length) await tx.delete(connectReadings).where(and(inArray(connectReadings.deviceId, worn), eq(connectReadings.kind, "alarm")));
     proofs = (await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.workerId, id), isNotNull(absences.proofKey)))).map((a) => a.key!);
     proofs.push(...(await tx.delete(workerCertifications).where(eq(workerCertifications.workerId, id)).returning({ key: workerCertifications.fileKey })).flatMap((c) => c.key ?? []));
     await tx.update(absences).set({ reason: null, proofKey: null, proofName: null, proofMime: null }).where(eq(absences.workerId, id));

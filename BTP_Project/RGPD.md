@@ -41,3 +41,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 2. Constater : qui, quelles données, combien de personnes, depuis quand (journal d'activité, journaux Vercel et Supabase). Noter l'heure de découverte.
 3. Prévenir les entreprises clientes touchées dans les meilleurs délais, avec ces éléments : c'est à elles de notifier la CNIL sous 72 heures s'il y a un risque. L'éditeur notifie lui-même pour les données dont il est responsable.
 4. Inscrire l'incident au registre des violations, même sans notification.
+
+## Appareils connectés (T-104)
+
+Information des personnes à confirmer avant toute caméra, balise ou appareil porté. Heures de collecte réglables. Position d'une personne gardée seulement avec une alerte. Positions effacées selon la durée « position » (60 jours par défaut), relevés après un an, photos comme les documents du chantier.

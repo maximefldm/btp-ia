@@ -32,6 +32,11 @@ export const AUTOMATION_TRIGGERS = [
   { key: "site.rescheduled", label: "Modification de planning (chantier décalé)" },
   { key: "site.status_changed", label: "Statut de chantier modifié (démarré, terminé…)" },
   { key: "inbox.received", label: "Message client reçu (email, WhatsApp, SMS, appel)" },
+  { key: "device.threshold", label: "Capteur : mesure hors limites" },
+  { key: "device.back_to_normal", label: "Capteur : retour à la normale" },
+  { key: "device.alarm", label: "Appareil : alerte ou bouton SOS" },
+  { key: "device.located", label: "Matériel suivi vu sur un autre chantier" },
+  { key: "device.silent", label: "Appareil connecté devenu silencieux" },
 ] as const;
 
 export const TRIGGER_KEYS = AUTOMATION_TRIGGERS.map((t) => t.key) as string[];
