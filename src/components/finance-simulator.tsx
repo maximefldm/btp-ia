@@ -112,7 +112,7 @@ export function FinanceSimulator({ base, risks, hireMonthlyCents, configured, as
             </div>
           </Card>
           <Card title="Garder ce scénario">
-            <ActionForm action={saveFinanceAction} submit="Enregistrer pour comparer" variant="secondary">
+            <ActionForm action={saveFinanceAction} offline={{ form: "finance_save", label: "Scénario financier" }} submit="Enregistrer pour comparer" variant="secondary">
               <input type="hidden" name="inputs" value={JSON.stringify(i)} />
               <Field label="Nom" name="name" required maxLength={120} placeholder="Ex. deux embauches en mars" />
             </ActionForm>

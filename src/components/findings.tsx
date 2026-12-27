@@ -59,16 +59,16 @@ export function FindingList({ rows, showSite, can, workers = [], empty }: { rows
                       <input type="hidden" name="id" value={f.id} />
                     </ActionForm>
                   )}
-                  <ActionForm action={decideFindingAction} hideSubmit className="flex flex-wrap items-center gap-2 [&>div]:mt-0">
-                    <input type="hidden" name="id" value={f.id} />
+                  <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: f.title }} hideSubmit className="flex flex-wrap items-center gap-2 [&>div]:mt-0">
+                    <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
                     {f.status === "open" && <button name="action" value="confirm" className={button}>{f.kind === "extra_work" ? "C'est hors devis" : "C'est vrai"}</button>}
                     <button name="action" value="dismiss" className={button}>{f.kind === "extra_work" ? "C'est prévu" : "Ce n'est pas un problème"}</button>
                   </ActionForm>
                 </div>
                 <details>
                   <summary className="cursor-pointer text-sm font-medium text-accent">C&apos;est réglé</summary>
-                  <ActionForm action={decideFindingAction} submit="Marquer réglé" variant="secondary" className="mt-2 max-w-xl">
-                    <input type="hidden" name="id" value={f.id} />
+                  <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: `Réglé : ${f.title}` }} submit="Marquer réglé" variant="secondary" className="mt-2 max-w-xl">
+                    <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
                     <input type="hidden" name="action" value="resolve" />
                     <TextArea label="Comment ?" name="note" rows={2} maxLength={2000} />
                     <div className="mt-2"><Check name="remember" label="Garder la solution dans la mémoire de l'entreprise" /></div>
@@ -77,7 +77,7 @@ export function FindingList({ rows, showSite, can, workers = [], empty }: { rows
                 {can.plan && !f.taskId && (
                   <details>
                     <summary className="cursor-pointer text-sm font-medium text-accent">Confier à quelqu&apos;un</summary>
-                    <ActionForm action={planFindingAction} submit="Créer la tâche" variant="secondary" className="mt-2">
+                    <ActionForm action={planFindingAction} offline={{ form: "finding_plan", label: `Tâche à créer : ${f.title}` }} submit="Créer la tâche" variant="secondary" className="mt-2">
                       <input type="hidden" name="id" value={f.id} />
                       <div className="grid max-w-md grid-cols-2 gap-2">
                         {workers.length > 0 && <Select label="Qui ?" name="workerId" options={[{ value: "", label: "— Plus tard —" }, ...workers]} />}
@@ -88,8 +88,8 @@ export function FindingList({ rows, showSite, can, workers = [], empty }: { rows
                 )}
               </div>
             ) : (
-              <ActionForm action={decideFindingAction} hideSubmit className="mt-2">
-                <input type="hidden" name="id" value={f.id} />
+              <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: f.title }} hideSubmit className="mt-2">
+                <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
                 <button name="action" value="reopen" className={button}>Rouvrir</button>
               </ActionForm>
             )}

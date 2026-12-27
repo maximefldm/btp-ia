@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
+import { dateFr } from "@/lib/format";
 import { alerts, companies, domainEvents, lessons, quotes, scheduledJobs, siteFindings, siteSnapshots, sites, users } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -143,13 +144,18 @@ export async function checkSiteNow(ctx: Ctx, siteId: string) {
 
 /** Ces points citent des montants ou des messages reçus : ce que l'équipe peut lire (tâche, mémoire) n'en dit pas plus. */
 export const PRIVATE = ["invoices.read", "expenses.read", "field.site.budget", "inbox.read"];
-export const decisionInput = z.object({ id: zId, action: z.enum(["confirm", "dismiss", "resolve", "reopen"]), note: zOptText(2000), remember: z.boolean().default(false) });
+export const decisionInput = z.object({ id: zId, action: z.enum(["confirm", "dismiss", "resolve", "reopen"]), note: zOptText(2000), remember: z.boolean().default(false), /** État affiché au moment de la décision, qui a pu changer entre-temps. */ seen: z.enum(["open", "confirmed", "dismissed", "resolved"]).nullish() });
 export async function decideFinding(ctx: Ctx, input: z.input<typeof decisionInput>) {
   guard(ctx);
   const d = parse(decisionInput, input);
   if (d.remember && !d.note) throw new AppError("Écrivez la solution pour la garder en mémoire", "invalid");
   return mutate(ctx, async (tx) => {
     const f = await loadFinding(tx, ctx, d.id);
+    if (d.seen && d.seen !== f.status && f.decidedBy !== ctx.userId) {
+      const [who] = f.decidedBy ? await tx.select({ name: users.name }).from(users).where(eq(users.id, f.decidedBy)) : [];
+      const now = { open: "Rouvert", confirmed: "Confirmé", dismissed: "Écarté", resolved: "Réglé" }[f.status];
+      throw new AppError(`${now} entre-temps${who ? ` par ${who.name}` : ""}${f.decidedAt ? ` le ${dateFr(f.decidedAt)}` : ""}. Votre choix n'a pas été appliqué`, "conflict");
+    }
     // La mémoire est lue par toute l'équipe : ni montants, ni messages reçus.
     if (d.remember && f.need && PRIVATE.includes(f.need)) throw new AppError("Ce point cite des montants : notez la leçon vous-même dans la mémoire, sans les chiffres", "invalid");
     const from = { confirm: ["open"], dismiss: ["open", "confirmed"], resolve: ["open", "confirmed"], reopen: ["dismissed", "resolved", "confirmed"] }[d.action];
