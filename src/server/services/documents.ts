@@ -198,6 +198,25 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
   return null;
 }
 
+/**
+ * Date de prise de vue écrite par l'appareil dans l'en-tête de la photo. L'appareil peut être mal réglé :
+ * une date future ou d'avant 2000 est ignorée, et la date de réception reste toujours enregistrée à côté.
+ */
+export function takenDate(bytes: Uint8Array): Date | null {
+  const head = Buffer.from(bytes.subarray(0, 65_536)).toString("latin1");
+  if (!head.includes("Exif\0")) return null;
+  const all = [...head.matchAll(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})\0/g)];
+  if (!all.length) return null;
+  // La plus ancienne : une retouche ajoute une date plus récente.
+  const [y, mo, d, h, mi, se] = all.map((m) => m.slice(1)).sort((a, b) => a.join("").localeCompare(b.join("")))[0];
+  // L'en-tête donne l'heure du téléphone, sans fuseau : on la lit comme une heure de Paris.
+  const utc = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${se}Z`);
+  if (Number.isNaN(utc)) return null;
+  const shown = Date.parse(`${new Date(utc).toLocaleString("sv-SE", { timeZone: "Europe/Paris" }).replace(" ", "T")}Z`);
+  const at = new Date(utc - (shown - utc));
+  return at.getTime() > Date.now() + 3_600_000 || Number(y) < 2000 ? null : at;
+}
+
 /** Écrit le fichier puis la ligne en base. Utilisé par l'upload et par la génération de PDF. */
 export async function storeDocument(
   tx: Tx,
@@ -272,6 +291,7 @@ export async function storeDocument(
       visibility: meta.visibility,
       textContent: extra.textContent ?? null,
       annotatedFromId: extra.annotatedFromId,
+      takenAt: mime === "image/jpeg" ? takenDate(file.bytes) : null,
       uploadedBy: ctx.userId,
     })
     .returning();

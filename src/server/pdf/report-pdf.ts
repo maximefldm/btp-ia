@@ -6,9 +6,13 @@ import { clean, fontFile, wrap } from "./billing-pdf";
 export type ReportInput = {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   title: string;
+  /** Nature du document, « Rapport de chantier » par défaut. */
+  kind?: string;
   period: string;
+  /** Phrase d'avertissement écrite sous les informations. */
+  notice?: string;
   facts: [string, string][];
-  progress: number;
+  progress: number | null; // null : pas de barre d'avancement
   sections: { title: string; empty?: string; rows: { text: string; note?: string; tag?: string; tone?: "red" | "green" | "gray" }[] }[];
   photos: { jpeg: Uint8Array; caption: string }[];
 };
@@ -24,7 +28,7 @@ const TAG = { red: rgb(0.7, 0.16, 0.13), green: rgb(0.08, 0.47, 0.29), gray: MUT
 /** Rapport de chantier : une synthèse à imprimer ou à envoyer, sans aucun montant. */
 export async function renderReportPdf(d: ReportInput): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(clean(`Rapport de chantier - ${d.title}`));
+  pdf.setTitle(clean(`${d.kind ?? "Rapport de chantier"} - ${d.title}`));
   pdf.setAuthor(clean(d.company.name));
   pdf.setCreator("BTP IA");
   pdf.registerFontkit(fontkit);
@@ -47,7 +51,7 @@ export async function renderReportPdf(d: ReportInput): Promise<Uint8Array> {
   text(d.company.name, M, { size: 12, f: bold });
   text([d.company.phone, d.company.email].filter(Boolean).join(" · "), A4.w - M, { right: true, color: MUTED });
   y -= 34;
-  text("Rapport de chantier", M, { size: 10, color: MUTED });
+  text(d.kind ?? "Rapport de chantier", M, { size: 10, color: MUTED });
   y -= 22;
   for (const l of wrap(d.title, bold, 19, W)) {
     text(l, M, { size: 19, f: bold });
@@ -57,12 +61,14 @@ export async function renderReportPdf(d: ReportInput): Promise<Uint8Array> {
   y -= 24;
 
   // Avancement
-  text("Avancement", M, { f: bold });
-  text(`${d.progress} %`, A4.w - M, { f: bold, right: true });
-  y -= 13;
-  page.drawRectangle({ x: M, y, width: W, height: 7, color: LINE });
-  if (d.progress) page.drawRectangle({ x: M, y, width: (W * Math.min(100, d.progress)) / 100, height: 7, color: rgb(0.33, 0.41, 0.94) });
-  y -= 24;
+  if (d.progress != null) {
+    text("Avancement", M, { f: bold });
+    text(`${d.progress} %`, A4.w - M, { f: bold, right: true });
+    y -= 13;
+    page.drawRectangle({ x: M, y, width: W, height: 7, color: LINE });
+    if (d.progress) page.drawRectangle({ x: M, y, width: (W * Math.min(100, d.progress)) / 100, height: 7, color: rgb(0.33, 0.41, 0.94) });
+    y -= 24;
+  }
 
   // Informations, sur deux colonnes
   for (let i = 0; i < d.facts.length; i += 2) {
@@ -75,6 +81,12 @@ export async function renderReportPdf(d: ReportInput): Promise<Uint8Array> {
       c.v.forEach((l, j) => text(l, x, { at: y - 12 - j * 12 }));
     });
     y -= h;
+  }
+
+  for (const l of d.notice ? wrap(d.notice, font, 9, W) : []) {
+    room(12);
+    text(l, M, { size: 9, color: MUTED });
+    y -= 12;
   }
 
   for (const s of d.sections) {

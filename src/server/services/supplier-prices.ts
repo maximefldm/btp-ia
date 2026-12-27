@@ -1,12 +1,14 @@
 import "server-only";
+import { z } from "zod";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { priceItems, supplierPrices, suppliers } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
-import { mutate, read, today, zDate } from "./_base";
+import { mutate, parse, read, today, zDate, zId, zOptText } from "./_base";
 import { upsertPriceItem } from "./billing";
 import { mapColumns, norm, parseCsv } from "./onboarding";
+import type { Availability } from "@/lib/sourcing";
 
 /**
  * Tarifs fournisseurs : import de grilles CSV, rapprochement avec la base de prix,
@@ -18,9 +20,22 @@ const COLS = {
   ref: ["ref", "reference", "refarticle", "code", "codearticle", "sku", "article"],
   label: ["designation", "libelle", "label", "description", "produit", "nomarticle"],
   unit: ["unite", "unit", "uv", "conditionnement"],
+  stock: ["disponibilite", "dispo", "stock", "enstock", "etat"],
+  days: ["delai", "delaijours", "delailivraison", "jours", "leadtime"],
   price: ["prix", "prixachat", "prixachatht", "prixht", "prixnet", "prixnetht", "tarif", "tarifht", "pu", "puht", "price", "netprice"],
 };
 const MAX_ROWS = 5000;
+
+/** « Oui », « En stock », « 120 », « Sur commande », « Rupture »… Un mot inconnu reste vide : on n'invente pas une disponibilité. */
+export function parseAvailability(raw: string | null): { availability: Availability | null; quantity: number | null } {
+  const t = norm(raw ?? "");
+  if (!t) return { availability: null, quantity: null };
+  if (/^\d+([.,]\d+)?$/.test(raw!.trim())) { const n = Number(raw!.trim().replace(",", ".")); return { availability: n > 0 ? "in_stock" : "unavailable", quantity: n > 0 ? n : null }; }
+  if (/rupture|indispo|epuise|arrete|horsstock|pasenstock|^non$/.test(t)) return { availability: "unavailable", quantity: null };
+  if (/commande|reappro/.test(t)) return { availability: "on_order", quantity: null };
+  if (/enstock|^stock$|^oui$|dispo/.test(t)) return { availability: "in_stock", quantity: null };
+  return { availability: null, quantity: null };
+}
 
 /** "1 234,56 €" → 123456 ; null si illisible ou hors bornes. */
 export function parseEuroCents(raw: string | null | undefined) {
@@ -32,6 +47,12 @@ export function parseEuroCents(raw: string | null | undefined) {
   const c = Math.round(Number(s) * 100);
   return c > 0 && c <= 100_000_000 ? c : null;
 }
+
+const offerState = (stock: string | null, days: string | null) => {
+  const a = parseAvailability(stock);
+  const lead = Number(days?.match(/\d+/)?.[0] ?? NaN);
+  return { availability: a.availability, availableQuantity: a.quantity, leadDays: Number.isInteger(lead) && lead <= 365 ? lead : null };
+};
 
 export interface SupplierImportReport {
   imported: number;
@@ -71,7 +92,7 @@ export async function importSupplierPrices(ctx: Ctx, supplierId: string, text: s
       if (price == null) return report.skipped.push({ line, reason: "Prix illisible" });
       const priceItemId = (ref && byCode.get(norm(ref))) || byLabel.get(norm(label)) || null;
       if (priceItemId) report.matched++;
-      values.push({ companyId: ctx.companyId, supplierId, priceItemId, supplierRef: ref, label, unit: get(r, "unit")?.slice(0, 20) ?? null, purchasePriceCents: price, validFrom: date, importedBy: ctx.userId });
+      values.push({ companyId: ctx.companyId, supplierId, priceItemId, supplierRef: ref, label, unit: get(r, "unit")?.slice(0, 20) ?? null, purchasePriceCents: price, validFrom: date, importedBy: ctx.userId, ...offerState(get(r, "stock"), get(r, "days")) });
     });
     for (let i = 0; i < values.length; i += 500) await tx.insert(supplierPrices).values(values.slice(i, i + 500));
     report.imported = values.length;
@@ -93,8 +114,27 @@ export async function linkSupplierPrice(ctx: Ctx, supplierPriceId: string, price
   });
 }
 
+const manualOffer = z.object({
+  supplierId: zId, priceItemId: zId, purchasePriceCents: z.number().int().positive().max(100_000_000), supplierRef: zOptText(100),
+  availability: z.enum(["in_stock", "on_order", "unavailable"]).nullish(), availableQuantity: z.number().min(0).max(1_000_000).nullish(), leadDays: z.number().int().min(0).max(365).nullish(),
+});
+/** Prix donné par un fournisseur au téléphone ou sur un devis : un relevé de plus, daté du jour. */
+export async function addSupplierOffer(ctx: Ctx, input: z.input<typeof manualOffer>) {
+  requirePerm(ctx, "prices.write");
+  const d = parse(manualOffer, input);
+  return mutate(ctx, async (tx) => {
+    const [s] = await tx.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(and(eq(suppliers.id, d.supplierId), isNull(suppliers.deletedAt)));
+    if (!s) throw notFound("Fournisseur");
+    const [it] = await tx.select().from(priceItems).where(eq(priceItems.id, d.priceItemId));
+    if (!it) throw notFound("Prix");
+    const [row] = await tx.insert(supplierPrices).values({ ...d, companyId: ctx.companyId, label: it.label, unit: it.unit, validFrom: today(), source: "manual", importedBy: ctx.userId }).returning();
+    await record(tx, ctx, { type: "supplier_prices.added", entityType: "supplier", entityId: s.id, payload: { supplier: s.name, label: it.label } });
+    return row;
+  });
+}
+
 /** Dernier relevé par (article, fournisseur). */
-async function latestOffers(ctx: Ctx, priceItemIds?: string[]) {
+export async function latestOffers(ctx: Ctx, priceItemIds?: string[]) {
   return read(ctx, (tx) =>
     tx
       .selectDistinctOn([supplierPrices.priceItemId, supplierPrices.supplierId], {
@@ -105,6 +145,9 @@ async function latestOffers(ctx: Ctx, priceItemIds?: string[]) {
         purchasePriceCents: supplierPrices.purchasePriceCents,
         unit: supplierPrices.unit,
         validFrom: supplierPrices.validFrom,
+        availability: supplierPrices.availability,
+        availableQuantity: supplierPrices.availableQuantity,
+        leadDays: supplierPrices.leadDays,
       })
       .from(supplierPrices)
       .innerJoin(suppliers, eq(suppliers.id, supplierPrices.supplierId))

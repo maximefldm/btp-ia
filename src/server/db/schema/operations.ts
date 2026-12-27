@@ -20,6 +20,12 @@ export const suppliers = pgTable(
     website: text("website"),
     preferred: boolean("preferred").notNull().default(false),
     deliveryDays: integer("delivery_days"),
+    // Conditions commerciales : elles entrent dans le coût total d'une commande
+    transportCents: integer("transport_cents"), // livraison sur chantier, HT
+    freeShippingCents: integer("free_shipping_cents"), // franco : livraison offerte dès ce montant HT
+    minOrderCents: integer("min_order_cents"),
+    paymentDays: integer("payment_days"),
+    terms: text("terms"),
     notes: text("notes"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -150,13 +156,15 @@ export const documents = pgTable(
     // Contenu textuel (compte rendu, OCR) pour la recherche et l'IA
     textContent: text("text_content"),
     visibility: text("visibility").notNull().default("internal"), // internal | shared | client
+    zoneId: uuid("zone_id"), // endroit suivi du chantier (site_zones)
+    takenAt: ts("taken_at"), // date de prise de vue lue dans la photo ; vide si la photo ne la donne pas
     inspectedAt: ts("inspected_at"), // photo déjà contrôlée par l'IA (défauts visibles)
     uploadedBy: uuid("uploaded_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt), index("documents_client_idx").on(t.clientId), index("documents_task_idx").on(t.taskId), index("documents_version_idx").on(t.versionGroupId)],
+  (t) => [index("documents_site_idx").on(t.siteId), index("documents_company_idx").on(t.companyId, t.createdAt), index("documents_client_idx").on(t.clientId), index("documents_zone_idx").on(t.zoneId), index("documents_task_idx").on(t.taskId), index("documents_version_idx").on(t.versionGroupId)],
 );
 
 /**
@@ -176,6 +184,11 @@ export const siteDefects = pgTable(
     severity: integer("severity").notNull().default(2), // 1 grave, 2 à reprendre, 3 mineur
     status: text("status").notNull().default("open"), // suggested | open | fixed | verified | dismissed
     source: text("source").notNull().default("manual"), // manual | ai
+    kind: text("kind").notNull().default("defect"), // lib/quality : defect | anomaly | missing | finish | mismatch | check
+    confidence: text("confidence"), // high | medium | low : ce que l'IA dit de sa propre lecture
+    reason: text("reason"), // ce qui, sur la photo, fait dire cela
+    referenceId: uuid("reference_id"), // document ou plan comparé
+    zoneId: uuid("zone_id"),
     // Position sur la photo, de 0 à 1 depuis le coin haut gauche
     x: doublePrecision("x"),
     y: doublePrecision("y"),

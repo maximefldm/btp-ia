@@ -20,7 +20,7 @@ const DEFAULT_HOURLY_SALE = 5500; // 55 € HT, si aucune donnée
 const TARGET_MARGIN = 0.2;
 
 export interface SimResult {
-  kind: "hire" | "new_site" | "equipment" | "presign" | "finance";
+  kind: "hire" | "new_site" | "equipment" | "presign" | "finance" | "capacity";
   title: string;
   metrics: { key: string; label: string; value: number; unit: "cents" | "percent" | "months" | "hours" | "count" }[];
   verdict: { tone: "ok" | "warn" | "bad"; text: string };

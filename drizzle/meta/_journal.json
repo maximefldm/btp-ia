@@ -253,6 +253,13 @@
       "when": 1798379688995,
       "tag": "0035_btp_ia_connect",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798382545062,
+      "tag": "0036_qualite_fournisseurs_cloture",
+      "breakpoints": true
     }
   ]
 }
