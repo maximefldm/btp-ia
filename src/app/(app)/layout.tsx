@@ -4,6 +4,9 @@ import { canControl } from "@/server/services/findings";
 import { can } from "@/server/permissions";
 import { canDispute } from "@/server/services/disputes";
 import { canRisks, highRiskCount } from "@/server/services/risks";
+import { canCapture } from "@/server/services/captures";
+import { canPassport } from "@/server/services/passport";
+import { canTwin } from "@/server/services/twin";
 import { canWatch } from "@/server/services/watch";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
@@ -50,6 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "inbox.read") && { href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
+    canCapture(ctx) && { group: "Chantiers", href: "/capture", label: "Montrer et dire", icon: "capture" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
     canControl(ctx) && { group: "Chantiers", href: "/controle", label: "Contrôle", icon: "check" },
     canRisks(ctx) && { group: "Chantiers", href: "/risques", label: "Risques à venir", icon: "risk", badge: highRisks || undefined },
@@ -62,6 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "stock.read") && { group: "Chantiers", href: "/stock", label: "Stock et achats", icon: "package" },
     can(ctx, "stock.read") && ctx.role !== "subcontractor" && { group: "Chantiers", href: "/materiaux", label: "Matériaux et déchets", icon: "recycle" },
     ctx.role !== "subcontractor" && can(ctx, "sites.read") && { group: "Chantiers", href: "/memoire", label: "Mémoire", icon: "book" },
+    canPassport(ctx) && { group: "Chantiers", href: "/passeports", label: "Passeports", icon: "building" },
     canConnect(ctx) && { group: "Chantiers", href: "/connect", label: "Connect", icon: "connect" },
     can(ctx, "clients.read") && { group: "Commercial", href: "/clients", label: "Clients", icon: "users" },
     can(ctx, "quotes.read") && { group: "Commercial", href: "/quotes", label: "Devis", icon: "file" },
@@ -85,6 +90,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(can(ctx, "stock.read") && ctx.role !== "subcontractor" ? ["/materiaux", ...sites.slice(0, 6).flatMap((s) => [`/materiaux?site=${s.id}`, `/materiaux?tab=dechets&site=${s.id}`])] : []),
     ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? sites.slice(0, 6).map((s) => `/sites/${s.id}/quality`) : []),
     ...(canRisks(ctx) ? ["/risques"] : []),
+    ...(canCapture(ctx) ? ["/capture"] : []),
+    ...(canTwin(ctx) ? sites.slice(0, 6).map((s) => `/sites/${s.id}/jumeau`) : []),
   ];
 
   const initial = ctx.companyName.trim()[0]?.toUpperCase();

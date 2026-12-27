@@ -18,6 +18,10 @@ export const speechConfigured = () => !!process.env.MISTRAL_API_KEY;
 /** 2 minutes en WAV 16 kHz mono, sous la limite d'envoi de l'hébergeur (4,5 Mo). */
 export const MAX_AUDIO_BYTES = 4_000_000;
 
+/** Panne passagère : réessayer plus tard a un sens. */
+export class SpeechDown extends AppError {}
+export class SpeechSilent extends AppError {}
+
 /** Noms propres de l'entreprise, que la transcription écorche le plus : équipe et chantiers visibles par la personne. */
 async function vocabulary(ctx: Ctx) {
   const names = await read(ctx, async (tx) => {
@@ -44,15 +48,17 @@ export async function transcribe(ctx: Ctx, audio: File): Promise<string> {
     body: fd,
     signal: AbortSignal.timeout(30_000),
   }).catch(() => null);
-  if (!res) throw new AppError("La transcription ne répond pas : réessayez", "invalid");
+  if (!res) throw new SpeechDown("La transcription ne répond pas : réessayez");
   if (!res.ok) {
     console.error("[speech]", res.status, (await res.text()).slice(0, 300));
+    // Service saturé ou en panne : l'enregistrement en attente sur le téléphone repartira. Autre refus : il ne passera jamais.
+    if (res.status === 429 || res.status >= 500) throw new SpeechDown("La transcription a échoué : réessayez");
     throw new AppError("La transcription a échoué : réessayez", "invalid");
   }
   const out = (await res.json()) as { text?: string; usage?: { prompt_audio_seconds?: number } };
   const seconds = out.usage?.prompt_audio_seconds ?? audio.size / 32_000;
   await withSystem((tx) => tx.insert(aiUsage).values({ companyId: ctx.companyId, userId: ctx.userId, provider: "mistral", model: MODEL(), costMicros: Math.ceil((seconds / 60) * envLimit("SPEECH_PRICE_USD", 0.0044) * 1e6) }));
   const text = out.text?.trim();
-  if (!text) throw new AppError("Je n'ai rien entendu : rapprochez le téléphone et réessayez", "invalid");
+  if (!text) throw new SpeechSilent("Je n'ai rien entendu : rapprochez le téléphone et réessayez");
   return text.slice(0, 4000);
 }

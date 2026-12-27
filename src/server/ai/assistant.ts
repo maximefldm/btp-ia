@@ -52,7 +52,9 @@ export interface OpenPage {
 const PAGE_ENTITIES: [RegExp, string][] = [
   [/^\/sites\/drawings\/([0-9a-f-]{36})/, "plan dessiné (get_drawing)"],
   [/^\/sites\/land\/([0-9a-f-]{36})/, "étude de terrain (get_land_study)"],
+  [/^\/sites\/([0-9a-f-]{36})\/jumeau/, "jumeau du chantier (site_twin)"],
   [/^\/sites\/([0-9a-f-]{36})/, "chantier (get_site)"],
+  [/^\/passeports\/([0-9a-f-]{36})/, "passeport de bâtiment (building_passport)"],
   [/^\/quotes\/([0-9a-f-]{36})/, "devis (get_quote)"],
   [/^\/invoices\/([0-9a-f-]{36})/, "facture (list_invoices)"],
   [/^\/clients\/([0-9a-f-]{36})/, "client (get_client)"],

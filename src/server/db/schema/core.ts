@@ -101,6 +101,7 @@ export const sites = pgTable(
     // Réponses de l'onboarding contextuel du chantier
     setup: jsonb("setup").$type<Record<string, unknown>>().notNull().default({}),
     quoteId: uuid("quote_id"),
+    buildingId: uuid("building_id"), // passeport du bâtiment (buildings)
     createdBy: uuid("created_by"),
     version: version(),
     createdAt: createdAt(),
@@ -111,6 +112,7 @@ export const sites = pgTable(
     index("sites_company_idx").on(t.companyId),
     index("sites_client_idx").on(t.clientId),
     index("sites_agency_idx").on(t.agencyId),
+    index("sites_building_idx").on(t.buildingId),
     uniqueIndex("sites_reference_uq").on(t.companyId, t.reference),
   ],
 );
@@ -190,6 +192,7 @@ export const tasks = pgTable(
     companyId: companyId(),
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }),
     parentId: uuid("parent_id"),
+    zoneId: uuid("zone_id"), // zone du chantier (site_zones)
     title: text("title").notNull(),
     description: text("description"),
     status: text("status").notNull().default("todo"),
@@ -215,7 +218,7 @@ export const tasks = pgTable(
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [index("tasks_company_idx").on(t.companyId), index("tasks_site_idx").on(t.siteId), index("tasks_due_idx").on(t.companyId, t.dueDate)],
+  (t) => [index("tasks_company_idx").on(t.companyId), index("tasks_site_idx").on(t.siteId), index("tasks_zone_idx").on(t.zoneId), index("tasks_due_idx").on(t.companyId, t.dueDate)],
 );
 
 export const taskAssignees = pgTable(
@@ -330,6 +333,7 @@ export const siteEvents = pgTable(
     id: id(),
     companyId: companyId(),
     siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    zoneId: uuid("zone_id"), // zone du chantier (site_zones)
     kind: text("kind").notNull(), // incident | blocker | change_request | report | note
     title: text("title").notNull(),
     body: text("body"),

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { withSystem, type Tx } from "../db";
-import { companies, documents, expenses, installedEquipment, siteDefects, siteHandovers, sites, stockItems, stockMovements, suppliers } from "../db/schema";
+import { companies, documents, expenses, installedEquipment, siteDefects, siteHandovers, sites, siteZones, stockItems, stockMovements, suppliers, zoneMaterials } from "../db/schema";
 import { assertSiteAccess, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -43,7 +43,7 @@ function sectionOf(d: { name: string; kind: string; mimeType: string }): Handove
 type Item = { label: string; detail?: string; documentId?: string; internal?: boolean };
 export interface HandoverContent { key: HandoverSection; title: string; items: Item[]; status: "ok" | "missing" | "not_needed"; hint: string }
 
-async function build(tx: Tx, siteId: string) {
+export async function buildHandover(tx: Tx, siteId: string) {
   const f = await loadSiteFile(tx, siteId);
   if (!f) throw notFound("Chantier");
   const [h] = await tx.select().from(siteHandovers).where(eq(siteHandovers.siteId, siteId));
@@ -75,9 +75,13 @@ async function build(tx: Tx, siteId: string) {
   const accepted = f.quotes.filter((q) => q.status === "accepted");
   const reception = h?.receptionOn ?? null;
   const received = f.orderLines.filter((l) => l.l.receivedQuantity > 0);
+  const zoneNames = new Map((await tx.select({ id: siteZones.id, name: siteZones.name }).from(siteZones).where(eq(siteZones.siteId, siteId))).map((x) => [x.id, x.name]));
   const mats = new Map<string, Item>();
   const addMat = (label: string, detail: string) => { if (!mats.has(plain(label))) mats.set(plain(label), { label, detail }); };
   for (const { l } of received) addMat(l.label, `${qtyFr(l.receivedQuantity)} ${l.unit}, ${f.orders.find((o) => o.po.id === l.purchaseOrderId)?.supplier ?? ""}`);
+  const placed = await tx.select().from(zoneMaterials).where(eq(zoneMaterials.siteId, siteId)).orderBy(asc(zoneMaterials.label));
+  // Un matériau noté sur place dit la référence et l'endroit : il remplace la ligne de commande du même nom.
+  for (const p of placed) mats.set(plain(p.label), { label: p.label, detail: [p.brand, p.reference && `réf. ${p.reference}`, p.quantity != null && `${qtyFr(p.quantity)} ${p.unit ?? ""}`.trim(), zoneNames.get(p.zoneId ?? "")].filter(Boolean).join(", ") });
   for (const u of used) addMat(u.name, `${qtyFr(u.quantity)} ${u.unit}, du dépôt`);
   const content: Record<HandoverSection, Item[]> = {
     plans: from("plans"), technical: from("technical"), conformity: from("conformity"), notices: from("notices"), photos: from("photos"),
@@ -118,7 +122,7 @@ export async function handoverView(ctx: Ctx, siteId: string) {
   return read(ctx, async (tx) => {
     await assertSiteAccess(tx, ctx, "sites.read", siteId);
     await assertSiteAccess(tx, ctx, "documents.read", siteId);
-    const { file, handover, ...rest } = await build(tx, siteId);
+    const { file, handover, ...rest } = await buildHandover(tx, siteId);
     return { ...rest, site: { id: file.site.id, name: file.site.name, status: file.site.status, endDate: file.site.actualEndDate ?? file.site.endDate }, client: file.client, handover: handover && { ...handover, tokenHash: undefined, linked: !!handover.tokenHash && !!handover.expiresAt && handover.expiresAt > new Date() } };
   });
 }
@@ -148,7 +152,7 @@ export async function saveHandover(ctx: Ctx, input: z.input<typeof handoverInput
     if (d.intro !== undefined) set.intro = d.intro;
     if (d.notNeeded) set.notNeeded = d.notNeeded;
     if (d.documentIds) {
-      const { docs } = await build(tx, d.siteId);
+      const { docs } = await buildHandover(tx, d.siteId);
       const keep = new Set(d.documentIds);
       if ([...keep].some((id) => !docs.some((x) => x.id === id))) throw notFound("Document");
       set.excluded = docs.filter((x) => x.suggested && !keep.has(x.id)).map((x) => x.id);
@@ -161,7 +165,7 @@ export async function saveHandover(ctx: Ctx, input: z.input<typeof handoverInput
   });
 }
 
-export const equipmentInput = z.object({ siteId: zId, name: zText(200), brand: zOptText(120), model: zOptText(120), serial: zOptText(120), place: zOptText(200), supplierId: zId.nullish(), installedOn: zDate.nullish(), warrantyMonths: z.number().int().min(1).max(600).nullish(), maintenance: zOptText(1000), noticeId: zId.nullish() });
+export const equipmentInput = z.object({ siteId: zId, name: zText(200), brand: zOptText(120), model: zOptText(120), serial: zOptText(120), place: zOptText(200), supplierId: zId.nullish(), installedOn: zDate.nullish(), warrantyMonths: z.number().int().min(1).max(600).nullish(), maintenance: zOptText(1000), noticeId: zId.nullish(), zoneId: zId.nullish(), careMonths: z.number().int().min(1).max(240).nullish() });
 export async function saveEquipment(ctx: Ctx, input: z.input<typeof equipmentInput>, id?: string) {
   guard(ctx, true);
   const d = parse(equipmentInput, input);
@@ -170,6 +174,10 @@ export async function saveEquipment(ctx: Ctx, input: z.input<typeof equipmentInp
     if (d.noticeId) {
       const [doc] = await tx.select({ siteId: documents.siteId }).from(documents).where(and(eq(documents.id, d.noticeId), isNull(documents.deletedAt), ne(documents.visibility, "chat")));
       if (doc?.siteId !== d.siteId) throw new AppError("Cette notice n'appartient pas à ce chantier", "invalid");
+    }
+    if (d.zoneId) {
+      const [zone] = await tx.select({ id: siteZones.id }).from(siteZones).where(and(eq(siteZones.id, d.zoneId), eq(siteZones.siteId, d.siteId), isNull(siteZones.deletedAt)));
+      if (!zone) throw notFound("Zone");
     }
     if (d.supplierId && !(await tx.select({ id: suppliers.id }).from(suppliers).where(eq(suppliers.id, d.supplierId))).length) throw notFound("Fournisseur");
     const [row] = id
@@ -184,14 +192,14 @@ export async function deleteEquipment(ctx: Ctx, id: string) {
   guard(ctx, true);
   return mutate(ctx, async (tx) => {
     const [e] = await tx.select().from(installedEquipment).where(eq(installedEquipment.id, parse(zId, id)));
-    if (!e) throw notFound("Équipement");
+    if (!e?.siteId) throw notFound("Équipement");
     await assertSiteAccess(tx, ctx, "sites.write", e.siteId);
     await tx.delete(installedEquipment).where(eq(installedEquipment.id, e.id));
     await record(tx, ctx, { type: "equipment.removed", entityType: "site", entityId: e.siteId, payload: { name: e.name } });
   });
 }
 
-async function pdfOf(ctx: Ctx, b: Awaited<ReturnType<typeof build>>) {
+async function pdfOf(ctx: Ctx, b: Awaited<ReturnType<typeof buildHandover>>) {
   const [company] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
   const { site } = b.file;
   const h = b.handover;
@@ -231,7 +239,7 @@ export async function handoverPdf(ctx: Ctx, siteId: string) {
   const b = await read(ctx, async (tx) => {
     await assertSiteAccess(tx, ctx, "sites.read", siteId);
     await assertSiteAccess(tx, ctx, "documents.read", siteId);
-    return build(tx, siteId);
+    return buildHandover(tx, siteId);
   });
   return { bytes: await pdfOf(ctx, b), filename: `Dossier de fin de chantier ${b.file.site.name}.pdf` };
 }
@@ -245,7 +253,7 @@ export async function deliverHandover(ctx: Ctx, input: { siteId: string; recipie
   requirePerm(ctx, "documents.write");
   const d = parse(z.object({ siteId: zId, recipientName: zText(200), recipientEmail: z.email().nullish().or(z.literal("").transform(() => null)), confirm: z.boolean() }), input);
   if (!d.confirm) throw new AppError("Confirmez d'abord que vous avez relu la liste des documents", "invalid");
-  const b = await read(ctx, async (tx) => (await assertSiteAccess(tx, ctx, "sites.write", d.siteId), build(tx, d.siteId)));
+  const b = await read(ctx, async (tx) => (await assertSiteAccess(tx, ctx, "sites.write", d.siteId), buildHandover(tx, d.siteId)));
   if (!b.handover?.receptionOn) throw new AppError("Indiquez la date de réception des travaux", "invalid");
   onlyDraft(b.handover);
   const bytes = await pdfOf(ctx, b);
@@ -273,7 +281,7 @@ export async function handoverLink(ctx: Ctx, input: { siteId: string; action: "r
     else if (d.action === "revoke") await tx.update(siteHandovers).set({ tokenHash: null, expiresAt: null }).where(eq(siteHandovers.id, h.id));
     else {
       // La liste figée redevient un choix : ce qui avait été ajouté à la main reste ajouté.
-      const { docs } = await build(tx, d.siteId);
+      const { docs } = await buildHandover(tx, d.siteId);
       const kept = new Set(h.documentIds);
       await tx.update(siteHandovers).set({ status: "draft", tokenHash: null, expiresAt: null, documentIds: docs.filter((x) => !x.suggested && kept.has(x.id)).map((x) => x.id) }).where(eq(siteHandovers.id, h.id));
     }

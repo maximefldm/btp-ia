@@ -40,3 +40,6 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 
 ## Qualité, fournisseurs, matériaux, clôture, litiges, risques, vigie (0036)
 `site_zones`, `photo_comparisons` ; `supplier_reviews`, `supplier_comparisons` ; `material_surplus`, `surplus_moves`, `waste_records` ; `installed_equipment`, `site_handovers` ; `disputes`, `dispute_items` ; `risks` ; `regulations`, `regulation_follows`. Toutes portent `company_id` et la règle d'isolation. Exception : `regulations.company_id` vide = texte officiel commun, lisible par tous et modifiable par personne depuis l'application.
+
+## Jumeau, passeport, relevés de terrain (T-107, migration 0037)
+`zone_progress` (une ligne par déclaration, jamais écrasée), `zone_materials`, `drawing_versions` (état d'un plan avant modification, 50 au plus) ; `buildings`, `building_events` ; `site_captures`. `zone_id` ajouté aux tâches, événements, appareils, relevés et équipements ; `site_zones.drawing_id` et `room_id` ; `sites.building_id` ; `installed_equipment` appartient à un chantier ou à un bâtiment (contrainte), avec `care_months` et `last_care_on`. Toutes les tables sont sous RLS par entreprise.

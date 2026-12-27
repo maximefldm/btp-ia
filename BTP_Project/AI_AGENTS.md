@@ -72,3 +72,7 @@ Règles : email en priorité ; LinkedIn et WhatsApp sont journalisés à la main
 
 ## Outils ajoutés (T-105)
 Lecture : `materials_overview`, `handover_status`, `get_dispute`, `check_capacity`, `list_risks`, `list_regulations`. Écriture, selon l'autonomie : `compare_photos`, `compare_suppliers`, `declare_surplus`, `propose_surplus_transfer`, `record_waste`, `record_equipment`, `decide_risk`. La remise d'un dossier au client et l'export d'un litige n'ont volontairement pas d'outil : une personne les fait. Une citation introuvable ou une phrase sans élément à l'appui est écartée.
+
+## « Montrer et dire » (T-107)
+`ai/understand.ts` : une question par fiche (14 images, 2 PDF, texte Word, Excel, OpenDocument, CSV), réponse contrôlée (phrase citée retrouvée dans les propos, sinon retirée et confiance basse). Actions possibles : `create_task`, `set_task_status`, `report_site_event`, `report_defect`, `declare_zone_progress`, `note_placed_material`, `record_equipment`, `report_extra_work`, `send_site_message`, `declare_surplus`, toujours à valider par l'auteur, avec ses droits.
+Outils ajoutés à l'assistant : `site_twin`, `building_passport` (lecture) ; `declare_zone_progress`, `note_placed_material`, `link_to_zone`, `add_building_event` (écriture, selon l'autonomie).

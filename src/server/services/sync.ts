@@ -13,6 +13,8 @@ import { clockIn, clockOut, currentEntry } from "./time";
 import { ensureSiteChannel, postMessage } from "./messaging";
 import { listDocuments, uploadDocument } from "./documents";
 import { applyForm } from "./offline-ops";
+import { addCaptureText, attachToCapture } from "./captures";
+import { SpeechDown, SpeechSilent, transcribe } from "../ai/speech";
 
 /**
  * Synchronisation du mobile hors ligne. Le téléphone garde un instantané de la journée et une file
@@ -136,12 +138,32 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
   return out;
 }
 
+/**
+ * Enregistrement fait sur le chantier : transcrit, ajouté au texte de la fiche, puis oublié. Le son n'est jamais gardé par le serveur.
+ * Transcription en panne : l'enregistrement reste sur le téléphone et repart plus tard.
+ */
+export async function applyAudio(ctx: Ctx, id: string, captureId: string, audio: File) {
+  const cmid = parse(z.string().min(8).max(80), id);
+  return once(ctx, cmid, "audio", async () => {
+    const text = await transcribe(ctx, audio).catch((e) => {
+      if (e instanceof SpeechDown || (e instanceof AppError && e.code === "limit" && audio.size <= 4_000_000)) throw new Error(e.message);
+      if (e instanceof SpeechSilent) return "";
+      throw e;
+    });
+    if (text) await addCaptureText(ctx, captureId, text);
+    return text ? "Voix transcrite" : "Rien d'audible dans cet enregistrement";
+  });
+}
+
 /** Photo prise hors ligne : envoyée à part (multipart), même garantie d'exécution unique. */
-export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }, zoneId: string | null = null) {
+export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }, zoneId: string | null = null, captureId: string | null = null) {
   const cmid = parse(z.string().min(8).max(80), id);
   return once(ctx, cmid, "photo", async () => {
-    const doc = await uploadDocument(ctx, { siteId, kind: "photo", description }, file);
-    if (!zoneId) return "Photo ajoutée";
+    const image = /^(jpe?g|png|webp|heic|heif)$/i.test(file.name.split(".").pop() ?? "") || !captureId;
+    const doc = await uploadDocument(ctx, { siteId, ...(image ? { kind: "photo" } : {}), description }, file);
+    // Fichier d'un « Montrer et dire » : si la fiche a disparu entre-temps, il reste dans le chantier.
+    if (captureId) await attachToCapture(ctx, captureId, doc.id).catch((e) => { if (!(e instanceof AppError)) throw e; });
+    if (!zoneId || doc.kind !== "photo") return image ? "Photo ajoutée" : "Fichier ajouté";
     // La photo compte plus que son rangement : un endroit supprimé entre-temps ne la fait pas perdre.
     return setPhotoZone(ctx, { siteId, photoIds: [doc.id], zoneId }).then(() => "Photo ajoutée", () => "Photo ajoutée au chantier, l'endroit n'existe plus");
   });

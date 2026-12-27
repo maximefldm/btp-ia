@@ -54,7 +54,7 @@ export function UploadForm({ siteId, clientId, folders, canShare, sites, clients
           name="files"
           multiple
           required
-          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.dxf,.glb,.docx,.xlsx,.pptx,.odt,.ods,.ifc,.tif,.tiff,.las,.laz"
+          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.dxf,.glb,.docx,.xlsx,.pptx,.odt,.ods,.csv,.txt,.ifc,.tif,.tiff,.las,.laz"
           className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm"
         />
       </label>

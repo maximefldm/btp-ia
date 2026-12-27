@@ -140,6 +140,7 @@ export async function createTaskAction(_: ActionState, fd: FormData): Promise<Ac
   return run(async () => {
     await tasks.createTask(ctx, {
       siteId: str(fd, "siteId"),
+      zoneId: str(fd, "zoneId"),
       title: str(fd, "title") ?? "",
       description: str(fd, "description"),
       startDate: str(fd, "startDate"),

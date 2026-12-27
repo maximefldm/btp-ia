@@ -1,9 +1,13 @@
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
+import { sql } from "drizzle-orm";
 import { clients, sites } from "./core";
+import { siteDrawings } from "./operations";
 import type { Permission } from "@/server/permissions/catalog";
 import type { ComparisonPoint } from "@/lib/quality";
 import type { EvidenceKind, EvidenceNature } from "@/lib/evidence";
+import type { CaptureAction, CapturePoint } from "@/lib/capture";
+import type { DrawingData } from "@/lib/drawing";
 import type { RiskCertainty, RiskDatum } from "@/lib/risks";
 import type { SourcingNeed, SourcingResult, SourcingWeights } from "@/lib/sourcing";
 
@@ -18,12 +22,70 @@ export const siteZones = pgTable(
     siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     expected: text("expected"), // ce qui est demandé à cet endroit : consigne comparée aux photos
+    // Pièce du plan dessiné : l'endroit devient une zone du jumeau numérique
+    drawingId: uuid("drawing_id"),
+    roomId: text("room_id"),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
   },
-  (t) => [index("site_zones_site_idx").on(t.siteId), index("site_zones_company_idx").on(t.companyId)],
+  (t) => [index("site_zones_site_idx").on(t.siteId), index("site_zones_company_idx").on(t.companyId), uniqueIndex("site_zones_room_uq").on(t.drawingId, t.roomId).where(sql`${t.deletedAt} is null`)],
+);
+
+/** Avancement déclaré d'une zone. Chaque déclaration est gardée : c'est ce qui permet de revoir l'état à une date. */
+export const zoneProgress = pgTable(
+  "zone_progress",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    zoneId: uuid("zone_id").notNull().references(() => siteZones.id, { onDelete: "cascade" }),
+    progress: integer("progress").notNull(), // 0 à 100
+    note: text("note"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("zone_progress_zone_idx").on(t.zoneId, t.createdAt), index("zone_progress_site_idx").on(t.siteId), index("zone_progress_company_idx").on(t.companyId)],
+);
+
+/** Matériau posé dans une zone : ce qu'il faudra retrouver pour réparer ou rénover. */
+export const zoneMaterials = pgTable(
+  "zone_materials",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    zoneId: uuid("zone_id").references(() => siteZones.id, { onDelete: "set null" }),
+    label: text("label").notNull(),
+    brand: text("brand"),
+    reference: text("reference"), // référence, teinte, numéro de bain
+    quantity: doublePrecision("quantity"),
+    unit: text("unit"),
+    supplierId: uuid("supplier_id"),
+    placedOn: date("placed_on"),
+    documentId: uuid("document_id"), // fiche technique ou photo de l'étiquette
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("zone_materials_site_idx").on(t.siteId), index("zone_materials_zone_idx").on(t.zoneId), index("zone_materials_company_idx").on(t.companyId)],
+);
+
+/** Plan dessiné tel qu'il était avant une modification. */
+export const drawingVersions = pgTable(
+  "drawing_versions",
+  {
+    id: id(),
+    companyId: companyId(),
+    drawingId: uuid("drawing_id").notNull().references(() => siteDrawings.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    name: text("name").notNull(),
+    data: jsonb("data").$type<DrawingData>().notNull(),
+    savedBy: uuid("saved_by"), // auteur de la modification qui a remplacé cette version
+    createdAt: createdAt(),
+  },
+  (t) => [index("drawing_versions_drawing_idx").on(t.drawingId, t.version), index("drawing_versions_company_idx").on(t.companyId)],
 );
 
 /** Comparaison de photos d'un même endroit, ou d'une photo avec une consigne ou un document. Toujours à vérifier par une personne. */
@@ -170,7 +232,9 @@ export const installedEquipment = pgTable(
   {
     id: id(),
     companyId: companyId(),
-    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    siteId: uuid("site_id").references(() => sites.id, { onDelete: "cascade" }), // vide : déjà là avant les travaux
+    buildingId: uuid("building_id"), // renseigné seulement sans chantier ; sinon le bâtiment est celui du chantier
+    zoneId: uuid("zone_id").references(() => siteZones.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     brand: text("brand"),
     model: text("model"),
@@ -180,12 +244,14 @@ export const installedEquipment = pgTable(
     installedOn: date("installed_on"),
     warrantyMonths: integer("warranty_months"), // garantie du fabricant
     maintenance: text("maintenance"),
+    careMonths: integer("care_months"), // entretien à faire tous les X mois
+    lastCareOn: date("last_care_on"),
     noticeId: uuid("notice_id"), // notice ou fiche technique
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("installed_equipment_site_idx").on(t.siteId), index("installed_equipment_company_idx").on(t.companyId)],
+  (t) => [index("installed_equipment_site_idx").on(t.siteId), index("installed_equipment_building_idx").on(t.buildingId), index("installed_equipment_company_idx").on(t.companyId)],
 );
 
 /** Dossier de fin de chantier : assemblé tout seul, complété et remis par une personne. */
@@ -348,4 +414,90 @@ export const regulationFollows = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("regulation_follows_uq").on(t.companyId, t.regulationId), index("regulation_follows_reg_idx").on(t.regulationId)],
+);
+
+// ---------- Passeport numérique du bâtiment ----------
+
+/** Bâtiment suivi dans la durée : il regroupe tous les chantiers faits à cette adresse. */
+export const buildings = pgTable(
+  "buildings",
+  {
+    id: id(),
+    companyId: companyId(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("house"), // lib/passport BUILDING_KINDS
+    address: text("address"),
+    postalCode: text("postal_code"),
+    city: text("city"),
+    builtYear: integer("built_year"),
+    surfaceM2: doublePrecision("surface_m2"),
+    cadastralRef: text("cadastral_ref"),
+    notes: text("notes"),
+    // Lien de consultation remis au propriétaire : un an, révocable
+    tokenHash: text("token_hash"),
+    expiresAt: ts("expires_at"),
+    sharedWith: text("shared_with"),
+    sharedAt: ts("shared_at"),
+    sharedBy: uuid("shared_by"),
+    openedAt: ts("opened_at"),
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [index("buildings_company_idx").on(t.companyId, t.createdAt), index("buildings_client_idx").on(t.clientId), uniqueIndex("buildings_token_uq").on(t.tokenHash)],
+);
+
+/** Vie du bâtiment en dehors des chantiers : intervention, entretien, diagnostic, panne, modification. */
+export const buildingEvents = pgTable(
+  "building_events",
+  {
+    id: id(),
+    companyId: companyId(),
+    buildingId: uuid("building_id").notNull().references(() => buildings.id, { onDelete: "cascade" }),
+    equipmentId: uuid("equipment_id").references(() => installedEquipment.id, { onDelete: "set null" }),
+    kind: text("kind").notNull(), // lib/passport EVENT_KINDS
+    title: text("title").notNull(),
+    detail: text("detail"),
+    happenedOn: date("happened_on").notNull(),
+    doneBy: text("done_by"),
+    nextOn: date("next_on"), // prochaine échéance (diagnostic à refaire, visite suivante)
+    documentId: uuid("document_id"),
+    shared: boolean("shared").notNull().default(true), // visible dans le passeport remis
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("building_events_building_idx").on(t.buildingId, t.happenedOn), index("building_events_company_idx").on(t.companyId, t.nextOn)],
+);
+
+// ---------- Montrer et dire ----------
+
+/** Ce qu'une personne a montré, dit ou enregistré sur un chantier, et ce que l'IA en a compris. */
+export const siteCaptures = pgTable(
+  "site_captures",
+  {
+    id: id(),
+    companyId: companyId(),
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    zoneId: uuid("zone_id").references(() => siteZones.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"field" | "meeting">().notNull().default("field"),
+    text: text("text"), // écrit ou transcrit ; le son n'est jamais gardé
+    documentIds: jsonb("document_ids").$type<string[]>().notNull().default([]),
+    expected: integer("expected").notNull().default(0), // fichiers et enregistrements annoncés par le téléphone
+    status: text("status").$type<"saved" | "running" | "done" | "failed">().notNull().default("saved"),
+    startedAt: ts("started_at"),
+    summary: text("summary"),
+    points: jsonb("points").$type<CapturePoint[]>().notNull().default([]),
+    actions: jsonb("actions").$type<CaptureAction[]>().notNull().default([]),
+    unsure: text("unsure"),
+    error: text("error"),
+    consent: boolean("consent").notNull().default(false), // réunion : les participants étaient prévenus
+    model: text("model"),
+    reportId: uuid("report_id"), // compte rendu rangé dans les documents
+    createdBy: uuid("created_by"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("site_captures_site_idx").on(t.siteId, t.createdAt), index("site_captures_company_idx").on(t.companyId, t.createdAt)],
 );

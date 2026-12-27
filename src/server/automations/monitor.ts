@@ -2,7 +2,7 @@ import "server-only";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
-import { absences, alerts, companies, connectDevices, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities } from "../db/schema";
+import { absences, alerts, companies, connectDevices, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities, buildings, buildingEvents, installedEquipment } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
 import { REMINDER_DEFAULTS, timeLimit } from "@/lib/recovery";
 import { addDays } from "@/lib/workdays";
@@ -12,6 +12,7 @@ import { weatherRisks } from "../services/planning";
 import { forecastSites } from "../services/forecast";
 import { resolveAlerts, upsertAlert } from "../events/processor";
 import { DEFAULT_SILENT_H } from "@/lib/connect";
+import { SOON_DAYS } from "@/lib/passport";
 import { MAX_SHIFT_HOURS, closeForgotten } from "../services/time";
 
 const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR")} €`;
@@ -312,6 +313,31 @@ async function monitorCompany(companyId: string) {
       await upsertAlert(tx, companyId, { key, type: "certification", severity: x.expired ? 1 : 2, title: `${x.name} de ${who} : ${x.expired ? "expirée" : "expire"} le ${dateFr(x.expiresOn)}`, body: x.expired ? "Ne l'affectez pas à un travail qui l'exige tant qu'elle n'est pas renouvelée." : "Réservez la session de recyclage.", entityType: "worker", entityId: x.workerId });
     }
 
+    // Passeports de bâtiments : entretien d'un équipement ou échéance notée, dans les 30 jours ou dépassé.
+    const due = sql<string>`(coalesce(${installedEquipment.lastCareOn}, ${installedEquipment.installedOn}) + make_interval(months => ${installedEquipment.careMonths}))::date::text`;
+    const home = sql<string>`coalesce(${sites.buildingId}, ${installedEquipment.buildingId})`;
+    const cares = await tx
+      .select({ id: installedEquipment.id, name: installedEquipment.name, siteId: installedEquipment.siteId, building: buildings.name, buildingId: buildings.id, due })
+      .from(installedEquipment)
+      .leftJoin(sites, eq(sites.id, installedEquipment.siteId))
+      .innerJoin(buildings, eq(buildings.id, home))
+      .where(and(c(installedEquipment), isNull(buildings.deletedAt), sql`${installedEquipment.careMonths} is not null`, sql`${due}::date <= current_date + ${SOON_DAYS}::int`))
+      .limit(300);
+    const planned = await tx
+      .select({ id: buildingEvents.id, name: buildingEvents.title, siteId: sql<string | null>`null`, building: buildings.name, buildingId: buildings.id, due: buildingEvents.nextOn })
+      .from(buildingEvents)
+      .innerJoin(buildings, eq(buildings.id, buildingEvents.buildingId))
+      // Une ligne plus récente du même titre veut dire que c'est fait.
+      .where(and(c(buildingEvents), isNull(buildings.deletedAt), sql`${buildingEvents.nextOn} <= current_date + ${SOON_DAYS}::int`, sql`not exists (select 1 from building_events n where n.building_id = ${buildingEvents.buildingId} and lower(n.title) = lower(${buildingEvents.title}) and n.happened_on > ${buildingEvents.happenedOn})`))
+      .limit(300);
+    // Rattachée à un chantier du bâtiment : l'alerte suit les mêmes droits que lui.
+    const places = new Map((await tx.select({ id: sites.id, b: sites.buildingId }).from(sites).where(and(c(sites), isNull(sites.deletedAt), sql`${sites.buildingId} is not null`)).orderBy(sites.createdAt)).map((s) => [s.b!, s.id]));
+    for (const x of [...cares, ...planned]) {
+      const key = `building_care:${x.id}`, late = x.due! < today();
+      track(key, "building_care");
+      await upsertAlert(tx, companyId, { key, type: "building_care", severity: late ? 2 : 3, title: `${x.name}, ${x.building} : ${late ? "échéance dépassée depuis le" : "à prévoir avant le"} ${dateFr(x.due)}`, body: "Proposez une intervention au client, puis notez-la dans le passeport du bâtiment.", entityType: "building", entityId: x.buildingId, siteId: x.siteId ?? places.get(x.buildingId) ?? null });
+    }
+
     // Opportunités dont la prochaine action est arrivée à échéance.
     const followups = await tx
       .select({ id: opportunities.id, title: opportunities.title, action: opportunities.nextAction, on: opportunities.nextActionOn, client: clients.name, clientId: clients.id })
@@ -345,7 +371,7 @@ async function monitorCompany(companyId: string) {
 
     // Fermeture automatique des alertes surveillées dont la cause a disparu.
     const open = await tx.select({ key: alerts.key, type: alerts.type }).from(alerts).where(and(eq(alerts.companyId, companyId), eq(alerts.status, "open")));
-    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", "device_silent", "device_battery", ...(storms?.complete ? ["weather"] : [])];
+    const monitored = ["invoice_overdue", "notice_expired", "claim_limit", "quote_followup", "site_late", "site_no_team", "double_booking", "stock_low", "delivery_late", "budget", "time_open", "absence_proof", "late_risk", "cost_risk", "defect", "cash_low", "certification", "opportunity_followup", "device_silent", "device_battery", "building_care", ...(storms?.complete ? ["weather"] : [])];
     const gone = open.filter((a) => monitored.includes(a.type) && !seen.has(a.key)).map((a) => a.key);
     await resolveAlerts(tx, companyId, gone);
   });

@@ -260,6 +260,13 @@
       "when": 1798382545062,
       "tag": "0036_qualite_fournisseurs_cloture",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798385619253,
+      "tag": "0037_jumeau_passeport_capture",
+      "breakpoints": true
     }
   ]
 }

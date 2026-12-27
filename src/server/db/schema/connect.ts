@@ -74,6 +74,7 @@ export const connectDevices = pgTable(
     externalId: text("external_id"),
     // Rattachements
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    zoneId: uuid("zone_id"), // zone du chantier (site_zones)
     workerId: uuid("worker_id").references(() => workers.id, { onDelete: "set null" }),
     stockItemId: uuid("stock_item_id").references(() => stockItems.id, { onDelete: "set null" }),
     orderId: uuid("order_id"),
@@ -107,6 +108,7 @@ export const connectReadings = pgTable(
     companyId: companyId(),
     deviceId: uuid("device_id").references(() => connectDevices.id, { onDelete: "cascade" }), // vide : cote prise au télémètre avec le téléphone
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
+    zoneId: uuid("zone_id"), // zone du chantier : cote prise dans une pièce
     kind: text("kind").notNull(), // data | position | image | alarm | measure
     at: ts("at").notNull(),
     label: text("label"),

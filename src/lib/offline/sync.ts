@@ -1,3 +1,4 @@
+import { toWav } from "../wav";
 import { kvGet, kvSet, queueAdd, queueAll, queueHas, queueRemove, rejectedAdd, rejectedRemove, type QueuedOp } from "./store";
 
 export interface Snapshot {
@@ -46,6 +47,8 @@ const post = (ops: QueuedOp[], signal?: AbortSignal) =>
 /** Analyses longues demandées sans réseau : une par une, après les saisies, sans bloquer la suite. */
 async function doLater(owner: string) {
   for (const op of (await queueAll()).filter((o) => o.owner === owner && o.kind === "form" && o.later)) {
+    // Une analyse attend que toutes les photos et tous les enregistrements de sa fiche soient partis.
+    if (op.kind === "form" && (await queueAll()).some((o) => (o.kind === "photo" || o.kind === "audio") && o.payload.captureId === op.payload.fields.id)) continue;
     const res = await post([op]).catch(() => null);
     if (!res?.ok) return;
     const { results } = (await res.json()) as { results: { id: string; status: string; message?: string }[] };
@@ -90,7 +93,7 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
   const mine = (await queueAll()).filter((o) => o.owner === owner);
   let sent = 0;
   try {
-    const ops = mine.filter((o) => o.kind !== "photo" && !(o.kind === "form" && o.later)).slice(0, 50);
+    const ops = mine.filter((o) => o.kind !== "photo" && o.kind !== "audio" && !(o.kind === "form" && o.later)).slice(0, 50);
     if (ops.length) {
       const res = await post(ops, AbortSignal.timeout(TIMEOUT));
       if (res.status === 401) return { ok: false, reason: "auth" };
@@ -102,9 +105,22 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
       }
     }
     for (const op of mine) {
-      if (op.kind !== "photo") continue;
+      if (op.kind !== "photo" && op.kind !== "audio") continue;
       const fd = new FormData();
       fd.set("id", op.id);
+      if (op.kind === "audio") {
+        fd.set("captureId", op.payload.captureId);
+        // Un enregistrement illisible ne bloque pas les suivants.
+        const wav = await toWav(op.payload.file).catch(() => null);
+        if (!wav) { await settle(op, { status: "rejected", message: "Enregistrement illisible sur cet appareil" }); continue; }
+        fd.set("file", wav);
+        const res = await fetch("/api/sync/audio", { method: "POST", credentials: "same-origin", body: fd });
+        if (res.status === 401) return { ok: false, reason: "auth" };
+        if (!res.ok) return { ok: false, reason: "error" };
+        if (await settle(op, await res.json())) sent++;
+        continue;
+      }
+      if (op.payload.captureId) fd.set("captureId", op.payload.captureId);
       fd.set("siteId", op.payload.siteId);
       if (op.payload.zoneId) fd.set("zoneId", op.payload.zoneId);
       if (op.payload.description) fd.set("description", op.payload.description);

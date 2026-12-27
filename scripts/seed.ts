@@ -2,7 +2,7 @@
 import "dotenv/config";
 import { eq, isNull } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems } from "../src/server/db/schema";
+import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems, siteDrawings } from "../src/server/db/schema";
 import { withTenant } from "../src/server/db";
 import { and } from "drizzle-orm";
 import { hashPassword } from "../src/server/auth/password";
@@ -13,7 +13,7 @@ import { saveTakeoff } from "../src/server/services/takeoffs";
 import { saveLesson } from "../src/server/services/memory-bank";
 import { addSiteEvent, createSite, assignWorkers } from "../src/server/services/sites";
 import { createWorker, createAbsence } from "../src/server/services/workers";
-import { createTask } from "../src/server/services/tasks";
+import { createTask, setTaskStatus } from "../src/server/services/tasks";
 import { upsertPriceItem, createQuote, createInvoice, recordPayment, setQuoteStatus } from "../src/server/services/billing";
 import { nextNumber } from "../src/server/services/_base";
 import { createExpense } from "../src/server/services/finance";
@@ -24,6 +24,11 @@ import { declareSurplus, recordWaste } from "../src/server/services/materials";
 import { saveEquipment, saveHandover } from "../src/server/services/handover";
 import { addDisputeItems, addDisputeNote, createDispute, getDispute } from "../src/server/services/disputes";
 import { createDefect, saveZone } from "../src/server/services/quality";
+import { declareProgress, saveMaterial, zoneChoices, zonesFromDrawing } from "../src/server/services/twin";
+import { addBuildingEvent, passportForSite, saveBuilding, saveBuildingEquipment } from "../src/server/services/passport";
+import { saveDrawing } from "../src/server/services/drawings";
+import { EXAMPLE_HOUSE } from "../src/lib/drawing";
+import { refurnish } from "../src/lib/furniture";
 import { recordTime } from "../src/server/services/time";
 import { ensureSiteChannel, postMessage } from "../src/server/services/messaging";
 
@@ -66,6 +71,7 @@ async function main() {
     await seedDemoHistory(exists.id).catch((e) => console.error("Historique de démonstration incomplet :", e)); // jamais bloquant pour une mise en ligne
     await seedDemoConnect(exists.id);
     await seedDemoFollowup(exists.id).catch((e) => console.error("Suivi de démonstration incomplet :", e));
+    await seedDemoTwin(exists.id).catch((e) => console.error("Jumeau de démonstration incomplet :", e));
     process.exit(0);
   }
   const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
@@ -130,6 +136,7 @@ async function main() {
   await seedDemoHistory(user.id);
   await seedDemoConnect(user.id);
   await seedDemoFollowup(user.id);
+  await seedDemoTwin(user.id);
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
 }
@@ -333,4 +340,64 @@ async function seedDemoFollowup(userId: string) {
   const { refreshAllRisks } = await import("../src/server/services/risks");
   await refreshAllRisks();
   console.log("Qualité, matériaux, fin de chantier et litige de démonstration ajoutés.");
+}
+
+/** Jumeau d'un chantier en cours et passeport d'un bâtiment livré, de démonstration (idempotent). */
+async function seedDemoTwin(userId: string) {
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!m) return;
+  const ctx = await loadCtx(userId, m.companyId);
+  const [all, hub, karim] = await withTenant(ctx.companyId, async (tx) => [
+    await tx.select().from(sites).where(isNull(sites.deletedAt)),
+    (await tx.select().from(connectDevices).where(eq(connectDevices.category, "hub")))[0],
+    (await tx.select().from(workers).where(eq(workers.firstName, "Karim")))[0],
+  ] as const);
+  const done = all.find((s) => s.name === "Salle de bains Petitjean");
+  if (!done || all.some((s) => s.name === "Rénovation maison Lambert")) return;
+
+  const client = await createClient(ctx, { kind: "individual", name: "Claire Lambert", address: "8 allée des Tilleuls", postalCode: "69003", city: "Lyon" });
+  const site = await createSite(ctx, { name: "Rénovation maison Lambert", clientId: client.id, address: "8 allée des Tilleuls", postalCode: "69003", city: "Lyon", workType: "Rénovation", startDate: d(-14), endDate: d(21), status: "in_progress" });
+  if (karim) await assignWorkers(ctx, site.id, { workerIds: [karim.id] });
+  // Deux versions du plan : la salle de bains est agrandie pendant les travaux.
+  const small = { ...EXAMPLE_HOUSE, rooms: EXAMPLE_HOUSE.rooms.map((r) => (r.id === "bain" ? { ...r, w: 2.6 } : r)) };
+  const plan = await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: refurnish(small) });
+  await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: refurnish(EXAMPLE_HOUSE) }, plan.id);
+  await zonesFromDrawing(ctx, { drawingId: plan.id });
+  const zones = await zoneChoices(ctx, [site.id]);
+  const zone = (name: string) => zones.find((z) => z.name === name)!.id;
+  const bath = zone("Salle de bains"), hall = zone("Entrée"), living = zone("Séjour et cuisine");
+
+  const work: [string, string, number, number, number, "done" | "in_progress" | "todo"][] = [
+    [bath, "Dépose de l'ancienne salle de bains", -14, -11, 14, "done"], [bath, "Cloisons et réseaux", -10, -4, 28, "done"], [bath, "Pose de la faïence", -2, 3, 21, "in_progress"],
+    [hall, "Peinture de l'entrée", -9, -6, 12, "done"],
+    [living, "Dépose de la cuisine", -8, -7, 10, "done"], [living, "Reprise du parquet", -5, -1, 18, "todo"], [living, "Pose de la cuisine", 6, 10, 32, "todo"],
+  ];
+  for (const [zoneId, title, from, to, estimatedHours, status] of work) {
+    const t = await createTask(ctx, { siteId: site.id, zoneId, title, startDate: d(from), dueDate: d(to), estimatedHours, assigneeIds: karim ? [karim.id] : [] });
+    if (status !== "todo") await setTaskStatus(ctx, t.id, { status });
+    // Fin réelle à la date prévue, pour que le retour en arrière raconte quelque chose.
+    if (status === "done") await withTenant(ctx.companyId, (tx) => tx.update(tasks).set({ completedAt: new Date(`${d(to)}T16:00:00Z`) }).where(eq(tasks.id, t.id)));
+  }
+  await declareProgress(ctx, { zoneId: bath, progress: 70, note: "Faïence posée sur deux murs, reste la douche." });
+  await createDefect(ctx, { siteId: site.id, zoneId: bath, title: "Carreau ébréché sous la fenêtre", location: "Mur nord, deuxième rang", severity: 2, kind: "finish" });
+  await saveMaterial(ctx, { siteId: site.id, zoneId: bath, label: "Plaque de plâtre hydrofuge", reference: "BA13 H1", quantity: 22, unit: "m²", placedOn: d(-6) });
+  await saveMaterial(ctx, { siteId: site.id, zoneId: bath, label: "Carrelage grès cérame 60x60", quantity: 12.8, unit: "m²", placedOn: d(-1) });
+  await saveMaterial(ctx, { siteId: site.id, zoneId: hall, label: "Peinture mate lessivable", reference: "Blanc cassé", quantity: 10, unit: "L", placedOn: d(-6) });
+  await saveEquipment(ctx, { siteId: site.id, zoneId: bath, name: "Receveur de douche extra-plat", brand: "Marque de démonstration", model: "R120", place: "Angle nord", warrantyMonths: 120, installedOn: d(-2) });
+  // Humidité avant la pose de la faïence, et cotes prises au télémètre.
+  await withTenant(ctx.companyId, async (tx) => {
+    const base = { companyId: ctx.companyId, siteId: site.id, zoneId: bath, createdBy: userId }, now = new Date(), values = { temperature: 18.2, humidity: 58 };
+    const [sensor] = await tx.insert(connectDevices).values({ ...base, name: "Capteur salle de bains", category: "sensor", productKey: "milesight-em300-th", hubId: hub?.id ?? null, externalId: "24E124136B000003", rules: [{ metric: "humidity", max: 75 }], lastValues: values, battery: 91, lastSeenAt: now }).returning();
+    await tx.insert(connectReadings).values([
+      { companyId: ctx.companyId, deviceId: sensor.id, siteId: site.id, kind: "data", at: now, values },
+      ...([["Longueur", 3.198], ["Largeur", 4.003], ["Niche de douche", 0.901]] as const).map(([label, distance]) => ({ ...base, kind: "measure", at: now, label, values: { distance } })),
+    ]);
+  });
+
+  const b = await passportForSite(ctx, done.id);
+  await saveBuilding(ctx, { name: "Appartement Petitjean", kind: "flat", clientId: done.clientId, address: done.address, postalCode: done.postalCode, city: done.city, builtYear: 1974, surfaceM2: 68 }, b.id);
+  await saveBuildingEquipment(ctx, { buildingId: b.id, name: "Chauffe-eau électrique 200 L", brand: "Marque de démonstration", place: "Cellier", installedOn: d(-900), careMonths: 24, lastCareOn: d(-715), maintenance: "Contrôler l'anode et vidanger la cuve." });
+  await addBuildingEvent(ctx, { buildingId: b.id, kind: "care", title: "Vidange du chauffe-eau", happenedOn: d(-715), doneBy: "Durand Rénovation" });
+  await addBuildingEvent(ctx, { buildingId: b.id, kind: "intervention", title: "Joint de la paroi de douche refait", happenedOn: d(-20), doneBy: "Durand Rénovation", detail: "Infiltration au pied de la paroi, joint silicone remplacé." });
+  console.log("Jumeau du chantier et passeport de démonstration ajoutés.");
 }
