@@ -29,6 +29,7 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
               {p.uses.map((u) => <li key={u} className="flex gap-2.5"><Tick size={18} className="mt-0.5 shrink-0 text-ok" aria-hidden />{u}</li>)}
             </ul>
           </section>
+          {p.photo?.illustration && <p className="text-xs text-muted">Illustration faite par BTP IA. La forme et les couleurs du vrai produit peuvent être différentes : regardez ses photos chez le vendeur avant de payer.</p>}
           {p.photo?.credit && <p className="text-xs text-muted">Photo : {p.photo.source ? <a href={p.photo.source} target="_blank" rel="noopener noreferrer" className="underline">{p.photo.credit}</a> : p.photo.credit}</p>}
           <Card title="Avec BTP IA" actions={<Badge tone={LINK_LEVEL[p.link].tone}>{LINK_LEVEL[p.link].label}</Badge>}><p className="text-sm">{p.linkText}</p></Card>
           <Card title="À savoir avant de choisir" icon={<Info size={17} />}><ul className="space-y-2 text-sm">{p.limits.map((l) => <li key={l} className="flex gap-2.5"><Info size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />{l}</li>)}</ul></Card>

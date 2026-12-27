@@ -10,8 +10,8 @@ import type { DeviceCategory } from "./connect";
 export type LinkLevel = "ready" | "phone" | "soon";
 export type Availability = "available" | "low" | "out" | "preorder";
 export interface Offer { seller: string; url: string; priceCents: number | null; vat: "ttc" | "ht" | null; availability: Availability; checkedOn: string; partner: boolean }
-/** Vraie photo du produit, jamais une image calculée. scene : photo prise sur place, qui remplit le cadre ; sinon produit détouré. */
-export interface Photo { src: string; credit: string | null; source: string | null; scene?: boolean }
+/** Photo du produit, ou illustration annoncée comme telle. scene : l'image remplit le cadre ; sinon produit détouré. */
+export interface Photo { src: string; credit: string | null; source: string | null; scene?: boolean; illustration?: boolean }
 export interface Product {
   photo?: Photo;
   key: string;
@@ -160,7 +160,7 @@ export const FAMILIES: { name: string; state: LinkLevel; how: string }[] = [
 
 /**
  * Photos du modèle exact que nous avons le droit de montrer, avec l'auteur et la licence à afficher.
- * Un appareil sans photo autorisée garde son icône : ni image inventée, ni photo d'un modèle voisin.
+ * Jamais la photo d'un modèle voisin. En attendant l'accord d'une marque, une illustration faite par nous (scripts/visuels/appareils.py).
  */
 const TTN = "https://github.com/TheThingsNetwork/lorawan-devices/tree/master/vendor/milesight-iot", TTI = "https://github.com/TheThingsIndustries/lorawan-stack-docs/tree/master/doc/content/hardware";
 const PHOTOS: Record<string, Omit<Photo, "src">> = {
@@ -171,4 +171,9 @@ const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "milesight-em300-th": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
   "milesight-ug65": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
 };
-export const photoOf = (key: string): Photo | undefined => (PHOTOS[key] ? { src: `/connect/${key}.webp`, ...PHOTOS[key] } : undefined);
+const DRAWN = new Set(["moa-patch", "peltor-ws-alert-xpv", "realwear-navigator-520", "meta-ray-ban-display", "leica-disto-x3", "bosch-glm-50-27-cg", "flir-one-edge-pro"]);
+export const photoOf = (key: string): Photo | undefined => {
+  const src = `/connect/${key}.webp`;
+  if (PHOTOS[key]) return { src, ...PHOTOS[key] };
+  return DRAWN.has(key) ? { src, credit: null, source: null, illustration: true, scene: true } : undefined;
+};
