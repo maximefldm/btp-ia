@@ -1,5 +1,6 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
+import { canControl } from "@/server/services/findings";
 import { can } from "@/server/permissions";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
@@ -44,6 +45,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
+    canControl(ctx) && { group: "Chantiers", href: "/controle", label: "Contrôle", icon: "check" },
     can(ctx, "tasks.read") && { group: "Chantiers", href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { group: "Chantiers", href: "/team", label: "Équipes", icon: "team" },
     can(ctx, "absences.read") && { group: "Chantiers", href: "/team/absences", label: "Absences", icon: "calendarOff", badge: pendingAbs || undefined },
@@ -51,6 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { group: "Chantiers", href: "/field", label: "Terrain", icon: "smartphone" },
     can(ctx, "documents.read") && { group: "Chantiers", href: "/documents", label: "Documents", icon: "folder" },
     can(ctx, "stock.read") && { group: "Chantiers", href: "/stock", label: "Stock et achats", icon: "package" },
+    ctx.role !== "subcontractor" && can(ctx, "sites.read") && { group: "Chantiers", href: "/memoire", label: "Mémoire", icon: "book" },
     can(ctx, "clients.read") && { group: "Commercial", href: "/clients", label: "Clients", icon: "users" },
     can(ctx, "quotes.read") && { group: "Commercial", href: "/quotes", label: "Devis", icon: "file" },
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },

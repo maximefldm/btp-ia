@@ -124,7 +124,7 @@ export async function addSiteEventAction(_: ActionState, fd: FormData): Promise<
 
 export async function resolveSiteEventAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  return run(async () => void (await sites.resolveSiteEvent(ctx, str(fd, "eventId") ?? "")));
+  return run(async () => void (await sites.resolveSiteEvent(ctx, str(fd, "eventId") ?? "", str(fd, "solution"))));
 }
 
 export async function deleteSiteAction(_: ActionState, fd: FormData): Promise<ActionState> {

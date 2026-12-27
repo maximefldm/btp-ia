@@ -6,7 +6,7 @@ import { grantOf, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden } from "../lib/errors";
 import type { Tx } from "../db";
-import { cashScenarios, cashWeeks, median, type CashFlow } from "@/lib/cash";
+import { cashScenarios, cashWeeks, median, type CashFlow, type CashPlanInput } from "@/lib/cash";
 import { dueNow } from "@/lib/progress-billing";
 import { addDays, nextWorkday } from "@/lib/workdays";
 import { mutate, parse, read, today, zDate, zText } from "./_base";
@@ -32,9 +32,9 @@ async function currentBalance(tx: Tx, cash: CashSettings) {
   return { cents: Math.round(cash.balanceCents + bank.sum + p.v - e.v), bankUntil: bank.last };
 }
 
-export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: string) {
+export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: string, horizon = DAYS) {
   const now = today();
-  const end = addDays(now, DAYS);
+  const end = addDays(now, horizon);
   const cash = settings.cash ?? null;
   const vatExempt = !!settings.legal?.vatExempt;
   const vatMode = vatExempt ? "none" : (cash?.vat ?? "monthly");
@@ -132,7 +132,7 @@ export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: s
   flows.push(...orderFlows);
   const weekly = (avg.ttc / spanDays) * 7;
   if (weekly > 0) {
-    for (let k = 0; k * 7 < DAYS; k++) {
+    for (let k = 0; k * 7 < horizon; k++) {
       const from = addDays(now, k * 7), to = addDays(from, 6);
       // Les commandes connues de la semaine font partie des dépenses habituelles : seul le complément est ajouté.
       const known = -orderFlows.filter((f) => f.date >= from && f.date <= to).reduce((s, f) => s + f.cents, 0);
@@ -190,8 +190,10 @@ export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: s
   });
 
   const balance = cash ? await currentBalance(tx, cash) : { cents: 0, bankUntil: null };
-  const s = cashScenarios({ start: now, balanceCents: balance.cents, days: DAYS, flows, quotes: pending, vat: vatMode, vatKnown });
+  const input: CashPlanInput = { start: now, balanceCents: balance.cents, days: horizon, flows, quotes: pending, vat: vatMode, vatKnown };
+  const s = cashScenarios(input);
   return {
+    input,
     configured: !!cash,
     settings: cash,
     today: now,

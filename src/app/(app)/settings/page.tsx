@@ -22,6 +22,9 @@ const AUTONOMY_KEYS: [string, string][] = [
   ["team", "Agents : équipes"],
   ["billing", "Agents : devis et factures"],
   ["finance", "Agents : dépenses"],
+  ["stock", "Agents : stock et commandes"],
+  ["documents", "Agents : documents"],
+  ["messaging", "Agents : messages"],
   ["ai", "Agents : mémoire et alertes"],
   ["sales", "Agents : prospection"],
 ];
@@ -132,6 +135,17 @@ export default async function SettingsPage() {
               {AUTONOMY_KEYS.map(([k, label]) => (
                 <Select key={k} label={label} name={k} defaultValue={String(a[k] ?? (k === "chat" ? 3 : 2))} options={[{ value: "1", label: "1 · Assistant" }, { value: "2", label: "2 · Exécutant (validation)" }, { value: "3", label: "3 · Autonome" }]} />
               ))}
+              <details className="sm:col-span-2">
+                <summary className="cursor-pointer text-sm font-medium text-accent">Limiter par rôle</summary>
+                <p className="my-2 text-[13px]">L&apos;IA ne dépasse jamais ce niveau quand elle agit pour une personne de ce rôle.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {Object.entries(ROLE_LABELS).filter(([r]) => r !== "client").map(([r, label]) => (
+                    <Select key={r} label={label} name={`role_${r}`} defaultValue={String(ctx.settings.autonomyRoles?.[r] ?? 3)} options={[{ value: "1", label: "1 · Assistant" }, { value: "2", label: "2 · Exécutant (validation)" }, { value: "3", label: "3 · Pas de limite de plus" }]} />
+                  ))}
+                </div>
+              </details>
+              <input type="hidden" name="autoReviewShown" value="1" />
+              <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="autoReviewSites" defaultChecked={!!ctx.settings.autoReviewSites} className="mt-1" /><span>L&apos;IA compare chaque jour les nouveaux documents des chantiers <span className="text-[13px] text-ink-2">(utilise vos crédits IA)</span></span></label>
             </ActionForm>
           </Card>
         )}

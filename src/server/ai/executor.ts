@@ -20,17 +20,19 @@ export type ExecResult =
  * Niveau d'autonomie effectif pour une action d'écriture.
  * - chat : la demande explicite de l'utilisateur vaut validation (défaut 3), réglable via autonomy.chat, puis par chacun (ctx.trust).
  * - background (agents, automatisations) : réglage par module, défaut 2 (validation requise).
+ * - par rôle (autonomyRoles) : plafond choisi par l'entreprise, il ne peut que réduire l'autonomie.
  * Les actions "sensitive" (suppression, émission de facture, paiement, envoi) exigent toujours une confirmation.
  */
 export function autonomyFor(ctx: Ctx, toolName: string, mode: ExecMode): 1 | 2 | 3 {
   const t = TOOL_MAP.get(toolName);
   if (!t || t.kind === "read") return 3;
-  if (t.kind === "sensitive") return 2;
+  const cap = ctx.settings.autonomyRoles?.[ctx.role] ?? 3;
+  if (t.kind === "sensitive") return Math.min(2, cap) as 1 | 2;
   const a = ctx.settings.autonomy ?? {};
   // Demande directe : le réglage de l'entreprise, abaissé si la personne veut valider ce type d'action.
-  if (mode === "chat") return Math.min(a.chat ?? 3, ctx.trust?.[trustGroup(toolName)] === "ask" ? 2 : 3) as 1 | 2 | 3;
+  if (mode === "chat") return Math.min(a.chat ?? 3, ctx.trust?.[trustGroup(toolName)] === "ask" ? 2 : 3, cap) as 1 | 2 | 3;
   const mod = t.permission ? PERMISSIONS[t.permission].module : "ai";
-  return a[mod] ?? 2;
+  return Math.min(a[mod] ?? 2, cap) as 1 | 2 | 3;
 }
 
 /** Famille d'un outil dans le réglage de confiance de chacun. */
@@ -56,7 +58,7 @@ export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opt
   const input = parsed.data as Record<string, unknown>;
   const aiCtx: Ctx = { ...ctx, actor: ctx.actor === "system" ? "system" : "ai", agent: t.agent };
 
-  const level = opts.force ? 3 : opts.requireApproval && t.kind !== "read" ? 2 : autonomyFor(ctx, name, opts.mode);
+  const level = opts.force ? 3 : opts.requireApproval && t.kind !== "read" ? Math.min(2, autonomyFor(ctx, name, opts.mode)) : autonomyFor(ctx, name, opts.mode);
   const summary = t.summarize ? t.summarize(input as never) : name;
   if (level === 1) return { status: "proposed", tool: name, summary };
   if (level === 2) {
@@ -99,6 +101,8 @@ export async function decidePendingAction(ctx: Ctx, id: string, approve: boolean
   if (!claimed.length) throw new AppError("Action déjà traitée", "conflict");
   if (!approve) {
     await mutate(ctx, (tx) => record(tx, ctx, { type: "ai.action_rejected", entityType: "ai_pending_action", entityId: id, payload: { tool: pa.tool } }));
+    const runId = (pa.input as { _meta?: { runId?: string } })._meta?.runId;
+    if (runId) await (await import("../automations/engine")).resumeRunAfterApproval(runId, false);
     return { status: "rejected" as const };
   }
   const { _meta, ...input } = pa.input as Record<string, unknown> & { _meta?: { runId?: string } };
@@ -111,7 +115,7 @@ export async function decidePendingAction(ctx: Ctx, id: string, approve: boolean
   );
   if (_meta?.runId) {
     const { resumeRunAfterApproval } = await import("../automations/engine");
-    await resumeRunAfterApproval(_meta.runId, res.status === "executed");
+    await resumeRunAfterApproval(_meta.runId, res.status === "executed", res.status === "executed" ? res : undefined);
   }
   return res;
 }

@@ -157,7 +157,7 @@ export function AutomationEditor({ initial, triggers, tools, roles }: { initial:
           </div>
         ))}
         <button type="button" className={small} onClick={() => setList("conditions", (l) => [...l, { type: "condition", field: "payload.", op: "exists", value: true }])}>+ Condition</button>
-        <p className="text-xs text-muted">Données disponibles : event.entityId, event.type, payload.… (ex. payload.siteId, payload.number, payload.amountCents).</p>
+        <p className="text-xs text-muted">Données disponibles : event.entityId, event.type, payload.… (ex. payload.siteId, payload.number, payload.amountCents), et result.… après une action.</p>
       </section>
 
       <section className="space-y-2 rounded-xl border border-line bg-paper p-4">

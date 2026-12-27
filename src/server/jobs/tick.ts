@@ -17,6 +17,9 @@ import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
 import { tidyRenders } from "../services/renders";
+import { upgradeDefaultAutomations } from "../services/automations";
+import { refreshAllSites } from "../services/findings";
+import { reviewChangedSites } from "../ai/site-review";
 import { refreshEInvoiceStatuses } from "../services/connections";
 
 /**
@@ -38,6 +41,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "renders", every: 4 * MIN, run: tidyRenders },
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
+  { name: "site-checks", every: 59 * MIN, run: refreshAllSites },
+  { name: "site-reviews", every: 59 * MIN, run: reviewChangedSites },
   { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },
   { name: "job-ads", every: 29 * MIN, run: refreshJobAds },
   { name: "ads", every: 29 * MIN, run: refreshAds },
@@ -50,6 +55,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
       await purgeStaleProspects();
     },
   },
+  { name: "automations", every: 23 * 60 * MIN, run: upgradeDefaultAutomations },
   { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
   { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },
   { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },

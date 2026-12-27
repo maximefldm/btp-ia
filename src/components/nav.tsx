@@ -3,14 +3,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useRef } from "react";
 import clsx from "clsx";
-import { Bell, Box, Calendar, CalendarOff, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
+import { Bell, BookOpen, Box, Calendar, CalendarOff, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, ListChecks, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap } from "lucide-react";
 
-const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, calendarOff: CalendarOff, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box };
+const ICONS = { home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, calendarOff: CalendarOff, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box, check: ListChecks, book: BookOpen };
 /** Module de chaque adresse, la plus précise d'abord. */
 const PAGES: [string, keyof typeof ICONS][] = [
   ["/sites/drawings", "cube"], ["/sites", "hardhat"], ["/assistant", "sparkles"], ["/agents", "sparkles"], ["/setup", "settings"], ["/clients", "users"], ["/planning", "calendar"], ["/team/absences", "calendarOff"], ["/team", "team"],
   ["/quotes", "file"], ["/invoices", "receipt"], ["/finance", "chart"], ["/simulations", "scale"], ["/automations", "bolt"], ["/notifications", "bell"], ["/settings", "settings"], ["/documents", "folder"],
-  ["/time", "clock"], ["/messages", "message"], ["/stock", "package"], ["/purchases", "package"], ["/field", "smartphone"], ["/prospects", "target"], ["/inbox", "inbox"],
+  ["/time", "clock"], ["/messages", "message"], ["/stock", "package"], ["/purchases", "package"], ["/field", "smartphone"], ["/prospects", "target"], ["/inbox", "inbox"], ["/controle", "check"], ["/memoire", "book"],
 ];
 /** Icône du module visé par un lien (notifications). */
 export function LinkIcon({ href, size = 18 }: { href: string; size?: number }) {

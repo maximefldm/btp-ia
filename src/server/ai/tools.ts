@@ -52,6 +52,14 @@ import * as crm from "../services/crm";
 import * as templatesSvc from "../services/quote-templates";
 import { listAgencies } from "../services/agencies";
 import { listCertifications, saveCertification } from "../services/certifications";
+import * as eventTools from "../services/event-tools";
+import * as findingsSvc from "../services/findings";
+import * as memorySvc from "../services/memory-bank";
+import { siteVariance, varianceOverview } from "../services/variance";
+import { presignFor } from "../services/presign";
+import { financeBase } from "../services/finance-sim";
+import { simulatePresign } from "@/lib/presign";
+import { defaultFinance, simulateFinance } from "@/lib/finance-sim";
 import { TRIGGER_KEYS } from "@/lib/automation-triggers";
 
 /**
@@ -1827,6 +1835,165 @@ export const TOOLS: ToolDef[] = [
     run: (ctx, i) =>
       setAlertStatus(ctx, i.alertId, i.status),
     summarize: () => "Mettre à jour une alerte",
+  }),
+  tool({
+    name: "delivery_impact",
+    description: "Livraison en retard : tâches et personnes qui semblent l'attendre, et ce qu'on peut faire en attendant.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ orderId: zId }),
+    run: (ctx, i) => eventTools.deliveryImpact(ctx, i.orderId),
+  }),
+  tool({
+    name: "absence_replacements",
+    description: "Pour une absence : tâches et chantiers touchés, et personnes disponibles pour remplacer (même métier d'abord). Ne réaffecte personne.",
+    agent: "hr",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ workerId: zId, startDate: zDate, endDate: zDate }),
+    run: (ctx, i) => eventTools.absenceReplacements(ctx, i),
+  }),
+  tool({
+    name: "plan_change_impact",
+    description: "Nouvelle version d'un plan : métrés, devis signés, commandes, défauts et tâches qui s'appuyaient sur l'ancienne.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ documentId: zId }),
+    run: (ctx, i) => eventTools.planChangeImpact(ctx, i.documentId),
+  }),
+  tool({
+    name: "restock_need",
+    description: "Stock bas : dit s'il faut commander (rien si une commande est déjà en route), la quantité et le fournisseur.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ stockItemId: zId }),
+    run: (ctx, i) => eventTools.restockNeed(ctx, i.stockItemId),
+  }),
+  tool({
+    name: "prepare_restock",
+    description: "Prépare la commande de réapprovisionnement d'un article sous son seuil. Refusé si une commande est déjà en route.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "purchasing.request",
+    input: z.object({ stockItemId: zId }),
+    run: (ctx, i) => eventTools.prepareRestock(ctx, i.stockItemId),
+    summarize: () => "Préparer la commande d'un article sous le seuil",
+  }),
+  tool({
+    name: "document_match",
+    description: "Document sans chantier : cherche le chantier en cours dont le nom, la référence ou le client figure dans son nom. Répond seulement s'il n'y en a qu'un.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ documentId: zId }),
+    run: (ctx, i) => eventTools.documentMatch(ctx, i.documentId),
+  }),
+  tool({
+    name: "file_document",
+    description: "Rattache un document à un chantier et à un de ses dossiers (voir document_match).",
+    agent: "documents",
+    kind: "write",
+    permission: "documents.write",
+    input: eventTools.fileDocumentInput,
+    run: (ctx, i) => eventTools.fileDocument(ctx, i),
+    summarize: () => "Classer un document dans son chantier",
+  }),
+  tool({
+    name: "list_site_findings",
+    description: "Points relevés par le contrôle : incohérences entre documents (kind incoherence) et travaux peut-être hors devis (extra_work). certainty « certain » = deux données enregistrées se contredisent ; « suspicion » = indice à vérifier, à ne JAMAIS présenter comme une erreur prouvée.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ siteId: zId.optional(), kind: z.enum(["incoherence", "extra_work"]).optional() }),
+    run: async (ctx, i) => (await findingsSvc.listFindings(ctx, i)).slice(0, 40).map((f) => ({ id: f.id, site: f.siteName, kind: f.kind, certainty: f.certainty, severity: f.severity, title: f.title, explanation: f.explanation, proposal: f.proposal, evidence: f.evidence, estimate: f.estimate, status: f.status, url: `/sites/${f.siteId}/controle${f.kind === "extra_work" ? "?tab=travaux" : ""}#point-${f.id}` })),
+  }),
+  tool({
+    name: "check_site",
+    description: "Relance tout de suite le contrôle d'un chantier (devis, métrés, commandes, factures, planning, messages).",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ siteId: zId }),
+    run: async (ctx, i) => ({ ...(await findingsSvc.checkSiteNow(ctx, i.siteId)), url: `/sites/${i.siteId}/controle` }),
+    summarize: () => "Relancer le contrôle du chantier",
+  }),
+  tool({
+    name: "report_extra_work",
+    description: "Note un travail supplémentaire demandé sur un chantier, avec une estimation d'après la base de prix. Ne crée ni avenant ni facture.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: findingsSvc.extraWorkInput,
+    run: async (ctx, i) => { const f = await findingsSvc.reportExtraWork(ctx, i); return { id: f.id, estimate: f.estimate, url: `/sites/${f.siteId}/controle?tab=travaux#point-${f.id}` }; },
+    summarize: (i) => `Noter un travail en plus : ${i.title}`,
+  }),
+  tool({
+    name: "prepare_amendment",
+    description: "Prépare le brouillon d'avenant (ou de devis complémentaire) d'un travail supplémentaire relevé. Toujours validé par une personne, jamais envoyé ni facturé.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "quotes.write",
+    input: z.object({ findingId: zId }),
+    run: async (ctx, i) => { const q = await findingsSvc.findingToQuote(ctx, i.findingId); return { id: q.id, number: q.number, url: `/quotes/${q.id}` }; },
+    summarize: () => "Préparer un avenant en brouillon",
+  }),
+  tool({
+    name: "compare_planned_actual",
+    description: "Prévu contre réel. Avec siteId : dates, heures, coûts, livraisons, changements et risques des 14 prochains jours d'un chantier. Sans : tous les chantiers en cours, du plus en écart au moins.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ siteId: zId.optional() }),
+    run: async (ctx, i): Promise<unknown> => (i.siteId ? { ...(await siteVariance(ctx, i.siteId)), url: `/sites/${i.siteId}/controle?tab=ecarts` } : varianceOverview(ctx)),
+  }),
+  tool({
+    name: "search_company_memory",
+    description: "Cherche dans la mémoire de l'entreprise comment un problème semblable a été réglé : leçons, incidents et points réglés sur les anciens chantiers. Cite toujours le chantier d'origine.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.read",
+    input: z.object({ query: z.string().min(2).max(300) }),
+    run: async (ctx, i) => (await memorySvc.searchMemory(ctx, i.query, 10)).map(({ id, kind, title, problem, solution, site, workType, at }) => ({ id, kind, title, problem, solution, site, workType, at })),
+  }),
+  tool({
+    name: "company_track_record",
+    description: "Bilan des chantiers terminés de l'entreprise : écarts de durée, d'heures et de coût, causes de dépassement, ponctualité des fournisseurs, vrais temps de pose. À utiliser pour estimer une durée ou choisir un fournisseur.",
+    agent: "sites",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ workType: z.string().max(120).optional() }),
+    run: async (ctx, i) => { const r = await memorySvc.companyRecord(ctx, i.workType); return { ...r, sites: r.sites.slice(0, 20), suppliers: r.suppliers.slice(0, 10), yields: r.yields.slice(0, 20), url: "/memoire?tab=bilan" }; },
+  }),
+  tool({
+    name: "save_lesson",
+    description: "Garde une leçon dans la mémoire de l'entreprise (problème et solution, méthode, fournisseur, matériau). Sans montant ni donnée personnelle.",
+    agent: "sites",
+    kind: "write",
+    permission: "sites.write",
+    input: memorySvc.lessonInput,
+    run: async (ctx, i) => ({ id: (await memorySvc.saveLesson(ctx, i)).id, url: "/memoire" }),
+    summarize: (i) => `Garder en mémoire : ${i.title}`,
+  }),
+  tool({
+    name: "simulate_quote",
+    description: "Simule un chantier avant signature à partir d'un devis : durée, équipe, coûts et marge en trois scénarios (prudent, central, optimiste), risques, fiabilité et données manquantes. Dis toujours la fiabilité et ce qui manque.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: z.object({ quoteId: zId, crew: z.number().int().min(1).max(200).optional(), startDate: zDate.optional() }),
+    run: async (ctx, i) => { const s = await presignFor(ctx, i.quoteId); return { ...simulatePresign({ ...s.inputs, ...(i.crew ? { crew: i.crew } : {}), ...(i.startDate ? { startDate: i.startDate } : {}) }, s.free), reliability: s.reliability, missing: s.missing, basis: s.basis, url: `/simulations/chantier?quote=${i.quoteId}` }; },
+  }),
+  tool({
+    name: "simulate_finances",
+    description: "Prolonge la trésorerie réelle sur 6, 9 ou 12 mois avec des hypothèses : activité et dépenses en % de l'habitude, retard de paiement en jours, embauches, prêt. Une prévision, pas une garantie.",
+    agent: "finance",
+    kind: "read",
+    permission: "finance.read",
+    input: z.object({ months: z.union([z.literal(6), z.literal(9), z.literal(12)]).default(6), activityPercent: z.number().min(0).max(300).default(100), expensesPercent: z.number().min(0).max(300).default(100), lateDays: z.number().int().min(0).max(180).default(0), hires: z.number().int().min(0).max(50).default(0), hireRevenueCents: z.number().int().min(0).default(0), loanCents: z.number().int().min(0).default(0) }),
+    run: async (ctx, i) => { const b = await financeBase(ctx); const { days: _, ...r } = simulateFinance(b.base, { ...defaultFinance(b.base.plan.start), hireMonthlyCents: b.hireMonthlyCents, ...i }); return { ...r, warning: b.configured ? null : "Solde bancaire non renseigné : seules les variations ont un sens.", unpaidRisks: b.risks.slice(0, 8), assumptions: b.assumptions, url: "/finance/simulateur" }; },
   }),
 ];
 

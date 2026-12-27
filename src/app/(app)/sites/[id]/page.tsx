@@ -7,6 +7,7 @@ import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
 import { siteSchedule } from "@/server/services/flows";
 import { siteForecasts } from "@/server/services/forecast";
+import { findingCounts } from "@/server/services/findings";
 import { defectCounts } from "@/server/services/quality";
 import { latestEstimate } from "@/server/services/progress";
 import { listLandStudies } from "@/server/services/land";
@@ -26,7 +27,7 @@ import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
-import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, Wrench } from "lucide-react";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
@@ -76,6 +77,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const schedule = can(ctx, "invoices.read") ? await siteSchedule(ctx, id).catch(() => []) : [];
   const [forecast] = await siteForecasts(ctx, id);
   const defects = await defectCounts(ctx, id);
+  const control = await findingCounts(ctx, id);
   const estimate = canWrite ? await latestEstimate(ctx, id) : null;
   const lands = can(ctx, "quotes.read") ? await listLandStudies(ctx, id) : [];
   const staffDocs = ctx.role !== "subcontractor" && can(ctx, "documents.read");
@@ -304,6 +306,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     {e.status === "open" && ["incident", "blocker"].includes(e.kind) && canWrite && (
                       <ActionForm action={resolveSiteEventAction} submit="Marquer résolu" variant="secondary">
                         <input type="hidden" name="eventId" value={e.id} />
+                        <details className="mt-2"><summary className="cursor-pointer text-sm text-accent">Noter la solution</summary><TextArea label="Elle sera gardée dans la mémoire de l'entreprise" name="solution" rows={2} maxLength={4000} /></details>
                       </ActionForm>
                     )}
                   </li>
@@ -386,7 +389,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                   {d.history.map((h) => (
                     <li key={h.id} className="flex items-baseline gap-3">
                       <span className="shrink-0 text-xs tabular-nums text-muted">{dateTimeFr(h.createdAt)}</span>
-                      <span>{HISTORY_LABEL[h.action] ?? "Modification"}</span>
+                      <span>{HISTORY_LABEL[h.action] ?? "Modification"}{h.actor === "ai" ? " (IA)" : h.actor === "system" ? " (automatique)" : ""}</span>
                       {h.actor !== "user" && <Badge tone="blue">{h.actor === "ai" ? `IA${h.agent ? ` · ${h.agent}` : ""}` : "système"}</Badge>}
                     </li>
                   ))}
@@ -562,6 +565,17 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <Select label="Pour" name="pour" options={[{ value: "equipe", label: "L'entreprise (complet)" }, { value: "client", label: "Le client (travaux et photos partagées)" }]} />
                 <button className="press rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium hover:bg-soft">Créer le PDF</button>
               </form>
+            </Tool>
+          )}
+          {control && (
+            <Tool icon={<ShieldCheck size={17} />} title="Contrôle du chantier" action={<Link href={`/sites/${s.id}/controle`} className={toolLink}>Ouvrir</Link>}>
+              {control.incoherences + control.extra === 0 ? <p className="text-[13px] text-ink-2">Rien à signaler</p> : (
+                <p className="flex flex-wrap gap-1.5">
+                  {control.certain > 0 && <Badge tone="red">{control.certain} incohérence(s)</Badge>}
+                  {control.incoherences > control.certain && <Badge tone="amber">{control.incoherences - control.certain} à vérifier</Badge>}
+                  {control.extra > 0 && <Badge tone="blue">{control.extra} travaux en plus</Badge>}
+                </p>
+              )}
             </Tool>
           )}
           <Tool icon={<ClipboardCheck size={17} />} title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>

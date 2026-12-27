@@ -22,6 +22,8 @@ const NEEDS: Record<string, Permission> = {
   budget: "field.site.budget",
   cost_risk: "field.site.budget",
   expense_unusual: "expenses.read",
+  findings: "sites.write",
+  extra_work: "sites.write",
 };
 
 /** Alertes ouvertes que la personne a le droit de voir : ses chantiers, et ses droits sur les montants. */

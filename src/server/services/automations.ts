@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { automationRuns, automations } from "../db/schema";
 import { requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -90,9 +90,13 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
   },
   {
     name: "Absence → alerte planning",
-    description: "Prévient les responsables des chantiers impactés par une absence.",
+    description: "Dit quelles tâches et quels chantiers sont touchés, et qui est libre pour remplacer. Personne n'est réaffecté sans vous.",
     trigger: "absence.created",
-    steps: [{ type: "notify", roles: ["owner", "admin", "site_manager"], title: "Absence : {{payload.workerName}}", body: "Du {{payload.startDate}} au {{payload.endDate}}. Vérifiez les chantiers impactés." }],
+    steps: [
+      { type: "action", tool: "absence_replacements", input: { workerId: "{{payload.workerId}}", startDate: "{{payload.startDate}}", endDate: "{{payload.endDate}}" } },
+      { type: "condition", field: "result.count", op: "gt", value: 0, stopIfFalse: true },
+      { type: "notify", roles: ["owner", "admin", "site_manager"], title: "Absence : {{payload.workerName}}", body: "{{result.summary}}" },
+    ],
   },
   {
     name: "Chantier terminé → facture finale",
@@ -115,9 +119,49 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
   },
   {
     name: "Livraison en retard → chef de chantier",
-    description: "Prévient les responsables pour réorganiser les tâches qui dépendent de la livraison.",
+    description: "Retrouve les tâches et les équipes qui attendent la livraison, et propose quoi faire en attendant.",
     trigger: "delivery.delayed",
-    steps: [{ type: "notify", roles: ["owner", "admin", "site_manager"], title: "Livraison en retard", body: "Vérifiez les tâches qui attendent ce matériel et relancez le fournisseur." }],
+    steps: [
+      { type: "action", tool: "delivery_impact", input: { orderId: "{{event.entityId}}" } },
+      { type: "notify", roles: ["owner", "admin", "site_manager"], title: "Livraison {{payload.number}} en retard", body: "{{result.summary}}" },
+    ],
+  },
+  {
+    name: "Stock bas → commande préparée",
+    description: "Prépare la commande chez votre fournisseur habituel. Rien n'est commandé sans votre accord, et rien n'est préparé si une commande est déjà en route.",
+    trigger: "stock.low",
+    steps: [
+      { type: "action", tool: "restock_need", input: { stockItemId: "{{event.entityId}}" } },
+      { type: "condition", field: "result.needed", op: "eq", value: true, stopIfFalse: true },
+      { type: "action", tool: "prepare_restock", input: { stockItemId: "{{event.entityId}}" }, requiresApproval: true },
+    ],
+  },
+  {
+    name: "Nouveau document → bon chantier",
+    description: "Un document déposé sans chantier est rattaché au bon chantier et au bon dossier, seulement si un seul correspond à son nom.",
+    trigger: "document.added",
+    conditions: [{ type: "condition", field: "payload.siteId", op: "exists", value: false, stopIfFalse: true }],
+    steps: [
+      { type: "action", tool: "document_match", input: { documentId: "{{event.entityId}}" } },
+      { type: "condition", field: "result.matched", op: "eq", value: true, stopIfFalse: true },
+      { type: "action", tool: "file_document", input: { documentId: "{{event.entityId}}", siteId: "{{result.siteId}}", folderId: "{{result.folderId}}" } },
+    ],
+  },
+  {
+    name: "Plan modifié → éléments à revoir",
+    description: "Liste les métrés, devis signés, commandes, défauts et tâches qui s'appuyaient sur l'ancien plan.",
+    trigger: "document.version_added",
+    steps: [
+      { type: "action", tool: "plan_change_impact", input: { documentId: "{{event.entityId}}" } },
+      { type: "condition", field: "result.isPlan", op: "eq", value: true, stopIfFalse: true },
+      { type: "notify", roles: ["owner", "admin", "site_manager"], title: "Plan modifié : {{payload.name}}", body: "{{result.summary}}" },
+    ],
+  },
+  {
+    name: "Dépense inhabituelle → vérification",
+    description: "Prévient la direction quand une dépense dépasse trois fois le montant habituel de sa catégorie.",
+    trigger: "expense.unusual",
+    steps: [{ type: "notify", roles: ["owner", "admin"], title: "Dépense inhabituelle : {{payload.label}}", body: "{{payload.amountEuros}} HT, contre {{payload.usualEuros}} d'habitude. Vérifiez le montant et le chantier." }],
   },
   {
     name: "Devis refusé → suivi commercial",
@@ -131,25 +175,36 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
 ];
 
 /**
- * Ajoute aux entreprises existantes les automatisations par défaut qui leur manquent (par nom)
- * et met à jour celles fournies par BTP IA (system) sans toucher à leur activation ni aux automatisations créées par l'entreprise.
+ * Entreprises déjà inscrites : reçoivent les nouvelles automatisations fournies et leurs améliorations.
+ * Ce qu'une personne a supprimé ne revient pas, ce qu'elle a modifié n'est pas remplacé.
  */
-export async function ensureDefaultAutomations(companyId: string, createdBy: string | null) {
+export async function upgradeDefaultAutomations() {
   const { withSystem } = await import("../db");
-  await withSystem(async (tx) => {
-    const existing = await tx.select().from(automations).where(eq(automations.companyId, companyId));
-    for (const def of DEFAULT_AUTOMATIONS) {
-      const parsed = automationInput.parse(def);
-      const cur = existing.find((a) => a.name === parsed.name);
-      if (!cur) await tx.insert(automations).values({ ...parsed, companyId, system: true, createdBy } as typeof automations.$inferInsert);
-      else if (cur.system) await tx.update(automations).set({ description: parsed.description ?? null, trigger: parsed.trigger, conditions: parsed.conditions, steps: parsed.steps } as Partial<typeof automations.$inferInsert>).where(eq(automations.id, cur.id));
-    }
-  });
+  const { auditLogs, companies } = await import("../db/schema");
+  const same = (a: unknown, b: unknown) => { const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v); return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); };
+  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
+  for (const c of list) {
+    await withSystem(async (tx) => {
+      const existing = await tx.select().from(automations).where(eq(automations.companyId, c.id));
+      const touched = await tx.select({ action: auditLogs.action, entityId: auditLogs.entityId, data: auditLogs.data }).from(auditLogs).where(and(eq(auditLogs.companyId, c.id), inArray(auditLogs.action, ["automation.deleted", "automation.updated"])));
+      const removed = new Set(touched.filter((t) => t.action === "automation.deleted").map((t) => (t.data as { name?: string } | null)?.name));
+      // Activer ou arrêter n'est pas une modification du contenu.
+      const edited = new Set(touched.filter((t) => t.action === "automation.updated" && ((t.data as { changes?: string[] } | null)?.changes ?? []).some((k) => k !== "enabled")).map((t) => t.entityId));
+      const by = existing.find((a) => a.system)?.createdBy ?? null;
+      for (const def of DEFAULT_AUTOMATIONS) {
+        const d = automationInput.parse(def);
+        const cur = existing.find((a) => a.name === d.name);
+        if (!cur) { if (!removed.has(d.name)) await tx.insert(automations).values({ ...d, companyId: c.id, system: true, createdBy: by } as typeof automations.$inferInsert); }
+        else if (cur.system && !edited.has(cur.id) && !same([cur.trigger, cur.conditions, cur.steps, cur.description], [d.trigger, d.conditions, d.steps, d.description ?? null]))
+          await tx.update(automations).set({ description: d.description ?? null, trigger: d.trigger, conditions: d.conditions, steps: d.steps } as Partial<typeof automations.$inferInsert>).where(eq(automations.id, cur.id));
+      }
+    }).catch((e) => console.error("[automations:upgrade]", c.id, e));
+  }
 }
 
 /** Ce que l'application a fait seule sur les 7 derniers jours (pour le patron). */
 export async function autoActivity(ctx: Ctx, days = 7) {
-  const { sql: s, and, gte } = await import("drizzle-orm");
+  const { sql: s, gte } = await import("drizzle-orm");
   const { agentRuns, alerts, scheduledJobs, domainEvents } = await import("../db/schema");
   const since = new Date(Date.now() - days * 86_400_000);
   return read(ctx, async (tx) => {
@@ -183,6 +238,8 @@ export const BUILT_IN = {
   ],
   monitoring: [
     "Factures en retard : à 7 puis 14 jours",
+    "Incohérences entre devis, métrés, commandes, factures et planning",
+    "Travaux demandés qui ne sont pas au devis",
     "Devis sans réponse",
     "Chantiers : en retard, ou qui démarrent sans équipe",
     "Planning : salarié prévu sur deux chantiers en même temps",

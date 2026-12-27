@@ -6,3 +6,4 @@ export * from "./ai";
 export * from "./platform";
 export * from "./sales";
 export * from "./integrations";
+export * from "./insights";

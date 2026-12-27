@@ -6,7 +6,7 @@ import { listAutomations } from "@/server/services/automations";
 import { toolsFor } from "@/server/ai/tools";
 import { PageHeader } from "@/components/ui";
 import { AutomationEditor, type AutomationDraft, type ToolField, type ToolOption } from "@/components/automation-editor";
-import { AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
+import { AUTOMATION_READS, AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
 
 export const metadata = { title: "Éditeur d'automatisation" };
 
@@ -31,7 +31,7 @@ export default async function EditAutomationPage({ searchParams }: { searchParam
   const { id } = await searchParams;
   const existing = id ? (await listAutomations(ctx)).find((a) => a.id === id) : undefined;
   const tools: ToolOption[] = toolsFor(ctx)
-    .filter((t) => t.kind !== "read" && t.name !== "create_automation")
+    .filter((t) => (t.kind !== "read" || AUTOMATION_READS.includes(t.name)) && t.name !== "create_automation")
     .map((t) => ({ name: t.name, description: t.description, fields: fieldsOf(t.input) }))
     .sort((a, b) => a.description.localeCompare(b.description, "fr"));
   const initial: AutomationDraft = existing
@@ -39,7 +39,7 @@ export default async function EditAutomationPage({ searchParams }: { searchParam
     : { name: "", description: "", trigger: AUTOMATION_TRIGGERS[0].key, enabled: true, conditions: [], steps: [{ type: "notify", roles: ["owner"], title: "" }] };
   return (
     <>
-      <PageHeader title={existing ? `Modifier « ${existing.name} »` : "Nouvelle automatisation"} subtitle="Choisissez l'événement déclencheur, les conditions éventuelles, puis les étapes. Les valeurs {{payload.…}} reprennent les données de l'événement." />
+      <PageHeader title={existing ? `Modifier « ${existing.name} »` : "Nouvelle automatisation"} subtitle="Choisissez l'événement déclencheur, les conditions éventuelles, puis les étapes. Les valeurs {{payload.…}} reprennent les données de l'événement, {{result.…}} le résultat de l'action précédente." />
       <div className="max-w-3xl">
         <AutomationEditor initial={initial} triggers={[...AUTOMATION_TRIGGERS]} tools={tools} roles={Object.entries(ROLE_LABELS).filter(([r]) => r !== "client").map(([value, label]) => ({ value, label }))} />
       </div>

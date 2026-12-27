@@ -202,6 +202,8 @@ export const companySettingsInput = z.object({
   onboarding: z.object({ completed: z.boolean().optional(), answers: z.record(z.string(), z.unknown()).optional() }).optional(),
   agents: z.object({ enabled: z.boolean(), dailyLimit: z.number().int().min(0).max(500) }).optional(),
   autoInspectPhotos: z.boolean().optional(),
+  autoReviewSites: z.boolean().optional(),
+  autonomyRoles: z.record(z.string().max(40), z.union([z.literal(1), z.literal(2), z.literal(3)])).optional(),
   legal: z
     .object({
       legalForm: opt(40),

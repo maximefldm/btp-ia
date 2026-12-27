@@ -4,7 +4,7 @@ import { addDays } from "./workdays";
  * Trésorerie jour par jour : calcul pur. Les mouvements viennent des données réelles (src/server/services/cash.ts) ;
  * ici on les place dans le temps, on ajoute la TVA à reverser et on compare trois scénarios.
  */
-export type CashKind = "invoice" | "retention" | "tobill" | "quote" | "order" | "regular" | "payroll" | "fixed" | "vat" | "works";
+export type CashKind = "invoice" | "retention" | "tobill" | "quote" | "order" | "regular" | "payroll" | "fixed" | "vat" | "works" | "activity" | "sim";
 export interface CashFlow {
   date: string;
   cents: number; // entrée > 0, sortie < 0 (TTC)
