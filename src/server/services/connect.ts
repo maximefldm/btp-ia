@@ -2,14 +2,15 @@ import "server-only";
 import { z } from "zod";
 import { and, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "../db";
-import { alerts, connectDevices, connectOffers, connectOrders, connectPhotos, connectReadings, expenses, sites, stockItems, users, workers } from "../db/schema";
+import { alerts, connectDevices, connectOrders, connectReadings, sites, stockItems, users, workers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, grantOf, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { randomToken, sha256 } from "../lib/crypto";
 import { DEVICE_CATEGORY_KEYS, healthOf, LINKED_CATEGORIES, METRIC_KEYS, METRICS, type DeviceCategory, type DeviceOptions } from "@/lib/connect";
-import { photoOf, PRODUCT_MAP, PRODUCTS, type Offer, type Product } from "@/lib/connect-catalog";
-import { mutate, parse, read, today, zId, zOptText, zText } from "./_base";
+import { PRODUCT_MAP, type ShopProduct } from "@/lib/connect-catalog";
+import { mutate, parse, read, zId, zOptText, zText } from "./_base";
+import { shopProduct, shopProducts } from "./connect-shop";
 import { moveStock } from "./stock";
 
 /** Espace ouvert à qui suit les appareils, demande du matériel ou prend des mesures, si l'entreprise garde le module. */
@@ -20,27 +21,16 @@ const need = (ctx: Ctx) => {
 
 /* ---------- Catalogue ---------- */
 
-type Row = typeof connectOffers.$inferSelect;
-export type PhotoRow = { key: string; credit: string | null; at: Date };
-export const photoColumns = { key: connectPhotos.productKey, credit: connectPhotos.credit, at: connectPhotos.updatedAt };
-const withPhoto = (p: Product, ph?: PhotoRow): Product => ({ ...p, photo: ph ? { src: `/api/connect/photos/${p.key}?v=${ph.at.getTime()}`, credit: ph.credit, source: null } : photoOf(p.key) });
-export const withOffer = (p: Product, o?: Row, ph?: PhotoRow): Product => withPhoto(o ? { ...p, offer: { seller: o.seller, url: o.url, priceCents: o.priceCents, vat: o.vat as Offer["vat"], availability: o.availability as Offer["availability"], checkedOn: o.checkedOn, partner: o.partner } } : p, ph);
-
-/** Produits proposés, avec l'offre à jour. L'ordre est celui du catalogue : il ne dépend jamais d'une commission. */
-export async function listProducts(ctx: Ctx) {
-  const [offers, photos] = await read(ctx, async (tx) => [await tx.select().from(connectOffers), await tx.select(photoColumns).from(connectPhotos)] as const);
-  const rows = new Map(offers.map((o) => [o.productKey, o])), pics = new Map(photos.map((r) => [r.key, r]));
-  return PRODUCTS.filter((p) => !rows.get(p.key)?.hidden).map((p) => withOffer(p, rows.get(p.key), pics.get(p.key)));
-}
+/** Produits proposés, avec notre prix de vente. */
+export const listProducts = async () => (await shopProducts()).filter((p) => !p.hidden);
 /** Le produit, même retiré du catalogue : une commande passée doit rester lisible. */
-export async function getProduct(ctx: Ctx, key: string) {
-  const p = PRODUCT_MAP.get(key);
+export async function getProduct(key: string) {
+  const p = PRODUCT_MAP.has(key) ? await shopProduct(key) : null;
   if (!p) throw notFound("Produit");
-  const [[o], [ph]] = await read(ctx, async (tx) => [await tx.select().from(connectOffers).where(eq(connectOffers.productKey, key)), await tx.select(photoColumns).from(connectPhotos).where(eq(connectPhotos.productKey, key))] as const);
-  return { ...withOffer(p, o, ph), hidden: o?.hidden ?? false };
+  return p;
 }
-/** Rien à brancher ou pas encore en vente : on note l'intérêt, on ne commande pas. */
-export const isWaiting = (p: Product) => p.link === "soon" || p.offer.availability === "preorder";
+/** Rien à brancher, pas encore en vente ou en rupture : on note l'intérêt, on ne commande pas. */
+export const isWaiting = (p: ShopProduct) => p.link === "soon" || p.availability === "preorder" || p.availability === "out";
 
 /* ---------- Commandes ---------- */
 
@@ -50,12 +40,12 @@ export async function requestOrder(ctx: Ctx, input: z.input<typeof orderInput>) 
   need(ctx);
   requirePerm(ctx, "purchasing.request");
   const d = parse(orderInput, input);
-  const p = await getProduct(ctx, d.productKey);
+  const p = await getProduct(d.productKey);
   if (p.hidden) throw new AppError("Ce produit n'est plus proposé", "conflict");
   return mutate(ctx, async (tx) => {
     if (d.siteId) await assertSiteAccess(tx, ctx, "purchasing.request", d.siteId);
     const status = isWaiting(p) ? "waiting" : can(ctx, "purchasing.approve") ? "approved" : "requested";
-    const [o] = await tx.insert(connectOrders).values({ companyId: ctx.companyId, productKey: p.key, productName: p.name, quantity: d.quantity, siteId: d.siteId ?? null, reason: d.reason, status, seller: p.offer.seller, requestedBy: ctx.userId, decidedBy: status === "approved" ? ctx.userId : null }).returning();
+    const [o] = await tx.insert(connectOrders).values({ companyId: ctx.companyId, productKey: p.key, productName: p.name, quantity: d.quantity, siteId: d.siteId ?? null, reason: d.reason, status, unitHtCents: p.price?.htCents ?? null, requestedBy: ctx.userId, decidedBy: status === "approved" ? ctx.userId : null }).returning();
     await record(tx, ctx, { type: `connect.order_${status}`, entityType: "connect_order", entityId: o.id, payload: { name: p.name, quantity: o.quantity, siteId: o.siteId, by: ctx.userName } });
     return o;
   });
@@ -79,31 +69,22 @@ export async function getOrder(ctx: Ctx, id: string) {
   return r;
 }
 
-const step = z.object({ id: zId, to: z.enum(["approved", "refused", "ordered", "received", "cancelled"]), paidHtCents: z.number().int().min(0).max(100_000_000).nullish() });
-const FROM: Record<string, string[]> = { approved: ["requested"], refused: ["requested"], ordered: ["approved"], received: ["ordered"], cancelled: ["waiting", "requested", "approved", "ordered"] };
+const step = z.object({ id: zId, to: z.enum(["approved", "refused", "received", "cancelled"]) });
+const FROM: Record<string, string[]> = { approved: ["requested"], refused: ["requested"], received: ["ordered"], cancelled: ["waiting", "requested", "approved"] };
 
 /**
- * Avance une commande. BTP IA n'achète rien seul : la personne commande chez le vendeur, puis le confirme ici.
+ * Avance une commande, côté entreprise. Le paiement et l'achat au fournisseur sont dans connect-sales.
  * Reçue : un appareil par exemplaire entre dans l'inventaire, prêt à relier.
  */
 export async function moveOrder(ctx: Ctx, input: z.input<typeof step>) {
   const d = parse(step, input);
   requirePerm(ctx, d.to === "approved" || d.to === "refused" ? "purchasing.approve" : d.to === "cancelled" ? "purchasing.request" : "purchasing.order");
-  return mutate(ctx, async (tx) => {
+  const moved = await mutate(ctx, async (tx) => {
     const [o] = await tx.select().from(connectOrders).where(and(eq(connectOrders.id, d.id), orderScope(ctx))).for("update");
     if (!o) throw notFound("Commande");
     if (!FROM[d.to].includes(o.status)) throw new AppError("Cette commande a déjà avancé : rechargez la page", "conflict");
-    if (d.to === "cancelled" && o.status === "ordered") requirePerm(ctx, "purchasing.order");
     const set: Partial<typeof connectOrders.$inferInsert> = { status: d.to, updatedAt: new Date() };
     if (d.to === "approved" || d.to === "refused") set.decidedBy = ctx.userId;
-    if (d.to === "ordered") {
-      Object.assign(set, { orderedAt: new Date(), paidHtCents: d.paidHtCents ?? null });
-      if (d.paidHtCents && can(ctx, "expenses.write")) {
-        const [e] = await tx.insert(expenses).values({ companyId: ctx.companyId, siteId: o.siteId, category: "equipment", label: `${o.productName}${o.quantity > 1 ? ` × ${o.quantity}` : ""}`, amountHtCents: d.paidHtCents, spentOn: today(), notes: "BTP IA Connect", createdBy: ctx.userId }).returning();
-        await record(tx, ctx, { type: "expense.created", entityType: "expense", entityId: e.id, payload: { siteId: e.siteId, amountHtCents: e.amountHtCents, label: e.label } });
-        set.expenseId = e.id;
-      }
-    }
     if (d.to === "received") {
       set.receivedAt = new Date();
       const p = PRODUCT_MAP.get(o.productKey);
@@ -115,6 +96,8 @@ export async function moveOrder(ctx: Ctx, input: z.input<typeof step>) {
     await record(tx, ctx, { type: `connect.order_${d.to}`, entityType: "connect_order", entityId: o.id, payload: { name: o.productName, quantity: o.quantity, siteId: o.siteId, requestedBy: o.requestedBy } });
     return u;
   });
+  if (d.to === "cancelled" && moved.checkoutId) await (await import("./connect-sales")).closeCheckout(moved.checkoutId);
+  return moved;
 }
 
 /* ---------- Appareils ---------- */

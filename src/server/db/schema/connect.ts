@@ -6,7 +6,7 @@ import { documents, stockItems } from "./operations";
 
 // ---------- BTP IA Connect : appareils, relevés, commandes ----------
 
-/** Offres du catalogue corrigées par l'éditeur (vendeur, lien, prix). Table globale : les mêmes pour toutes les entreprises. */
+/** Où BTP IA achète chaque produit, et à quel prix. Table globale, lue et écrite par la plateforme seule : jamais par une entreprise. */
 export const connectOffers = pgTable("connect_offers", {
   productKey: text("product_key").primaryKey(),
   seller: text("seller").notNull(),
@@ -14,11 +14,54 @@ export const connectOffers = pgTable("connect_offers", {
   priceCents: integer("price_cents"),
   vat: text("vat"), // ttc | ht | vide = à confirmer
   availability: text("availability").notNull(),
-  partner: boolean("partner").notNull().default(false), // lien commissionné
+  partner: boolean("partner").notNull().default(false), // plus utilisé depuis la revente (D-044)
+  resaleOk: boolean("resale_ok").notNull().default(false), // le fournisseur accepte la revente
+  marginBp: integer("margin_bp"), // vide = marge générale
   hidden: boolean("hidden").notNull().default(false),
   checkedOn: date("checked_on").notNull(),
   updatedAt: updatedAt(),
 });
+
+/** Réglages de la vente : une seule ligne, lue et écrite par la plateforme seule. */
+export const connectSettings = pgTable("connect_settings", {
+  id: text("id").primaryKey(), // toujours « main »
+  marginBp: integer("margin_bp").notNull().default(1500),
+  salesOpen: boolean("sales_open").notNull().default(false),
+  sellerName: text("seller_name"),
+  sellerSiret: text("seller_siret"),
+  sellerVat: text("seller_vat"),
+  termsUrl: text("terms_url"),
+  taxRateId: text("tax_rate_id"), // taux de TVA créé chez Stripe
+  updatedAt: updatedAt(),
+});
+
+/**
+ * Une vente payée : ce qu'elle nous coûte, et chez qui. Lue et écrite par la plateforme seule.
+ * Sans clé étrangère : la trace comptable reste si l'entreprise cliente ferme son compte.
+ */
+export const connectSales = pgTable(
+  "connect_sales",
+  {
+    checkoutId: text("checkout_id").primaryKey(), // paiement Stripe
+    orderId: uuid("order_id").notNull(),
+    buyer: text("buyer").notNull(),
+    productKey: text("product_key").notNull(),
+    productName: text("product_name").notNull(),
+    quantity: integer("quantity").notNull(),
+    soldHtCents: integer("sold_ht_cents").notNull(),
+    paidTtcCents: integer("paid_ttc_cents").notNull(),
+    paymentIntent: text("payment_intent"),
+    seller: text("seller"),
+    expectedHtCents: integer("expected_ht_cents"), // achat prévu au moment du paiement
+    boughtHtCents: integer("bought_ht_cents"), // achat réel
+    supplierRef: text("supplier_ref"),
+    refundDue: boolean("refund_due").notNull().default(false), // payé deux fois, ou après annulation
+    paidAt: ts("paid_at").notNull().defaultNow(),
+    boughtAt: ts("bought_at"),
+    refundedAt: ts("refunded_at"),
+  },
+  (t) => [index("connect_sales_order_idx").on(t.orderId), index("connect_sales_paid_idx").on(t.paidAt)],
+);
 
 /** Photo envoyée par l'administration, avec l'accord du fabricant ou du vendeur. Remplace l'image du catalogue. */
 export const connectPhotos = pgTable("connect_photos", {
@@ -38,8 +81,15 @@ export const connectOrders = pgTable(
     quantity: integer("quantity").notNull().default(1),
     siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
     reason: text("reason"),
-    status: text("status").notNull().default("requested"), // waiting | requested | approved | ordered | received | refused | cancelled
-    seller: text("seller"),
+    status: text("status").notNull().default("requested"), // waiting | requested | approved | paid | ordered | received | refused | cancelled | refunded
+    seller: text("seller"), // plus rempli depuis la revente (D-044)
+    /** Prix de vente à l'unité, figé au moment du paiement. */
+    unitHtCents: integer("unit_ht_cents"),
+    checkoutId: text("checkout_id"), // paiement en cours chez Stripe
+    deliveryAddress: text("delivery_address"),
+    deliveryPhone: text("delivery_phone"),
+    tracking: text("tracking"),
+    paidAt: ts("paid_at"),
     paidHtCents: integer("paid_ht_cents"),
     expenseId: uuid("expense_id"),
     requestedBy: uuid("requested_by").notNull(),

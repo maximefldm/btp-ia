@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { connectPage } from "@/server/lib/connect-page";
 import { listProducts } from "@/server/services/connect";
+import { storefront } from "@/server/services/connect-shop";
 import { ConnectTabs, ProductImage } from "@/components/connect-parts";
 import { Badge, Card, PageHeader } from "@/components/ui";
-import { AVAILABILITY, FAMILIES, LINK_LEVEL, type Product } from "@/lib/connect-catalog";
+import { AVAILABILITY, FAMILIES, LINK_LEVEL, type ShopProduct } from "@/lib/connect-catalog";
 import { euros } from "@/lib/format";
 import type { DeviceCategory } from "@/lib/connect";
 
@@ -17,8 +18,8 @@ const SHELVES: { title: string; hint: string; categories: DeviceCategory[] }[] =
   { title: "Filmer et contrôler", hint: "Photos 360° et images thermiques", categories: ["camera"] },
 ];
 
-function ProductCard({ p }: { p: Product }) {
-  const a = p.link === "soon" ? LINK_LEVEL.soon : AVAILABILITY[p.offer.availability];
+function ProductCard({ p }: { p: ShopProduct }) {
+  const a = p.link === "soon" ? LINK_LEVEL.soon : AVAILABILITY[p.availability];
   return (
     <Link href={`/connect/products/${p.key}`} className="card press flex flex-col overflow-hidden p-0 hover:border-line-2">
       <ProductImage p={p} className="aspect-[4/3] w-full" />
@@ -29,7 +30,7 @@ function ProductCard({ p }: { p: Product }) {
       </div>
       <p className="mt-1 flex-1 text-sm text-ink-2">{p.tagline}</p>
       <div className="mt-3.5 flex items-baseline justify-between gap-2 border-t border-line pt-3 text-sm">
-        <span className="font-semibold tabular-nums">{p.offer.priceCents != null ? `Environ ${euros(p.offer.priceCents)}` : p.link === "soon" ? "Pas encore en vente" : "Prix à la commande"}</span>
+        <span className="font-semibold tabular-nums">{p.link === "soon" ? "Pas encore en vente" : p.price ? `${euros(p.price.htCents)} HT` : "Prix sur demande"}</span>
         <span className="text-accent">Découvrir</span>
       </div>
       </div>
@@ -38,8 +39,8 @@ function ProductCard({ p }: { p: Product }) {
 }
 
 export default async function ConnectPage() {
-  const { ctx, see } = await connectPage();
-  const products = await listProducts(ctx);
+  const { see } = await connectPage();
+  const [products, { open }] = await Promise.all([listProducts(), storefront()]);
   return (
     <>
       <PageHeader title="BTP IA Connect" subtitle="Les appareils utiles sur un chantier, à commander et à relier à BTP IA." />
@@ -55,7 +56,7 @@ export default async function ConnectPage() {
             </section>
           ) : null;
         })}
-        <p className="text-xs text-muted">Produits vendus et livrés par des revendeurs, dont le nom s&apos;affiche avant de commander. BTP IA peut toucher une commission. L&apos;ordre des produits n&apos;en dépend pas.</p>
+        <p className="text-xs text-muted">{open ? "Produits vendus par BTP IA, livrés chez vous ou sur le chantier." : "Produits vendus par BTP IA. Le paiement n'est pas encore ouvert : vous pouvez déjà faire vos demandes."}</p>
         <Card title="Vous avez déjà des appareils ?">
           <p className="mb-3 text-sm text-ink-2">BTP IA ne vous enferme pas dans une marque. Voici ce qui peut se relier aujourd&apos;hui.</p>
           <ul className="grid gap-x-8 sm:grid-cols-2">

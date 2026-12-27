@@ -230,9 +230,11 @@ export const HEALTH: Record<DeviceHealth, { label: string; tone: "red" | "amber"
 export const ORDER_STATUS: Record<string, { label: string; tone: "red" | "amber" | "green" | "gray" | "blue" }> = {
   waiting: { label: "Liste d'attente", tone: "gray" },
   requested: { label: "À valider", tone: "amber" },
-  approved: { label: "À commander", tone: "blue" },
-  ordered: { label: "Commandé", tone: "blue" },
+  approved: { label: "À payer", tone: "blue" },
+  paid: { label: "Payé, en préparation", tone: "blue" },
+  ordered: { label: "En cours de livraison", tone: "blue" },
   received: { label: "Reçu", tone: "green" },
   refused: { label: "Refusé", tone: "red" },
   cancelled: { label: "Annulé", tone: "gray" },
+  refunded: { label: "Remboursé", tone: "gray" },
 };
