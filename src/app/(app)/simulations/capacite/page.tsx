@@ -58,7 +58,7 @@ export default async function CapacityPage({ searchParams }: { searchParams: Pro
               <Field label="Début voulu" name="start" type="date" defaultValue={inputs.start} />
               <Field label="Fin exigée" name="end" type="date" defaultValue={inputs.mustEnd ?? ""} />
             </div>
-            <Select label="Métier" name="trade" defaultValue={inputs.trade ?? ""} options={[{ value: "", label: "Tous" }, ...TRADE_KEYS.map((k) => ({ value: k, label: TRADES[k].label }))]} />
+            <Select label="Métier" name="trade" defaultValue={inputs.trade ?? ""} options={[{ value: "", label: "Tous" }, ...TRADE_KEYS.filter((k) => k !== "renovation").map((k) => ({ value: k, label: TRADES[k].label }))]} />
             {setup.equipment.length > 0 && <PickList label="Matériel nécessaire" name="eq" selected={inputs.equipment} options={setup.equipment.map((e) => ({ value: e.id, label: e.name }))} />}
             <button className="press w-full rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Calculer</button>
           </form>

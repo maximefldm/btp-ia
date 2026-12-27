@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BookOpenCheck, CalendarClock, ExternalLink, ScanSearch } from "lucide-react";
+import { ListTodo, BookOpenCheck, CalendarClock, ExternalLink, ScanSearch } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { canDecideWatch, canWatch, watchView } from "@/server/services/watch";
@@ -25,6 +25,7 @@ export default async function WatchPage({ searchParams }: { searchParams: Promis
         stats={<>
           <Stat label="À lire" icon={<BookOpenCheck size={17} />} value={v.toRead} tone={v.toRead ? undefined : "ok"} />
           <Stat label="À venir" icon={<CalendarClock size={17} />} value={v.rows.filter((r) => r.upcoming).length} />
+          <Stat label="À traiter" icon={<ListTodo size={17} />} value={v.rows.filter((r) => r.status === "todo").length} />
           <Stat label="Sources lues le" icon={<ScanSearch size={17} />} value={v.checkedOn ? dateFr(v.checkedOn) : "—"} />
         </>} />
       <p className="mb-4 rounded-lg border border-line bg-soft px-4 py-3 text-sm font-medium">{v.limit}</p>

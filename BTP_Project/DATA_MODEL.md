@@ -37,3 +37,6 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 - `site_findings` : incohérences et travaux hors devis, avec sources, certitude, décision. `need` : permission exigée pour lire le point.
 - `site_snapshots` : un relevé par jour et par chantier (avancement, retard, heures, dépenses).
 - `lessons` : mémoire de l'entreprise.
+
+## Qualité, fournisseurs, matériaux, clôture, litiges, risques, vigie (0036)
+`site_zones`, `photo_comparisons` ; `supplier_reviews`, `supplier_comparisons` ; `material_surplus`, `surplus_moves`, `waste_records` ; `installed_equipment`, `site_handovers` ; `disputes`, `dispute_items` ; `risks` ; `regulations`, `regulation_follows`. Toutes portent `company_id` et la règle d'isolation. Exception : `regulations.company_id` vide = texte officiel commun, lisible par tous et modifiable par personne depuis l'application.

@@ -1,4 +1,4 @@
-import { addDays } from "./workdays";
+import { addDays, nextWorkday } from "./workdays";
 
 /** Comparateur de fournisseurs : règles écrites, mêmes données, même résultat. */
 export interface SourcingNeed { priceItemId: string | null; label: string; unit: string; quantity: number }
@@ -86,7 +86,7 @@ export function compareSuppliers(needs: SourcingNeed[], list: SourcingSupplier[]
     const lead = delays.length && delays.every((d) => d != null) ? Math.max(...delays.map((d) => d!)) : null;
     const usual = s.record && s.record.dated >= 2 ? s.record.lateDays ?? 0 : null;
     // Date annoncée, plus le retard habituel constaté chez ce fournisseur.
-    const arrival = lead == null ? null : addDays(now, lead + Math.round(usual ?? 0));
+    const arrival = lead == null ? null : nextWorkday(addDays(now, lead + Math.round(usual ?? 0)));
     const late = arrival && neededOn ? Math.max(days(neededOn, arrival), 0) : null;
     const warnings: string[] = [], unknown: string[] = [], reasons: string[] = [], terms: string[] = [];
     for (const l of lines) if (l.problem) warnings.push(`${l.label} : ${l.problem.toLowerCase()}`);

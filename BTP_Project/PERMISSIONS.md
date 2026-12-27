@@ -55,3 +55,6 @@ L'IA utilise le contexte de l'utilisateur qui lui parle : elle ne peut rien fair
 ## Appareils connectés (T-104)
 
 `devices.read` : patron, administrateur, secrétaire (tout), chef de chantier (ses chantiers). `devices.write` : patron et administrateur. Les commandes Connect suivent `purchasing.request`, `purchasing.approve` et `purchasing.order` ; les cotes suivent `documents.read` et `documents.write`. Un déplacement proposé par une balise demande `stock.write`.
+
+## Qualité, fournisseurs, clôture, litiges, risques, vigie (T-105)
+Comparateur : `prices.write` et `stock.read`. Matériaux : `stock.read` / `stock.write`, jamais le client ni le sous-traitant. Clôture : `documents.read`, remise avec `sites.write` et `documents.write`. Litiges : `sites.write`, `documents.read`, `quotes.read` et `invoices.read` ensemble, donc pas le chef de chantier. Risques et vigie : `sites.write` ; chaque risque exige aussi le droit de sa famille (finances, factures…). La suite à donner à un texte revient à ceux qui gèrent tous les chantiers. `memberships` et `users` sont hors isolation automatique : toujours filtrer sur `company_id`.

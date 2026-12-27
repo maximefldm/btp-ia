@@ -9,7 +9,7 @@ import { Check } from "@/components/check";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
 import { addDisputeItemsAction, addDisputeNoteAction, disputeAiSummaryAction, disputeStatusAction, disputeSummaryAction, removeDisputeItemAction } from "@/app/_actions/followup";
 import { EVIDENCE_KINDS, EVIDENCE_LIMIT, NATURES } from "@/lib/evidence";
-import { actionLabel, dateFr, dateTimeFr } from "@/lib/format";
+import { actionLabel, dateFr } from "@/lib/format";
 
 export const maxDuration = 300;
 export const metadata = { title: "Dossier de litige" };
@@ -85,7 +85,7 @@ export default async function DisputePage({ params, searchParams }: { params: Pr
             {!open && <p className="mb-2 whitespace-pre-wrap text-sm">{d.outcome ?? "Pas précisée."}</p>}
             <ActionForm action={disputeStatusAction} submit={open ? "Clore le dossier" : "Rouvrir"} variant="secondary" className="space-y-2"><input type="hidden" name="id" value={id} /><input type="hidden" name="status" value={open ? "closed" : "open"} />{open && <TextArea label="Comment cela s'est terminé" name="outcome" rows={2} maxLength={2000} />}</ActionForm>
           </Card>
-          <Card title="Accès et modifications"><details className="text-sm"><summary className="cursor-pointer font-medium text-accent">Voir l&apos;historique</summary><ul className="mt-2 space-y-1.5">{v.log.map((l) => <li key={l.id}><b className="font-medium">{l.who ?? "Assistant"}</b> · {actionLabel(l.action)}<span className="block text-ink-2">{dateTimeFr(l.at)}</span></li>)}</ul></details></Card>
+          <Card title="Accès et modifications"><details className="text-sm"><summary className="cursor-pointer font-medium text-accent">Voir l&apos;historique</summary><ul className="mt-2 space-y-1.5">{v.log.map((l) => <li key={l.id}><b className="font-medium">{l.who ?? "Assistant"}</b> · {actionLabel(l.action)}<span className="block text-ink-2">{dateFr(l.at)}, {l.at.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}</span></li>)}</ul></details></Card>
           <p className="text-[13px] text-ink-2">{EVIDENCE_LIMIT}</p>
         </div>
       </div>

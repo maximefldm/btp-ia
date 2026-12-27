@@ -111,7 +111,7 @@ export async function watchView(ctx: Ctx, f: WatchFilter = {}) {
     // À venir d'abord, par date ; puis ce qui reste à lire, puis l'important.
     const rank = (r: (typeof all)[number]) => (["done", "not_concerned"].includes(r.status) ? 3 : r.origin === "feed" ? 2 : r.upcoming ? 0 : 1);
     shown.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.effectiveOn!.localeCompare(b.effectiveOn!) : a.importance - b.importance || (b.publishedOn ?? "").localeCompare(a.publishedOn ?? "")));
-    const people = await tx.select({ id: users.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin", "manager", "accountant"] as never[]))).orderBy(asc(users.name));
+    const people = await tx.select({ id: users.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin", "site_manager", "office"]))).orderBy(asc(users.name));
     return { rows: shown, hidden: all.length - all.filter((r) => r.concerned || r.follow).length, trades: [...profile.trades], people, limit: WATCH_LIMIT, toRead: all.filter((r) => r.concerned && r.status === "new" && r.origin !== "feed").length, checkedOn: all.map((r) => r.checkedOn).sort().at(-1) ?? null };
   });
 }
@@ -127,7 +127,7 @@ export async function followRegulation(ctx: Ctx, input: z.input<typeof followInp
   const r = await read(ctx, async (tx) => {
     const [row] = await tx.select({ r: regulations, f: regulationFollows }).from(regulations).leftJoin(regulationFollows, and(eq(regulationFollows.regulationId, regulations.id), eq(regulationFollows.companyId, ctx.companyId))).where(eq(regulations.id, d.id));
     if (!row) throw notFound("Texte");
-    if (d.responsibleId && !(await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, d.responsibleId), eq(memberships.status, "active")))).length) throw notFound("Personne");
+    if (d.responsibleId && !(await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.userId, d.responsibleId), eq(memberships.status, "active")))).length) throw notFound("Personne");
     return row;
   });
   const task = d.task && !r.f?.taskId ? await createTask(ctx, { title: `À vérifier : ${r.r.title}`.slice(0, 300), description: [r.r.action, r.r.reference, r.r.sourceUrl].filter(Boolean).join("\n"), priority: r.r.importance, dueDate: d.dueDate ?? null, assigneeIds: [] }) : null;

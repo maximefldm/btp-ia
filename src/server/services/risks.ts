@@ -84,7 +84,7 @@ async function detect(tx: Tx, companyId: string): Promise<RiskDraft[]> {
     for (const id of new Set(mine.map((t) => t.siteId!))) {
       const list = mine.filter((t) => t.siteId === id);
       // Ni le motif de l'absence, ni son type : seules les dates servent.
-      out.push({ key: `staff:away:${a.id}:${id}`, rule: "staff", siteId: id, certainty: "confirmed", level: 2, title: `${nameOf({ first, last })} sera en absence pendant ${list.length > 1 ? "ses tâches" : "sa tâche"}`, explanation: `Absence ${periodFr(a.startDate, a.endDate)}. ${plural(list.length, "tâche")} aux mêmes dates sur « ${site.get(id)?.name ?? "un chantier"} ».`, data: list.slice(0, 5).map((t) => ({ label: periodFr(start(t), end(t)), value: t.title, href: `/planning/tasks/${t.id}` })), proposal: "Confiez ces tâches à quelqu'un du même métier, ou décalez-les.", expectedOn: a.startDate < now ? now : a.startDate });
+      out.push({ key: `staff:away:${a.id}:${id}`, rule: "staff", siteId: id, certainty: "confirmed", level: 2, title: `${nameOf({ first, last })} ne sera pas là pendant ${list.length > 1 ? "ses tâches" : "sa tâche"}`, explanation: `Absence ${periodFr(a.startDate, a.endDate)}. ${plural(list.length, "tâche")} aux mêmes dates sur « ${site.get(id)?.name ?? "un chantier"} ».`, data: list.slice(0, 5).map((t) => ({ label: periodFr(start(t), end(t)), value: t.title, href: `/planning/tasks/${t.id}` })), proposal: "Confiez ces tâches à quelqu'un du même métier, ou décalez-les.", expectedOn: a.startDate < now ? now : a.startDate });
     }
   }
 

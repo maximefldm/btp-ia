@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarClock, ShieldAlert, TriangleAlert } from "lucide-react";
+import { UserCheck, CalendarClock, ShieldAlert, TriangleAlert } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { orNotFound } from "@/server/lib/page";
 import { canRisks, listRisks } from "@/server/services/risks";
+import { today } from "@/server/services/_base";
 import { listSites } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
@@ -27,6 +28,7 @@ export default async function RisksPage({ searchParams }: { searchParams: Promis
     orNotFound(listRisks(ctx, { siteId: site || undefined, rule: rule || undefined, done })), listSites(ctx, {}),
     !done && can(ctx, "tasks.write") && can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : [],
   ]);
+  const now = today();
   const q = `${site ? `&site=${site}` : ""}${rule ? `&rule=${rule}` : ""}`;
   const rules = Object.entries(RISK_RULES).filter(([, r]) => !r.need || can(ctx, r.need));
   return (
@@ -35,6 +37,7 @@ export default async function RisksPage({ searchParams }: { searchParams: Promis
         stats={!done && <>
           <Stat label="Élevés" icon={<ShieldAlert size={17} />} value={rows.filter((r) => r.level === 1).length} tone={rows.some((r) => r.level === 1) ? "danger" : "ok"} />
           <Stat label="Constatés" icon={<TriangleAlert size={17} />} value={rows.filter((r) => r.certainty === "confirmed").length} />
+          <Stat label="Pris en charge" icon={<UserCheck size={17} />} value={rows.filter((r) => r.status === "accepted").length} />
           <Stat label="Probables" icon={<CalendarClock size={17} />} value={rows.filter((r) => r.certainty === "probable").length} />
         </>} />
       <Tabs label="Risques" current={done ? "regles" : "ouverts"} items={[{ key: "ouverts", href: `/risques?tab=ouverts${q}`, label: "À traiter" }, { key: "regles", href: `/risques?tab=regles${q}`, label: "Réglés ou écartés" }]} />
@@ -58,7 +61,7 @@ export default async function RisksPage({ searchParams }: { searchParams: Promis
               </div>
               <h2 className="mt-2 font-semibold">{r.title}</h2>
               <p className="mt-0.5 text-sm">{r.explanation}</p>
-              {(r.siteName || r.expectedOn) && <p className="mt-1 text-sm text-ink-2">{r.siteName && <Link href={`/sites/${r.siteId}`} className="hover:underline">{r.siteName}</Link>}{r.siteName && r.expectedOn && " · "}{r.expectedOn && `attendu le ${dateFr(r.expectedOn)}`}</p>}
+              {(r.siteName || r.expectedOn) && <p className="mt-1 text-sm text-ink-2">{r.siteName && <Link href={`/sites/${r.siteId}`} className="hover:underline">{r.siteName}</Link>}{r.siteName && r.expectedOn && " · "}{r.expectedOn && `${r.certainty === "confirmed" && r.expectedOn < now ? "depuis le" : "attendu le"} ${dateFr(r.expectedOn)}`}</p>}
               {r.data.length > 0 && (
                 <dl className="mt-3 grid gap-x-6 gap-y-1.5 rounded-lg bg-soft p-3 text-sm sm:grid-cols-2">
                   {r.data.map((d) => <div key={d.label} className="flex justify-between gap-3"><dt className="text-ink-2">{d.label}</dt><dd className="text-right font-medium">{d.href ? <Link href={d.href} className="hover:underline">{d.value}</Link> : d.value}</dd></div>)}

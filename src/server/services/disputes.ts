@@ -14,7 +14,7 @@ import { storage } from "../lib/storage";
 import { renderReportPdf } from "../pdf/report-pdf";
 import { words } from "@/lib/findings";
 import { EVIDENCE_KINDS, EVIDENCE_LIMIT, NATURES, type EvidenceKind } from "@/lib/evidence";
-import { DEFECT_STATUS, HISTORY_LABEL, actionLabel, dateFr, dateTimeFr, euros } from "@/lib/format";
+import { DEFECT_STATUS, HISTORY_LABEL, actionLabel, dateFr, euros } from "@/lib/format";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
 
 /**
@@ -30,12 +30,14 @@ const sees = (ctx: Ctx, kind: EvidenceKind) => !(kind in NEED) || can(ctx, NEED[
 
 export interface Candidate { kind: EvidenceKind; entityType: string; entityId: string; at: Date; title: string; excerpt: string | null; author: string | null; href: string | null }
 const hashOf = (c: Pick<Candidate, "entityType" | "entityId" | "at" | "title" | "excerpt" | "author">, file?: string | null) => createHash("sha256").update(JSON.stringify([c.entityType, c.entityId, c.at.toISOString(), c.title, c.excerpt, c.author, file ?? null])).digest("hex");
+/** Date complète, année comprise : le dossier se relit des années plus tard. */
+const stamp = (d: Date) => `${dateFr(d)} ${d.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}`;
 const noon = (d: string) => new Date(`${d}T12:00:00Z`);
 
 /** Tout ce qui est enregistré et daté sur le chantier ou le client. Lecture seule. */
 async function gather(tx: Tx, ctx: Ctx, d: { siteId: string | null; clientId: string | null }): Promise<Candidate[]> {
   const out: Candidate[] = [];
-  const names = new Map((await tx.select({ id: users.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId))).map((u) => [u.id, u.name]));
+  const names = new Map((await tx.select({ id: users.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.companyId, ctx.companyId))).map((u) => [u.id, u.name]));
   const who = (id: string | null | undefined) => (id ? names.get(id) ?? "Compte supprimé" : null);
   const add = (c: Candidate) => { if (sees(ctx, c.kind)) out.push(c); };
   const own = <T extends { siteId: unknown; clientId: unknown }>(t: T) => or(d.siteId ? eq(t.siteId as never, d.siteId) : undefined, !d.siteId && d.clientId ? eq(t.clientId as never, d.clientId) : undefined);
@@ -59,7 +61,7 @@ async function gather(tx: Tx, ctx: Ctx, d: { siteId: string | null; clientId: st
   const reach = await accessibleSiteIds(tx, ctx, "documents.read");
   const docScope = d.siteId ? eq(documents.siteId, d.siteId) : and(eq(documents.clientId, d.clientId!), reach === null ? undefined : inArray(documents.siteId, reach.length ? reach : [d.clientId!]));
   for (const x of await tx.select().from(documents).where(and(docScope, isNull(documents.deletedAt), isNull(documents.annotatedFromId), ne(documents.visibility, "chat"))).orderBy(desc(documents.createdAt)).limit(800))
-    add({ kind: x.kind === "photo" ? "photo" : x.kind === "report" ? "report" : x.kind === "contract" ? "contract" : "document", entityType: "document", entityId: x.id, at: x.createdAt, title: `${x.kind === "photo" ? "Photo reçue" : x.versionNo > 1 ? `Version ${x.versionNo} déposée` : "Document déposé"} : ${x.name}`, excerpt: [x.takenAt && `Prise le ${dateTimeFr(x.takenAt)} d'après l'appareil`, x.description, x.textContent?.slice(0, 1500)].filter(Boolean).join(". ") || null, author: who(x.uploadedBy), href: `/documents/${x.id}` });
+    add({ kind: x.kind === "photo" ? "photo" : x.kind === "report" ? "report" : x.kind === "contract" ? "contract" : "document", entityType: "document", entityId: x.id, at: x.createdAt, title: `${x.kind === "photo" ? "Photo reçue" : x.versionNo > 1 ? `Version ${x.versionNo} déposée` : "Document déposé"} : ${x.name}`, excerpt: [x.takenAt && `Prise le ${stamp(x.takenAt)} d'après l'appareil`, x.description, x.textContent?.slice(0, 1500)].filter(Boolean).join(". ") || null, author: who(x.uploadedBy), href: `/documents/${x.id}` });
 
   if (d.siteId) {
     const s = d.siteId;
@@ -265,12 +267,12 @@ export async function disputePdf(ctx: Ctx, id: string) {
     if (!doc || !/^image\/(jpeg|png|webp)$/.test(doc.mimeType)) continue;
     try {
       const jpeg = await sharp(await storage().get(doc.storageKey)).rotate().resize({ width: 1100, height: 1100, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 76 }).toBuffer();
-      photos.push({ jpeg: new Uint8Array(jpeg), caption: [`Reçue le ${dateTimeFr(doc.createdAt)}`, doc.takenAt && `prise le ${dateTimeFr(doc.takenAt)}`, doc.name].filter(Boolean).join(" · ") });
+      photos.push({ jpeg: new Uint8Array(jpeg), caption: [`Reçue le ${stamp(doc.createdAt)}`, doc.takenAt && `prise le ${stamp(doc.takenAt)}`, doc.name].filter(Boolean).join(" · ") });
     } catch (e) {
       console.error("[litige] photo illisible", e);
     }
   }
-  const row = (i: (typeof v.items)[number], n: number) => ({ text: `${n + 1}. ${["quote", "invoice", "payment", "reminder"].includes(i.kind) || /^(payment|reminder)$/.test(i.entityType ?? "") ? dateFr(i.at) : dateTimeFr(i.at)} · ${i.title}`, note: [i.excerpt?.slice(0, 1200), i.author && `Auteur : ${i.author}`, i.state === "changed" ? "L'original a changé depuis : cette ligne garde la version versée au dossier." : i.state === "gone" ? "L'original n'est plus dans l'application." : null, `Empreinte ${i.hash.slice(0, 16)}`].filter(Boolean).join(" | "), tag: EVIDENCE_KINDS[i.kind] });
+  const row = (i: (typeof v.items)[number], n: number) => ({ text: `${n + 1}. ${["quote", "invoice", "payment", "reminder"].includes(i.kind) || /^(payment|reminder)$/.test(i.entityType ?? "") ? dateFr(i.at) : stamp(i.at)} · ${i.title}`, note: [i.excerpt?.slice(0, 1200), i.author && `Auteur : ${i.author}`, i.state === "changed" ? "L'original a changé depuis : cette ligne garde la version versée au dossier." : i.state === "gone" ? "L'original n'est plus dans l'application." : null, `Empreinte ${i.hash.slice(0, 16)}`].filter(Boolean).join(" | "), tag: EVIDENCE_KINDS[i.kind] });
   const facts = v.items.filter((i) => i.nature === "fact"), notes = v.items.filter((i) => i.nature !== "fact");
   const bytes = await renderReportPdf({
     company: { name: company.legalName || company.name, address: company.address, phone: company.phone, email: company.email },

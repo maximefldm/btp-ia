@@ -43,7 +43,7 @@ export async function capacitySetup(ctx: Ctx, quoteId?: string | null) {
     const needed = equipment.filter((e) => lines.some((l) => l.kind === "equipment" && alike(l.label, e.name) >= 0.6)).map((e) => e.id);
     return {
       equipment, needed, quote: setup?.quote ?? null, client: setup?.client ?? null, missing: setup?.missing ?? [],
-      inputs: { title: setup?.quote?.title ?? "", hours: setup?.inputs.laborHours || null, crew: setup?.inputs.crew ?? 2, start: setup?.inputs.startDate ?? nextWorkday(addDays(today(), 14)), saleCents: setup?.inputs.saleCents || null, trade: (tradesIn(`${setup?.quote?.title ?? ""} ${lines.map((l) => l.section ?? "").join(" ")}`)[0] ?? null) as Trade | null },
+      inputs: { title: setup?.quote?.title ?? "", hours: setup?.inputs.laborHours || null, crew: setup?.inputs.crew ?? 2, start: setup?.inputs.startDate ?? nextWorkday(addDays(today(), 14)), saleCents: setup?.inputs.saleCents || null, trade: (tradesIn(`${setup?.quote?.title ?? ""} ${lines.map((l) => l.section ?? "").join(" ")}`).find((t) => t !== "renovation") ?? null) as Trade | null },
     };
   });
 }
@@ -55,6 +55,8 @@ export interface CapacityAnswer { question: string; answer: string; tone: Tone; 
 export async function capacityFor(ctx: Ctx, raw: z.input<typeof capacityInput>) {
   guard(ctx);
   const d = parse(capacityInput, raw);
+  // « Rénovation » décrit le chantier, pas un métier : elle ne départage personne.
+  if (d.trade === "renovation") d.trade = null;
   const now = today();
   const from = monday(now);
   const load = await teamLoad(ctx, from, 12);

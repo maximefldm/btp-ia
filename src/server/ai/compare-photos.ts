@@ -63,7 +63,11 @@ export async function compareOverTime(ctx: Ctx, input: { siteId: string; zoneId?
   const raw = await askAboutFiles(ctx, { system: TIME, tool: tool(TIME_POINTS), text: `${zone ? `Endroit : ${zone.name}\n${zone.expected ? `Ce qui est demandé : « ${zone.expected.slice(0, 2000)} »\n` : ""}` : ""}${list}`, files, unavailable: OFF });
   const r = answer(TIME_POINTS).safeParse(raw);
   if (!r.success) throw new AppError(FAILED, "invalid");
-  return saveComparison(ctx, { siteId: input.siteId, zoneId: zone?.id ?? null, kind: "time", photoIds: photos.map((p) => p.id), summary: r.data.summary, unsure: [r.data.unsure, skipped && `${skipped} photo${skipped > 1 ? "s" : ""} intermédiaire${skipped > 1 ? "s" : ""} non comparée${skipped > 1 ? "s" : ""}.`].filter(Boolean).join(" ") || null, points: r.data.points as ComparisonPoint[] });
+  return saveComparison(ctx, { siteId: input.siteId, zoneId: zone?.id ?? null, kind: "time", photoIds: photos.map((p) => p.id), summary: r.data.summary, unsure: [r.data.unsure, skipped && `${skipped} photo${skipped > 1 ? "s" : ""} intermédiaire${skipped > 1 ? "s" : ""} non comparée${skipped > 1 ? "s" : ""}.`].filter(Boolean).join(" ") || null, points: r.data.points.map((p): ComparisonPoint => {
+    // Sans passage retrouvé dans ce qui est demandé pour l'endroit, la citation est retirée : le point décrit la photo, rien d'autre.
+    const found = !!p.quote && !!zone?.expected && flat(zone.expected).includes(flat(p.quote));
+    return { ...p, quote: found ? p.quote : null, quoteFound: found || null } as ComparisonPoint;
+  }) });
 }
 
 const MAX_PAGES = 20;
