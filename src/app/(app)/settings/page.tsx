@@ -9,6 +9,7 @@ import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
 import { saveReminderDelaysAction } from "@/app/_actions/billing";
+import { saveSignSmsAction } from "@/app/_actions/signing";
 import { delaysOf } from "@/server/services/reminders";
 import { inviteAction, saveAutonomyAction, saveLegalAction, saveModulesAction, saveSettingsAction } from "@/app/_actions/admin";
 
@@ -75,6 +76,17 @@ export default async function SettingsPage() {
               <Field label="Relance ferme (jours)" name="second" type="number" min={2} max={120} required defaultValue={delays.second} />
               <Field label="Mise en demeure à relire (jours)" name="notice" type="number" min={3} max={180} required defaultValue={delays.notice} />
               <Field label="Délai laissé par la lettre (jours)" name="deadline" type="number" min={8} max={60} required defaultValue={delays.deadline} />
+            </ActionForm>
+          </Card>
+        )}
+        {["owner", "admin"].includes(ctx.role) && (
+          <Card title="Signature en ligne des devis">
+            <p className="mb-3 text-sm">Le client reçoit son code par email, gratuitement.</p>
+            <ActionForm action={saveSignSmsAction}>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="signSms" value="1" defaultChecked={!!ctx.settings.signSms} className="mt-1 shrink-0" />
+                <span>Proposer aussi le code par SMS. Chaque SMS est facturé par Twilio, et votre numéro doit être relié dans <Link href="/settings/connections" className="underline">Branchements</Link>.</span>
+              </label>
             </ActionForm>
           </Card>
         )}

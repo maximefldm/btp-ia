@@ -1,12 +1,9 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { clients, invoices, quotes, sites } from "../db/schema";
 import { requirePerm, type Ctx } from "../permissions";
-import { AppError, forbidden } from "../lib/errors";
+import { forbidden } from "../lib/errors";
 import { listDocuments } from "./documents";
-import { setQuoteStatus } from "./billing";
-import { quotePdf } from "./pdf";
 import { read } from "./_base";
 
 /** Vue du portail : uniquement ce qui concerne la ou les fiches client reliées au compte. Aucun coût ni marge. */
@@ -41,21 +38,4 @@ export async function portalOverview(ctx: Ctx) {
 export async function portalDocuments(ctx: Ctx) {
   requirePerm(ctx, "documents.read");
   return listDocuments(ctx, { limit: 100 });
-}
-
-/**
- * Acceptation ou refus d'un devis par le client. L'acceptation enregistre le nom saisi, l'horodatage,
- * l'adresse IP, le navigateur et l'empreinte SHA-256 du PDF présenté (preuve de ce qui a été accepté).
- */
-export async function clientDecideQuote(ctx: Ctx, quoteId: string, d: { decision: "accepted" | "refused"; signerName?: string; reason?: string; consent?: boolean; ip?: string | null; userAgent?: string | null }) {
-  if (ctx.role !== "client" || ctx.disabledModules.has("portal")) throw forbidden();
-  if (d.decision === "accepted") {
-    if (!d.consent) throw new AppError("Cochez la case « Bon pour accord » pour accepter", "invalid");
-    const name = (d.signerName ?? "").trim();
-    if (name.length < 3 || name.length > 200) throw new AppError("Indiquez vos nom et prénom", "invalid");
-    const { bytes } = await quotePdf(ctx, quoteId);
-    const pdfSha256 = createHash("sha256").update(bytes).digest("hex");
-    return setQuoteStatus(ctx, quoteId, "accepted", undefined, { name, ip: d.ip, userAgent: d.userAgent, pdfSha256 });
-  }
-  return setQuoteStatus(ctx, quoteId, "refused", d.reason?.trim().slice(0, 1000) || "Refusé par le client");
 }

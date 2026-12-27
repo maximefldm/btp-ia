@@ -12,6 +12,8 @@ Deux rôles : un rôle de migration (propriétaire des tables, `DATABASE_MIGRATI
 ## Variables
 Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractères aléatoires), `APP_URL`. IA : `ANTHROPIC_API_KEY` ou `OPENAI_COMPAT_*`. Email : `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`. Ne jamais définir `BTP_ALLOW_NO_MFA` en production.
 
+Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
+
 ## Sauvegardes et restauration
 - **Base** : en plus des sauvegardes et du PITR de l'hébergeur, `npm run db:backup -- /chemin` (script `ops/backup.sh`) produit une archive `pg_dump` (format custom) vérifiée par `pg_restore --list`, une archive des fichiers si le stockage est local, et un fichier de sommes SHA-256. Rétention `BACKUP_RETENTION_DAYS` (14 j). `BACKUP_GPG_RECIPIENT` chiffre les archives. Les tables étant en `FORCE ROW LEVEL SECURITY`, le script passe `app.system=on` et `--enable-row-security`.
 - À planifier chaque nuit (cron ou tâche planifiée de l'hébergeur) et à copier hors du site (autre région ou autre fournisseur).

@@ -9,11 +9,15 @@ import { ActionForm } from "@/components/action-form";
 import { ReverseCharge } from "@/components/reverse-charge";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, LinkButton, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
-import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
+import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, dateTimeFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
 import { kindLabel, marginByKind } from "@/lib/quote-lines";
 import { createVariantAction } from "@/app/_actions/trades";
 import { emailReady } from "@/server/integrations/email";
 import { quoteEmailText } from "@/server/services/flows";
+import { quoteLink, quoteSignature } from "@/server/services/signing";
+import { CheckSigned } from "@/components/quote-signing";
+import { CopyButton } from "@/components/copy-button";
+import { SIGN_CHANNEL, firstPayment } from "@/lib/signing";
 import { extendQuoteAction, invoiceFromQuoteAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
@@ -29,6 +33,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const late = quoteExpired(q);
   const asked = late && (await quoteRenewalAsked(ctx, q.id));
   const margins = marginByKind(lines);
+  const signature = await quoteSignature(ctx, q.id);
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
   return (
     <>
@@ -102,6 +107,39 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
             </Card>
           )}
+          {can(ctx, "quotes.send") && q.status === "sent" && !late && (
+            <Card title="Signature en ligne">
+              {canEmail ? (
+                <>
+                  <p className="text-sm">{client.email ? <>Le client signe avec un code envoyé à <strong className="font-medium">{client.email}</strong>.</> : <Link href={`/clients/${client.id}`} className="underline">Ajoutez l&apos;email du client : il y recevra son code.</Link>}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <CopyButton text={quoteLink(q.id)} label="Copier le lien" />
+                    <a href={quoteLink(q.id)} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm hover:bg-soft">Faire signer sur place</a>
+                  </div>
+                  {!!signature?.events.length && <p className="mt-2 text-xs text-muted">Devis ouvert par le lien le {dateTimeFr(signature.events[0].at)}.</p>}
+                </>
+              ) : (
+                <p className="text-sm">Le code de signature part de votre boîte mail. {can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">Reliez-la</Link> : "Demandez à la direction de la relier"} pour activer la signature par lien.</p>
+              )}
+            </Card>
+          )}
+          {signature?.signedAt && (
+            <Card title="Signature en ligne">
+              {signature.status === "withdrawn" && <p className="mb-3 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-sm">Le client s&apos;est rétracté le <strong>{dateTimeFr(signature.withdrawnAt)}</strong>. Remboursez les sommes versées sous 14 jours.</p>}
+              <p className="text-sm">Signé le <strong>{dateTimeFr(signature.signedAt)}</strong> par <strong>{signature.signerName}</strong>.</p>
+              <p className="mt-1 text-xs text-muted">{SIGN_CHANNEL[signature.channel!]}{signature.contact && ` (${signature.contact})`}</p>
+              {signature.status === "signed" && signature.withdrawalUntil && signature.withdrawalUntil >= format(new Date(), "yyyy-MM-dd") && (
+                <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">
+                  Client particulier : il peut changer d&apos;avis jusqu&apos;au {dateFr(signature.withdrawalUntil)}. {signature.earlyStart ? "Il a demandé que les travaux puissent commencer avant." : "Il n'a pas demandé de commencer avant : attendez cette date, sauf urgence."} Si vous avez signé chez lui, pas d&apos;acompte avant le {dateFr(firstPayment(signature.signedAt.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" })))}.
+                </p>
+              )}
+              <div className="my-3 flex flex-wrap gap-2">
+                <a href={`/api/quotes/${q.id}/proof?signed=1`} className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm hover:bg-soft">Devis signé</a>
+                {can(ctx, "quotes.send") && <a href={`/api/quotes/${q.id}/proof`} className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm hover:bg-soft">Dossier de preuve</a>}
+              </div>
+              <CheckSigned sha256={signature.signedSha256!} />
+            </Card>
+          )}
           {can(ctx, "quotes.send") && q.status !== "accepted" && (
             <Card title="Suivi">
               <div className="space-y-2">
@@ -120,7 +158,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                       <input type="hidden" name="id" value={q.id} />
                       <Field label="Email du client" name="to" type="email" required defaultValue={client.email ?? ""} />
                       <TextArea label="Message" name="message" rows={8} required defaultValue={quoteEmailText(ctx, q, client)} />
-                      <p className="text-xs text-muted">Le devis part en PDF, en pièce jointe.</p>
+                      <p className="text-xs text-muted">Le devis part en PDF, en pièce jointe. Le lien permet au client de signer en ligne.</p>
                     </ActionForm>
                   </details>
                 ) : (
@@ -132,7 +170,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                   </ActionForm>
                 )}
                 {["draft", "sent"].includes(q.status) && (
-                  <ActionForm action={quoteStatusAction} submit="Accepté par le client">
+                  <ActionForm action={quoteStatusAction} submit="Accepté sur papier ou par écrit" variant="secondary">
                     <input type="hidden" name="id" value={q.id} /><input type="hidden" name="status" value="accepted" />
                     <p className="text-xs text-muted">{late ? "Validité dépassée : à n'utiliser que si vous maintenez ces prix." : "Déclenche les automatisations (création du chantier si besoin)."}</p>
                   </ActionForm>

@@ -249,7 +249,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
       await resolveAlerts(tx, c, [`time_open:${ev.entityId}`]);
       break;
     case "quote.renewal_requested": {
-      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_renewal", title: `Le client veut une mise à jour du devis ${p.number}`, body: "Sa date de validité est dépassée. Prolongez-le ou révisez les prix.", link: `/quotes/${ev.entityId}`, priority: 1 }, actor);
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_renewal", title: `Le client veut une mise à jour du devis ${p.number}`, body: "Sa date de validité est dépassée. Prolongez-le ou révisez les prix.", link: `/quotes/${ev.entityId}`, priority: 1 });
       await upsertAlert(tx, c, { key: `quote_renewal:${ev.entityId}`, type: "quote_renewal", severity: 2, title: `Devis ${p.number} : le client demande une mise à jour`, body: String(p.title ?? ""), siteId: (p.siteId as string) ?? null, entityType: "quote", entityId: ev.entityId ?? undefined });
       break;
     }
@@ -286,12 +286,15 @@ async function builtInReactions(tx: Tx, ev: Event) {
       await resolveAlerts(tx, c, [`absence_impact:${ev.entityId}`, `absence_proof:${ev.entityId}`]);
       break;
     case "quote.accepted":
-      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_accepted", title: `Devis ${p.number} accepté`, link: `/quotes/${ev.entityId}`, priority: 1 }, actor);
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_accepted", title: `Devis ${p.number} ${p.signedByName ? `signé en ligne par ${p.signedByName}` : "accepté"}`, link: `/quotes/${ev.entityId}`, priority: 1 }, p.byClient ? null : actor);
       await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
       break;
     case "quote.refused":
-      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} refusé`, body: String(p.reason ?? ""), link: `/quotes/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} refusé`, body: String(p.reason ?? ""), link: `/quotes/${ev.entityId}` }, p.byClient ? null : actor);
       await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
+      break;
+    case "quote.withdrawn":
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} : le client se rétracte`, body: "Ne commencez pas les travaux, ou arrêtez-les. Les sommes déjà versées sont à rembourser sous 14 jours.", link: `/quotes/${ev.entityId}`, priority: 1 });
       break;
     case "invoice.paid":
       await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} payée`, link: `/invoices/${ev.entityId}` }, actor);

@@ -151,6 +151,7 @@ const ACTION_EXACT: Record<string, string> = {
   "time.auto_closed": "Pointage oublié, arrêté automatiquement",
   "time.confirmed": "Heure de fin confirmée",
   "quote.extended": "Devis prolongé",
+  "quote.withdrawn": "Rétractation du client sur un devis signé",
   "quote.renewal_requested": "Mise à jour du devis demandée par le client",
   "purchase_order.closed": "Commande clôturée, reste annulé",
   "purchase_order.reopened": "Commande rouverte",

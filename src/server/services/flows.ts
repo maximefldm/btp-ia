@@ -11,6 +11,7 @@ import { notify } from "../events/processor";
 import { createSite } from "./sites";
 import { createTask } from "./tasks";
 import { getInvoice, getQuote, issueInvoice, setQuoteStatus } from "./billing";
+import { quoteLink } from "./signing";
 import { archiveInvoicePdf, invoicePdf, quotePdf } from "./pdf";
 import { mutate, parse, read, zText } from "./_base";
 
@@ -101,8 +102,8 @@ const greeting = (c: { contactName: string | null; name: string; kind: string })
 const signature = (ctx: Ctx) => `Cordialement,\n${ctx.userName}\n${ctx.companyName}`;
 
 /** Texte proposé avant l'envoi : la personne le relit et le modifie. */
-export const quoteEmailText = (ctx: Ctx, q: { number: string; title: string; totalTtcCents: number; validUntil: string | null }, client: Parameters<typeof greeting>[0]) =>
-  `${greeting(client)}\n\nVoici notre devis ${q.number} pour « ${q.title} », d'un montant de ${euros(q.totalTtcCents)} TTC${q.validUntil ? `. Il est valable jusqu'au ${dateFr(q.validUntil)}` : ""}.\n\nPour l'accepter, renvoyez-le signé avec la mention « Bon pour accord », ou répondez simplement à cet email si vous avez une question.\n\n${signature(ctx)}`;
+export const quoteEmailText = (ctx: Ctx, q: { id: string; number: string; title: string; totalTtcCents: number; validUntil: string | null }, client: Parameters<typeof greeting>[0]) =>
+  `${greeting(client)}\n\nVoici notre devis ${q.number} pour « ${q.title} », d'un montant de ${euros(q.totalTtcCents)} TTC${q.validUntil ? `. Il est valable jusqu'au ${dateFr(q.validUntil)}` : ""}.\n\nVous pouvez le lire et le signer en ligne ici :\n${quoteLink(q.id)}\n\nVous préférez le papier ? Renvoyez-le signé avec la mention « Bon pour accord ». Pour toute question, répondez simplement à cet email.\n\n${signature(ctx)}`;
 export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; retentionCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0]) =>
   i.kind === "credit_note"
     ? `${greeting(client)}\n\nVoici l'avoir ${i.number}, d'un montant de ${euros(Math.abs(i.totalTtcCents))} TTC.\n\n${signature(ctx)}`

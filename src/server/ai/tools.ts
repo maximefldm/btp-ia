@@ -18,6 +18,7 @@ import { createSituation, situationBoard, situationInput } from "../services/pro
 import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
+import { quoteLink, quoteSignature } from "../services/signing";
 import * as docsSvc from "../services/documents";
 import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
@@ -1282,13 +1283,25 @@ export const TOOLS: ToolDef[] = [
     summarize: (i) => `Passer un devis en « ${i.status} »`,
   }),
   tool({
+    name: "quote_signature",
+    description: "Où en est la signature en ligne d'un devis : ouvert, signé par qui et quand, rétractation possible jusqu'à quand, travaux avant ce délai demandés ou non. Donne aussi le lien à transmettre au client.",
+    agent: "sales",
+    kind: "read",
+    permission: "quotes.read",
+    input: z.object({ quoteId: zId }),
+    run: async (ctx, i) => {
+      const s = await quoteSignature(ctx, i.quoteId);
+      return { link: quoteLink(i.quoteId), signature: s && { ...s, signedSha256: undefined, events: s.events.map((e) => ({ at: e.at, type: e.type })) } };
+    },
+  }),
+  tool({
     name: "send_quote_email",
-    description: "Envoie le devis en PDF par email au client et le marque envoyé. Rédiger un message court et poli.",
+    description: "Envoie le devis en PDF par email au client et le marque envoyé. Rédiger un message court et poli. Le lien de signature en ligne est ajouté à la fin automatiquement : ne pas en inventer un.",
     agent: "sales",
     kind: "sensitive",
     permission: "quotes.send",
     input: z.object({ quoteId: zId, to: z.string().describe("Adresse email du client, prise sur sa fiche"), message: z.string() }),
-    run: async (ctx, i) => (await flows.sendQuoteByEmail(ctx, i.quoteId, i), { sent: true }),
+    run: async (ctx, i) => (await flows.sendQuoteByEmail(ctx, i.quoteId, { ...i, message: `${i.message}\n\nLire et signer le devis en ligne : ${quoteLink(i.quoteId)}` }), { sent: true }),
     summarize: (i) => `Envoyer un devis par email à ${i.to}`,
   }),
   tool({
