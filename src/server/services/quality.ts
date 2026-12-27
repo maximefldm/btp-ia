@@ -27,6 +27,8 @@ export const defectInput = z.object({
   location: zOptText(200),
   severity: z.number().int().min(1).max(3).default(2),
   dueDate: zDate.nullish().transform((v) => v ?? null),
+  zoneId: zId.nullish().transform((v) => v ?? null),
+  kind: z.enum(DEFECT_KIND_KEYS).default("defect"),
   x: z.number().min(0).max(1).nullish().transform((v) => v ?? null),
   y: z.number().min(0).max(1).nullish().transform((v) => v ?? null),
 });
@@ -107,6 +109,7 @@ export async function createDefect(ctx: Ctx, input: z.input<typeof defectInput>)
   return mutate(ctx, async (tx) => {
     await assertSiteAccess(tx, ctx, "documents.write", data.siteId);
     if (data.documentId) await checkPhoto(tx, data.documentId, data.siteId);
+    if (data.zoneId && !(await tx.select({ id: siteZones.id }).from(siteZones).where(and(eq(siteZones.id, data.zoneId), eq(siteZones.siteId, data.siteId), isNull(siteZones.deletedAt)))).length) throw notFound("Endroit");
     const [d] = await tx.insert(siteDefects).values({ ...data, companyId: ctx.companyId, source: ctx.actor === "ai" ? "ai" : "manual", createdBy: ctx.userId }).returning();
     await record(tx, ctx, { type: "defect.reported", entityType: "defect", entityId: d.id, payload: { siteId: d.siteId, title: d.title, severity: d.severity } });
     return d;

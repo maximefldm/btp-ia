@@ -3,17 +3,22 @@ import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getPurchaseOrder } from "@/server/services/stock";
+import { orderReview } from "@/server/services/sourcing";
+import { reviewDeliveryAction } from "@/app/_actions/followup";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, PageHeader, Table, Td } from "@/components/ui";
+import { Badge, Card, Field, PageHeader, Select, Table, Td } from "@/components/ui";
 import { purchaseOrderStatusAction, receivePurchaseOrderAction } from "@/app/_actions/stock";
 import { PO_STATUS_LABEL, dateFr, qtyFr, euros } from "@/lib/format";
 
+const MARKS = [5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} sur 5` }));
 export const metadata = { title: "Commande" };
 
 export default async function PurchaseOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
   const { po, canOpenSite, supplier, siteName, lines } = await orNotFound(getPurchaseOrder(ctx, id));
+  const received = ["partially_delivered", "delivered", "closed"].includes(po.status);
+  const review = received && can(ctx, "stock.write") ? await orderReview(ctx, po.id) : null;
   const st = PO_STATUS_LABEL[po.status];
   const actions: { status: string; label: string; show: boolean; variant?: "secondary" | "danger"; hint?: string }[] = [
     { status: "approved", label: "Valider la demande", show: po.status === "requested" && can(ctx, "purchasing.approve") },
@@ -84,6 +89,18 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
           </ActionForm>
           {po.notes && <p className="mt-3 whitespace-pre-wrap text-sm text-muted">{po.notes}</p>}
         </Card>
+        {received && can(ctx, "stock.write") && (
+          <Card title={review ? "Votre avis sur la livraison" : "Noter cette livraison"}>
+            <ActionForm action={reviewDeliveryAction} variant="secondary" className="space-y-2">
+              <input type="hidden" name="id" value={po.id} />
+              <div className="grid grid-cols-2 gap-2">
+                <Select label="Qualité" name="quality" defaultValue={String(review?.quality ?? 4)} options={MARKS} />
+                <Select label="Service" name="service" defaultValue={String(review?.service ?? 4)} options={MARKS} />
+              </div>
+              <Field label="Remarque" name="comment" maxLength={1000} defaultValue={review?.comment ?? ""} />
+            </ActionForm>
+          </Card>
+        )}
         {actions.some((a) => a.show) && (
           <Card title="Actions">
             <div className="space-y-2">

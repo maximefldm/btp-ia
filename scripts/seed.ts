@@ -2,7 +2,7 @@
 import "dotenv/config";
 import { eq, isNull } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems } from "../src/server/db/schema";
+import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems } from "../src/server/db/schema";
 import { withTenant } from "../src/server/db";
 import { and } from "drizzle-orm";
 import { hashPassword } from "../src/server/auth/password";
@@ -18,6 +18,12 @@ import { upsertPriceItem, createQuote, createInvoice, recordPayment, setQuoteSta
 import { nextNumber } from "../src/server/services/_base";
 import { createExpense } from "../src/server/services/finance";
 import { upsertSupplier, upsertStockItem, createPurchaseOrder } from "../src/server/services/stock";
+import { addSupplierOffer } from "../src/server/services/supplier-prices";
+import { compareForNeed } from "../src/server/services/sourcing";
+import { declareSurplus, recordWaste } from "../src/server/services/materials";
+import { saveEquipment, saveHandover } from "../src/server/services/handover";
+import { addDisputeItems, addDisputeNote, createDispute, getDispute } from "../src/server/services/disputes";
+import { createDefect, saveZone } from "../src/server/services/quality";
 import { recordTime } from "../src/server/services/time";
 import { ensureSiteChannel, postMessage } from "../src/server/services/messaging";
 
@@ -49,6 +55,9 @@ async function main() {
   const { upgradeDefaultAutomations } = await import("../src/server/services/automations");
   const { withSystem } = await import("../src/server/db");
   await upgradeDefaultAutomations();
+  // Vigie réglementaire : textes officiels fournis, communs à toutes les entreprises.
+  const { syncCurated } = await import("../src/server/services/watch");
+  await syncCurated().catch((e) => console.error("Vigie : textes non mis à jour", e));
   const email = "demo@btp-pro.fr";
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {
@@ -56,6 +65,7 @@ async function main() {
     await seedDemoActivity(exists.id);
     await seedDemoHistory(exists.id).catch((e) => console.error("Historique de démonstration incomplet :", e)); // jamais bloquant pour une mise en ligne
     await seedDemoConnect(exists.id);
+    await seedDemoFollowup(exists.id).catch((e) => console.error("Suivi de démonstration incomplet :", e));
     process.exit(0);
   }
   const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
@@ -119,6 +129,7 @@ async function main() {
   await seedDemoActivity(user.id);
   await seedDemoHistory(user.id);
   await seedDemoConnect(user.id);
+  await seedDemoFollowup(user.id);
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
 }
@@ -282,4 +293,44 @@ async function seedDemoConnect(userId: string) {
     ]);
     console.log("Appareils connectés de démonstration ajoutés.");
   });
+}
+
+/** Qualité, fournisseurs, matériaux, fin de chantier et litiges de démonstration (idempotent). */
+async function seedDemoFollowup(userId: string) {
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!m) return;
+  const ctx = await loadCtx(userId, m.companyId);
+  const inTenant = <T,>(fn: Parameters<typeof withTenant<T>>[1]) => withTenant(ctx.companyId, fn);
+  const all = await inTenant((tx) => tx.select().from(sites).where(isNull(sites.deletedAt)));
+  const hall = all.find((s) => s.name === "Réfection hall d'entrée"), bernard = all.find((s) => s.name === "Rénovation salle de bains Bernard"), done = all.find((s) => s.name === "Salle de bains Petitjean");
+  const known = await inTenant((tx) => tx.select().from(suppliers).where(isNull(suppliers.deletedAt)));
+  if (!hall || !bernard || !done || !known.length || known.some((s) => s.name === "Carrelages du Rhône")) return;
+  const items = await inTenant((tx) => tx.select().from(priceItems));
+  const tiles = items.find((i) => i.label.startsWith("Carrelage grès")), tray = items.find((i) => i.label.includes("receveur de douche"));
+
+  const near = known[0];
+  await inTenant((tx) => tx.update(suppliers).set({ transportCents: 4500, freeShippingCents: 150_000, paymentDays: 30 }).where(eq(suppliers.id, near.id)));
+  const cheap = await upsertSupplier(ctx, { name: "Carrelages du Rhône", email: "commandes@carrelages-rhone.example", deliveryDays: 9, transportCents: 12_000, minOrderCents: 30_000, paymentDays: 45, terms: "Livraison au pied du camion" });
+  if (tiles && tray) {
+    await addSupplierOffer(ctx, { supplierId: near.id, priceItemId: tiles.id, purchasePriceCents: 2450, availability: "in_stock", leadDays: 2 });
+    await addSupplierOffer(ctx, { supplierId: near.id, priceItemId: tray.id, purchasePriceCents: 27_900, availability: "in_stock", leadDays: 3 });
+    await addSupplierOffer(ctx, { supplierId: cheap.id, priceItemId: tiles.id, purchasePriceCents: 2090, availability: "on_order", leadDays: 9 });
+    await addSupplierOffer(ctx, { supplierId: cheap.id, priceItemId: tray.id, purchasePriceCents: 26_500, availability: "on_order", leadDays: 12 });
+    await compareForNeed(ctx, { title: "Sols et receveur, salle de bains Bernard", siteId: bernard.id, neededOn: d(6), needs: [{ priceItemId: tiles.id, quantity: 18 }, { priceItemId: tray.id, quantity: 1 }] });
+  }
+  await declareSurplus(ctx, { siteId: done.id, label: "Carrelage grès cérame 60x60", unit: "m²", quantity: 7, unitCostCents: 2400, condition: "new", place: "Garage du client, sous bâche" });
+  await recordWaste(ctx, { siteId: hall.id, category: "mineral", quantity: 1.4, unit: "t", outcome: "recycled", destination: "Déchèterie professionnelle de Vénissieux", costCents: 9800, removedOn: d(-3) });
+  await recordWaste(ctx, { siteId: hall.id, category: "plaster", quantity: 180, unit: "kg", outcome: "unknown", removedOn: d(-2) });
+  const zone = await saveZone(ctx, { siteId: hall.id, name: "Sol de l'entrée", expected: "Joints alignés avec les murs, plinthes assorties, pas de coupe visible devant la porte." });
+  await createDefect(ctx, { siteId: hall.id, zoneId: zone.id, title: "Joint désaligné près de la porte", location: "Entrée, à gauche de la porte", severity: 2, kind: "finish" });
+  await saveHandover(ctx, { siteId: done.id, receptionOn: done.actualEndDate ?? done.endDate ?? d(-60), receptionReserves: false });
+  await saveEquipment(ctx, { siteId: done.id, name: "Mitigeur thermostatique", brand: "Marque de démonstration", model: "T200", place: "Douche", warrantyMonths: 60, maintenance: "Détartrer la cartouche une fois par an." });
+  const l = await createDispute(ctx, { siteId: hall.id, title: "Plinthes réclamées sans avenant", subject: "Le client estime que les plinthes et la porte étaient comprises dans le devis." });
+  const v = await getDispute(ctx, l.id);
+  const refs = v.candidates.filter((c) => ["quote_accepted", "site_event"].includes(c.entityType)).slice(0, 4).map((c) => `${c.entityType}:${c.entityId}`);
+  if (refs.length) await addDisputeItems(ctx, { disputeId: l.id, refs });
+  await addDisputeNote(ctx, { disputeId: l.id, on: d(-1), title: "Notre lecture du devis", text: "Le devis signé ne mentionne ni plinthes ni peinture de la porte." });
+  const { refreshAllRisks } = await import("../src/server/services/risks");
+  await refreshAllRisks();
+  console.log("Qualité, matériaux, fin de chantier et litige de démonstration ajoutés.");
 }

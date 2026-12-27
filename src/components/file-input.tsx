@@ -3,7 +3,7 @@
 /** L'hébergeur refuse un envoi de plus de 4,5 Mo. */
 const MAX_TOTAL = 4_200_000;
 
-async function shrink(f: File): Promise<File> {
+export async function shrink(f: File): Promise<File> {
   if (!f.type.startsWith("image/") || f.size < 900_000) return f;
   try {
     const img = await createImageBitmap(f);

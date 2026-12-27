@@ -141,7 +141,53 @@ export const fmtMetric = (m: { value: number; unit: string }) =>
           ? `${m.value} h`
           : String(m.value);
 
+/** Qualité, fournisseurs, matériaux, fin de chantier, litiges, risques et vigie : mêmes mots dans le journal et sur la fiche chantier. */
+const FOLLOWUP_LABEL: Record<string, string> = {
+  "photos.compared": "Photos comparées par l'IA",
+  "photos.comparison_reviewed": "Comparaison de photos relue",
+  "zone.saved": "Endroit à suivre enregistré",
+  "zone.deleted": "Endroit à suivre supprimé",
+  "zone.photos_set": "Photos rangées par endroit",
+  "suppliers.compared": "Fournisseurs comparés",
+  "supplier.chosen": "Fournisseur choisi",
+  "supplier.reviewed": "Livraison notée",
+  "supplier_prices.added": "Prix fournisseur ajouté",
+  "surplus.declared": "Surplus de matériaux noté",
+  "surplus.transfer_proposed": "Transfert de matériaux proposé",
+  "surplus.transfer_refused": "Transfert de matériaux refusé",
+  "surplus.returned_to_depot": "Surplus rendu au dépôt",
+  "surplus.returned_to_supplier": "Surplus repris par le fournisseur",
+  "surplus.given": "Surplus donné",
+  "surplus.thrown": "Surplus jeté",
+  "surplus.transferred": "Surplus transféré à un chantier",
+  "waste.recorded": "Évacuation de déchets notée",
+  "waste.proof_added": "Justificatif de déchets ajouté",
+  "equipment.removed": "Équipement posé retiré",
+  "handover.updated": "Dossier de fin de chantier modifié",
+  "handover.delivered": "Dossier de fin de chantier remis",
+  "handover.link_renewed": "Nouveau lien vers le dossier de fin de chantier",
+  "handover.link_revoked": "Lien du dossier de fin de chantier coupé",
+  "handover.reopened": "Dossier de fin de chantier rouvert",
+  "dispute.opened": "Litige ouvert",
+  "dispute.viewed": "Dossier consulté",
+  "dispute.items_added": "Éléments versés au dossier",
+  "dispute.item_removed": "Élément retiré du dossier",
+  "dispute.note_added": "Version de l'entreprise ajoutée",
+  "dispute.summarized": "Résumé enregistré",
+  "dispute.exported": "Dossier exporté en PDF",
+  "dispute.closed": "Litige clos",
+  "dispute.reopened": "Litige rouvert",
+  "risk.detected": "Risque à venir repéré",
+  "risk.planned": "Tâche créée pour un risque",
+  "risk.accepted": "Risque pris en charge",
+  "risk.dismissed": "Risque écarté",
+  "risk.reopened": "Risque rouvert",
+  "regulation.added": "Texte officiel ajouté",
+  "regulation.followed": "Suite donnée à un texte officiel",
+  "regulation.removed": "Texte officiel retiré",
+};
 const ACTION_EXACT: Record<string, string> = {
+  ...FOLLOWUP_LABEL,
   "absence.requested": "Absence demandée",
   "absence.approved": "Absence acceptée",
   "absence.rejected": "Absence refusée",
@@ -232,6 +278,7 @@ export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", s
 /** Catégories de documents que l'on choisit soi-même. */
 export const DOC_CATEGORY: Record<string, string> = { photo: "Photo", plan: "Plan", contract: "Contrat", report: "Rapport", file: "Autre" };
 export const HISTORY_LABEL: Record<string, string> = {
+  ...FOLLOWUP_LABEL,
   "site.created": "Chantier créé",
   "site.measures_added": "Cotes ajoutées",
   "site.measure_removed": "Cote retirée",

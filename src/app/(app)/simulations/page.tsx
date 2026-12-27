@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
+import { canCapacity } from "@/server/services/capacity";
 import { getScenarios, listScenarios, type SimResult } from "@/server/services/simulations";
 import { ActionForm } from "@/components/action-form";
 import { Simulator } from "@/components/simulator";
@@ -34,7 +35,8 @@ export default async function SimulationsPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader title="Simulations" subtitle="Mesurez les conséquences d'une décision avant de la prendre. Pour un décalage de chantier, demandez à l'assistant." />
-      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        {canCapacity(ctx) && <Link href="/simulations/capacite" className="card block p-4 hover:bg-soft"><b className="font-semibold">Peut-on prendre ce chantier ?</b><span className="mt-0.5 block text-sm text-ink-2">Équipe, dates, matériel et effet sur les autres chantiers</span></Link>}
         <Link href="/simulations/chantier" className="card block p-4 hover:bg-soft"><b className="font-semibold">Simuler un devis avant de signer</b><span className="mt-0.5 block text-sm text-ink-2">Durée, équipe et marge, en trois scénarios</span></Link>
         <Link href="/finance/simulateur" className="card block p-4 hover:bg-soft"><b className="font-semibold">Simulateur financier</b><span className="mt-0.5 block text-sm text-ink-2">Votre trésorerie sur 6 à 12 mois</span></Link>
       </div>

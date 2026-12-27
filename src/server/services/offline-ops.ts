@@ -5,7 +5,13 @@ import type { Ctx } from "../permissions";
 import * as findings from "./findings";
 import { saveFinance } from "./finance-sim";
 import * as memory from "./memory-bank";
+import * as disputes from "./disputes";
+import * as handover from "./handover";
+import * as materials from "./materials";
 import { savePresign } from "./presign";
+import * as quality from "./quality";
+import * as risks from "./risks";
+import { followRegulation } from "./watch";
 
 /**
  * Formulaires utilisables sans réseau. Chaque entrée reçoit les champs saisis et appelle le service métier,
@@ -15,6 +21,18 @@ import { savePresign } from "./presign";
  * Pour en ajouter un : une entrée à la fin de la liste, et `offline={{ form: "…", label: "…" }}` sur l'ActionForm.
  */
 type Read = (name: string) => string | null;
+/** Nombre saisi à la française. Une valeur illisible est refusée, jamais remplacée par zéro. */
+const number = (f: Read, name: string, label: string) => {
+  const raw = f(name);
+  if (raw == null) return null;
+  const n = Number(raw.replace(/[\s€]/g, "").replace(",", "."));
+  if (!Number.isFinite(n)) throw new AppError(`${label} : nombre illisible`, "invalid");
+  return n;
+};
+const cents = (f: Read, name: string, label: string) => {
+  const n = number(f, name, label);
+  return n == null ? null : Math.round(n * 100);
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const DONE = { confirm: "Confirmé", dismiss: "Écarté", resolve: "Réglé", reopen: "Rouvert" };
 
@@ -59,6 +77,57 @@ const FORMS: Record<string, (ctx: Ctx, f: Read) => Promise<string>> = {
   async finance_save(ctx, f) {
     await saveFinance(ctx, f("name") ?? "", inputs(f));
     return "Scénario enregistré";
+  },
+  async defect_create(ctx, f) {
+    await quality.createDefect(ctx, { siteId: f("siteId") ?? "", documentId: f("documentId"), title: f("title") ?? "", description: f("description"), location: f("location"), severity: number(f, "severity", "Gravité") ?? 2, dueDate: f("dueDate"), zoneId: f("zoneId"), kind: (f("kind") ?? "defect") as "defect" });
+    return "Signalé";
+  },
+  async defect_decide(ctx, f) {
+    const action = (f("action") ?? "") as "confirm";
+    await quality.decideDefect(ctx, { id: f("id") ?? "", action, workerId: f("workerId"), dueDate: f("dueDate") });
+    return { confirm: "Confirmé", dismiss: "Écarté", fixed: "Marqué repris", verified: "Reprise vérifiée", reopen: "Rouvert" }[action as string] ?? "Enregistré";
+  },
+  async zone_save(ctx, f) {
+    await quality.saveZone(ctx, { siteId: f("siteId") ?? "", name: f("name") ?? "", expected: f("expected") }, f("id") ?? undefined);
+    return "Endroit enregistré";
+  },
+  async surplus_declare(ctx, f) {
+    await materials.declareSurplus(ctx, { siteId: f("siteId"), label: f("label") ?? "", unit: f("unit") ?? "", quantity: number(f, "quantity", "Quantité") ?? 0, unitCostCents: cents(f, "unitCost", "Coût"), condition: (f("condition") ?? "new") as "new", place: f("place"), stockItemId: f("stockItemId") });
+    return "Surplus noté";
+  },
+  async surplus_move(ctx, f) {
+    const r = await materials.moveSurplus(ctx, { surplusId: f("surplusId") ?? "", kind: (f("kind") ?? "") as "transfer", toSiteId: f("toSiteId"), quantity: number(f, "quantity", "Quantité") ?? 0, note: f("note") });
+    return r.status === "proposed" ? "Proposition envoyée au responsable de l'autre chantier" : "Enregistré";
+  },
+  async surplus_decide(ctx, f) {
+    const accept = f("accept") === "yes";
+    await materials.decideMove(ctx, { id: f("id") ?? "", accept });
+    return accept ? "Transfert accepté" : "Transfert refusé";
+  },
+  async waste_record(ctx, f) {
+    await materials.recordWaste(ctx, { siteId: f("siteId") ?? "", category: (f("category") ?? "") as "mixed", quantity: number(f, "quantity", "Quantité") ?? 0, unit: (f("unit") ?? "") as "kg", outcome: (f("outcome") ?? "unknown") as "unknown", destination: f("destination"), costCents: cents(f, "cost", "Coût"), removedOn: f("removedOn") ?? "", documentId: f("documentId"), note: f("note") });
+    return "Évacuation enregistrée";
+  },
+  async equipment_save(ctx, f) {
+    await handover.saveEquipment(ctx, { siteId: f("siteId") ?? "", name: f("name") ?? "", brand: f("brand"), model: f("model"), serial: f("serial"), place: f("place"), supplierId: f("supplierId"), installedOn: f("installedOn"), warrantyMonths: number(f, "warrantyMonths", "Garantie"), maintenance: f("maintenance"), noticeId: f("noticeId") }, f("id") ?? undefined);
+    return "Équipement enregistré";
+  },
+  async dispute_note(ctx, f) {
+    await disputes.addDisputeNote(ctx, { disputeId: f("id") ?? "", on: f("on") ?? "", title: f("title") ?? "", text: f("text") });
+    return "Ajouté au dossier";
+  },
+  async risk_decide(ctx, f) {
+    const action = (f("action") ?? "") as "accept";
+    await risks.decideRisk(ctx, { id: f("id") ?? "", action, note: f("note"), seen: f("seen") });
+    return { accept: "Pris en charge", dismiss: "Écarté", reopen: "Rouvert" }[action as string] ?? "Enregistré";
+  },
+  async risk_plan(ctx, f) {
+    await risks.planRisk(ctx, { id: f("id") ?? "", workerId: f("workerId"), dueDate: f("dueDate") });
+    return "Tâche créée";
+  },
+  async regulation_follow(ctx, f) {
+    const r = await followRegulation(ctx, { id: f("id") ?? "", status: (f("status") ?? "") as "todo", note: f("note"), responsibleId: f("responsibleId"), dueDate: f("dueDate"), task: f("task") === "on" });
+    return r.task ? "Enregistré, tâche créée" : "Enregistré";
   },
 };
 

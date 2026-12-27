@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
+import { canSource } from "@/server/services/sourcing";
 import { listPurchaseOrders, listStock, listSuppliers } from "@/server/services/stock";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td, TextArea, LinkButton } from "@/components/ui";
 import { createPurchaseOrderAction, saveSupplierAction } from "@/app/_actions/stock";
 import { PO_STATUS_LABEL, dateFr, euros } from "@/lib/format";
 
@@ -37,7 +38,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
   );
   return (
     <>
-      <PageHeader title="Commandes fournisseurs" subtitle={can(ctx, "purchasing.approve") ? "Vos commandes sont validées directement ; les demandes de l'équipe attendent votre accord." : "Vos demandes sont validées par un responsable."} />
+      <PageHeader title="Commandes fournisseurs" actions={canSource(ctx) && <LinkButton href="/purchases/comparer">Comparer les fournisseurs</LinkButton>} subtitle={can(ctx, "purchasing.approve") ? "Vos commandes sont validées directement ; les demandes de l'équipe attendent votre accord." : "Vos demandes sont validées par un responsable."} />
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
           <Card title={`Commandes (${orders.length})`}>
@@ -89,7 +90,7 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
           <ul className="mb-4 space-y-1.5 text-sm">
             {suppliers.map((s) => (
               <li key={s.id} className="flex items-center gap-2">
-                <span className="flex-1">{s.name}</span>
+                {canSource(ctx) ? <Link href={`/purchases/fournisseurs/${s.id}`} className="flex-1 font-medium hover:underline">{s.name}</Link> : <span className="flex-1">{s.name}</span>}
                 {s.preferred && <Badge tone="blue">Préféré</Badge>}
                 {s.deliveryDays != null && <span className="text-xs text-muted">J+{s.deliveryDays}</span>}
               </li>

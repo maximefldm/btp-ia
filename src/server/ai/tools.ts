@@ -56,6 +56,14 @@ import * as templatesSvc from "../services/quote-templates";
 import { listAgencies } from "../services/agencies";
 import { listCertifications, saveCertification } from "../services/certifications";
 import * as eventTools from "../services/event-tools";
+import * as sourcingSvc from "../services/sourcing";
+import * as materialsSvc from "../services/materials";
+import * as handoverSvc from "../services/handover";
+import * as disputesSvc from "../services/disputes";
+import * as capacitySvc from "../services/capacity";
+import * as risksSvc from "../services/risks";
+import * as watchSvc from "../services/watch";
+import { TOPIC_KEYS } from "@/lib/watch";
 import * as findingsSvc from "../services/findings";
 import * as memorySvc from "../services/memory-bank";
 import { siteVariance, varianceOverview } from "../services/variance";
@@ -2049,6 +2057,155 @@ export const TOOLS: ToolDef[] = [
       return { id: o.id, status: o.status, url: `/connect/orders/${o.id}` };
     },
     summarize: (i) => `Demander ${i.quantity} × ${PRODUCT_MAP.get(i.productKey)?.name ?? i.productKey}`,
+  }),
+  // ---------- Qualité, fournisseurs, matériaux, fin de chantier, litiges, capacité, risques, vigie ----------
+  tool({
+    name: "compare_photos",
+    description: "Compare les photos d'un même endroit d'un chantier dans le temps : ce qui a avancé, ce qui manque, ce qui s'est aggravé. Résultat à vérifier sur place, jamais une preuve de conformité.",
+    agent: "sites",
+    kind: "write",
+    permission: "documents.write",
+    input: z.object({ siteId: zId, zoneId: zId.nullish(), photoIds: z.array(zId).max(6).optional() }),
+    run: async (ctx, i) => ({ ...(await (await import("./compare-photos")).compareOverTime(ctx, i)), url: `/sites/${i.siteId}/quality?tab=endroits` }),
+    summarize: () => "Comparer les photos d'un même endroit",
+  }),
+  tool({
+    name: "compare_suppliers",
+    description: "Compare les fournisseurs pour une liste d'articles de la base de prix : prix rendu chantier, délai, ponctualité, qualité. Sans items, prend ce qu'il reste à commander pour le chantier. Ne commande rien. Dire pourquoi le fournisseur est conseillé et ce qui n'est pas connu.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "prices.write",
+    input: z.object({ siteId: zId.nullish(), title: z.string().max(200).nullish(), neededOn: zDate.nullish(), items: z.array(z.object({ priceItemId: zId, quantity: z.number().positive() })).max(60).optional() }),
+    run: async (ctx, i) => {
+      const items = i.items?.length ? i.items : i.siteId ? (await sourcingSvc.siteNeeds(ctx, i.siteId)).map((n) => ({ priceItemId: n.priceItemId!, quantity: n.quantity })) : [];
+      if (!items.length) throw new AppError("Rien à comparer : aucun article à commander pour ce chantier", "invalid");
+      const c = await sourcingSvc.compareForNeed(ctx, { title: i.title, siteId: i.siteId, neededOn: i.neededOn, needs: items });
+      return { id: c.id, recommended: c.result.recommended, suppliers: c.result.rows.map((r) => ({ name: r.name, totalCents: r.totalCents, arrival: r.arrival, warnings: r.warnings, unknown: r.unknown })), url: `/purchases/comparer/${c.id}` };
+    },
+    summarize: () => "Comparer les fournisseurs",
+  }),
+  tool({
+    name: "materials_overview",
+    description: "Surplus de matériaux, transferts possibles entre chantiers pour éviter un achat, surplus probables à vérifier, déchets évacués et indicateurs. À consulter avant toute commande.",
+    agent: "purchasing",
+    kind: "read",
+    permission: "stock.read",
+    input: z.object({ siteId: zId.nullish() }),
+    run: async (ctx, i) => {
+      const v = await materialsSvc.materialsView(ctx, i.siteId);
+      return { surplus: v.surplus.slice(0, 40), possibleTransfers: v.matches.slice(0, 20), waiting: v.pending, likely: v.likely, waste: v.stats, reused: v.reused, url: `/materiaux${i.siteId ? `?site=${i.siteId}` : ""}` };
+    },
+  }),
+  tool({
+    name: "declare_surplus",
+    description: "Note un surplus de matériaux sur un chantier, pour qu'un autre puisse s'en servir.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "stock.write",
+    input: materialsSvc.surplusInput,
+    run: async (ctx, i) => ({ ...(await materialsSvc.declareSurplus(ctx, i)), url: "/materiaux" }),
+    summarize: (i) => `Noter un surplus : ${i.quantity} ${i.unit} de ${i.label}`,
+  }),
+  tool({
+    name: "propose_surplus_transfer",
+    description: "Propose d'envoyer un surplus vers un autre chantier au lieu d'acheter. Une personne accepte ensuite.",
+    agent: "purchasing",
+    kind: "write",
+    permission: "stock.write",
+    input: z.object({ surplusId: zId, toSiteId: zId, quantity: z.number().positive(), note: z.string().max(500).nullish() }),
+    run: async (ctx, i) => ({ ...(await materialsSvc.moveSurplus(ctx, { ...i, kind: "transfer" })), url: "/materiaux" }),
+    summarize: (i) => `Proposer un transfert de matériaux (${i.quantity})`,
+  }),
+  tool({
+    name: "record_waste",
+    description: "Note une évacuation de déchets d'un chantier. Ne jamais inventer une quantité ni une destination : les demander.",
+    agent: "sites",
+    kind: "write",
+    permission: "stock.write",
+    input: materialsSvc.wasteInput,
+    run: async (ctx, i) => ({ ...(await materialsSvc.recordWaste(ctx, i)), url: `/materiaux?tab=dechets&site=${i.siteId}` }),
+    summarize: (i) => `Noter une évacuation de déchets : ${i.quantity} ${i.unit}`,
+  }),
+  tool({
+    name: "handover_status",
+    description: "État du dossier de fin de chantier : rubriques prêtes ou vides, équipements posés, ce qui empêche de le remettre. La remise au client se fait par une personne, dans la page.",
+    agent: "documents",
+    kind: "read",
+    permission: "documents.read",
+    input: z.object({ siteId: zId }),
+    run: async (ctx, i) => {
+      const v = await handoverSvc.handoverView(ctx, i.siteId);
+      return { ready: v.ready, blockers: v.blockers, sections: v.sections.map((s) => ({ title: s.title, status: s.status, count: s.items.length, missing: s.status === "missing" ? s.hint : undefined })), delivered: v.handover?.status === "delivered", equipment: v.equipment.map((e) => ({ name: e.name, brand: e.brand, model: e.model, warrantyMonths: e.warrantyMonths })), url: `/sites/${i.siteId}/cloture` };
+    },
+  }),
+  tool({
+    name: "record_equipment",
+    description: "Note un équipement posé (marque, modèle, numéro de série, garantie en mois, entretien) pour le dossier de fin de chantier. Ne rien deviner.",
+    agent: "documents",
+    kind: "write",
+    permission: "sites.write",
+    input: handoverSvc.equipmentInput,
+    run: async (ctx, i) => ({ ...(await handoverSvc.saveEquipment(ctx, i)), url: `/sites/${i.siteId}/cloture` }),
+    summarize: (i) => `Noter l'équipement posé « ${i.name} »`,
+  }),
+  tool({
+    name: "get_dispute",
+    description: "Dossier de litige : chronologie versée, pièces qui manquent, éléments proches du sujet. Sans disputeId : liste des dossiers. Séparer les faits enregistrés des interprétations. Ne jamais dire qu'une pièce est incontestable ni prédire l'issue : renvoyer vers un avocat.",
+    agent: "documents",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ disputeId: zId.nullish(), q: z.string().max(200).optional() }),
+    run: async (ctx, i) => {
+      if (!i.disputeId) return (await disputesSvc.listDisputes(ctx)).map((d) => ({ ...d, url: `/litiges/${d.id}` }));
+      const v = await disputesSvc.getDispute(ctx, i.disputeId, { q: i.q });
+      return { title: v.dispute.title, subject: v.dispute.subject, status: v.dispute.status, items: v.items.map((x) => ({ at: x.at, title: x.title, excerpt: x.excerpt, nature: x.nature, state: x.state })), missing: v.missing, close: v.candidates.slice(0, 15).map((c) => ({ at: c.at, title: c.title, excerpt: c.excerpt?.slice(0, 300) })), url: `/litiges/${i.disputeId}` };
+    },
+  }),
+  tool({
+    name: "check_capacity",
+    description: "Peut-on accepter ce chantier ? Date de départ possible, équipe conseillée, matériel qui manque, chantiers touchés, effet sur la rentabilité. Avec quoteId, les heures viennent du devis. Dire ce qui n'est pas connu.",
+    agent: "planning",
+    kind: "read",
+    permission: "team.read",
+    input: z.object({ quoteId: zId.nullish(), title: z.string().max(200).nullish(), hours: z.number().positive().optional().describe("Heures de travail, si aucun devis"), crew: z.number().int().min(1).max(100).optional(), start: zDate.optional(), mustEnd: zDate.nullish() }),
+    run: async (ctx, i) => {
+      const s = await capacitySvc.capacitySetup(ctx, i.quoteId);
+      const hours = i.hours ?? s.inputs.hours;
+      if (!hours) throw new AppError("Combien d'heures de travail ? Le devis n'en contient pas.", "invalid");
+      const r = await capacitySvc.capacityFor(ctx, { quoteId: i.quoteId, title: i.title, hours, crew: i.crew ?? s.inputs.crew, start: i.start ?? s.inputs.start, mustEnd: i.mustEnd, trade: s.inputs.trade, equipment: s.needed, saleCents: s.inputs.saleCents });
+      return { verdict: r.verdict.text, answers: r.answers, unknown: r.unknown, plan: r.plan, basis: r.basis, url: `/simulations/capacite${i.quoteId ? `?quote=${i.quoteId}` : ""}` };
+    },
+  }),
+  tool({
+    name: "list_risks",
+    description: "Risques à venir : retards, budget, livraisons, personnel, matériel, rentabilité, devis sans réponse, impayés. Chaque risque cite ses données. Toujours dire s'il est « probable » (projection) ou « constaté ».",
+    agent: "monitoring",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ siteId: zId.optional() }),
+    run: async (ctx, i) => (await risksSvc.listRisks(ctx, i)).slice(0, 40).map((r) => ({ id: r.id, title: r.title, certainty: r.certainty === "confirmed" ? "constaté" : "probable", level: r.level, explanation: r.explanation, data: r.data, proposal: r.proposal, site: r.siteName, expectedOn: r.expectedOn, status: r.status, url: "/risques" })),
+  }),
+  tool({
+    name: "decide_risk",
+    description: "Prend en charge (accept), écarte (dismiss) ou rouvre (reopen) un risque.",
+    agent: "monitoring",
+    kind: "write",
+    permission: "sites.write",
+    input: z.object({ id: zId, action: z.enum(["accept", "dismiss", "reopen"]), note: z.string().max(1000).nullish() }),
+    run: async (ctx, i) => (await risksSvc.decideRisk(ctx, i), { ok: true, url: "/risques" }),
+    summarize: (i) => ({ accept: "Prendre en charge un risque", dismiss: "Écarter un risque", reopen: "Rouvrir un risque" })[i.action],
+  }),
+  tool({
+    name: "list_regulations",
+    description: "Textes officiels suivis par la vigie, avec source et dates. Répondre UNIQUEMENT à partir de ces textes, citer la source et sa date de lecture. Si rien ne correspond, dire que la vigie n'a pas de texte sur ce point. Ne jamais énoncer une obligation absente de cette liste, et rappeler de faire confirmer ce qui engage l'entreprise.",
+    agent: "documents",
+    kind: "read",
+    permission: "sites.write",
+    input: z.object({ q: z.string().max(200).optional(), topic: z.enum(TOPIC_KEYS).optional(), all: z.boolean().optional() }),
+    run: async (ctx, i) => {
+      const v = await watchSvc.watchView(ctx, i);
+      return { limit: v.limit, texts: v.rows.slice(0, 25).map((r) => ({ id: r.id, title: r.title, summary: r.summary, toCheck: r.action, reference: r.reference, source: r.sourceName, sourceUrl: r.sourceUrl, publishedOn: r.publishedOn, effectiveOn: r.effectiveOn, readOn: r.checkedOn, status: r.status, sites: r.sites, url: `/vigie#texte-${r.id}` })) };
+    },
   }),
 ];
 

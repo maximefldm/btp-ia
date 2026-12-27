@@ -2,6 +2,9 @@ import { and, count, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { canControl } from "@/server/services/findings";
 import { can } from "@/server/permissions";
+import { canDispute } from "@/server/services/disputes";
+import { canRisks, highRiskCount } from "@/server/services/risks";
+import { canWatch } from "@/server/services/watch";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
@@ -24,11 +27,12 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread], unreadMessages, unreadInbox, pendingAbs, sites] = await Promise.all([
+  const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, sites] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
     unreadTotal(ctx).catch(() => 0),
     unreadInboxCount(ctx).catch(() => 0),
+    highRiskCount(ctx).catch(() => 0),
     pendingAbsenceCount(ctx).catch(() => 0),
     ctx.role !== "subcontractor" && can(ctx, "sites.read") ? activeSiteNames(ctx) : Promise.resolve([]),
   ]);
@@ -48,6 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
     canControl(ctx) && { group: "Chantiers", href: "/controle", label: "Contrôle", icon: "check" },
+    canRisks(ctx) && { group: "Chantiers", href: "/risques", label: "Risques à venir", icon: "risk", badge: highRisks || undefined },
     can(ctx, "tasks.read") && { group: "Chantiers", href: "/planning", label: "Planning", icon: "calendar" },
     can(ctx, "team.read") && { group: "Chantiers", href: "/team", label: "Équipes", icon: "team" },
     can(ctx, "absences.read") && { group: "Chantiers", href: "/team/absences", label: "Absences", icon: "calendarOff", badge: pendingAbs || undefined },
@@ -55,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { group: "Chantiers", href: "/field", label: "Terrain", icon: "smartphone" },
     can(ctx, "documents.read") && { group: "Chantiers", href: "/documents", label: "Documents", icon: "folder" },
     can(ctx, "stock.read") && { group: "Chantiers", href: "/stock", label: "Stock et achats", icon: "package" },
+    can(ctx, "stock.read") && ctx.role !== "subcontractor" && { group: "Chantiers", href: "/materiaux", label: "Matériaux et déchets", icon: "recycle" },
     ctx.role !== "subcontractor" && can(ctx, "sites.read") && { group: "Chantiers", href: "/memoire", label: "Mémoire", icon: "book" },
     canConnect(ctx) && { group: "Chantiers", href: "/connect", label: "Connect", icon: "connect" },
     can(ctx, "clients.read") && { group: "Commercial", href: "/clients", label: "Clients", icon: "users" },
@@ -64,6 +70,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
     can(ctx, "finance.read") && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
     can(ctx, "automations.read") && { group: "Gestion", href: "/automations", label: "Automatisations", icon: "bolt" },
+    canDispute(ctx) && { group: "Gestion", href: "/litiges", label: "Litiges et preuves", icon: "dispute" },
+    canWatch(ctx) && { group: "Gestion", href: "/vigie", label: "Vigie réglementaire", icon: "law" },
     can(ctx, "ai.use") && { group: "Gestion", href: "/agents", label: "Agents IA", icon: "sparkles" },
     { group: "Gestion", href: "/settings", label: "Paramètres", icon: "settings" },
   ].filter(Boolean) as NavItem[];
@@ -74,6 +82,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     "/field",
     ...(canControl(ctx) ? ["/controle", "/controle?tab=travaux", "/controle?tab=ecarts", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
     ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? ["/memoire"] : []),
+    ...(can(ctx, "stock.read") && ctx.role !== "subcontractor" ? ["/materiaux", ...sites.slice(0, 6).flatMap((s) => [`/materiaux?site=${s.id}`, `/materiaux?tab=dechets&site=${s.id}`])] : []),
+    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? sites.slice(0, 6).map((s) => `/sites/${s.id}/quality`) : []),
+    ...(canRisks(ctx) ? ["/risques"] : []),
   ];
 
   const initial = ctx.companyName.trim()[0]?.toUpperCase();

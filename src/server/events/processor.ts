@@ -368,6 +368,12 @@ async function builtInReactions(tx: Tx, ev: Event) {
       break;
     }
     // Le matériel a changé de chantier, à la main ou d'après sa balise : l'appareil suit.
+    case "surplus.transfer_proposed": {
+      const p = ev.payload as { siteId: string | null; toSiteId: string; label: string; quantity: number; unit: string };
+      const who = await siteManagerUsers(tx, [p.siteId, p.toSiteId].filter((x): x is string => !!x));
+      await notify(tx, ev.companyId, [...who, ...(await usersByRoles(tx, ev.companyId, ["owner", "admin"]))], { type: "surplus", title: `Transfert proposé : ${p.quantity} ${p.unit} de ${p.label}`, body: "À accepter ou à refuser.", link: "/materiaux" }, ev.actorUserId);
+      break;
+    }
     case "stock.equipment_moved": {
       const moved = await tx.update(connectDevices).set({ siteId: (p.siteId as string) ?? null, state: sql`${connectDevices.state} - 'proposed' - 'place'` }).where(and(eq(connectDevices.companyId, c), eq(connectDevices.stockItemId, ev.entityId!))).returning({ id: connectDevices.id });
       await resolveAlerts(tx, c, moved.map((d) => `device_moved:${d.id}`));

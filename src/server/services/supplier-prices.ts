@@ -273,6 +273,6 @@ export async function supplierPriceOptions(ctx: Ctx) {
   requirePerm(ctx, "prices.write");
   return read(ctx, async (tx) => ({
     suppliers: await tx.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(isNull(suppliers.deletedAt)).orderBy(suppliers.name).limit(300),
-    items: await tx.select({ id: priceItems.id, label: priceItems.label, code: priceItems.code }).from(priceItems).where(eq(priceItems.active, 1)).orderBy(priceItems.label).limit(2000),
+    items: await tx.select({ id: priceItems.id, label: priceItems.label, unit: priceItems.unit, code: priceItems.code }).from(priceItems).where(eq(priceItems.active, 1)).orderBy(priceItems.label).limit(2000),
   }));
 }

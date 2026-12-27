@@ -3,23 +3,28 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
-import { PLAN_MIMES, listDefects } from "@/server/services/quality";
+import { PLAN_MIMES, listDefects, siteZonesView } from "@/server/services/quality";
 import { listDocuments, listFolders } from "@/server/services/documents";
 import { PlanMap } from "@/components/plan-map";
 import { getSite360 } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
+import { ComparisonList, ReferenceForm, ZoneList } from "@/components/photo-compare";
+import { Tabs } from "@/components/tabs";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
-import { autoInspectAction, createDefectAction, decideDefectAction, planRepairAction } from "@/app/_actions/trades";
+import { decideDefectAction, reportDefectAction } from "@/app/_actions/followup";
+import { autoInspectAction, planRepairAction } from "@/app/_actions/trades";
+import { CONFIDENCE, DEFECT_KINDS, type Confidence, type DefectKind } from "@/lib/quality";
 import { DEFECT_SEVERITY, DEFECT_STATUS, dateFr } from "@/lib/format";
 
+export const maxDuration = 300;
 export const metadata = { title: "Contrôle qualité" };
 
-export default async function QualityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ photo?: string }> }) {
+export default async function QualityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ photo?: string; tab?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { photo } = await searchParams;
+  const { photo, tab: asked } = await searchParams;
   const { site } = await orNotFound(getSite360(ctx, id));
   const manage = can(ctx, "sites.write");
   const [defects, photos, workers] = await Promise.all([
@@ -28,6 +33,8 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
     manage && can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : Promise.resolve([]),
   ]);
   const canDocs = can(ctx, "documents.read");
+  const tab = canDocs && ["endroits", "demande"].includes(asked ?? "") ? asked! : "defauts";
+  const zones = canDocs ? await siteZonesView(ctx, id) : null;
   const [files, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id, limit: 500 }), listFolders(ctx, id)]) : [[], []];
   const planFolder = folders.find((f) => f.name === "Plans")?.id;
   const plans = files.filter((d) => PLAN_MIMES.includes(d.mimeType) && (d.kind === "plan" || (planFolder && d.folderId === planFolder))).map((d) => ({ id: d.id, name: d.name, pdf: d.mimeType === "application/pdf" }));
@@ -36,14 +43,31 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
   return (
     <>
       <PageHeader title="Contrôle qualité" subtitle={site.name} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
-      {canDocs && (
+      {canDocs && <Tabs label="Contrôle qualité" current={tab} items={[
+        { key: "defauts", href: `/sites/${id}/quality`, label: "Défauts et réserves", count: defects.length },
+        { key: "endroits", href: `/sites/${id}/quality?tab=endroits`, label: "Suivi par endroit", count: zones?.zones.length },
+        { key: "demande", href: `/sites/${id}/quality?tab=demande`, label: "Comparer à la demande" },
+      ]} />}
+      {tab === "endroits" && zones && (
+        <>
+          <ZoneList view={zones} siteId={id} can={{ write: can(ctx, "documents.write"), manage }} />
+          {ctx.role !== "subcontractor" && <Card title="Comparaisons dans le temps" className="mt-4"><ComparisonList rows={zones.comparisons.filter((c) => c.kind === "time")} manage={manage} /></Card>}
+        </>
+      )}
+      {tab === "demande" && zones && (
+        <div className="grid items-start gap-4 lg:grid-cols-[1fr_340px]">
+          <Card title="Photos et demandes comparées"><ComparisonList rows={zones.comparisons.filter((c) => c.kind === "reference")} manage={manage} /></Card>
+          {can(ctx, "documents.write") && <Card title="Nouvelle comparaison"><ReferenceForm siteId={id} initial={photo} photos={photos.map((p) => ({ value: p.id, label: `${p.name} · ${dateFr(p.createdAt)}` }))} documents={files.filter((d) => ["application/pdf", "image/jpeg", "image/png"].includes(d.mimeType) && d.kind !== "photo" && !["invoice_pdf", "quote_pdf"].includes(d.kind)).map((d) => ({ value: d.id, label: d.name }))} /></Card>}
+        </div>
+      )}
+      {tab === "defauts" && canDocs && (
         <Card title="Défauts sur le plan" className="mb-4">
           {plans.length ? (
             <PlanMap plans={plans} canPlace={can(ctx, "documents.write")} pins={defects.map((f, i) => ({ id: f.id, n: i + 1, title: f.title, status: f.status, planId: f.planId, page: f.planPage, x: f.planX, y: f.planY }))} />
           ) : <p className="text-sm text-muted">Déposez un plan (PDF ou image) dans le dossier « Plans » du chantier : vous pourrez y placer chaque défaut.</p>}
         </Card>
       )}
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      {tab === "defauts" && <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card title={`Défauts et réserves (${defects.length})`}>
           {defects.length ? (
             <ul className="divide-y divide-line">
@@ -61,15 +85,18 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
                       <Badge tone={DEFECT_STATUS[f.status]?.tone}>{DEFECT_STATUS[f.status]?.label}</Badge>
                       <span className="text-sm font-medium">{f.title}</span>
                       {f.severity !== 2 && <Badge tone={f.severity === 1 ? "red" : "gray"}>{DEFECT_SEVERITY[f.severity]}</Badge>}
+                      {f.kind !== "defect" && DEFECT_KINDS[f.kind as DefectKind] && <Badge tone={DEFECT_KINDS[f.kind as DefectKind].tone}>{DEFECT_KINDS[f.kind as DefectKind].label}</Badge>}
+                      {f.confidence && f.source === "ai" && <Badge tone={CONFIDENCE[f.confidence as Confidence].tone}>{CONFIDENCE[f.confidence as Confidence].label}</Badge>}
                       {f.source === "ai" && <Badge tone="blue">Repéré par l&apos;IA</Badge>}
                     </div>
                     {f.description && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-2">{f.description}</p>}
+                    {f.reason && f.status === "suggested" && <p className="mt-1 text-[13px] text-ink-2">Pourquoi : {f.reason}</p>}
                     <p className="mt-1 text-xs text-muted">
                       {[f.location, `signalé le ${dateFr(f.createdAt)}`, f.dueDate && `à reprendre avant le ${dateFr(f.dueDate)}`, f.taskTitle && "tâche de reprise au planning"].filter(Boolean).join(" · ")}
                     </p>
                     {f.status === "suggested" && manage && (
                       <>
-                        <ActionForm action={decideDefectAction} submit="Confirmer" className="mt-2">
+                        <ActionForm action={decideDefectAction} offline={{ form: "defect_decide", label: `Confirmé : ${f.title}` }} submit="Confirmer" className="mt-2">
                           <input type="hidden" name="id" value={f.id} />
                           <input type="hidden" name="action" value="confirm" />
                           <div className="grid max-w-md grid-cols-2 gap-2">
@@ -77,14 +104,14 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
                             <Field label="Avant le" name="dueDate" type="date" />
                           </div>
                         </ActionForm>
-                        <ActionForm action={decideDefectAction} hideSubmit className="mt-2">
+                        <ActionForm action={decideDefectAction} offline={{ form: "defect_decide", label: f.title }} hideSubmit className="mt-2">
                           <input type="hidden" name="id" value={f.id} />
                           <button name="action" value="dismiss" className={button}>Ce n&apos;est pas un défaut</button>
                         </ActionForm>
                       </>
                     )}
                     {f.status !== "suggested" && (
-                      <ActionForm action={decideDefectAction} hideSubmit className="mt-2 flex flex-wrap items-center gap-2">
+                      <ActionForm action={decideDefectAction} offline={{ form: "defect_decide", label: f.title }} hideSubmit className="mt-2 flex flex-wrap items-center gap-2">
                         <input type="hidden" name="id" value={f.id} />
                         {f.status === "open" && can(ctx, "tasks.write") && <button name="action" value="fixed" className={button}>C&apos;est repris</button>}
                         {f.status === "fixed" && manage && <button name="action" value="verified" className={button}>Reprise vérifiée</button>}
@@ -113,9 +140,10 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
         <div className="space-y-4">
           {can(ctx, "documents.write") && (
             <Card title="Signaler un défaut">
-              <ActionForm action={createDefectAction} submit="Signaler" className="space-y-2">
+              <ActionForm action={reportDefectAction} offline={{ form: "defect_create", label: "Défaut à signaler" }} submit="Signaler" className="space-y-2">
                 <input type="hidden" name="siteId" value={id} />
                 <Field label="Défaut" name="title" required maxLength={200} placeholder="Carreau fendu" />
+                {!!zones?.zones.length && <Select label="Endroit suivi" name="zoneId" options={[{ value: "", label: "— Aucun —" }, ...zones.zones.map((z) => ({ value: z.id, label: z.name }))]} />}
                 <Field label="Endroit" name="location" maxLength={200} placeholder="Salle de bains, mur nord" />
                 <Select label="Gravité" name="severity" defaultValue="2" options={[1, 2, 3].map((v) => ({ value: String(v), label: DEFECT_SEVERITY[v] }))} />
                 {photos.length > 0 && <Select label="Photo" name="documentId" defaultValue={photos.some((p) => p.id === photo) ? photo : ""} options={[{ value: "", label: "— Aucune —" }, ...photos.map((p) => ({ value: p.id, label: `${p.name} · ${dateFr(p.createdAt)}` }))]} />}
@@ -136,7 +164,7 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
             </Card>
           )}
         </div>
-      </div>
+      </div>}
     </>
   );
 }

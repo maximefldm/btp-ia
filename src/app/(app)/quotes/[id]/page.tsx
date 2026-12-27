@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { canCapacity } from "@/server/services/capacity";
 import { getQuote, quoteRenewalAsked, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { ReverseCharge } from "@/components/reverse-charge";
@@ -41,6 +42,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         title={`Devis ${q.number}`}
         subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>{q.title}{q.variantLabel && ` (${q.variantLabel})`} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{q.siteId && <Link className="hover:underline" href={`/sites/${q.siteId}`}>· {siteName}</Link>} · émis le {dateFr(q.issueDate)} · valable jusqu&apos;au {dateFr(q.validUntil)}</span>}
         actions={<>
+          {["draft", "sent"].includes(q.status) && canCapacity(ctx) && <Link href={`/simulations/capacite?quote=${q.id}`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Peut-on le prendre ?</Link>}
           {["draft", "sent"].includes(q.status) && can(ctx, "finance.read") && <Link href={`/simulations/chantier?quote=${q.id}`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Simuler avant de signer</Link>}
           <a href={`/api/quotes/${q.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>
         </>}

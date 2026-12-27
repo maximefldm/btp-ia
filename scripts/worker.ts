@@ -23,6 +23,8 @@ import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
 import { upgradeDefaultAutomations } from "../src/server/services/automations";
 import { refreshAllSites } from "../src/server/services/findings";
+import { refreshAllRisks } from "../src/server/services/risks";
+import { runWatch } from "../src/server/services/watch";
 import { reviewChangedSites } from "../src/server/ai/site-review";
 import { refreshEInvoiceStatuses } from "../src/server/services/connections";
 
@@ -60,6 +62,9 @@ void loop("retention", EVERY.documents, async () => {
 });
 // Incohérences, travaux hors devis et relevé quotidien ; lecture des pièces par l'IA si l'entreprise l'a activée.
 void loop("site-checks", EVERY.cleanup, refreshAllSites);
+// Risques à venir, calculés par des règles ; textes officiels et actualités de Service Public.
+void loop("risks", EVERY.cleanup, refreshAllRisks);
+void loop("watch", EVERY.documents, runWatch);
 void loop("site-reviews", EVERY.cleanup, reviewChangedSites);
 void loop("automations", EVERY.documents, upgradeDefaultAutomations);
 void loop("push", EVERY.push, () => deliverPendingPush());

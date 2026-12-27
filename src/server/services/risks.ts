@@ -210,6 +210,11 @@ export async function listRisks(ctx: Ctx, f: { siteId?: string; rule?: string; d
     return rows.map(({ r, ...x }) => ({ ...r, ...x, rule: r.rule as RiskRule }));
   });
 }
+/** Risques élevés encore ouverts, pour la pastille du menu. */
+export async function highRiskCount(ctx: Ctx) {
+  if (!canRisks(ctx)) return 0;
+  return read(ctx, async (tx) => (await tx.select({ n: sql<number>`count(*)::int` }).from(risks).where(and(await scope(tx, ctx), visible(ctx), eq(risks.status, "open"), eq(risks.level, 1))))[0].n);
+}
 export type RiskRow = Awaited<ReturnType<typeof listRisks>>[number];
 
 const load = async (tx: Tx, ctx: Ctx, id: string) => {
@@ -224,12 +229,14 @@ export async function checkRisksNow(ctx: Ctx) {
   return mutate(ctx, (tx) => refreshRisks(tx, ctx.companyId));
 }
 
-export async function decideRisk(ctx: Ctx, input: { id: string; action: "accept" | "dismiss" | "reopen"; note?: string | null }) {
+export async function decideRisk(ctx: Ctx, input: { id: string; action: "accept" | "dismiss" | "reopen"; note?: string | null; seen?: string | null }) {
   guard(ctx);
-  const d = parse(z.object({ id: zId, action: z.enum(["accept", "dismiss", "reopen"]), note: zOptText(1000) }), input);
+  const d = parse(z.object({ id: zId, action: z.enum(["accept", "dismiss", "reopen"]), note: zOptText(1000), seen: z.string().max(20).nullish() }), input);
   if (d.action === "dismiss" && !d.note) throw new AppError("Dites en quelques mots pourquoi ce risque est écarté", "invalid");
   return mutate(ctx, async (tx) => {
     const r = await load(tx, ctx, d.id);
+    // Un collègue a décidé entre-temps (saisie faite sans réseau) : sa décision n'est pas écrasée.
+    if (d.seen && d.seen !== r.status) throw new AppError(r.status === "gone" ? "Ce risque a disparu" : "Un collègue a déjà décidé pour ce risque. Actualisez la page.", "conflict");
     if (r.status === "gone") throw new AppError("Ce risque a disparu", "conflict");
     await tx.update(risks).set({ status: d.action === "accept" ? "accepted" : d.action === "dismiss" ? "dismissed" : "open", decidedBy: d.action === "reopen" ? null : ctx.userId, decidedAt: d.action === "reopen" ? null : new Date(), decisionNote: d.note ?? null }).where(eq(risks.id, r.id));
     await record(tx, ctx, { type: `risk.${d.action === "accept" ? "accepted" : d.action === "dismiss" ? "dismissed" : "reopened"}`, entityType: r.siteId ? "site" : "risk", entityId: r.siteId ?? r.id, payload: { riskId: r.id, rule: r.rule, note: d.note } });
