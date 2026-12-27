@@ -9,6 +9,8 @@ import Link from "next/link";
 import { Badge, Card, Empty, Lead, LinkButton, PageHeader } from "@/components/ui";
 import { AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
 import { dateTimeFr } from "@/lib/format";
+import { undoRunAction } from "@/app/_actions/automations";
+import { runUndoable } from "@/server/ai/undo";
 import { toggleAutomationAction } from "@/app/_actions/admin";
 
 export const metadata = { title: "Automatisations" };
@@ -25,6 +27,14 @@ const TOOL_LABEL: Record<string, string> = {
   send_site_message: "écrire à l'équipe",
   create_appointment: "prendre rendez-vous",
   shift_site: "décaler le chantier",
+  delivery_impact: "trouver les tâches touchées",
+  absence_replacements: "chercher qui peut remplacer",
+  plan_change_impact: "lister ce qui est à revoir",
+  restock_need: "calculer le besoin",
+  prepare_restock: "préparer la commande",
+  document_match: "reconnaître le chantier",
+  file_document: "classer dans le chantier",
+  apply_replan: "recalculer le planning",
 };
 const STEP = (s: { type: string; tool?: string; minutes?: number; requiresApproval?: boolean }) =>
   s.type === "action" ? `${TOOL_LABEL[s.tool ?? ""] ?? s.tool}${s.requiresApproval ? " (après validation)" : ""}` : s.type === "notify" ? "prévenir" : s.type === "delay" ? `attendre ${s.minutes! >= 1440 ? `${Math.round(s.minutes! / 1440)} j` : `${s.minutes} min`}` : "vérifier une condition";
@@ -60,6 +70,7 @@ function Always({ title, icon, items, note }: { title: string; icon: React.React
 export default async function AutomationsPage() {
   const ctx = await requireCtx();
   const [autos, runs, act] = await Promise.all([listAutomations(ctx), listRuns(ctx), autoActivity(ctx)]);
+  const canWrite = can(ctx, "automations.write");
   return (
     <>
       <PageHeader
@@ -119,8 +130,19 @@ export default async function AutomationsPage() {
                     <span className="min-w-0 flex-1 font-semibold">{autos.find((a) => a.id === r.automationId)?.name}</span>
                     <span className="text-xs text-muted">{dateTimeFr(r.createdAt)}</span>
                   </div>
-                  {r.log.length > 0 && <p className="mt-1 text-[13px] text-ink-2">{r.log[r.log.length - 1].message}</p>}
-                  {r.error && <p className="text-xs text-danger">{r.error}</p>}
+                  {r.log.length > 0 && <p className={`mt-1 text-[13px] ${r.error ? "text-danger" : "text-ink-2"}`}>{r.log[r.log.length - 1].message}</p>}
+                  <div className="mt-1 flex flex-wrap items-start gap-x-4 gap-y-1 text-[13px]">
+                    {r.log.length > 1 && (
+                      <details className="min-w-0 flex-1">
+                        <summary className="cursor-pointer text-accent">Voir les {r.log.length} étapes</summary>
+                        <ol className="mt-1 space-y-1">
+                          {r.log.map((l, i) => <li key={i}><span className="tabular-nums text-muted">{dateTimeFr(l.at)}</span> <span className={l.ok ? "" : "text-danger"}>{l.message}</span></li>)}
+                        </ol>
+                      </details>
+                    )}
+                    {r.actions.some((a) => a.undoneAt) && <Badge tone="gray">Défaite</Badge>}
+                    {canWrite && ["completed", "failed", "cancelled"].includes(r.status) && runUndoable(r) && <ActionForm action={undoRunAction} submit="Défaire" variant="secondary"><input type="hidden" name="id" value={r.id} /></ActionForm>}
+                  </div>
                 </li>
               ))}
             </ul>

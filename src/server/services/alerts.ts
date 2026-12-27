@@ -22,6 +22,8 @@ const NEEDS: Record<string, Permission> = {
   budget: "field.site.budget",
   cost_risk: "field.site.budget",
   expense_unusual: "expenses.read",
+  findings: "sites.write",
+  extra_work: "sites.write",
   device_threshold: "devices.read",
   device_alarm: "devices.read",
   device_moved: "devices.read",

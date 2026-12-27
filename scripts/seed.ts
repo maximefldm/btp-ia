@@ -2,17 +2,19 @@
 import "dotenv/config";
 import { eq, isNull } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { clients, companies, connectDevices, connectReadings, inboxMessages, invoices, memberships, plans, sites, stockItems, subscriptions, users } from "../src/server/db/schema";
+import { clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems } from "../src/server/db/schema";
 import { withTenant } from "../src/server/db";
 import { and } from "drizzle-orm";
 import { hashPassword } from "../src/server/auth/password";
 import { signup } from "../src/server/services/accounts";
 import { loadCtx } from "../src/server/permissions";
 import { createClient } from "../src/server/services/clients";
-import { createSite, assignWorkers } from "../src/server/services/sites";
+import { saveTakeoff } from "../src/server/services/takeoffs";
+import { saveLesson } from "../src/server/services/memory-bank";
+import { addSiteEvent, createSite, assignWorkers } from "../src/server/services/sites";
 import { createWorker, createAbsence } from "../src/server/services/workers";
 import { createTask } from "../src/server/services/tasks";
-import { upsertPriceItem, createQuote, createInvoice, recordPayment } from "../src/server/services/billing";
+import { upsertPriceItem, createQuote, createInvoice, recordPayment, setQuoteStatus } from "../src/server/services/billing";
 import { nextNumber } from "../src/server/services/_base";
 import { createExpense } from "../src/server/services/finance";
 import { upsertSupplier, upsertStockItem, createPurchaseOrder } from "../src/server/services/stock";
@@ -43,15 +45,16 @@ async function seedPlatform() {
 
 async function main() {
   await seedPlatform();
-  // Nouvelles automatisations par défaut ajoutées aux entreprises existantes (idempotent).
-  const { ensureDefaultAutomations } = await import("../src/server/services/automations");
+  // Nouvelles automatisations fournies, sans toucher à celles qu'une entreprise a modifiées ou supprimées.
+  const { upgradeDefaultAutomations } = await import("../src/server/services/automations");
   const { withSystem } = await import("../src/server/db");
-  for (const c of await withSystem((tx) => tx.select({ id: companies.id }).from(companies))) await ensureDefaultAutomations(c.id, null);
+  await upgradeDefaultAutomations();
   const email = "demo@btp-pro.fr";
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {
     console.log("Démo déjà présente.");
     await seedDemoActivity(exists.id);
+    await seedDemoHistory(exists.id).catch((e) => console.error("Historique de démonstration incomplet :", e)); // jamais bloquant pour une mise en ligne
     await seedDemoConnect(exists.id);
     process.exit(0);
   }
@@ -114,6 +117,7 @@ async function main() {
   await postMessage(ctx, { channelId: team.id, body: "Livraison du placo prévue demain 8 h, quelqu'un sur place pour réceptionner ?" });
 
   await seedDemoActivity(user.id);
+  await seedDemoHistory(user.id);
   await seedDemoConnect(user.id);
   console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
   setTimeout(() => process.exit(0), 1500);
@@ -172,6 +176,81 @@ async function seedDemoActivity(userId: string) {
     ]),
   );
   console.log("Activité de démonstration ajoutée.");
+}
+
+/**
+ * Chantiers déjà finis et chantier en cours avec des écarts (idempotent) : de quoi montrer la mémoire,
+ * le simulateur avant signature, le prévu contre réel et le contrôle.
+ */
+async function seedDemoHistory(userId: string) {
+  const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!m) return;
+  const ctx = await loadCtx(userId, m.companyId);
+  const inTenant = <T,>(fn: Parameters<typeof withTenant<T>>[1]) => withTenant(ctx.companyId, fn);
+  const [done] = await inTenant((tx) => tx.select({ id: sites.id }).from(sites).where(eq(sites.name, "Salle de bains Moreau")));
+  if (done) return;
+  const team = await inTenant((tx) => tx.select().from(workers).where(eq(workers.kind, "employee")));
+  const [supplier] = await inTenant((tx) => tx.select().from(suppliers).limit(1));
+  const [client] = await inTenant((tx) => tx.select().from(clients).limit(1));
+  if (!team.length || !supplier || !client) return;
+  const weekday = (offset: number) => ![0, 6].includes(new Date(`${d(offset)}T12:00:00Z`).getUTCDay());
+
+  // [nom, métier, début, durée prévue et réelle en jours, heures prévues, vente, coût prévu, dépenses, livraison en retard]
+  const past = [
+    ["Salle de bains Moreau", "Salle de bains", -290, 14, 18, 95, 980000, 640000, 330000, true],
+    ["Salle de bains Garnier", "Salle de bains", -230, 14, 15, 90, 890000, 590000, 285000, false],
+    ["Salle de bains Lopez", "Salle de bains", -170, 16, 21, 100, 1080000, 700000, 395000, true],
+    ["Cuisine Fontaine", "Cuisine", -120, 10, 11, 60, 760000, 520000, 310000, false],
+    ["Salle de bains Petitjean", "Salle de bains", -75, 14, 16, 92, 940000, 610000, 318000, false],
+  ] as const;
+  for (const [name, workType, start, planned, real, hours, sale, cost, spent, late] of past) {
+    const s = await createSite(ctx, { clientId: client.id, name, workType, status: "in_progress", startDate: d(start), endDate: d(start + planned) });
+    const crew = team.filter((w) => w.hourlyCostCents).slice(0, 2);
+    for (const [k, title] of ["Dépose", "Réseaux et supports", "Pose et finitions"].entries()) await createTask(ctx, { siteId: s.id, title, startDate: d(start + k * 4), dueDate: d(start + k * 4 + 4), estimatedHours: Math.round(hours / 3) });
+    const q = await createQuote(ctx, { clientId: client.id, siteId: s.id, title: name, lines: [
+      { label: "Dépose et évacuation", unit: "forfait", quantity: 1, unitPriceCents: Math.round(sale * 0.15), unitCostCents: Math.round(cost * 0.15), vatRate: 10 },
+      { label: "Fournitures et pose", unit: "forfait", quantity: 1, unitPriceCents: Math.round(sale * 0.85), unitCostCents: Math.round(cost * 0.85), vatRate: 10 },
+    ] });
+    const po = await createPurchaseOrder(ctx, { supplierId: supplier.id, siteId: s.id, expectedDate: d(start + 3), lines: [{ label: "Fournitures", unit: "forfait", quantity: 1, unitPriceCents: Math.round(spent * 0.7) }] });
+    await createExpense(ctx, { siteId: s.id, label: "Fournitures", amountHtCents: spent, vatCents: Math.round(spent * 0.2), category: "material", spentOn: d(start + 5) });
+    const days = Array.from({ length: real + 1 }, (_, k) => start + k).filter(weekday);
+    // Dates passées posées en une fois, comme l'historique d'une entreprise qui utilise l'app depuis un an.
+    await inTenant(async (tx) => {
+      await tx.update(quotes).set({ status: "accepted", issueDate: d(start - 20), acceptedAt: new Date(`${d(start - 10)}T10:00:00Z`) }).where(eq(quotes.id, q.id));
+      await tx.update(tasks).set({ status: "done" }).where(eq(tasks.siteId, s.id));
+      await tx.update(purchaseOrders).set({ status: "delivered", deliveredAt: new Date(`${d(start + (late ? 8 : 3))}T09:00:00Z`) }).where(eq(purchaseOrders.id, po.id));
+      await tx.insert(timeEntries).values(days.flatMap((k) => crew.map((w) => ({ companyId: ctx.companyId, workerId: w.id, siteId: s.id, startedAt: new Date(`${d(k)}T07:00:00Z`), endedAt: new Date(`${d(k)}T11:30:00Z`), breakMinutes: 0, status: "validated", hourlyCostCents: w.hourlyCostCents }))));
+      await tx.update(sites).set({ status: "completed", progress: 100, actualStartDate: d(start), actualEndDate: d(start + real) }).where(eq(sites.id, s.id));
+    });
+    const inv = await createInvoice(ctx, { clientId: client.id, siteId: s.id, quoteId: q.id, title: name, lines: [{ label: "Travaux selon devis", unit: "forfait", quantity: 1, unitPriceCents: sale, vatRate: 10 }] });
+    const issue = d(start + real + 3);
+    await inTenant(async (tx) => {
+      const number = await nextNumber(tx, ctx.companyId, "invoice", ctx.settings.invoicePrefix ?? "FA");
+      await tx.update(invoices).set({ number, status: "issued", issueDate: issue, dueDate: d(start + real + 33), issuedAt: new Date(`${issue}T09:00:00Z`) }).where(eq(invoices.id, inv.id));
+    });
+    await recordPayment(ctx, inv.id, { amountCents: Math.round(sale * 1.1), paidOn: d(start + real + 30), method: "virement" });
+    if (name === "Salle de bains Moreau") await saveLesson(ctx, { siteId: s.id, kind: "problem", title: "Fuite au raccord du receveur de douche", problem: "Le raccord fuyait après la pose du carrelage : il a fallu ouvrir la cloison.", solution: "Mettre en eau 24 h et prendre une photo du raccord avant de fermer la cloison.", workType });
+    if (name === "Salle de bains Lopez") await saveLesson(ctx, { siteId: s.id, kind: "supplier", title: "Receveurs extra-plats : commander trois semaines avant", problem: "Le receveur est arrivé cinq jours en retard, l'équipe a attendu.", solution: "Commander dès la signature et ne démarrer la dépose qu'une fois le receveur au dépôt.", workType });
+  }
+
+  // Chantier en cours : un métré qui ne dit pas la même chose que le devis, une livraison en retard, une demande du client.
+  const [hall] = await inTenant((tx) => tx.select().from(sites).where(eq(sites.name, "Réfection hall d'entrée")));
+  if (hall?.clientId) {
+    const q = await createQuote(ctx, { clientId: hall.clientId, siteId: hall.id, title: "Réfection du hall d'entrée", lines: [
+      { section: "Sol du hall", label: "Pose carrelage grès cérame 60x60", unit: "m²", quantity: 38, unitPriceCents: 9500, unitCostCents: 5200, vatRate: 10 },
+      { section: "Préparation", label: "Dépose ancien carrelage", unit: "m²", quantity: 45, unitPriceCents: 2800, unitCostCents: 1500, vatRate: 10 },
+      { section: "Finitions", label: "Joints et nettoyage", unit: "forfait", quantity: 1, unitPriceCents: 85000, unitCostCents: 42000, vatRate: 10 },
+    ] });
+    const t = await saveTakeoff(ctx, { name: "Hall d'entrée", siteId: hall.id, items: [{ id: "sol-hall", kind: "floor", label: "Sol du hall", values: { length: 9, width: 5 } }] });
+    const { takeoffs } = await import("../src/server/db/schema");
+    await inTenant((tx) => tx.update(takeoffs).set({ quoteId: q.id }).where(eq(takeoffs.id, t.id)));
+    await setQuoteStatus(ctx, q.id, "sent");
+    await setQuoteStatus(ctx, q.id, "accepted");
+    const po = await createPurchaseOrder(ctx, { supplierId: supplier.id, siteId: hall.id, expectedDate: d(1), lines: [{ label: "Carrelage grès cérame 60x60", unit: "m²", quantity: 45, unitPriceCents: 2400 }] });
+    await inTenant((tx) => tx.update(purchaseOrders).set({ status: "ordered", expectedDate: d(-2) }).where(eq(purchaseOrders.id, po.id)));
+    await addSiteEvent(ctx, hall.id, { kind: "change_request", title: "Ajouter des plinthes assorties et repeindre la porte d'entrée", body: "Demande de Claire Dupont lors de la visite. 32 ml de plinthes, une porte à repeindre des deux côtés." });
+  }
+  console.log("Historique de démonstration ajouté.");
 }
 
 /** Appareils connectés de démonstration (idempotent) : un capteur et son historique, un traceur sur un matériel, un télémètre, un casque. */

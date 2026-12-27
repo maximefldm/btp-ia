@@ -29,7 +29,7 @@ export default async function CashPage() {
   );
   return (
     <>
-      <PageHeader title="Trésorerie" subtitle="L'argent sur votre compte, jour par jour, pour les 13 prochaines semaines." actions={<LinkButton href="/finance">Finances</LinkButton>} />
+      <PageHeader title="Trésorerie" subtitle="L'argent sur votre compte, jour par jour, pour les 13 prochaines semaines." actions={<><LinkButton href="/finance/simulateur" variant="primary">Simuler</LinkButton><LinkButton href="/finance">Finances</LinkButton></>} />
       {!p.configured && (
         <Card title="Commencez par votre solde" className="mb-4">
           <p className="mb-3 text-sm">Sans le solde de votre compte, la courbe montre seulement les variations. Deux minutes suffisent, une seule fois.</p>

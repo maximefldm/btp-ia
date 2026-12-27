@@ -289,10 +289,12 @@ async function monitorCompany(companyId: string) {
       where e.company_id = ${companyId} and e.spent_on >= current_date - 7 and ref.n >= 5 and e.amount_ht_cents > 3 * ref.median and e.amount_ht_cents >= 20000`);
     for (const e of unusual.rows as { id: string; label: string; amount_ht_cents: number; site_id: string | null; category: string; median: number }[]) {
       // Alerte ponctuelle : créée une fois, jamais rouverte après traitement.
-      await tx
+      const [fresh] = await tx
         .insert(alerts)
         .values({ companyId, key: `expense_unusual:${e.id}`, type: "expense_unusual", severity: 2, title: `Dépense inhabituelle : ${e.label}`, body: `${(e.amount_ht_cents / 100).toFixed(2)} € HT, soit plus de 3 fois la dépense habituelle de cette catégorie (${(Number(e.median) / 100).toFixed(2)} €). Vérifiez le montant et le chantier.`, siteId: e.site_id, entityType: "expense", entityId: e.id })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: alerts.id });
+      if (fresh) await emitOnce(companyId, "expense.unusual", "expense", e.id, { label: e.label, siteId: e.site_id, amountEuros: `${Math.round(e.amount_ht_cents / 100).toLocaleString("fr-FR")} €`, usualEuros: `${Math.round(Number(e.median) / 100).toLocaleString("fr-FR")} €` }, "once");
     }
 
     // Habilitations expirées ou qui expirent dans les 30 jours (personnes actives).

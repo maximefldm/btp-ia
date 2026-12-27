@@ -241,6 +241,13 @@
       "breakpoints": true
     },
     {
+      "idx": 34,
+      "version": "7",
+      "when": 1798379653618,
+      "tag": "0034_fonctions_ia",
+      "breakpoints": true
+    },
+    {
       "idx": 35,
       "version": "7",
       "when": 1798379688995,

@@ -165,6 +165,8 @@ export type AutomationStep =
   | { type: "delay"; minutes: number }
   | { type: "condition"; field: string; op: "eq" | "neq" | "gt" | "lt" | "exists"; value?: unknown; stopIfFalse?: boolean };
 
+export interface AutomationActionLog { step: number; tool: string; at: string; result: Record<string, unknown>; undoneAt?: string; undoneBy?: string }
+
 /** Moteur d'automatisations événementiel. */
 export const automations = pgTable(
   "automations",
@@ -199,6 +201,8 @@ export const automationRuns = pgTable(
     currentStep: integer("current_step").notNull().default(0),
     resumeAt: ts("resume_at"),
     log: jsonb("log").$type<{ at: string; step: number; message: string; ok: boolean }[]>().notNull().default([]),
+    // Ce que chaque action a renvoyé : sert aux étapes suivantes ({{result.…}}) et au bouton « Défaire ».
+    actions: jsonb("actions").$type<AutomationActionLog[]>().notNull().default([]),
     error: text("error"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -294,7 +298,7 @@ export const simulations = pgTable(
     companyId: companyId(),
     userId: uuid("user_id").notNull(),
     name: text("name").notNull(),
-    kind: text("kind").notNull(), // hire | new_site | equipment
+    kind: text("kind").notNull(), // hire | new_site | equipment | presign | finance
     inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull(),
     result: jsonb("result").$type<Record<string, unknown>>().notNull(),
     createdAt: createdAt(),

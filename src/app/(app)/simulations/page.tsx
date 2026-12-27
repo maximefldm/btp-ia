@@ -34,6 +34,10 @@ export default async function SimulationsPage({ searchParams }: { searchParams: 
   return (
     <>
       <PageHeader title="Simulations" subtitle="Mesurez les conséquences d'une décision avant de la prendre. Pour un décalage de chantier, demandez à l'assistant." />
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        <Link href="/simulations/chantier" className="card block p-4 hover:bg-soft"><b className="font-semibold">Simuler un devis avant de signer</b><span className="mt-0.5 block text-sm text-ink-2">Durée, équipe et marge, en trois scénarios</span></Link>
+        <Link href="/finance/simulateur" className="card block p-4 hover:bg-soft"><b className="font-semibold">Simulateur financier</b><span className="mt-0.5 block text-sm text-ink-2">Votre trésorerie sur 6 à 12 mois</span></Link>
+      </div>
       <nav aria-label="Type de simulation" className="mb-4 flex flex-wrap gap-2">
         {KINDS.map(([k, l]) => (
           <Link key={k} href={`/simulations?kind=${k}`} aria-current={k === kind ? "page" : undefined} className={tab}>{l}</Link>

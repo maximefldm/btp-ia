@@ -42,7 +42,7 @@ const PLAYBOOKS: Record<string, Step[]> = {
   double_booking: [{ agent: "planning", instructions: "Une personne est affectée à deux chantiers en même temps. Propose une résolution du conflit." }],
   invoice_overdue: [{ agent: "finance", tier: "fast", instructions: "Une facture est en retard de paiement. Fais le point (montant, relances déjà faites, historique du client) et prépare la relance adaptée." }],
   budget: [{ agent: "finance", tier: "deep", instructions: "Ce chantier consomme son budget. Explique l'écart (dépenses, main-d'œuvre, devis) et propose des mesures concrètes." }],
-  stock_low: [{ agent: "purchasing", instructions: "Un article est sous son seuil. Vérifie les besoins des chantiers à venir et prépare une commande de réapprovisionnement chez le fournisseur habituel." }],
+  stock_low: [{ agent: "purchasing", instructions: "Un article est sous son seuil. Commence par restock_need : si une commande est déjà en route ou attend un accord, n'en prépare pas d'autre. Sinon utilise prepare_restock, puis signale les chantiers à venir qui en auront besoin." }],
   quote_followup: [{ agent: "sales", tier: "fast", instructions: "Un devis attend une réponse depuis longtemps. Fais le point et prépare une relance courte et personnalisée pour le client." }],
   site_no_team: [{ agent: "planning", instructions: "Un chantier va démarrer sans équipe. Cherche les personnes disponibles et compétentes et propose une affectation." }],
   time_open: [{ agent: "hr", tier: "fast", instructions: "Un pointage est resté ouvert. Vérifie la situation et indique au responsable quoi corriger." }],

@@ -26,6 +26,7 @@ import {
   SITE_STATUSES,
   stockMovements,
   suppliers,
+  lessons,
 } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -420,13 +421,19 @@ export async function addSiteEvent(ctx: Ctx, siteId: string, input: z.input<type
   });
 }
 
-export async function resolveSiteEvent(ctx: Ctx, eventId: string) {
+export async function resolveSiteEvent(ctx: Ctx, eventId: string, solution?: string | null) {
   requirePerm(ctx, "sites.write");
+  const how = parse(zOptText(4000), solution);
   return mutate(ctx, async (tx) => {
     const [e] = await tx.update(siteEvents).set({ status: "resolved", resolvedAt: new Date() }).where(eq(siteEvents.id, eventId)).returning();
     if (!e) throw notFound("Événement");
     await assertSiteAccess(tx, ctx, "sites.write", e.siteId);
-    await record(tx, ctx, { type: "site.event_resolved", entityType: "site", entityId: e.siteId, payload: { eventId } });
+    // La solution rejoint la mémoire de l'entreprise : elle servira au prochain chantier.
+    if (how) {
+      const [s] = await tx.select({ workType: sites.workType }).from(sites).where(eq(sites.id, e.siteId));
+      await tx.insert(lessons).values({ companyId: ctx.companyId, siteId: e.siteId, kind: "problem", title: e.title.slice(0, 200), problem: e.body, solution: how, workType: s?.workType ?? null, source: { type: "site_event", id: e.id }, createdBy: ctx.userId });
+    }
+    await record(tx, ctx, { type: "site.event_resolved", entityType: "site", entityId: e.siteId, payload: { eventId, solution: how ?? undefined } });
     return e;
   });
 }

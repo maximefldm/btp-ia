@@ -58,7 +58,7 @@ export function CashChart({ series, relative }: { series: Serie[]; relative?: bo
           style={{ height: H }}
           tabIndex={0}
           role="img"
-          aria-label={`Trésorerie sur 13 semaines. Point le plus bas : ${eur(main[low].balance)} le ${dateFr(main[low].date)}. Flèches gauche et droite pour lire chaque jour.`}
+          aria-label={`Trésorerie sur ${Math.round(n / 7)} semaines. Point le plus bas : ${eur(main[low].balance)} le ${dateFr(main[low].date)}. Flèches gauche et droite pour lire chaque jour.`}
           onPointerMove={(e) => move(e.clientX)}
           onPointerDown={(e) => move(e.clientX)}
           onPointerLeave={() => setAt(null)}

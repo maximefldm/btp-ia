@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { updateAutomation } from "@/server/services/automations";
 import { DASHBOARD_WIDGETS, inviteMember, saveDashboardLayout, updateCompanySettings } from "@/server/services/accounts";
-import { CORE_MODULES, MODULES } from "@/server/permissions/catalog";
+import { CORE_MODULES, MODULES, ROLE_LABELS } from "@/server/permissions/catalog";
 import { mutate } from "@/server/services/_base";
 import { aiMemories, notifications } from "@/server/db/schema";
 import { requirePerm } from "@/server/permissions";
@@ -63,9 +63,13 @@ export async function saveAutonomyAction(_: ActionState, fd: FormData): Promise<
   const ctx = await requireCtx();
   requirePerm(ctx, "ai.configure");
   return run(async () => {
-    const keys = ["chat", "clients", "planning", "team", "billing", "finance", "stock", "messaging", "documents", "ai"];
-    const autonomy = Object.fromEntries(keys.map((k) => [k, Math.min(3, Math.max(1, num(fd, k) ?? 2)) as 1 | 2 | 3]));
-    await updateCompanySettings(ctx, { autonomy });
+    const level = (k: string) => Math.min(3, Math.max(1, num(fd, k) ?? 2)) as 1 | 2 | 3;
+    const pick = (keys: string[], prefix = "") => Object.fromEntries(keys.filter((k) => fd.has(prefix + k)).map((k) => [k, level(prefix + k)])) as Record<string, 1 | 2 | 3>;
+    await updateCompanySettings(ctx, {
+      autonomy: { ...ctx.settings.autonomy, ...pick(["chat", "clients", "planning", "team", "billing", "finance", "stock", "messaging", "documents", "sales", "ai"]) },
+      autonomyRoles: { ...(ctx.settings.autonomyRoles as Record<string, 1 | 2 | 3> | undefined), ...pick(Object.keys(ROLE_LABELS), "role_") },
+      ...(fd.has("autoReviewShown") ? { autoReviewSites: fd.has("autoReviewSites") } : {}),
+    });
   });
 }
 

@@ -3,7 +3,7 @@ import { publish } from "../lib/realtime";
 import { dateFr, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { alerts, channelMembers, clients, connectDevices, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, sites, taskAssignees, taskComments, tasks, users, workers } from "../db/schema";
+import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, siteFindings, sites, taskAssignees, taskComments, tasks, users, workers, connectDevices } from "../db/schema";
 import { runAutomationsForEvent, resumeWaitingRuns } from "../automations/engine";
 import { categoryOf } from "../../lib/notification-types";
 
@@ -168,6 +168,9 @@ async function builtInReactions(tx: Tx, ev: Event) {
   const p = ev.payload as Record<string, unknown>;
   const c = ev.companyId;
   const actor = ev.actorUserId;
+  // Fin de chantier : c'est le moment de noter ce qu'on a appris.
+  if (ev.entityType === "site" && (p.to as { status?: string } | undefined)?.status === "completed" && (p.from as { status?: string } | undefined)?.status !== "completed")
+    await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin", "site_manager"]), { type: "site_lessons", title: `« ${p.name} » est terminé : qu'avez-vous appris ?`, body: "Notez un problème et sa solution : l'entreprise s'en servira sur les prochains chantiers.", link: `/memoire?site=${ev.entityId}` });
   switch (ev.type) {
     case "task.created": {
       const ids = (p.assigneeIds as string[]) ?? [];
@@ -296,6 +299,8 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "quote.accepted":
       await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_accepted", title: `Devis ${p.number} ${p.signedByName ? `signé en ligne par ${p.signedByName}` : "accepté"}`, link: `/quotes/${ev.entityId}`, priority: 1 }, p.byClient ? null : actor);
       await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
+      // Avenant signé : le travail en plus qu'il couvre est réglé.
+      await tx.update(siteFindings).set({ status: "resolved", decisionNote: `Devis ${p.number} accepté` }).where(and(eq(siteFindings.companyId, c), eq(siteFindings.quoteId, ev.entityId!), inArray(siteFindings.status, ["open", "confirmed"])));
       break;
     case "quote.refused":
       await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} refusé`, body: String(p.reason ?? ""), link: `/quotes/${ev.entityId}` }, p.byClient ? null : actor);

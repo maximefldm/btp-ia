@@ -25,13 +25,17 @@ export const AUTOMATION_TRIGGERS = [
   { key: "absence.created", label: "Absence enregistrée ou acceptée" },
   { key: "stock.low", label: "Stock insuffisant" },
   { key: "delivery.delayed", label: "Livraison en retard" },
+  { key: "expense.unusual", label: "Dépense inhabituelle" },
   { key: "document.added", label: "Nouveau document" },
+  { key: "document.version_added", label: "Nouvelle version d'un document ou d'un plan" },
   { key: "photo.added", label: "Nouvelle photo" },
   { key: "message.posted", label: "Nouveau message" },
   { key: "appointment.created", label: "Rendez-vous créé" },
   { key: "site.rescheduled", label: "Modification de planning (chantier décalé)" },
   { key: "site.status_changed", label: "Statut de chantier modifié (démarré, terminé…)" },
   { key: "inbox.received", label: "Message client reçu (email, WhatsApp, SMS, appel)" },
+  { key: "finding.detected", label: "Incohérence repérée sur un chantier" },
+  { key: "extra_work.detected", label: "Travail en plus repéré, peut-être hors devis" },
   { key: "device.threshold", label: "Capteur : mesure hors limites" },
   { key: "device.back_to_normal", label: "Capteur : retour à la normale" },
   { key: "device.alarm", label: "Appareil : alerte ou bouton SOS" },
@@ -40,3 +44,6 @@ export const AUTOMATION_TRIGGERS = [
 ] as const;
 
 export const TRIGGER_KEYS = AUTOMATION_TRIGGERS.map((t) => t.key) as string[];
+
+/** Lectures utilisables comme étape : leur résultat ({{result.…}}) sert à l'étape suivante. */
+export const AUTOMATION_READS = ["delivery_impact", "absence_replacements", "plan_change_impact", "restock_need", "document_match"];

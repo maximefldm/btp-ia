@@ -68,6 +68,10 @@ export interface CompanySettings {
   disabledModules?: string[];
   /** Autonomie IA par catégorie d'action (ex. "sites.write": 2). Défaut : 2 (validation). */
   autonomy?: Record<string, AutonomyLevel>;
+  /** Autonomie maximale par rôle, dans le chat comme en arrière-plan : elle abaisse le réglage ci-dessus, jamais l'inverse. */
+  autonomyRoles?: Partial<Record<string, AutonomyLevel>>;
+  /** Contrôle des chantiers par l'IA : relit seule les documents quand ils changent (désactivé par défaut, consomme du crédit IA). */
+  autoReviewSites?: boolean;
   defaultVatRate?: number; // en pourcentage, ex. 20
   /** Acompte demandé à l'acceptation d'un devis (en %), 30 par défaut. */
   depositPercent?: number;
