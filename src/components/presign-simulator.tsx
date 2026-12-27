@@ -97,7 +97,7 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
               </Card>
             )}
             <Card title="Garder ce scénario">
-              <ActionForm action={savePresignAction} submit="Enregistrer pour comparer" variant="secondary">
+              <ActionForm action={savePresignAction} offline={{ form: "presign_save", label: "Scénario avant signature" }} submit="Enregistrer pour comparer" variant="secondary">
                 <input type="hidden" name="inputs" value={JSON.stringify(i)} />
                 <Field label="Nom" name="name" required maxLength={120} defaultValue={i.title.slice(0, 120)} />
               </ActionForm>

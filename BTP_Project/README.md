@@ -30,7 +30,7 @@ L'assistant IA nécessite `ANTHROPIC_API_KEY` (ou `AI_PROVIDER=openai-compatible
 | [AI_AGENTS](AI_AGENTS.md) | Assistant, outils, niveaux d'autonomie, fournisseurs |
 | [AUTOMATIONS](AUTOMATIONS.md) | Événements, moteur, surveillance |
 | [SECURITY](SECURITY.md) | Mesures en place et points ouverts |
-| [OFFLINE_SYNC](OFFLINE_SYNC.md) | Stratégie hors ligne (à développer) |
+| [OFFLINE_SYNC](OFFLINE_SYNC.md) | Hors ligne : fonctionnement, limites, ajout d'une page |
 | [TESTS](TESTS.md) | Plan de tests de fin de projet |
 | [DEPLOYMENT](DEPLOYMENT.md) | Mise en production |
 | [LEGAL_CHECKLIST](LEGAL_CHECKLIST.md) | RGPD, facturation, mentions |

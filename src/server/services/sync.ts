@@ -11,6 +11,7 @@ import { listTasks, setTaskStatus } from "./tasks";
 import { clockIn, clockOut, currentEntry } from "./time";
 import { ensureSiteChannel, postMessage } from "./messaging";
 import { listDocuments, uploadDocument } from "./documents";
+import { applyForm } from "./offline-ops";
 
 /**
  * Synchronisation du mobile hors ligne. Le téléphone garde un instantané de la journée et une file
@@ -58,6 +59,8 @@ const opSchema = z.discriminatedUnion("kind", [
   z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_out"), at, payload: z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), note: z.string().max(500).nullish() }) }),
   z.object({ id: z.string().min(8).max(80), kind: z.literal("message"), at, payload: z.object({ siteId: zId, body: z.string().trim().min(1).max(4000) }) }),
   z.object({ id: z.string().min(8).max(80), kind: z.literal("task_status"), at, payload: z.object({ taskId: zId, status: z.enum(TASK_STATUSES), blockedReason: z.string().max(1000).nullish() }) }),
+  // Formulaires des autres pages : les champs sont contrôlés par le service appelé (offline-ops.ts).
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("form"), at, payload: z.object({ form: z.string().max(60), fields: z.record(z.string().max(60), z.string().max(100_000)) }) }),
 ]);
 export const syncBatch = z.object({ ops: z.array(opSchema).min(1).max(50) });
 export type SyncOp = z.infer<typeof opSchema>;
@@ -66,6 +69,9 @@ export interface OpResult {
   status: "applied" | "rejected" | "retry";
   message?: string;
 }
+
+/** Plus long que la durée maximale d'une requête. */
+const STUCK_MS = 10 * 60_000;
 
 /**
  * Exécution idempotente : la ligne « processing » est posée d'abord (index unique), de sorte qu'un envoi
@@ -77,7 +83,9 @@ async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string
   );
   if (!inserted.length) {
     const [prev] = await withTenant(ctx.companyId, (tx) => tx.select().from(syncMutations).where(and(eq(syncMutations.companyId, ctx.companyId), eq(syncMutations.clientMutationId, id))));
-    if (!prev || prev.userId !== ctx.userId || prev.status === "processing") return { id, status: "retry" };
+    if (!prev || prev.userId !== ctx.userId) return { id, status: "retry" };
+    // Arrêt du serveur en plein travail : on ne sait pas si l'action est passée, donc on ne la refait pas en silence.
+    if (prev.status === "processing") return Date.now() - prev.createdAt.getTime() > STUCK_MS ? { id, status: "rejected", message: "Envoi interrompu. Vérifiez si c'est enregistré avant de recommencer" } : { id, status: "retry" };
     return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined };
   }
   const rowId = inserted[0].id;
@@ -102,7 +110,7 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
   const out: OpResult[] = [];
   for (const op of [...ops].sort((a, b) => a.at.localeCompare(b.at))) {
     out.push(
-      await once(ctx, op.id, op.kind, async () => {
+      await once(ctx, op.id, op.kind === "form" ? op.payload.form : op.kind, async () => {
         switch (op.kind) {
           case "clock_in":
             await clockIn(ctx, { ...op.payload, at: op.at });
@@ -118,6 +126,8 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
           case "task_status":
             await setTaskStatus(ctx, op.payload.taskId, { status: op.payload.status, blockedReason: op.payload.blockedReason });
             return "Tâche mise à jour";
+          case "form":
+            return applyForm(ctx, op.payload.form, op.payload.fields);
         }
       }),
     );

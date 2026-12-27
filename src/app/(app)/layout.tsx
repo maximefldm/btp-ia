@@ -19,6 +19,7 @@ import { BellLink, TopBar } from "@/components/topbar";
 import { canConnect } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
 import { LiveUpdates } from "@/components/live-updates";
+import { OfflineBar } from "@/components/offline-bar";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -67,6 +68,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { group: "Gestion", href: "/settings", label: "Paramètres", icon: "settings" },
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
+
+  // Pages gardées d'avance sur l'appareil pour un chantier sans réseau (public/sw.js). Les pages d'argent ne le sont qu'une fois ouvertes.
+  const prepare = ctx.role === "client" ? [] : [
+    "/field",
+    ...(canControl(ctx) ? ["/controle", "/controle?tab=travaux", "/controle?tab=ecarts", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
+    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? ["/memoire"] : []),
+  ];
 
   const initial = ctx.companyName.trim()[0]?.toUpperCase();
 
@@ -120,7 +128,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </header>
         {ctx.role !== "client" && <TopBar ai={can(ctx, "ai.use")} unread={unread.n} sites={sites} />}
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
-        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-6">{children}</main>
+        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-6">
+          {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
+          {children}
+        </main>
       </div>
       <LiveUpdates />
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}

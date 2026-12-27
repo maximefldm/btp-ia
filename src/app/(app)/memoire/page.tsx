@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Search } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { LESSON_KIND, canSeeRecord, companyRecord, searchMemory } from "@/server/services/memory-bank";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
+import { MemoryList } from "@/components/memory-list";
 import { Tabs } from "@/components/tabs";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat, Table, Td, TextArea } from "@/components/ui";
-import { removeLessonAction, saveLessonAction } from "@/app/_actions/insights";
+import { saveLessonAction } from "@/app/_actions/insights";
 import { dateFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Mémoire de l'entreprise" };
@@ -23,7 +23,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
   const manager = canSeeRecord(ctx);
   const tab = sp.tab === "bilan" && manager ? "bilan" : "solutions";
   const q = sp.q?.slice(0, 300) ?? "";
-  const rows = tab === "solutions" ? await searchMemory(ctx, q) : [];
+  const rows = tab === "solutions" ? await searchMemory(ctx, q, q ? 30 : 200) : [];
   const sites = tab === "solutions" && manager ? await listSites(ctx, {}) : [];
   const r = tab === "bilan" ? await companyRecord(ctx, sp.type) : null;
   const n = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
@@ -35,33 +35,11 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
       {tab === "solutions" && (
         <div className={manager ? "grid items-start gap-4 lg:grid-cols-[1fr_340px]" : undefined}>
           <div className="space-y-4">
-            <form role="search" className="card flex items-center gap-2 p-2.5">
-              <Search size={18} className="ml-1.5 shrink-0 text-muted" aria-hidden />
-              <input name="q" defaultValue={q} aria-label="Chercher dans la mémoire" placeholder="Ex. infiltration, carrelage qui se décolle…" className="min-w-0 flex-1 bg-transparent px-1 py-1.5 text-sm outline-none" />
-              <button className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Chercher</button>
-            </form>
-            <Card title={q ? `Pour « ${q} »` : "Dernières leçons"}>
-              {rows.length ? (
-                <ul className="divide-y divide-line">
-                  {rows.map((x) => (
-                    <li key={`${x.type}${x.id}`} className="py-3.5 first:pt-0 last:pb-0">
-                      <div className="flex flex-wrap items-center gap-2"><Badge tone={x.solution ? "green" : "gray"}>{x.kind}</Badge>{x.workType && <span className="text-[13px] text-ink-2">{x.workType}</span>}</div>
-                      <h3 className="mt-1.5 font-semibold tracking-normal">{x.title}</h3>
-                      {x.problem && <p className="mt-0.5 whitespace-pre-wrap text-sm text-ink-2 [overflow-wrap:anywhere]">{x.problem}</p>}
-                      {x.solution ? <p className="mt-1.5 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]"><b className="font-semibold">Solution :</b> {x.solution}</p> : <p className="mt-1.5 text-sm">Aucune solution notée.</p>}
-                      <p className="mt-1 text-[13px] text-ink-2">{x.siteId && x.site ? <><Link href={`/sites/${x.siteId}`} className="text-accent hover:underline">{x.site}</Link> · </> : null}{x.author ? `${x.author}, ` : ""}{dateFr(x.at)}</p>
-                      {x.type === "lesson" && x.mine && (
-                        <ActionForm action={removeLessonAction} hideSubmit className="[&>div]:mt-1"><input type="hidden" name="id" value={x.id} /><button className="text-[13px] font-medium text-accent hover:underline">Retirer</button></ActionForm>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : <Empty>{q ? "Rien de proche dans vos chantiers passés." : "Notez une première leçon, ou écrivez la solution quand vous réglez un incident."}</Empty>}
-            </Card>
+            <MemoryList q={q} rows={rows} />
           </div>
           {manager && (
             <Card title="Noter une leçon">
-              <ActionForm action={saveLessonAction} submit="Garder en mémoire" className="space-y-3">
+              <ActionForm action={saveLessonAction} offline={{ form: "lesson_save", label: "Leçon pour la mémoire" }} submit="Garder en mémoire" className="space-y-3">
                 <Select label="Sujet" name="kind" options={Object.entries(LESSON_KIND).map(([value, label]) => ({ value, label }))} />
                 <Field label="En une phrase" name="title" required maxLength={200} />
                 <TextArea label="Ce qui s'est passé" name="problem" rows={2} maxLength={4000} />
