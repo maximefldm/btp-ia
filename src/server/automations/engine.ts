@@ -139,7 +139,7 @@ async function executeRun(a: Automation, run: Run, ev: Event, startStep = run.cu
   if (startStep === 0) {
     for (const c of a.conditions) {
       if (c.type === "condition" && !checkCondition(c, scope)) {
-        await appendLog(run, 0, `Condition non remplie (${c.field} ${c.op}) : arrêt`, true, { status: "completed" });
+        await appendLog(run, 0, "Pas concerné cette fois : rien à faire", true, { status: "completed" });
         return;
       }
     }
@@ -151,7 +151,7 @@ async function executeRun(a: Automation, run: Run, ev: Event, startStep = run.cu
     try {
       if (step.type === "condition") {
         if (!checkCondition(step, scope)) {
-          await appendLog(run, i, `Condition non remplie (${step.field})`, true, step.stopIfFalse !== false ? { status: "completed", currentStep: i + 1 } : { currentStep: i + 1 });
+          await appendLog(run, i, step.stopIfFalse !== false ? `Rien de plus à faire${scope.result.summary ? ` : ${scope.result.summary}` : ""}` : "Condition non remplie, on continue", true, step.stopIfFalse !== false ? { status: "completed", currentStep: i + 1 } : { currentStep: i + 1 });
           if (step.stopIfFalse !== false) return;
         }
         continue;

@@ -39,8 +39,8 @@ export function VarianceView({ v }: { v: SiteVariance }) {
             {v.money.costs.length ? (
               <>
                 <Bars rows={v.money.costs.flatMap((c) => [
-                  { id: `${c.label}-p`, label: c.label, parts: [{ label: "Prévu", value: c.planned ?? 0, color: PALETTE.neutral }], text: c.planned == null ? "pas de prévu" : euros(c.planned) },
-                  { id: `${c.label}-r`, label: "", parts: [{ label: "Réel", value: c.actual, color: c.planned != null && c.actual > c.planned * 1.05 ? PALETTE.danger : PALETTE.revenue }], text: euros(c.actual) },
+                  ...(c.planned == null ? [] : [{ id: `${c.label}-p`, label: c.label, parts: [{ label: "Prévu", value: c.planned, color: PALETTE.neutral }], text: euros(c.planned) }]),
+                  { id: `${c.label}-r`, label: c.planned == null ? c.label : "", parts: [{ label: "Réel", value: c.actual, color: c.planned != null && c.actual > c.planned * 1.05 ? PALETTE.danger : PALETTE.revenue }], text: euros(c.actual) },
                 ])} />
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><Legend series={[{ label: "Prévu", color: PALETTE.neutral }, { label: "Réel", color: PALETTE.revenue }, { label: "Dépassé", color: PALETTE.danger }]} /><p className="text-sm"><b className="font-semibold tabular-nums">{euros(v.money.spent)}</b> dépensés{v.money.budget ? ` sur ${euros(v.money.budget)}` : ""}</p></div>
               </>

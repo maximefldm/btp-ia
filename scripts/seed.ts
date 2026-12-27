@@ -54,7 +54,7 @@ async function main() {
   if (exists) {
     console.log("Démo déjà présente.");
     await seedDemoActivity(exists.id);
-    await seedDemoHistory(exists.id);
+    await seedDemoHistory(exists.id).catch((e) => console.error("Historique de démonstration incomplet :", e)); // jamais bloquant pour une mise en ligne
     await seedDemoConnect(exists.id);
     process.exit(0);
   }

@@ -19,7 +19,7 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
   const factor = (k: ScenarioKey, p: Partial<{ hours: number; purchases: number }>) => setI((x) => ({ ...x, factors: { ...x.factors, [k]: { ...x.factors[k], ...p } } }));
   const r = useMemo(() => simulatePresign(i, setup.free), [i, setup.free]);
   const rows: [string, (s: (typeof r.scenarios)[number]) => string][] = [
-    ["Durée", (s) => `${s.days} j ouvrés`], ["Fin", (s) => dateFr(s.end)], ["Heures", (s) => `${Math.round(s.hours).toLocaleString("fr-FR")} h`],
+    ["Jours ouvrés", (s) => `${s.days} j`], ["Fin", (s) => dateFr(s.end).replace(/\/20(\d\d)$/, "/$1")], ["Heures", (s) => `${Math.round(s.hours).toLocaleString("fr-FR")} h`],
     ["Main-d'œuvre", (s) => eur(s.laborCents)], ["Achats", (s) => eur(s.purchasesCents)], ["Sous-traitance", (s) => eur(s.subcontractCents)], ["Matériel", (s) => eur(s.equipmentCents)], ["Frais généraux", (s) => eur(s.overheadCents)],
     ["Coût total", (s) => eur(s.costCents)], ["Argent à avancer", (s) => eur(s.advanceCents)], ["Une semaine de retard", (s) => `−${eur(s.weekDelayCents)}`],
   ];
@@ -68,7 +68,7 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
             ))}
           </div>
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px] sm:text-sm">
               <thead className="sr-only"><tr><th>Ligne</th>{SCENARIOS.map((s) => <th key={s.key}>{s.label}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map(([label, f]) => <tr key={label}><th scope="row" className="py-2 pr-2 text-left font-normal text-ink-2">{label}</th>{r.scenarios.map((s) => <td key={s.key} className="py-2 pl-2 text-right font-medium tabular-nums">{f(s)}</td>)}</tr>)}

@@ -88,7 +88,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
               <Card title="Pourquoi le budget dépasse">
                 {r.overruns.causes.length ? (
                   <>
-                    <p className="mb-2 text-sm">{r.overruns.over} chantier{r.overruns.over > 1 ? "s" : ""} sur {r.overruns.measured} {r.overruns.over > 1 ? "ont" : "a"} dépassé son budget. Ce qu&apos;on y retrouve :</p>
+                    <p className="mb-2 text-sm">{r.overruns.over} chantier{r.overruns.over > 1 ? "s" : ""} sur {r.overruns.measured} {r.overruns.over > 1 ? "ont" : "a"} dépassé {r.overruns.over > 1 ? "leur" : "son"} budget. Ce qu&apos;on y retrouve :</p>
                     <ul className="divide-y divide-line text-sm">{r.overruns.causes.map((c) => <li key={c.key} className="flex justify-between gap-3 py-2"><b className="font-semibold">{c.label}</b><span className="tabular-nums">{c.sites.length} sur {r.overruns!.over}</span></li>)}</ul>
                   </>
                 ) : <Empty>{r.overruns.measured ? "Aucun dépassement constaté." : "Pas encore de chantier terminé avec budget et coûts."}</Empty>}

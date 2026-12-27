@@ -579,7 +579,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <p className="flex flex-wrap gap-1.5">
                   {control.certain > 0 && <Badge tone="red">{control.certain} incohérence(s)</Badge>}
                   {control.incoherences > control.certain && <Badge tone="amber">{control.incoherences - control.certain} à vérifier</Badge>}
-                  {control.extra > 0 && <Badge tone="blue">{control.extra} travaux en plus</Badge>}
+                  {control.extra > 0 && <Badge tone="blue">{control.extra} hors devis ?</Badge>}
                 </p>
               )}
             </Tool>

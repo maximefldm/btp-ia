@@ -60,6 +60,8 @@ export async function siteVariance(ctx: Ctx, siteId: string) {
       for (const l of lines) if (l.unitCostCents != null) plan.set(l.kind ?? "work", (plan.get(l.kind ?? "work") ?? 0) + l.quantity * l.unitCostCents);
       for (const { e } of f.expenses) { const k = e.category === "fuel" ? "other" : e.category; real.set(k, (real.get(k) ?? 0) + e.amountHtCents); }
       costs = Object.keys(CATEGORY).filter((k) => plan.has(k) || (real.get(k) ?? 0) > 0).map((k) => ({ label: CATEGORY[k], planned: plan.has(k) ? Math.round(plan.get(k)!) : null, actual: Math.round(real.get(k) ?? 0) }));
+      // Un ouvrage complet mêle pose et fournitures : ses coûts ne se comparent qu'au total, pas nature par nature.
+      if (plan.has("work")) costs = [{ label: "Total", planned: Math.round([...plan.values()].reduce((s, n) => s + n, 0)), actual: spent }, ...costs.filter((c) => c.actual > 0).map((c) => ({ ...c, planned: null }))];
       if (!budget) missing.push("un budget ou des coûts au devis");
     }
 
@@ -73,7 +75,7 @@ export async function siteVariance(ctx: Ctx, siteId: string) {
     const changes = [
       ...(can(ctx, "quotes.read") ? f.quotes.filter((q) => q.parentQuoteId && q.status !== "refused").map((q) => ({ label: `Avenant ${q.number} : ${q.title}`, detail: q.status === "accepted" ? "Signé" : "Pas encore signé", href: `/quotes/${q.id}` })) : []),
       ...f.docs.filter((d) => d.kind === "plan" && !d.replacedAt && d.versionNo > 1 && signedAt && d.createdAt > signedAt).map((d) => ({ label: `Plan modifié : ${d.name}`, detail: `Version ${d.versionNo}, ${dateFr(d.createdAt)}`, href: `/documents/${d.id}` })),
-      ...(extras.length ? [{ label: `${extras.length} travaux peut-être hors devis`, detail: "À confirmer", href: `/sites/${siteId}/controle?tab=travaux` }] : []),
+      ...(extras.length ? [{ label: extras.length > 1 ? `${extras.length} demandes peut-être hors devis` : "Une demande peut-être hors devis", detail: "À confirmer", href: `/sites/${siteId}/controle?tab=travaux` }] : []),
     ];
 
     // ----- Ce qui peut gêner les 14 prochains jours -----

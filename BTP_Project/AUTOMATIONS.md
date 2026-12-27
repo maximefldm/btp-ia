@@ -29,3 +29,9 @@ Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minute
 ## Déclencheurs des appareils (T-104)
 
 `device.threshold`, `device.back_to_normal`, `device.alarm`, `device.located`, `device.silent`. `payload.siteId`, `payload.name` et, pour une mesure, `payload.text` et `payload.limit` sont utilisables dans les règles.
+
+## Résultats, annulation, mise à jour (T-103)
+- `{{result.xxx}}` reprend ce que l'action précédente a renvoyé, aussi après une attente ou une validation. Les lectures utilisables comme étape sont dans `AUTOMATION_READS`.
+- `automation_runs.actions` garde chaque action et son résultat. `undoRun` les défait de la dernière à la première, pendant 7 jours, avec les droits de la personne qui clique (`UNDO` dans `ai/undo.ts`).
+- Nouveaux déclencheurs : `expense.unusual`, `document.version_added`, `finding.detected`, `extra_work.detected`.
+- `upgradeDefaultAutomations` met à niveau les automatisations fournies une fois par jour, sauf celles modifiées ou supprimées par l'entreprise.
