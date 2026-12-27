@@ -65,6 +65,13 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   return null;
 }
 
+/** Tableau ou texte brut : aucun octet de contrôle au début. Toujours téléchargé, jamais affiché comme une page. */
+function textFile(f: FileInput) {
+  const ext = f.name.split(".").pop()?.toLowerCase();
+  if (ext !== "csv" && ext !== "txt") return null;
+  return f.bytes.subarray(0, 8000).some((b) => b < 9 || (b > 13 && b < 32)) ? null : { mime: ext === "csv" ? "text/csv" : "text/plain", ext };
+}
+
 const OFFICE: Record<string, string> = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -229,8 +236,8 @@ export async function storeDocument(
   const max = extra.storedKey ? MAX_DIRECT_BYTES : MAX_UPLOAD_BYTES;
   if (file.bytes.length > max) throw new AppError(`Fichier trop volumineux (${max / 1024 / 1024} Mo maximum)`, "limit");
   await assertQuota(ctx.companyId, "storage", file.bytes.length);
-  const type = sniff(file.bytes);
-  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG ou DXF, maquettes IFC ou GLB, relevés TIFF, LAS ou LAZ, documents Office, audio, vidéo)", "invalid");
+  const type = sniff(file.bytes) ?? textFile(file);
+  if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG ou DXF, maquettes IFC ou GLB, relevés TIFF, LAS ou LAZ, documents Office, CSV, audio, vidéo)", "invalid");
 
   let mime = type.mime;
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";

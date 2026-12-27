@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { documents, photoComparisons, siteDefects, siteZones, sites, tasks, users } from "../db/schema";
+import { connectDevices, connectReadings, documents, installedEquipment, photoComparisons, siteDefects, siteEvents, siteZones, sites, tasks, users, zoneMaterials } from "../db/schema";
 import { CONFIDENCE_KEYS, DEFECT_KIND_KEYS, type ComparisonPoint } from "@/lib/quality";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
@@ -233,7 +233,7 @@ export async function deleteZone(ctx: Ctx, id: string) {
     if (!z) throw notFound("Endroit");
     await assertSiteAccess(tx, ctx, "sites.write", z.siteId);
     await tx.update(siteZones).set({ deletedAt: new Date() }).where(eq(siteZones.id, z.id));
-    await tx.update(documents).set({ zoneId: null }).where(eq(documents.zoneId, z.id));
+    for (const t of [documents, tasks, siteDefects, installedEquipment, zoneMaterials, connectDevices, connectReadings, siteEvents]) await tx.update(t).set({ zoneId: null }).where(eq(t.zoneId, z.id));
     await record(tx, ctx, { type: "zone.deleted", entityType: "site", entityId: z.siteId, payload: { zoneId: z.id, name: z.name } });
   });
 }

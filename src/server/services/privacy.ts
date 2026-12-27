@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -57,6 +57,8 @@ export async function applyRetention() {
       await tx.delete(connectReadings).where(and(eq(connectReadings.companyId, c.id), ne(connectReadings.kind, "measure"), lt(connectReadings.at, before(HISTORY_DAYS))));
       await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, c.id), or(and(eq(inboxMessages.channel, "call"), lt(inboxMessages.receivedAt, old("calls"))), lt(inboxMessages.receivedAt, old("inbox")))));
       await tx.delete(aiConversations).where(and(eq(aiConversations.companyId, c.id), lt(aiConversations.updatedAt, old("ai"))));
+      // Paroles transcrites : les phrases partent, le résumé et les actions restent.
+      await tx.update(siteCaptures).set({ text: null, points: sql`(select coalesce(jsonb_agg(p || '{"quote":null}'), '[]') from jsonb_array_elements(${siteCaptures.points}) p)` }).where(and(eq(siteCaptures.companyId, c.id), isNotNull(siteCaptures.text), lt(siteCaptures.createdAt, old("captures"))));
       const history = before(HISTORY_DAYS);
       await tx.delete(notifications).where(and(eq(notifications.companyId, c.id), lt(notifications.createdAt, history)));
       await tx.delete(dailyBriefs).where(and(eq(dailyBriefs.companyId, c.id), lt(dailyBriefs.createdAt, history)));
@@ -131,8 +133,13 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
       await tx.delete(expertRequests).where(inArray(expertRequests.siteId, siteIds));
       // Dossier de fin de chantier : destinataire oublié et lien coupé. Le dossier lui-même suit la garantie.
       await tx.update(siteHandovers).set({ recipientName: null, recipientEmail: null, tokenHash: null, expiresAt: null }).where(inArray(siteHandovers.siteId, siteIds));
+      // Fiches de terrain : paroles transcrites et comptes rendus de réunion, sans valeur comptable.
+      await tx.delete(siteCaptures).where(inArray(siteCaptures.siteId, siteIds));
       if (!legal) await tx.delete(landStudies).where(inArray(landStudies.siteId, siteIds));
     }
+    // Passeport du bâtiment : lien coupé et destinataire oublié. Sans obligation légale, il ne dit plus où ni chez qui.
+    const homes = (await tx.update(buildings).set({ tokenHash: null, expiresAt: null, sharedWith: null, notes: null, ...(legal ? {} : { name: "Bâtiment effacé", address: null, postalCode: null, city: null, cadastralRef: null, clientId: null }) }).where(eq(buildings.clientId, id)).returning({ id: buildings.id })).map((b) => b.id);
+    if (!legal && homes.length) await tx.update(buildingEvents).set({ detail: null, doneBy: null }).where(inArray(buildingEvents.buildingId, homes));
     if (!legal) {
       await tx.delete(invoices).where(eq(invoices.clientId, id));
       await tx.delete(quotes).where(eq(quotes.clientId, id));
@@ -150,7 +157,7 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
       .update(clients)
       .set({ ...(legal ? {} : { name: "Client effacé", address: null, city: null, postalCode: null, siret: null, vatNumber: null }), contactName: null, email: null, phone: null, notes: null, source: null, portalMembershipId: null, status: "archived", deletedAt: new Date(), version: sql`${clients.version} + 1` })
       .where(eq(clients.id, id));
-    for (const e of [id, ...(legal ? [] : siteIds)]) await scrubTraces(tx, ctx.companyId, e);
+    for (const e of [id, ...(legal ? [] : [...siteIds, ...homes])]) await scrubTraces(tx, ctx.companyId, e);
     // Pièces rangées sur la fiche seule, sans chantier : à la corbeille, puis effacées par la purge.
     await tx.update(documents).set({ deletedAt: new Date() }).where(and(eq(documents.companyId, ctx.companyId), eq(documents.clientId, id), isNull(documents.siteId), isNull(documents.deletedAt)));
     const [files] = siteIds.length ? await tx.select({ n: sql<number>`count(*)::int` }).from(documents).where(and(inArray(documents.siteId, siteIds), isNull(documents.deletedAt), ne(documents.kind, "invoice_pdf"))) : [{ n: 0 }];

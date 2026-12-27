@@ -11,6 +11,10 @@ import * as materials from "./materials";
 import { savePresign } from "./presign";
 import * as quality from "./quality";
 import * as risks from "./risks";
+import { understandCapture } from "../ai/understand";
+import * as captures from "./captures";
+import * as passport from "./passport";
+import * as twin from "./twin";
 import { followRegulation } from "./watch";
 
 /**
@@ -109,7 +113,7 @@ const FORMS: Record<string, (ctx: Ctx, f: Read) => Promise<string>> = {
     return "Évacuation enregistrée";
   },
   async equipment_save(ctx, f) {
-    await handover.saveEquipment(ctx, { siteId: f("siteId") ?? "", name: f("name") ?? "", brand: f("brand"), model: f("model"), serial: f("serial"), place: f("place"), supplierId: f("supplierId"), installedOn: f("installedOn"), warrantyMonths: number(f, "warrantyMonths", "Garantie"), maintenance: f("maintenance"), noticeId: f("noticeId") }, f("id") ?? undefined);
+    await handover.saveEquipment(ctx, { siteId: f("siteId") ?? "", name: f("name") ?? "", brand: f("brand"), model: f("model"), serial: f("serial"), place: f("place"), supplierId: f("supplierId"), installedOn: f("installedOn"), warrantyMonths: number(f, "warrantyMonths", "Garantie"), maintenance: f("maintenance"), noticeId: f("noticeId"), zoneId: f("zoneId"), careMonths: number(f, "careMonths", "Entretien") }, f("id") ?? undefined);
     return "Équipement enregistré";
   },
   async dispute_note(ctx, f) {
@@ -128,6 +132,36 @@ const FORMS: Record<string, (ctx: Ctx, f: Read) => Promise<string>> = {
   async regulation_follow(ctx, f) {
     const r = await followRegulation(ctx, { id: f("id") ?? "", status: (f("status") ?? "") as "todo", note: f("note"), responsibleId: f("responsibleId"), dueDate: f("dueDate"), task: f("task") === "on" });
     return r.task ? "Enregistré, tâche créée" : "Enregistré";
+  },
+  async zone_progress(ctx, f) {
+    const progress = number(f, "progress", "Avancement");
+    if (progress == null) throw new AppError("Indiquez l'avancement", "invalid");
+    await twin.declareProgress(ctx, { zoneId: f("id") ?? "", progress, note: f("note") });
+    return "Avancement enregistré";
+  },
+  async zone_material(ctx, f) {
+    await twin.saveMaterial(ctx, { siteId: f("siteId") ?? "", zoneId: f("zoneId"), label: f("label") ?? "", brand: f("brand"), reference: f("reference"), quantity: number(f, "quantity", "Quantité"), unit: f("unit"), supplierId: f("supplierId"), placedOn: f("placedOn"), documentId: f("documentId") });
+    return "Matériau noté";
+  },
+  async capture_save(ctx, f) {
+    await captures.saveCapture(ctx, { id: f("id") ?? "", siteId: f("siteId") ?? "", zoneId: f("zoneId"), kind: f("kind") === "meeting" ? "meeting" : "field", text: f("text"), expected: number(f, "expected", "Fichiers") ?? 0, consent: f("consent") === "on" });
+    return "Fiche gardée";
+  },
+  async capture_text(ctx, f) {
+    await captures.addCaptureText(ctx, f("id") ?? "", f("text") ?? "");
+    return "Notes ajoutées";
+  },
+  async capture_understand(ctx, f) {
+    const r = await understandCapture(ctx, f("id") ?? "");
+    return `Analyse prête : ${plural(r.points, "point")}, ${plural(r.actions, "action")} à valider`;
+  },
+  async building_event(ctx, f) {
+    await passport.addBuildingEvent(ctx, { buildingId: f("buildingId") ?? "", equipmentId: f("equipmentId"), kind: (f("kind") ?? "intervention") as "care", title: f("title") ?? "", detail: f("detail"), happenedOn: f("happenedOn") ?? "", doneBy: f("doneBy"), nextOn: f("nextOn"), documentId: f("documentId"), shared: f("shared") === "on" });
+    return "Ajouté au passeport";
+  },
+  async building_equipment(ctx, f) {
+    await passport.saveBuildingEquipment(ctx, { buildingId: f("buildingId") ?? "", name: f("name") ?? "", brand: f("brand"), model: f("model"), serial: f("serial"), place: f("place"), installedOn: f("installedOn"), warrantyMonths: number(f, "warrantyMonths", "Garantie"), maintenance: f("maintenance"), careMonths: number(f, "careMonths", "Entretien"), lastCareOn: f("lastCareOn") }, f("id") ?? undefined);
+    return "Équipement enregistré";
   },
 };
 

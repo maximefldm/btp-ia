@@ -55,3 +55,9 @@ Coque native qui charge le serveur de production (`capacitor.config.ts`) ; le ho
 - Rien n'est téléchargé automatiquement : l'utilisateur choisit « Garder hors ligne ». Le fichier passe par la route contrôlée `/api/documents/<id>` puis il est stocké dans IndexedDB (magasin `files`, rattaché au compte). Le service worker ne met toujours aucun document en cache.
 - Ouverture sans réseau par une URL `blob:` locale. Le stockage persistant est demandé au navigateur (`navigator.storage.persist`).
 - Ménage : un fichier d'un autre compte, ou absent du dernier instantané reçu en ligne (droits retirés, chantier terminé), est effacé. Tous les fichiers sont effacés à la déconnexion (`clearPersonalData`).
+
+## Jumeau et « Montrer et dire » (T-107)
+- Pages gardées : `/sites/:id/jumeau`, `/capture`, `/passeports/:id`. L'adresse demandée (`?zone=`, `?site=`) fait foi, même si la copie gardée venait d'une autre pièce.
+- Un envoi part dans l'ordre : fiche, fichiers, enregistrements, analyse. L'analyse attend les fichiers de sa fiche ; l'identifiant est créé sur l'appareil, un double envoi ne crée rien.
+- Un enregistrement reste sur l'appareil tant que la transcription ne répond pas. Le son n'est jamais gardé par le serveur.
+- Demandent du réseau : l'analyse par l'IA, le lien du passeport, le PDF, le rangement d'éléments entre zones.

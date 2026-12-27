@@ -8,6 +8,7 @@ export const RETENTION = {
   calls: { label: "Transcriptions d'appels", days: 180, min: 1, max: 180, note: "6 mois au maximum." },
   inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP IA seulement, pas celle de votre boîte mail." },
   ai: { label: "Conversations avec l'assistant IA", days: 365, min: 7, max: 1095, note: "Comptées depuis le dernier message." },
+  captures: { label: "Paroles transcrites sur le chantier et en réunion", days: 365, min: 30, max: 1095, note: "Le résumé et les actions restent, pas les phrases dites. Le son n'est jamais gardé." },
 } as const;
 export type RetentionKey = keyof typeof RETENTION;
 export const RETENTION_KEYS = Object.keys(RETENTION) as RetentionKey[];
@@ -37,6 +38,8 @@ export function registry(s: { retention?: Partial<Record<RetentionKey, number>> 
     { name: "Messagerie interne et documents", purpose: "Partager les informations de chantier", basis: "Intérêt légitime", people: "Salariés, sous-traitants, clients", data: "Messages, photos, plans, documents", keep: "Durée du chantier, puis selon votre choix. Corbeille : 30 jours" },
     { name: "Dossiers transmis aux bureaux d'études", purpose: "Obtenir une étude technique pour un chantier", basis: "Intérêt légitime", people: "Bureaux d'études, géomètres", data: "Nom, email, demande et documents transmis", keep: `Lien : 30 jours. Trace : ${duration(LOG_DAYS)}` },
     { name: "Assistant IA", purpose: "Aider à gérer l'entreprise", basis: "Intérêt légitime", people: "Utilisateurs et personnes citées", data: "Questions, réponses et données utiles à la demande. La voix est transcrite puis oubliée par l'application", keep: `Conversations : ${d("ai")}` },
+    { name: "Relevés de terrain et réunions", purpose: "Rendre compte d'un chantier et préparer la suite", basis: "Intérêt légitime, participants prévenus avant une réunion", people: "Salariés, sous-traitants, clients présents", data: "Texte dit ou écrit, photos, documents, résumé. Le son est transcrit puis oublié par l'application", keep: `Paroles : ${d("captures")}. Résumé et photos : comme les documents du chantier` },
+    { name: "Passeports des bâtiments", purpose: "Transmettre au propriétaire ce qui a été fait et l'entretien à prévoir", basis: "Contrat", people: "Clients et propriétaires", data: "Adresse, travaux, matériaux, équipements, interventions", keep: "Durée des garanties (10 ans après réception), puis selon votre choix. Lien : 1 an" },
     { name: "Appareils connectés", purpose: "Suivre le matériel, l'ambiance et la sécurité des chantiers", basis: "Intérêt légitime, après information des personnes", people: "Salariés qui portent un appareil ou utilisent un matériel suivi, personnes passant devant une caméra", data: "Mesures, position du matériel, alertes, photos à intervalle réglé. Position d'une personne : seulement si elle déclenche une alerte", keep: `Position : ${d("geo")}. Relevés : ${duration(HISTORY_DAYS)}. Photos : comme les documents du chantier` },
     { name: "Sécurité et journal d'activité", purpose: "Protéger les comptes et retracer les actions", basis: "Intérêt légitime et obligation de sécurité", people: "Utilisateurs", data: "Identifiant, action, date, adresse IP, appareil", keep: `Adresse IP : ${duration(LOG_IP_DAYS)}. Journal : ${duration(LOG_DAYS)}` },
   ];

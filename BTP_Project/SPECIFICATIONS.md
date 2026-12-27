@@ -26,3 +26,5 @@ Référence complète : cahier des charges du 2026-12-19. Ce document suit l'ét
 ## Simulation et aide à la décision (§10)
 Page Simulations (permission « rentabilité ») et outils IA `simulate_site_shift`, `simulate_hire`, `simulate_new_site`, `simulate_equipment`. Lecture seule : aucune donnée modifiée. Chaque résultat donne un avis, des indicateurs, les hypothèses et les alertes (données manquantes, équipe insuffisante, marge sous la moyenne). Base de calcul : 90 derniers jours (factures, dépenses, heures pointées), coût horaire moyen des salariés, charge de tâches à 60 jours, délai de paiement. Les scénarios enregistrés (recalculés côté serveur) se comparent à 4 au plus.
 
+## Jumeau, passeport du bâtiment, Montrer et dire (T-107)
+Voir JUMEAU.md : contenu, règles, formats acceptés, droits et limites.

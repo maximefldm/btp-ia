@@ -1,7 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { siteDrawings, sites } from "../db/schema";
+import { drawingVersions, siteDrawings, sites } from "../db/schema";
+import { planChanges } from "@/lib/drawing-diff";
 import { LIMITS, NETWORKS, cm, drawingIssues, drawingTakeoff, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type DrawingData, type NetworkKind } from "@/lib/drawing";
 import { FLOORS, ITEMS, STYLES, WALLS, refurnish, withItems, type FloorKind, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
 import { readScan, scanToDrawing } from "@/lib/scan";
@@ -104,6 +105,16 @@ const furnished = (d: DrawingData) => refurnish({ ...d, rooms: d.rooms.map((r) =
 /** Petite maison déjà dessinée, pour découvrir la 3D sans rien saisir. */
 export const createExampleDrawing = (ctx: Ctx) => saveDrawing(ctx, { name: "Exemple : maison contemporaine", siteId: null, data: refurnish(EXAMPLE_HOUSE) });
 
+const MAX_VERSIONS = 50;
+/** Garde le plan d'avant si les pièces ou les ouvertures changent. Les retouches d'une même personne en moins de dix minutes ne font qu'une version. */
+async function keepVersion(tx: Tx, ctx: Ctx, before: typeof siteDrawings.$inferSelect, after: DrawingData) {
+  if (!before.siteId || !before.data.rooms.length || !planChanges(before.data, after).length) return;
+  const old = await tx.select({ id: drawingVersions.id, savedBy: drawingVersions.savedBy, createdAt: drawingVersions.createdAt }).from(drawingVersions).where(eq(drawingVersions.drawingId, before.id)).orderBy(desc(drawingVersions.version));
+  if (old[0]?.savedBy === ctx.userId && Date.now() - old[0].createdAt.getTime() < 10 * 60_000) return;
+  await tx.insert(drawingVersions).values({ companyId: ctx.companyId, drawingId: before.id, version: before.version, name: before.name, data: before.data, savedBy: ctx.userId });
+  if (old.length >= MAX_VERSIONS) await tx.delete(drawingVersions).where(inArray(drawingVersions.id, old.slice(MAX_VERSIONS - 1).map((v) => v.id)));
+}
+
 export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: string, expectedVersion?: number) {
   guard(ctx, "documents.write");
   const { data: sent, ...rest } = parse(input, raw);
@@ -118,6 +129,7 @@ export async function saveDrawing(ctx: Ctx, raw: z.input<typeof input>, id?: str
       const [before] = await tx.select().from(siteDrawings).where(and(eq(siteDrawings.id, parse(zId, id)), isNull(siteDrawings.deletedAt), await scope(tx, ctx, "documents.write"))).for("update");
       if (!before) throw notFound("Plan");
       if (expectedVersion !== undefined && expectedVersion !== before.version) throw new AppError("Ce plan a été modifié ailleurs entre-temps : rechargez la page", "conflict");
+      await keepVersion(tx, ctx, before, d.data);
       [row] = await tx.update(siteDrawings).set({ ...d, version: before.version + 1, updatedAt: new Date() }).where(eq(siteDrawings.id, before.id)).returning();
     } else [row] = await tx.insert(siteDrawings).values({ ...d, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     await record(tx, ctx, { type: id ? "drawing.updated" : "drawing.created", entityType: "drawing", entityId: row.id, payload: { name: row.name, siteId: row.siteId, rooms: d.data.rooms.length } });

@@ -5,6 +5,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { orNotFound } from "@/server/lib/page";
 import { handoverView } from "@/server/services/handover";
+import { canTwin, zoneChoices } from "@/server/services/twin";
 import { listSuppliers } from "@/server/services/stock";
 import { ActionForm } from "@/components/action-form";
 import { Check } from "@/components/check";
@@ -16,9 +17,10 @@ import { dateFr } from "@/lib/format";
 
 export const maxDuration = 120;
 export const metadata = { title: "Dossier de fin de chantier" };
-type Equipment = { id: string; name: string; brand: string | null; model: string | null; serial: string | null; place: string | null; supplierId: string | null; installedOn: string | null; warrantyMonths: number | null; maintenance: string | null; noticeId: string | null };
+type Equipment = { id: string; name: string; brand: string | null; model: string | null; serial: string | null; place: string | null; supplierId: string | null; installedOn: string | null; warrantyMonths: number | null; maintenance: string | null; noticeId: string | null; zoneId: string | null; careMonths: number | null };
+type Opts = { value: string; label: string }[];
 
-function EquipmentForm({ siteId, e, suppliers, docs }: { siteId: string; e?: Equipment; suppliers: { value: string; label: string }[]; docs: { value: string; label: string }[] }) {
+function EquipmentForm({ siteId, e, suppliers, docs, zones }: { siteId: string; e?: Equipment; suppliers: Opts; docs: Opts; zones: Opts }) {
   return (
     <ActionForm action={saveEquipmentAction} offline={{ form: "equipment_save", label: `Équipement${e ? ` : ${e.name}` : ""}` }} submit={e ? "Enregistrer" : "Ajouter"} variant="secondary" className="mt-2 grid gap-2 sm:grid-cols-3">
       <input type="hidden" name="siteId" value={siteId} />{e && <input type="hidden" name="id" value={e.id} />}
@@ -26,9 +28,11 @@ function EquipmentForm({ siteId, e, suppliers, docs }: { siteId: string; e?: Equ
       <Field label="Marque" name="brand" maxLength={120} defaultValue={e?.brand ?? ""} />
       <Field label="Modèle" name="model" maxLength={120} defaultValue={e?.model ?? ""} />
       <Field label="Numéro de série" name="serial" maxLength={120} defaultValue={e?.serial ?? ""} />
+      {zones.length > 0 && <Select label="Zone" name="zoneId" defaultValue={e?.zoneId ?? ""} options={[{ value: "", label: "—" }, ...zones]} />}
       <Field label="Emplacement" name="place" maxLength={200} defaultValue={e?.place ?? ""} />
       <Field label="Posé le" name="installedOn" type="date" defaultValue={e?.installedOn ?? ""} />
       <Field label="Garantie fabricant (mois)" name="warrantyMonths" inputMode="numeric" defaultValue={e?.warrantyMonths ?? ""} />
+      <Field label="Entretien tous les (mois)" name="careMonths" inputMode="numeric" defaultValue={e?.careMonths ?? ""} />
       {suppliers.length > 0 && <Select label="Fournisseur" name="supplierId" defaultValue={e?.supplierId ?? ""} options={[{ value: "", label: "—" }, ...suppliers]} />}
       {docs.length > 0 && <Select label="Notice" name="noticeId" defaultValue={e?.noticeId ?? ""} options={[{ value: "", label: "—" }, ...docs]} />}
       <TextArea label="Entretien conseillé" name="maintenance" rows={2} className="sm:col-span-3" defaultValue={e?.maintenance ?? ""} />
@@ -46,6 +50,7 @@ export default async function ClosingPage({ params }: { params: Promise<{ id: st
   const manage = can(ctx, "sites.write");
   const edit = manage && !delivered;
   const suppliers = manage && can(ctx, "stock.read") ? (await listSuppliers(ctx)).map((s) => ({ value: s.id, label: s.name })) : [];
+  const zones = edit && canTwin(ctx) ? (await zoneChoices(ctx, [id])).map((z) => ({ value: z.id, label: z.name })) : [];
   const docOpts = v.docs.filter((d) => !d.mimeType.startsWith("image/")).map((d) => ({ value: d.id, label: d.name }));
   const chosen = v.docs.filter((d) => d.on);
   const missing = v.sections.filter((s) => s.status === "missing");
@@ -82,9 +87,9 @@ export default async function ClosingPage({ params }: { params: Promise<{ id: st
               <li key={e.id} className="py-3 text-sm first:pt-0">
                 <b className="font-semibold">{[e.name, e.brand, e.model].filter(Boolean).join(" ")}</b>
                 <p className="text-ink-2">{[e.place, e.serial && `n° ${e.serial}`, e.warrantyMonths && from && `garantie jusqu'au ${dateFr(monthsAfter(from, e.warrantyMonths))}`, e.noticeName && `notice : ${e.noticeName}`].filter(Boolean).join(" · ")}</p>
-                {edit && <details><summary className="cursor-pointer font-medium text-accent">Modifier</summary><EquipmentForm siteId={id} e={e} suppliers={suppliers} docs={docOpts} /><ActionForm action={deleteEquipmentAction} submit="Retirer" variant="danger" className="mt-2"><input type="hidden" name="id" value={e.id} /></ActionForm></details>}
+                {edit && <details><summary className="cursor-pointer font-medium text-accent">Modifier</summary><EquipmentForm siteId={id} e={e} suppliers={suppliers} docs={docOpts} zones={zones} /><ActionForm action={deleteEquipmentAction} submit="Retirer" variant="danger" className="mt-2"><input type="hidden" name="id" value={e.id} /></ActionForm></details>}
               </li>); })}</ul> : <Empty>Aucun équipement noté.</Empty>}
-            {edit && <details className="mt-2 text-sm"><summary className="cursor-pointer font-medium text-accent">Ajouter un équipement</summary><EquipmentForm siteId={id} suppliers={suppliers} docs={docOpts} /></details>}
+            {edit && <details className="mt-2 text-sm"><summary className="cursor-pointer font-medium text-accent">Ajouter un équipement</summary><EquipmentForm siteId={id} suppliers={suppliers} docs={docOpts} zones={zones} /></details>}
           </Card>
           <Card title="Documents joints" count={chosen.length || undefined}>
             {edit ? (

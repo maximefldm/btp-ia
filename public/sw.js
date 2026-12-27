@@ -23,9 +23,13 @@ const KEEP = [
   /^\/vigie$/,
   /^\/simulations\/capacite$/,
   /^\/purchases\/comparer(\/[\w-]+)?$/,
+  /^\/capture$/,
+  /^\/sites\/[\w-]+\/jumeau$/,
+  /^\/passeports\/[\w-]+$/,
 ];
 /** Sans la version exacte demandée, la page sans paramètres convient : elle n'affiche rien de trompeur. */
-const ANY_QUERY = ["/field", "/connect/measure", "/memoire"];
+const ANY_QUERY = ["/field", "/connect/measure", "/memoire", "/capture"];
+const ANY_QUERY_PATH = /^\/sites\/[\w-]+\/jumeau$/;
 const OWNER = "/__proprietaire";
 const MAX_AGE = 7 * 86400_000;
 const MAX_PAGES = 80;
@@ -118,7 +122,7 @@ async function saved(cache, key) {
 
 async function offlinePage(url) {
   const cache = await caches.open(PAGES);
-  const hit = (await saved(cache, url.pathname + url.search)) || (ANY_QUERY.includes(url.pathname) && (await saved(cache, url.pathname))) || (url.pathname === "/" && (await saved(cache, "/field")));
+  const hit = (await saved(cache, url.pathname + url.search)) || ((ANY_QUERY.includes(url.pathname) || ANY_QUERY_PATH.test(url.pathname)) && (await saved(cache, url.pathname))) || (url.pathname === "/" && (await saved(cache, "/field")));
   if (hit) return hit;
   const page = await caches.match("/offline.html", { cacheName: STATIC });
   const esc = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

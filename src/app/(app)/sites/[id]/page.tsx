@@ -3,6 +3,10 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { canCapture } from "@/server/services/captures";
+import { canPassport } from "@/server/services/passport";
+import { canTwin, zoneChoices } from "@/server/services/twin";
+import { passportForSiteAction } from "@/app/_actions/twin";
 import { canDispute } from "@/server/services/disputes";
 import { canRisks } from "@/server/services/risks";
 import { canSource } from "@/server/services/sourcing";
@@ -32,7 +36,7 @@ import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
-import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel } from "lucide-react";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel, Building2, ScanEye } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
@@ -94,6 +98,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const [docs, folders] = canDocs ? await Promise.all([listDocuments(ctx, { siteId: id }), listFolders(ctx, id)]) : [[], []];
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() + (w.trade ? ` · ${w.trade}` : "") }));
 
+  const zoneOpts = canTwin(ctx) ? (await zoneChoices(ctx, [id])).map((z) => ({ value: z.id, label: z.name })) : [];
   const agencies = canWrite ? await agencyChoices(ctx) : [];
   const managerWorker = [...d.team.map((m) => m.worker), ...workers].find((w) => w.id === s.managerEmployeeId);
   const manager = managerWorker ? `${managerWorker.firstName} ${managerWorker.lastName}`.trim() : null;
@@ -228,6 +233,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <ActionForm action={createTaskAction} submit="Créer la tâche" className="mt-3 grid gap-3 sm:grid-cols-2">
                   <input type="hidden" name="siteId" value={s.id} />
                   <Field label="Titre" name="title" required className="sm:col-span-2" />
+                  {zoneOpts.length > 0 && <Select label="Zone" name="zoneId" options={[{ value: "", label: "Tout le chantier" }, ...zoneOpts]} className="sm:col-span-2" />}
                   <Field label="Début" name="startDate" type="date" />
                   <Field label="Échéance" name="dueDate" type="date" />
                   <Field label="Heures estimées" name="estimatedHours" inputMode="decimal" />
@@ -587,6 +593,10 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               )}
             </Tool>
           )}
+          {canTwin(ctx) && <Tool icon={<Box size={17} />} title="Jumeau du chantier" action={<Link href={`/sites/${s.id}/jumeau`} className={toolLink}>Ouvrir</Link>}><p className="text-[13px] text-ink-2">{zoneOpts.length ? `${zoneOpts.length} zone${zoneOpts.length > 1 ? "s" : ""} suivie${zoneOpts.length > 1 ? "s" : ""}` : "Le plan, pièce par pièce, avec ce qui s'y passe"}</p></Tool>}
+          {canCapture(ctx) && <Tool icon={<ScanEye size={17} />} title="Montrer et dire" action={<Link href={`/capture?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
+          {canPassport(ctx) && (s.buildingId ? <Tool icon={<Building2 size={17} />} title="Passeport du bâtiment" action={<Link href={`/passeports/${s.buildingId}`} className={toolLink}>Ouvrir</Link>} />
+            : can(ctx, "sites.write") && <Tool icon={<Building2 size={17} />} title="Passeport du bâtiment"><ActionForm action={passportForSiteAction} submit="Créer le passeport" variant="secondary"><input type="hidden" name="siteId" value={s.id} /></ActionForm></Tool>)}
           <Tool icon={<ClipboardCheck size={17} />} title="Contrôle qualité" action={<Link href={`/sites/${s.id}/quality`} className={toolLink}>Ouvrir</Link>}>
             {defects.suggested + defects.open + defects.fixed + defects.verified === 0 ? (
               <p className="text-[13px] text-ink-2">Aucun défaut signalé</p>

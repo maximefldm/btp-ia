@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { auditLogs, documents, siteDefects, sites, taskAssignees, taskComments, taskDependencies, tasks, users, workers, TASK_STATUSES } from "../db/schema";
+import { auditLogs, documents, siteDefects, siteZones, sites, taskAssignees, taskComments, taskDependencies, tasks, users, workers, TASK_STATUSES } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -14,6 +14,7 @@ import { looksOutdoor } from "@/lib/weather";
 export const taskInput = z.object({
   siteId: zId.nullish(),
   parentId: zId.nullish(),
+  zoneId: zId.nullish(),
   title: zText(300),
   description: zOptText(10000),
   priority: z.number().int().min(1).max(3).default(2),
@@ -136,6 +137,11 @@ async function setDependencies(tx: Tx, ctx: Ctx, taskId: string, ids: string[]) 
   await tx.insert(taskDependencies).values([...new Set(ids)].map((dependsOnId) => ({ taskId, dependsOnId, companyId: ctx.companyId })));
 }
 
+async function checkZone(tx: Tx, zoneId: string, siteId?: string | null) {
+  const [z] = siteId ? await tx.select({ id: siteZones.id }).from(siteZones).where(and(eq(siteZones.id, zoneId), eq(siteZones.siteId, siteId), isNull(siteZones.deletedAt))) : [];
+  if (!z) throw notFound("Zone");
+}
+
 export async function createTask(ctx: Ctx, input: TaskInput) {
   const g = requirePerm(ctx, "tasks.write");
   const { assigneeIds, dependsOnIds, ...data } = parse(taskInput, input);
@@ -143,6 +149,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
   return mutate(ctx, async (tx) => {
     if (data.siteId) await assertSiteAccess(tx, ctx, "tasks.write", data.siteId);
     else if (g.scope !== "all") throw forbidden("Une tâche hors chantier nécessite un accès global");
+    if (data.zoneId) await checkZone(tx, data.zoneId, data.siteId);
     const [t] = await tx.insert(tasks).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     await setAssignees(tx, ctx, t.id, assigneeIds, data.leadWorkerId ?? null);
     await setDependencies(tx, ctx, t.id, dependsOnIds);
@@ -162,6 +169,9 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     const start = data.startDate !== undefined ? data.startDate : before.startDate;
     const due = data.dueDate !== undefined ? data.dueDate : before.dueDate;
     if (start && due && due < start) throw new AppError("L'échéance précède la date de début");
+    if (data.zoneId) await checkZone(tx, data.zoneId, data.siteId !== undefined ? data.siteId : before.siteId);
+    // La zone appartient au chantier : elle ne suit pas une tâche déplacée ailleurs.
+    else if (data.siteId !== undefined && data.siteId !== before.siteId) data.zoneId = null;
     const [t] = await tx.update(tasks).set({ ...data, ...((start !== before.startDate || due !== before.dueDate) && { skippedDays: [] }), version: before.version + 1 }).where(eq(tasks.id, id)).returning();
     if (data.siteId !== undefined || data.estimatedHours !== undefined) for (const s of new Set([before.siteId, t.siteId])) if (s) await refreshSiteProgress(tx, s, true);
     if (assigneeIds || leadWorkerId !== undefined) {
