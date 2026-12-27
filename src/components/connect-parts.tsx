@@ -15,7 +15,7 @@ export function DeviceIcon({ category, product, size = 18 }: { category: DeviceC
   return <Icon size={size} strokeWidth={1.7} aria-hidden />;
 }
 
-/** Vraie photo d'un produit sur fond clair, ou son icône tant que nous n'avons pas de photo autorisée. */
+/** Photo d'un produit sur fond clair, illustration toujours annoncée, ou son icône tant que nous n'avons pas de photo autorisée. */
 export function ProductImage({ p, priority, small, className }: { p: Pick<Product, "key" | "name" | "category" | "photo">; priority?: boolean; small?: boolean; className?: string }) {
   if (!p.photo)
     return (
@@ -27,7 +27,8 @@ export function ProductImage({ p, priority, small, className }: { p: Pick<Produc
   return (
     <span className={clsx("relative block overflow-hidden bg-[#f1f3f5]", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- déjà réduite en WebP, servie telle quelle */}
-      <img src={p.photo.src} alt={p.name} loading={priority ? undefined : "lazy"} decoding="async" className={clsx("absolute inset-0 h-full w-full", p.photo.scene ? "object-cover" : small ? "object-contain p-1" : "object-contain p-6")} />
+      <img src={p.photo.src} alt={p.photo.illustration ? `Illustration : ${p.name}` : p.name} loading={priority ? undefined : "lazy"} decoding="async" className={clsx("absolute inset-0 h-full w-full", p.photo.scene ? "object-cover" : small ? "object-contain p-1" : "object-contain p-6")} />
+      {p.photo.illustration && !small && <span className="absolute bottom-2 left-2 rounded-md bg-white/90 px-1.5 py-0.5 text-[11px] font-medium text-[#3d434b]">Illustration</span>}
     </span>
   );
 }

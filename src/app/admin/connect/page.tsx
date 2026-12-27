@@ -42,7 +42,7 @@ export default async function AdminConnectPage() {
             </ActionForm>
             <div className="mt-5 border-t border-line pt-4">
               <h3 className="text-sm font-semibold">Photo du produit</h3>
-              <p className="mt-0.5 text-sm text-muted">{p.photo ? "" : "Aucune photo pour l'instant : le catalogue montre une icône. "}Mettez seulement une photo que le fabricant ou le vendeur vous autorise à utiliser.</p>
+              <p className="mt-0.5 text-sm text-muted">{p.photo?.illustration ? "Le catalogue montre notre illustration en attendant l'accord de la marque. " : p.photo ? "" : "Aucune photo pour l'instant : le catalogue montre une icône. "}Mettez seulement une photo que le fabricant ou le vendeur vous autorise à utiliser.</p>
               <ActionForm action={savePhotoAction} submit="Mettre cette photo" className="mt-3 grid gap-3 sm:grid-cols-2">
                 <input type="hidden" name="productKey" value={p.key} />
                 <Field label="Photo (4 Mo au plus)" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required />
