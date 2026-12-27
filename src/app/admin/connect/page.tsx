@@ -1,7 +1,8 @@
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { adminOffers } from "@/server/services/connect-admin";
-import { saveOfferAction } from "@/app/_actions/connect";
+import { saveOfferAction, savePhotoAction } from "@/app/_actions/connect";
 import { ActionForm } from "@/components/action-form";
+import { ProductImage } from "@/components/connect-parts";
 import { Check } from "@/components/check";
 import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
 import { AVAILABILITY, LINK_LEVEL } from "@/lib/connect-catalog";
@@ -21,6 +22,7 @@ export default async function AdminConnectPage() {
         {offers.map((p) => (
           <details key={p.key} className="card p-4">
             <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <ProductImage p={p} small className="h-12 w-16 shrink-0 rounded-lg" />
               <span className="text-base font-semibold">{p.name}</span>
               <Badge tone={LINK_LEVEL[p.link].tone}>{LINK_LEVEL[p.link].label}</Badge>
               {p.hidden && <Badge tone="red">Retiré</Badge>}
@@ -38,6 +40,17 @@ export default async function AdminConnectPage() {
               <Check name="partner" value="1" defaultChecked={p.offer.partner} label="Lien commissionné" />
               <Check name="hidden" value="1" defaultChecked={p.hidden} label="Retirer du catalogue" />
             </ActionForm>
+            <div className="mt-5 border-t border-line pt-4">
+              <h3 className="text-sm font-semibold">Photo du produit</h3>
+              <p className="mt-0.5 text-sm text-muted">{p.photo ? "" : "Aucune photo pour l'instant : le catalogue montre une icône. "}Mettez seulement une photo que le fabricant ou le vendeur vous autorise à utiliser.</p>
+              <ActionForm action={savePhotoAction} submit="Mettre cette photo" className="mt-3 grid gap-3 sm:grid-cols-2">
+                <input type="hidden" name="productKey" value={p.key} />
+                <Field label="Photo (4 Mo au plus)" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required />
+                <Field label="Crédit de la photo" name="credit" required maxLength={160} placeholder="© Milesight" hint="Le fabricant ou l'auteur, affiché sous la photo." />
+                <Check name="allowed" value="1" label="Nous avons le droit de l'utiliser" />
+              </ActionForm>
+              {p.ownPhoto && <ActionForm action={savePhotoAction} submit="Retirer cette photo" variant="danger" className="mt-3"><input type="hidden" name="productKey" value={p.key} /><input type="hidden" name="remove" value="1" /></ActionForm>}
+            </div>
           </details>
         ))}
       </div>

@@ -1,6 +1,6 @@
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { DeviceOptions, DeviceRule } from "@/lib/connect";
-import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
+import { bytes, companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 import { sites, workers } from "./core";
 import { documents, stockItems } from "./operations";
 
@@ -17,6 +17,14 @@ export const connectOffers = pgTable("connect_offers", {
   partner: boolean("partner").notNull().default(false), // lien commissionné
   hidden: boolean("hidden").notNull().default(false),
   checkedOn: date("checked_on").notNull(),
+  updatedAt: updatedAt(),
+});
+
+/** Photo envoyée par l'administration, avec l'accord du fabricant ou du vendeur. Remplace l'image du catalogue. */
+export const connectPhotos = pgTable("connect_photos", {
+  productKey: text("product_key").primaryKey(),
+  data: bytes("data").notNull(),
+  credit: text("credit"),
   updatedAt: updatedAt(),
 });
 

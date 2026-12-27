@@ -6,7 +6,7 @@ import { getProduct, isWaiting } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
 import { requestOrderAction } from "@/app/_actions/connect";
 import { ActionForm } from "@/components/action-form";
-import { DeviceIcon } from "@/components/connect-parts";
+import { ProductImage } from "@/components/connect-parts";
 import { Badge, Card, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { AVAILABILITY, LINK_LEVEL } from "@/lib/connect-catalog";
 import { dateFr, euros } from "@/lib/format";
@@ -23,12 +23,13 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
       <PageHeader title={p.name} subtitle={p.tagline} actions={<LinkButton href="/connect">Tout le catalogue</LinkButton>} />
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
-          <section className="card flex flex-wrap items-center gap-5 p-5 sm:p-7">
-            <span aria-hidden className="tile inline-flex h-28 w-28 shrink-0 items-center justify-center rounded-3xl"><DeviceIcon category={p.category} product={p.key} size={56} /></span>
-            <ul className="min-w-60 flex-1 space-y-2.5">
+          <section className="card grid items-center overflow-hidden p-0 sm:grid-cols-2">
+            <ProductImage p={p} priority className="aspect-[4/3] h-full w-full" />
+            <ul className="space-y-2.5 p-5 sm:p-7">
               {p.uses.map((u) => <li key={u} className="flex gap-2.5"><Tick size={18} className="mt-0.5 shrink-0 text-ok" aria-hidden />{u}</li>)}
             </ul>
           </section>
+          {p.photo?.credit && <p className="text-xs text-muted">Photo : {p.photo.source ? <a href={p.photo.source} target="_blank" rel="noopener noreferrer" className="underline">{p.photo.credit}</a> : p.photo.credit}</p>}
           <Card title="Avec BTP IA" actions={<Badge tone={LINK_LEVEL[p.link].tone}>{LINK_LEVEL[p.link].label}</Badge>}><p className="text-sm">{p.linkText}</p></Card>
           <Card title="À savoir avant de choisir" icon={<Info size={17} />}><ul className="space-y-2 text-sm">{p.limits.map((l) => <li key={l} className="flex gap-2.5"><Info size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />{l}</li>)}</ul></Card>
         </div>

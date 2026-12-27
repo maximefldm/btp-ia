@@ -5,7 +5,7 @@ import { can } from "@/server/permissions";
 import { getOrder, getProduct } from "@/server/services/connect";
 import { moveOrderAction } from "@/app/_actions/connect";
 import { ActionForm } from "@/components/action-form";
-import { DeviceIcon } from "@/components/connect-parts";
+import { DeviceIcon, ProductImage } from "@/components/connect-parts";
 import { Badge, Card, Field, LinkButton, PageHeader } from "@/components/ui";
 import { ORDER_STATUS } from "@/lib/connect";
 import { AVAILABILITY } from "@/lib/connect-catalog";
@@ -68,7 +68,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {(o.status === "refused" || o.status === "cancelled") && <Card title={st.label}><p className="text-sm">Dernier changement le {dateTimeFr(o.updatedAt)}.</p></Card>}
         </div>
         <div className="space-y-4">
-          <Card title="Produit" icon={<DeviceIcon category={p.category} product={p.key} size={17} />}><p className="text-sm">{p.tagline}</p><div className="mt-3"><LinkButton href={`/connect/products/${p.key}`}>Voir la fiche</LinkButton></div></Card>
+          <Card title="Produit" icon={<DeviceIcon category={p.category} product={p.key} size={17} />}><ProductImage p={p} className="mb-3 aspect-[4/3] w-full rounded-xl" /><p className="text-sm">{p.tagline}</p><div className="mt-3"><LinkButton href={`/connect/products/${p.key}`}>Voir la fiche</LinkButton></div></Card>
           {(["waiting", "requested", "approved"].includes(o.status) || (o.status === "ordered" && buys)) && (
             <Card title="Annuler">{o.status === "ordered" && <p className="mb-2 text-sm">Annulez aussi chez le vendeur : BTP IA ne le prévient pas.</p>}<Step id={o.id} to="cancelled" label="Annuler" variant="danger" /></Card>
           )}

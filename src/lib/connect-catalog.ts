@@ -10,7 +10,10 @@ import type { DeviceCategory } from "./connect";
 export type LinkLevel = "ready" | "phone" | "soon";
 export type Availability = "available" | "low" | "out" | "preorder";
 export interface Offer { seller: string; url: string; priceCents: number | null; vat: "ttc" | "ht" | null; availability: Availability; checkedOn: string; partner: boolean }
+/** Vraie photo du produit, jamais une image calculée. scene : photo prise sur place, qui remplit le cadre ; sinon produit détouré. */
+export interface Photo { src: string; credit: string | null; source: string | null; scene?: boolean }
 export interface Product {
+  photo?: Photo;
   key: string;
   name: string;
   category: DeviceCategory;
@@ -154,3 +157,18 @@ export const FAMILIES: { name: string; state: LinkLevel; how: string }[] = [
   { name: "Contrôle d'accès", state: "soon", how: "Chaque marque a son système fermé : à étudier avec celle que vous utilisez." },
   { name: "Commande à distance des machines", state: "soon", how: "BTP IA reçoit les informations et ne pilote aucune machine. Ce serait toujours avec l'accord d'une personne." },
 ];
+
+/**
+ * Photos du modèle exact que nous avons le droit de montrer, avec l'auteur et la licence à afficher.
+ * Un appareil sans photo autorisée garde son icône : ni image inventée, ni photo d'un modèle voisin.
+ */
+const TTN = "https://github.com/TheThingsNetwork/lorawan-devices/tree/master/vendor/milesight-iot", TTI = "https://github.com/TheThingsIndustries/lorawan-stack-docs/tree/master/doc/content/hardware";
+const PHOTOS: Record<string, Omit<Photo, "src">> = {
+  "meta-quest-3s": { credit: "WiiBoi, Wikimedia Commons, CC BY 4.0, recadrée", source: "https://commons.wikimedia.org/wiki/File:Meta_Quest_3S_Display_Unit.jpg", scene: true },
+  "milesight-at101": { credit: "Milesight", source: TTN },
+  "milesight-ws302": { credit: "Milesight", source: TTN },
+  "milesight-am319": { credit: "Milesight", source: TTN },
+  "milesight-em300-th": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
+  "milesight-ug65": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
+};
+export const photoOf = (key: string): Photo | undefined => (PHOTOS[key] ? { src: `/connect/${key}.webp`, ...PHOTOS[key] } : undefined);
