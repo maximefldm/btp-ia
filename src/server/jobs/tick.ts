@@ -19,6 +19,8 @@ import { refreshJobAds } from "../services/job-ads";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
 import { refreshAllSites } from "../services/findings";
+import { refreshAllRisks } from "../services/risks";
+import { runWatch } from "../services/watch";
 import { reviewChangedSites } from "../ai/site-review";
 import { refreshEInvoiceStatuses } from "../services/connections";
 
@@ -42,6 +44,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
   { name: "site-checks", every: 59 * MIN, run: refreshAllSites },
+  // Après le contrôle des chantiers : les documents incohérents viennent de lui.
+  { name: "risks", every: 59 * MIN, run: refreshAllRisks },
   { name: "site-reviews", every: 59 * MIN, run: reviewChangedSites },
   { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },
   { name: "job-ads", every: 29 * MIN, run: refreshJobAds },
@@ -55,6 +59,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
       await purgeStaleProspects();
     },
   },
+  { name: "watch", every: 23 * 60 * MIN, run: runWatch },
   { name: "automations", every: 23 * 60 * MIN, run: upgradeDefaultAutomations },
   { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
   { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },

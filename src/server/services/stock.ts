@@ -23,6 +23,11 @@ export const supplierInput = z.object({
   website: zOptText(200),
   preferred: z.boolean().default(false),
   deliveryDays: z.number().int().min(0).max(365).nullish(),
+  transportCents: z.number().int().min(0).max(10_000_000).nullish(),
+  freeShippingCents: z.number().int().min(0).max(100_000_000).nullish(),
+  minOrderCents: z.number().int().min(0).max(100_000_000).nullish(),
+  paymentDays: z.number().int().min(0).max(365).nullish(),
+  terms: zOptText(1000),
   notes: zOptText(2000),
 });
 

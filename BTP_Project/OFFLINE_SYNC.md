@@ -21,6 +21,7 @@ Les autres pages demandent du réseau ; hors ligne, un écran liste les pages di
 - **Règles serveur** : chaque opération passe par les services métier (permissions, validations, journal). Pointage antidaté : 72 h maximum, jamais dans le futur, sans chevauchement avec une période déjà pointée. Une opération refusée apparaît dans « Saisies refusées » avec le motif.
 - **Service worker** (`public/sw.js`) : ressources statiques Next en cache, pages de la liste `KEEP` gardées pour l'ouverture sans réseau. Aucune réponse d'API ni aucun document n'est mis en cache.
 - **Déconnexion** : la page de connexion efface l'instantané, les refus et les pages en cache. La file non envoyée reste, rattachée à son compte, et ne part qu'avec ce compte.
+**Contrôle qualité**, **Matériaux et déchets**, **Risques à venir** : préparées d'avance ; défauts, endroits, photos, surplus, transferts, évacuations et décisions gardés puis envoyés. **Dossier de fin de chantier**, **Litiges**, **Vigie**, **Comparateur**, **Capacité** : consultables une fois ouverts ; équipements, notes de litige et suites à donner gardés. Demandent du réseau : comparaison par l'IA, commande, remise au client, PDF.
 
 ## Pages gardées et formulaires (T-106)
 **Consultation.** Le service worker garde la page telle que le serveur l'a rendue, donc déjà filtrée par les droits de la personne.

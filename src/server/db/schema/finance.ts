@@ -378,6 +378,10 @@ export const supplierPrices = pgTable(
     unit: text("unit"),
     purchasePriceCents: integer("purchase_price_cents").notNull(),
     validFrom: date("valid_from").notNull(),
+    availability: text("availability"), // in_stock | on_order | unavailable ; vide : pas dit
+    availableQuantity: doublePrecision("available_quantity"),
+    leadDays: integer("lead_days"), // délai pour cet article, sinon celui du fournisseur
+    source: text("source").notNull().default("import"), // import | manual | catalog (catalogue relié)
     importedBy: uuid("imported_by"),
     createdAt: createdAt(),
   },

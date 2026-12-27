@@ -10,7 +10,7 @@ export async function saveSupplierAction(_: ActionState, fd: FormData): Promise<
   return run(async () => {
     await stock.upsertSupplier(
       ctx,
-      { name: str(fd, "name") ?? "", contactName: str(fd, "contactName"), email: str(fd, "email"), phone: str(fd, "phone"), deliveryDays: num(fd, "deliveryDays"), preferred: str(fd, "preferred") === "1" },
+      { name: str(fd, "name") ?? "", contactName: str(fd, "contactName"), email: str(fd, "email"), phone: str(fd, "phone"), deliveryDays: num(fd, "deliveryDays"), preferred: !!str(fd, "preferred"), ...(fd.has("terms") && { transportCents: cents(fd, "transport"), freeShippingCents: cents(fd, "freeShipping"), minOrderCents: cents(fd, "minOrder"), paymentDays: num(fd, "paymentDays"), terms: str(fd, "terms"), address: str(fd, "address"), website: str(fd, "website"), notes: str(fd, "notes") }) },
       str(fd, "id") ?? undefined,
     );
     return "Fournisseur enregistré";

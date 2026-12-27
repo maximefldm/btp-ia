@@ -4,7 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -102,6 +102,11 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
     const [invoice] = await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.clientId, id), ne(invoices.status, "draft"))).limit(1);
     const [signed] = await tx.select({ id: quotes.id }).from(quotes).where(and(eq(quotes.clientId, id), eq(quotes.status, "accepted"))).limit(1);
     const legal = !!(invoice || signed);
+    // Un litige ouvert justifie de garder les données (défense de droits en justice, RGPD article 17.3 e). Clos, il part avec la fiche.
+    const about = and(eq(disputes.companyId, ctx.companyId), or(eq(disputes.clientId, id), inArray(disputes.siteId, tx.select({ id: sites.id }).from(sites).where(eq(sites.clientId, id)))));
+    const [open] = await tx.select({ number: disputes.number }).from(disputes).where(and(about, eq(disputes.status, "open"))).limit(1);
+    if (open) throw new AppError(`Le litige ${open.number} est ouvert avec ce client : ses données servent à votre défense. Clôturez-le avant d'effacer la fiche.`, "conflict");
+    await tx.delete(disputes).where(about);
 
     const addresses = [c.email && sql`lower(${inboxMessages.fromAddr}) = ${c.email.toLowerCase()}`, c.email && sql`lower(${inboxMessages.toAddr}) = ${c.email.toLowerCase()}`].filter(Boolean) as SQL[];
     await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, ctx.companyId), or(eq(inboxMessages.clientId, id), ...addresses)));
@@ -124,6 +129,8 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
     if (siteIds.length) {
       // Dossiers transmis (le message peut nommer le client, le lien ouvre ses documents) et adresses étudiées.
       await tx.delete(expertRequests).where(inArray(expertRequests.siteId, siteIds));
+      // Dossier de fin de chantier : destinataire oublié et lien coupé. Le dossier lui-même suit la garantie.
+      await tx.update(siteHandovers).set({ recipientName: null, recipientEmail: null, tokenHash: null, expiresAt: null }).where(inArray(siteHandovers.siteId, siteIds));
       if (!legal) await tx.delete(landStudies).where(inArray(landStudies.siteId, siteIds));
     }
     if (!legal) {

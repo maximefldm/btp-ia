@@ -13,7 +13,7 @@ export type QueuedOp =
   | { id: string; owner: string; kind: "clock_out"; at: string; payload: { breakMinutes: number }; label: string }
   | { id: string; owner: string; kind: "message"; at: string; payload: { siteId: string; body: string }; label: string }
   | { id: string; owner: string; kind: "task_status"; at: string; payload: { taskId: string; status: string }; label: string }
-  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; description: string | null; file: Blob; name: string }; label: string }
+  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; zoneId?: string | null; description: string | null; file: Blob; name: string }; label: string }
   | { id: string; owner: string; kind: "form"; at: string; payload: { form: string; fields: Record<string, string> }; label: string; later?: boolean };
 
 export interface Rejected {

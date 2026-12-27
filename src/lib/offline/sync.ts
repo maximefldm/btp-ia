@@ -106,6 +106,7 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
       const fd = new FormData();
       fd.set("id", op.id);
       fd.set("siteId", op.payload.siteId);
+      if (op.payload.zoneId) fd.set("zoneId", op.payload.zoneId);
       if (op.payload.description) fd.set("description", op.payload.description);
       fd.set("file", op.payload.file, op.payload.name);
       const res = await fetch("/api/sync/photo", { method: "POST", credentials: "same-origin", body: fd });

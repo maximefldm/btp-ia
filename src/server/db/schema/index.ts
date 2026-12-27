@@ -8,3 +8,4 @@ export * from "./sales";
 export * from "./integrations";
 export * from "./insights";
 export * from "./connect";
+export * from "./followup";

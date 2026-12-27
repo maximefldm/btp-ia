@@ -35,3 +35,6 @@ Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minute
 - `automation_runs.actions` garde chaque action et son résultat. `undoRun` les défait de la dernière à la première, pendant 7 jours, avec les droits de la personne qui clique (`UNDO` dans `ai/undo.ts`).
 - Nouveaux déclencheurs : `expense.unusual`, `document.version_added`, `finding.detected`, `extra_work.detected`.
 - `upgradeDefaultAutomations` met à niveau les automatisations fournies une fois par jour, sauf celles modifiées ou supprimées par l'entreprise.
+
+## Déclencheurs et tâches de fond (T-105)
+Déclencheurs : `risk.detected`, `surplus.declared`, `surplus.transfer_proposed`, `handover.delivered`. Tâches de fond : `risks` (toutes les heures, règles seulement) et `watch` (une fois par jour : textes fournis et flux Service Public).

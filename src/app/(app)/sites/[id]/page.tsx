@@ -3,6 +3,9 @@ import Link from "next/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { canDispute } from "@/server/services/disputes";
+import { canRisks } from "@/server/services/risks";
+import { canSource } from "@/server/services/sourcing";
 import { getSite360 } from "@/server/services/sites";
 import { siteProfitability } from "@/server/services/finance";
 import { siteSchedule } from "@/server/services/flows";
@@ -29,7 +32,7 @@ import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
 import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
-import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench } from "lucide-react";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
@@ -596,6 +599,12 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
               </p>
             )}
           </Tool>
+
+          {canDocs && ctx.role !== "subcontractor" && <Tool icon={<FolderCheck size={17} />} title="Dossier de fin de chantier" action={<Link href={`/sites/${s.id}/cloture`} className={toolLink}>Ouvrir</Link>} />}
+          {can(ctx, "stock.read") && ctx.role !== "subcontractor" && <Tool icon={<Recycle size={17} />} title="Matériaux et déchets" action={<Link href={`/materiaux?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
+          {canRisks(ctx) && <Tool icon={<ShieldAlert size={17} />} title="Risques à venir" action={<Link href={`/risques?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
+          {canSource(ctx) && <Tool icon={<Scale size={17} />} title="Comparer les fournisseurs" action={<Link href={`/purchases/comparer?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
+          {canDispute(ctx) && <Tool icon={<Gavel size={17} />} title="Litiges et preuves" action={<Link href={`/litiges?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
 
           {canWrite && canDocs && can(ctx, "ai.use") && (
             <Tool icon={<Camera size={17} />} title="Avancement d'après les photos">

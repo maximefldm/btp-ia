@@ -116,7 +116,7 @@ export function overrunCauses(list: PastSite[]) {
 }
 
 /** Ponctualité des fournisseurs et écarts de livraison. */
-async function supplierRecord(tx: Tx, companyId: string) {
+export async function supplierRecord(tx: Tx, companyId: string) {
   const r = await tx.execute(sql`
     select p.id, p.name, count(*)::int as orders, count(*) filter (where o.expected_date is not null and o.delivered_at is not null)::int as dated,
       count(*) filter (where o.expected_date is not null and (o.delivered_at at time zone 'Europe/Paris')::date <= o.expected_date)::int as on_time,

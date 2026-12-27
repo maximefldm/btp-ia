@@ -1,4 +1,5 @@
 import "server-only";
+import { setPhotoZone } from "./quality";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "../db";
@@ -136,10 +137,12 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
 }
 
 /** Photo prise hors ligne : envoyée à part (multipart), même garantie d'exécution unique. */
-export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }) {
+export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }, zoneId: string | null = null) {
   const cmid = parse(z.string().min(8).max(80), id);
   return once(ctx, cmid, "photo", async () => {
-    await uploadDocument(ctx, { siteId, kind: "photo", description }, file);
-    return "Photo ajoutée";
+    const doc = await uploadDocument(ctx, { siteId, kind: "photo", description }, file);
+    if (!zoneId) return "Photo ajoutée";
+    // La photo compte plus que son rangement : un endroit supprimé entre-temps ne la fait pas perdre.
+    return setPhotoZone(ctx, { siteId, photoIds: [doc.id], zoneId }).then(() => "Photo ajoutée", () => "Photo ajoutée au chantier, l'endroit n'existe plus");
   });
 }

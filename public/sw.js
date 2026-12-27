@@ -15,6 +15,14 @@ const KEEP = [
   /^\/simulations\/chantier$/,
   /^\/finance\/simulateur$/,
   /^\/automations$/,
+  /^\/sites\/[\w-]+\/quality$/,
+  /^\/materiaux$/,
+  /^\/sites\/[\w-]+\/cloture$/,
+  /^\/risques$/,
+  /^\/litiges(\/[\w-]+)?$/,
+  /^\/vigie$/,
+  /^\/simulations\/capacite$/,
+  /^\/purchases\/comparer(\/[\w-]+)?$/,
 ];
 /** Sans la version exacte demandée, la page sans paramètres convient : elle n'affiche rien de trompeur. */
 const ANY_QUERY = ["/field", "/connect/measure", "/memoire"];

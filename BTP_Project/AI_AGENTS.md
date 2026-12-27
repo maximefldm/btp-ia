@@ -69,3 +69,6 @@ Règles : email en priorité ; LinkedIn et WhatsApp sont journalisés à la main
 
 ## Lecture croisée d'un chantier (T-103)
 `ai/site-review.ts` compare jusqu'à 8 documents aux devis, métrés, commandes, tâches et messages. Citations vérifiées dans le texte, points toujours « à vérifier ». Automatique seulement si `autoReviewSites` est activé, une fois par jour et par chantier. `autonomyRoles` plafonne l'autonomie par rôle, sans jamais l'augmenter.
+
+## Outils ajoutés (T-105)
+Lecture : `materials_overview`, `handover_status`, `get_dispute`, `check_capacity`, `list_risks`, `list_regulations`. Écriture, selon l'autonomie : `compare_photos`, `compare_suppliers`, `declare_surplus`, `propose_surplus_transfer`, `record_waste`, `record_equipment`, `decide_risk`. La remise d'un dossier au client et l'export d'un litige n'ont volontairement pas d'outil : une personne les fait. Une citation introuvable ou une phrase sans élément à l'appui est écartée.
