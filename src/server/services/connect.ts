@@ -2,13 +2,13 @@ import "server-only";
 import { z } from "zod";
 import { and, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "../db";
-import { alerts, connectDevices, connectOffers, connectOrders, connectReadings, expenses, sites, stockItems, users, workers } from "../db/schema";
+import { alerts, connectDevices, connectOffers, connectOrders, connectPhotos, connectReadings, expenses, sites, stockItems, users, workers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, grantOf, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { randomToken, sha256 } from "../lib/crypto";
 import { DEVICE_CATEGORY_KEYS, healthOf, LINKED_CATEGORIES, METRIC_KEYS, METRICS, type DeviceCategory, type DeviceOptions } from "@/lib/connect";
-import { PRODUCT_MAP, PRODUCTS, type Offer, type Product } from "@/lib/connect-catalog";
+import { photoOf, PRODUCT_MAP, PRODUCTS, type Offer, type Product } from "@/lib/connect-catalog";
 import { mutate, parse, read, today, zId, zOptText, zText } from "./_base";
 import { moveStock } from "./stock";
 
@@ -21,19 +21,23 @@ const need = (ctx: Ctx) => {
 /* ---------- Catalogue ---------- */
 
 type Row = typeof connectOffers.$inferSelect;
-export const withOffer = (p: Product, o?: Row): Product => (o ? { ...p, offer: { seller: o.seller, url: o.url, priceCents: o.priceCents, vat: o.vat as Offer["vat"], availability: o.availability as Offer["availability"], checkedOn: o.checkedOn, partner: o.partner } } : p);
+export type PhotoRow = { key: string; credit: string | null; at: Date };
+export const photoColumns = { key: connectPhotos.productKey, credit: connectPhotos.credit, at: connectPhotos.updatedAt };
+const withPhoto = (p: Product, ph?: PhotoRow): Product => ({ ...p, photo: ph ? { src: `/api/connect/photos/${p.key}?v=${ph.at.getTime()}`, credit: ph.credit, source: null } : photoOf(p.key) });
+export const withOffer = (p: Product, o?: Row, ph?: PhotoRow): Product => withPhoto(o ? { ...p, offer: { seller: o.seller, url: o.url, priceCents: o.priceCents, vat: o.vat as Offer["vat"], availability: o.availability as Offer["availability"], checkedOn: o.checkedOn, partner: o.partner } } : p, ph);
 
 /** Produits proposés, avec l'offre à jour. L'ordre est celui du catalogue : il ne dépend jamais d'une commission. */
 export async function listProducts(ctx: Ctx) {
-  const rows = new Map((await read(ctx, (tx) => tx.select().from(connectOffers))).map((o) => [o.productKey, o]));
-  return PRODUCTS.filter((p) => !rows.get(p.key)?.hidden).map((p) => withOffer(p, rows.get(p.key)));
+  const [offers, photos] = await read(ctx, async (tx) => [await tx.select().from(connectOffers), await tx.select(photoColumns).from(connectPhotos)] as const);
+  const rows = new Map(offers.map((o) => [o.productKey, o])), pics = new Map(photos.map((r) => [r.key, r]));
+  return PRODUCTS.filter((p) => !rows.get(p.key)?.hidden).map((p) => withOffer(p, rows.get(p.key), pics.get(p.key)));
 }
 /** Le produit, même retiré du catalogue : une commande passée doit rester lisible. */
 export async function getProduct(ctx: Ctx, key: string) {
   const p = PRODUCT_MAP.get(key);
   if (!p) throw notFound("Produit");
-  const [o] = await read(ctx, (tx) => tx.select().from(connectOffers).where(eq(connectOffers.productKey, key)));
-  return { ...withOffer(p, o), hidden: o?.hidden ?? false };
+  const [[o], [ph]] = await read(ctx, async (tx) => [await tx.select().from(connectOffers).where(eq(connectOffers.productKey, key)), await tx.select(photoColumns).from(connectPhotos).where(eq(connectPhotos.productKey, key))] as const);
+  return { ...withOffer(p, o, ph), hidden: o?.hidden ?? false };
 }
 /** Rien à brancher ou pas encore en vente : on note l'intérêt, on ne commande pas. */
 export const isWaiting = (p: Product) => p.link === "soon" || p.offer.availability === "preorder";

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connectPage } from "@/server/lib/connect-page";
 import { listProducts } from "@/server/services/connect";
-import { ConnectTabs, DeviceIcon } from "@/components/connect-parts";
+import { ConnectTabs, ProductImage } from "@/components/connect-parts";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { AVAILABILITY, FAMILIES, LINK_LEVEL, type Product } from "@/lib/connect-catalog";
 import { euros } from "@/lib/format";
@@ -20,16 +20,18 @@ const SHELVES: { title: string; hint: string; categories: DeviceCategory[] }[] =
 function ProductCard({ p }: { p: Product }) {
   const a = p.link === "soon" ? LINK_LEVEL.soon : AVAILABILITY[p.offer.availability];
   return (
-    <Link href={`/connect/products/${p.key}`} className="card press flex flex-col p-4 hover:border-line-2 sm:p-5">
-      <div className="flex items-start justify-between gap-2">
-        <span aria-hidden className="tile inline-flex h-14 w-14 items-center justify-center rounded-2xl"><DeviceIcon category={p.category} product={p.key} size={28} /></span>
+    <Link href={`/connect/products/${p.key}`} className="card press flex flex-col overflow-hidden p-0 hover:border-line-2">
+      <ProductImage p={p} className="aspect-[4/3] w-full" />
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="text-base font-semibold">{p.name}</h3>
         <Badge tone={a.tone}>{a.label}</Badge>
       </div>
-      <h3 className="mt-3.5 text-base font-semibold">{p.name}</h3>
       <p className="mt-1 flex-1 text-sm text-ink-2">{p.tagline}</p>
       <div className="mt-3.5 flex items-baseline justify-between gap-2 border-t border-line pt-3 text-sm">
         <span className="font-semibold tabular-nums">{p.offer.priceCents != null ? `Environ ${euros(p.offer.priceCents)}` : p.link === "soon" ? "Pas encore en vente" : "Prix à la commande"}</span>
         <span className="text-accent">Découvrir</span>
+      </div>
       </div>
     </Link>
   );

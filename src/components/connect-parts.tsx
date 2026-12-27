@@ -2,6 +2,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Camera, Ear, Glasses, Headphones, MapPin, Mic, Router, Ruler, ScanEye, ScanLine, Siren, Thermometer, Volume2, Wind, type LucideIcon } from "lucide-react";
 import type { DeviceCategory } from "@/lib/connect";
+import type { Product } from "@/lib/connect-catalog";
 import { metricLabel, metricText, type DeviceRule } from "@/lib/connect";
 import { dateTimeFr } from "@/lib/format";
 import { PALETTE } from "./charts";
@@ -12,6 +13,23 @@ const BY_PRODUCT: Record<string, LucideIcon> = { "moa-patch": Ear, "peltor-ws-al
 export function DeviceIcon({ category, product, size = 18 }: { category: DeviceCategory; product?: string | null; size?: number }) {
   const Icon = (product && BY_PRODUCT[product]) || BY_CATEGORY[category] || Router;
   return <Icon size={size} strokeWidth={1.7} aria-hidden />;
+}
+
+/** Vraie photo d'un produit sur fond clair, ou son icône tant que nous n'avons pas de photo autorisée. */
+export function ProductImage({ p, priority, small, className }: { p: Pick<Product, "key" | "name" | "category" | "photo">; priority?: boolean; small?: boolean; className?: string }) {
+  if (!p.photo)
+    return (
+      <span className={clsx("tile flex flex-col items-center justify-center gap-2", className)}>
+        <DeviceIcon category={p.category} product={p.key} size={small ? 22 : 52} />
+        {!small && <span className="text-xs text-muted">Photo à venir</span>}
+      </span>
+    );
+  return (
+    <span className={clsx("relative block overflow-hidden bg-[#f1f3f5]", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- déjà réduite en WebP, servie telle quelle */}
+      <img src={p.photo.src} alt={p.name} loading={priority ? undefined : "lazy"} decoding="async" className={clsx("absolute inset-0 h-full w-full", p.photo.scene ? "object-cover" : small ? "object-contain p-1" : "object-contain p-6")} />
+    </span>
+  );
 }
 
 /** Onglets de l'espace Connect : seulement ceux auxquels la personne a droit. */

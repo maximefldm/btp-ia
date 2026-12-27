@@ -267,6 +267,13 @@
       "when": 1798385619253,
       "tag": "0037_jumeau_passeport_capture",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798390510786,
+      "tag": "0038_photos_connect",
+      "breakpoints": true
     }
   ]
 }

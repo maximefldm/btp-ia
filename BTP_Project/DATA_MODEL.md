@@ -32,6 +32,7 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 - `connect_readings` : relevés, positions, alertes, photos, cotes. Clé unique par entreprise contre les doublons.
 - `connect_orders` : demandes et commandes.
 - `connect_offers` : table globale, lue par tous, modifiée par l'administration de la plateforme.
+- `connect_photos` : table globale (0038), une photo WebP par produit envoyée par l'administration ; servie par `/api/connect/photos/[key]`.
 
 ## Fonctions IA prioritaires (T-103, migration 0034)
 - `site_findings` : incohérences et travaux hors devis, avec sources, certitude, décision. `need` : permission exigée pour lire le point.

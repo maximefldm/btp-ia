@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { requireCtx, requirePlatformAdmin } from "@/server/auth/session";
 import * as connect from "@/server/services/connect";
-import { saveOffer } from "@/server/services/connect-admin";
+import { removePhoto, saveOffer, savePhoto } from "@/server/services/connect-admin";
 import { setAlertStatus } from "@/server/services/alerts";
 import { METRIC_KEYS, type DeviceCategory } from "@/lib/connect";
 import type { Offer } from "@/lib/connect-catalog";
@@ -123,5 +123,16 @@ export async function saveOfferAction(_: ActionState, fd: FormData): Promise<Act
       checkedOn: str(fd, "checkedOn") ?? "",
     });
     return "Offre enregistrée";
+  });
+}
+
+export async function savePhotoAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => {
+    const productKey = str(fd, "productKey") ?? "";
+    if (str(fd, "remove") === "1") { await removePhoto(admin, productKey); return "Photo retirée"; }
+    const file = fd.get("photo");
+    await savePhoto(admin, { productKey, credit: str(fd, "credit") ?? "", allowed: str(fd, "allowed") === "1" }, file instanceof File ? file : new File([], ""));
+    return "Photo enregistrée";
   });
 }
