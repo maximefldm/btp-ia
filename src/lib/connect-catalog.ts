@@ -165,13 +165,19 @@ export const FAMILIES: { name: string; state: LinkLevel; how: string }[] = [
 const TTN = "https://github.com/TheThingsNetwork/lorawan-devices/tree/master/vendor/milesight-iot", TTI = "https://github.com/TheThingsIndustries/lorawan-stack-docs/tree/master/doc/content/hardware";
 const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "meta-quest-3s": { credit: "WiiBoi, Wikimedia Commons, CC BY 4.0, recadrée", source: "https://commons.wikimedia.org/wiki/File:Meta_Quest_3S_Display_Unit.jpg", scene: true },
+  "insta360-x5": { credit: "VlaDexa, Wikimedia Commons, CC BY 4.0, recadrée, bords prolongés", source: "https://commons.wikimedia.org/wiki/File:Insta360_X5.webp", scene: true },
+  "moa-patch": { credit: "MOA, image de concept : le produit final sera un peu différent", source: "https://moainterfaces.com/", scene: true },
+  "realwear-navigator-520": { credit: "RealWear", source: null, scene: true },
+  "meta-ray-ban-display": { credit: "Meta", source: null, scene: true },
+  "leica-disto-x3": { credit: "Leica Geosystems", source: null, scene: true },
+  "bosch-glm-50-27-cg": { credit: "Bosch Professional", source: null },
   "milesight-at101": { credit: "Milesight", source: TTN },
   "milesight-ws302": { credit: "Milesight", source: TTN },
   "milesight-am319": { credit: "Milesight", source: TTN },
   "milesight-em300-th": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
   "milesight-ug65": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
 };
-const DRAWN = new Set(["moa-patch", "peltor-ws-alert-xpv", "realwear-navigator-520", "meta-ray-ban-display", "leica-disto-x3", "bosch-glm-50-27-cg", "flir-one-edge-pro"]);
+const DRAWN = new Set(["peltor-ws-alert-xpv", "flir-one-edge-pro"]);
 export const photoOf = (key: string): Photo | undefined => {
   const src = `/connect/${key}.webp`;
   if (PHOTOS[key]) return { src, ...PHOTOS[key] };
