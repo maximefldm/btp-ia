@@ -25,7 +25,7 @@ appId: fr.btpia.app
     optional: true
 - tapOn: "Se connecter"
 - extendedWaitUntil:
-    visible: "Bonjour Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
+    visible: "Bon(jour|soir).*Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
     timeout: 60000
 - tapOn:
     text: "Plus tard|Not Now"
@@ -38,5 +38,5 @@ appId: fr.btpia.app
       - tapOn: "Autoriser"
       - extendedWaitUntil: { notVisible: "Autoriser l.assistant IA.*", timeout: 30000 }
 - extendedWaitUntil:
-    visible: "Bonjour Marc.*"
+    visible: "Bon(jour|soir).*Marc.*"
     timeout: 60000

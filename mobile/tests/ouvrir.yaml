@@ -5,5 +5,5 @@ appId: fr.btpia.app
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Bonjour Marc.*"
+    visible: "Bon(jour|soir).*Marc.*"
     timeout: 90000
