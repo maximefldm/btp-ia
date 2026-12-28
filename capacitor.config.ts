@@ -30,7 +30,12 @@ const config: CapacitorConfig = {
     limitsNavigationsToAppBoundDomains: true,
     preferredContentMode: "mobile",
   },
-  android: { appendUserAgent: mark(existsSync("android/app/google-services.json") ? push : ""), allowMixedContent: false },
+  android: {
+    appendUserAgent: mark(existsSync("android/app/google-services.json") ? push : ""),
+    allowMixedContent: false,
+    // Le service worker parle directement au serveur : passé par Capacitor, il perd les cookies et la marque.
+    resolveServiceWorkerRequests: false,
+  },
   // Barres du téléphone sombres comme l'application : écritures blanches.
   plugins: { SystemBars: { style: SystemBarsStyle.Dark }, SplashScreen: { launchAutoHide: true, launchShowDuration: 800, backgroundColor: "#080c18", showSpinner: false } },
 };

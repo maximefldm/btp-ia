@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { APP_COOKIE, APP_MARK } from "@/lib/app-mark";
 
 /**
  * Content Security Policy stricte avec nonce par requête : seuls les scripts émis par l'application
@@ -35,6 +36,9 @@ export function proxy(request: NextRequest) {
   headers.set("Content-Security-Policy", csp);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("Content-Security-Policy", csp);
+  // Les demandes faites par le service worker perdent la marque de l'application : le cookie prend le relais.
+  if (APP_MARK.test(request.headers.get("user-agent") ?? "") || request.cookies.has(APP_COOKIE))
+    res.cookies.set(APP_COOKIE, "1", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   return res;
 }
 

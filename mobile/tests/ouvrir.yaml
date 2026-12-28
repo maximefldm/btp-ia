@@ -1,6 +1,7 @@
 # Application fermée puis rouverte : la personne doit toujours être connectée.
 appId: fr.btpia.app
 ---
+- pressKey: home
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
