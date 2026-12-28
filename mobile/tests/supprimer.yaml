@@ -2,7 +2,7 @@
 appId: fr.btpia.app
 name: supprimer
 ---
-- runFlow: connexion.yaml
+- runFlow: ouvrir.yaml
 - tapOn: "Menu"
 - scrollUntilVisible: { element: "Paramètres", direction: DOWN }
 - tapOn: "Paramètres"

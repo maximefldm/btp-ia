@@ -2,8 +2,9 @@
 appId: fr.btpia.app
 name: devis
 ---
-- runFlow: connexion.yaml
+- runFlow: ouvrir.yaml
 - tapOn: "Menu"
+- scrollUntilVisible: { element: "Devis", direction: DOWN }
 - tapOn: "Devis"
 - extendedWaitUntil: { visible: "Nouveau devis", timeout: 30000 }
 - takeScreenshot: 6-devis

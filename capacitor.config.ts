@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { CapacitorConfig } from "@capacitor/cli";
+import { SystemBarsStyle } from "@capacitor/core";
 
 /**
  * Applications iPhone et Android : elles affichent BTP IA depuis le serveur et y ajoutent le téléphone
@@ -30,7 +31,8 @@ const config: CapacitorConfig = {
     preferredContentMode: "mobile",
   },
   android: { appendUserAgent: mark(existsSync("android/app/google-services.json") ? push : ""), allowMixedContent: false },
-  plugins: { SplashScreen: { launchAutoHide: true, launchShowDuration: 800, backgroundColor: "#080c18", showSpinner: false } },
+  // Barres du téléphone sombres comme l'application : écritures blanches.
+  plugins: { SystemBars: { style: SystemBarsStyle.Dark }, SplashScreen: { launchAutoHide: true, launchShowDuration: 800, backgroundColor: "#080c18", showSpinner: false } },
 };
 
 export default config;

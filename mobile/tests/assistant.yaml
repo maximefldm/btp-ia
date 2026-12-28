@@ -1,8 +1,12 @@
 appId: fr.btpia.app
 name: assistant
 ---
-- runFlow: connexion.yaml
+- runFlow: ouvrir.yaml
 - tapOn: "Menu"
 - tapOn: "Assistant"
+- waitForAnimationToEnd
+- tapOn:
+    text: "C.est parti"
+    optional: true
 - waitForAnimationToEnd
 - takeScreenshot: 9-assistant

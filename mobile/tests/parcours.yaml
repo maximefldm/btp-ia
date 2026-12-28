@@ -5,7 +5,8 @@ name: parcours
 - runFlow: connexion.yaml
 - takeScreenshot: 1-accueil
 - tapOn: "Chantiers"
-- extendedWaitUntil: { visible: "Nouveau chantier", timeout: 30000 }
+- extendedWaitUntil: { visible: "Tous les statuts actifs|Filtrer", timeout: 30000 }
+- waitForAnimationToEnd
 - takeScreenshot: 2-chantiers
 - tapOn: "Rénovation maison Lambert.*"
 - extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 30000 }

@@ -22,12 +22,8 @@ else
   dev=(--device "$id")
 fi
 failed=0
-for t in parcours devis assistant scanner supprimer; do
-  echo "::group::$t"
-  # Cinq minutes au plus par parcours (macOS n'a pas « timeout »).
-  perl -e 'alarm 300; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out/$t" --debug-output "$out/$t/journal" "mobile/tests/$t.yaml" || { echo "::error::Parcours $t refusé sur $who"; failed=1; }
-  echo "::endgroup::"
-done
+# Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
+perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
 [ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
 [ "$who" = android ] || xcrun simctl shutdown "$id"
 echo "::group::images"; node scripts/mobile/images.mjs "$out"; echo "::endgroup::"

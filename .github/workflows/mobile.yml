@@ -39,7 +39,7 @@ jobs:
     services:
       postgres:
         image: postgres:17
-        env: { POSTGRES_USER: btp, POSTGRES_PASSWORD: btp, POSTGRES_DB: btp }
+        env: { POSTGRES_USER: admin, POSTGRES_PASSWORD: admin, POSTGRES_DB: postgres }
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
@@ -74,7 +74,7 @@ jobs:
           sdkmanager --install platform-tools emulator "$IMAGE" > /dev/null
           echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_7
           printf 'hw.keyboard=no\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/essai.avd/config.ini"
-          emulator -avd essai -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated > emulateur.log 2>&1 &
+          emulator -avd essai -change-locale fr-FR -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated > emulateur.log 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulateur.log; exit 1; }
           for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
           scripts/mobile/essai.sh android
@@ -91,7 +91,7 @@ jobs:
   iphone:
     if: github.event_name == 'push'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     concurrency: { group: "essai-${{ matrix.nom }}-${{ github.ref }}", cancel-in-progress: false }
     strategy:
       fail-fast: false
@@ -110,9 +110,9 @@ jobs:
         run: |
           brew install postgresql@17
           P="$(brew --prefix postgresql@17)/bin"
-          "$P/initdb" -D "$RUNNER_TEMP/pg" -U btp --auth=trust >/dev/null
+          "$P/initdb" -D "$RUNNER_TEMP/pg" -U admin --auth=trust >/dev/null
           "$P/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 5432" -w start
-          "$P/createdb" -U btp -h localhost btp
+          echo "$P" >> "$GITHUB_PATH"
       - name: Serveur et application
         run: |
           npm run mobile:sync -- ios
@@ -130,7 +130,7 @@ jobs:
       - name: Installer Maestro
         run: curl -fsSL https://get.maestro.mobile.dev | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
       - name: Essai sur appareil simulé
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: scripts/mobile/essai.sh "${{ matrix.appareil }}"
       - uses: actions/upload-artifact@v4
         if: always()

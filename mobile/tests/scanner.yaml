@@ -2,7 +2,7 @@
 appId: fr.btpia.app
 name: scanner
 ---
-- runFlow: connexion.yaml
+- runFlow: ouvrir.yaml
 - tapOn: "Menu"
 - tapOn: "Terrain"
 - extendedWaitUntil: { visible: "Scanner un matériel", timeout: 30000 }
