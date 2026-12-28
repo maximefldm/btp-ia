@@ -9,7 +9,15 @@ appId: fr.btpia.app
     visible: "Se connecter"
     timeout: 90000
 - tapOn: "Email"
+- waitForAnimationToEnd
 - inputText: "demo@btp-pro.fr"
+# Simulateur lent : le clavier peut perdre la première frappe.
+- runFlow:
+    when: { notVisible: "demo@btp-pro.fr" }
+    commands:
+      - tapOn: "Email"
+      - waitForAnimationToEnd
+      - inputText: "demo@btp-pro.fr"
 - tapOn: "Mot de passe"
 - inputText: ${PASSWORD}
 - takeScreenshot: clavier

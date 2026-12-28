@@ -18,7 +18,10 @@ export function AiConsent({ providers }: { providers: { name: string; use: strin
     return () => d.close();
   }, []);
   return (
-    <dialog ref={box} tabIndex={-1} aria-labelledby="ai-consent" onCancel={(e) => e.preventDefault()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-card border border-line-2 bg-paper p-5 text-ink outline-none backdrop:bg-black/70">
+    <dialog ref={box} tabIndex={-1} aria-labelledby="ai-consent" onCancel={(e) => e.preventDefault()}
+      // La réponse s'enregistre derrière : la page est rendue tout de suite, même si le réseau est lent.
+      onSubmit={() => navigator.onLine && box.current?.close()}
+      className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-card border border-line-2 bg-paper p-5 text-ink outline-none backdrop:bg-black/70">
       <span aria-hidden className="tile inline-flex h-10 w-10 items-center justify-center rounded-lg"><Sparkles size={20} /></span>
       <h2 id="ai-consent" className="mt-3 text-lg font-semibold">Autoriser l&apos;assistant IA ?</h2>
       <p className="mt-2 text-sm">Pour vous répondre, il envoie votre demande et les données utiles (textes, photos, documents, voix) à :</p>
