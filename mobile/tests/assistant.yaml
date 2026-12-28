@@ -10,8 +10,10 @@ name: assistant
       - tapOn: "Menu"
 - tapOn: "Assistant"
 - extendedWaitUntil: { visible: "Le centre de commande.*", timeout: 30000 }
+- takeScreenshot: assistant-ouvert
 - tapOn:
     text: "C.est parti"
     optional: true
 - waitForAnimationToEnd
+- assertVisible: "Le centre de commande.*"
 - takeScreenshot: 9-assistant

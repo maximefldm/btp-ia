@@ -34,8 +34,14 @@ perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD=
 # En cas d'échec, ce que le téléphone annonce de l'écran (TalkBack lit la même chose).
 [ "$who" = android ] && [ $failed = 1 ] && { adb shell uiautomator dump /sdcard/ecran.xml && adb shell cat /sdcard/ecran.xml | grep -oE '(text|content-desc|class)="[^"]+"' | head -80; }
 [ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
-# Lecteur de PDF d'Apple : ses erreurs ne se voient que dans le journal du simulateur.
-[ "$who" = android ] || xcrun simctl spawn "$id" log show --last 25m --style compact --predicate '(process CONTAINS[c] "quicklook" OR process CONTAINS[c] "preview" OR (process == "App" AND subsystem CONTAINS[c] "quicklook")) AND messageType >= 16' 2>/dev/null | cut -c1-300 | tail -60
+# Page qui plante : iOS la recharge en silence, seuls le journal et les rapports le disent.
+if [ "$who" != android ]; then
+  xcrun simctl spawn "$id" log show --last 25m --style compact --predicate 'process == "App" AND (eventMessage CONTAINS[c] "didTerminate" OR eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS "didStartProvisional")' 2>/dev/null | cut -c1-260 | tail -40
+  for f in $(find "$HOME/Library/Logs/DiagnosticReports" -name "*.ips" -newer build/ios -print | head -4); do
+    echo "Rapport $f"
+    python3 -c 'import json,sys; t=open(sys.argv[1]).read().split("\n",1); d=json.loads(t[1]); print(d.get("procName"), d.get("captureTime"), d.get("exception"), d.get("termination"), d.get("asi")); [print("  ", x.get("symbol")) for x in d["threads"][d.get("faultingThread",0)]["frames"][:30]]' "$f" || head -c 1500 "$f"
+  done
+fi
 [ "$who" = android ] || xcrun simctl shutdown "$id"
 echo "::group::images"; node scripts/mobile/images.mjs "$out"; echo "::endgroup::"
 exit $failed

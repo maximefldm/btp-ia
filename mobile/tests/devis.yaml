@@ -11,7 +11,7 @@ name: devis
       - tapOn: "Menu"
 - scrollUntilVisible: { element: "Devis", direction: DOWN }
 - tapOn: "Devis"
-- extendedWaitUntil: { visible: "Nouveau devis", timeout: 30000 }
+- extendedWaitUntil: { visible: "Montants HT.*", timeout: 30000 }
 - takeScreenshot: 6-devis
 - tapOn: "DEV-.*"
 - extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 30000 }
