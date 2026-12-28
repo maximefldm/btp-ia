@@ -36,6 +36,8 @@ export interface Ctx {
   settings: CompanySettings;
   /** Ce que la personne laisse faire seul à son assistant. Absent tant qu'elle n'a pas choisi. */
   trust?: AssistantTrust;
+  /** Accord de la personne pour l'envoi de données à une IA extérieure, demandé dans l'application du téléphone. */
+  aiConsent?: "yes" | "no";
   /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
   automationChain?: string[];
 }
@@ -78,6 +80,9 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
   // Le patron garde toujours la gestion des permissions (anti-verrouillage).
   if (role === "owner") grants.set("admin.permissions", { allowed: true, scope: "all" });
 
+  // Accord refusé : plus aucune fonction d'IA pour cette personne, quel que soit son rôle.
+  if (row.m.preferences.aiConsent === "no") grants.set("ai.use", { allowed: false, scope: "all" });
+
   return {
     userId,
     userName: row.u.name,
@@ -91,6 +96,7 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
     disabledModules: disabled,
     settings: row.c.settings,
     trust: row.m.preferences.assistantTrust,
+    aiConsent: row.m.preferences.aiConsent,
   };
 }
 

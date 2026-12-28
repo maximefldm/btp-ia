@@ -3,6 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { listConnections } from "@/server/services/connections";
+import { nativeApp } from "@/server/lib/native";
 import { providerReady, type Provider } from "@/server/integrations/connections";
 import { forwardingCodes } from "@/server/integrations/twilio";
 import { ActionForm } from "@/components/action-form";
@@ -23,14 +24,17 @@ function Status({ c }: { c?: Row }) {
   return <Badge tone="green">Connecté</Badge>;
 }
 
-function Pending({ p }: { p: Provider }) {
+async function Pending({ p }: { p: Provider }) {
+  if (await nativeApp()) return null;
   const r = providerReady(p);
   if (r.ok) return null;
   return <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (identifiants de l&apos;application chez le fournisseur).</p>;
 }
 
-function ConnectLink({ p, brand, label }: { p: Provider; brand: Brand; label: string }) {
+async function ConnectLink({ p, brand, label }: { p: Provider; brand: Brand; label: string }) {
   const ready = providerReady(p).ok;
+  // Google et Microsoft refusent leur page de connexion dans une application qui affiche le web.
+  if (await nativeApp()) return p === "outlook" ? null : <p className="text-sm">À relier une fois depuis un ordinateur, dans Paramètres puis Connexions. Ensuite, tout arrive aussi ici.</p>;
   const cls = "press inline-flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm font-medium hover:bg-soft";
   return ready ? (
     <a href={`/api/integrations/oauth/${p}/start`} className={cls}>

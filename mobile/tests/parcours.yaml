@@ -1,0 +1,19 @@
+# Écrans principaux, et images des fiches des magasins.
+appId: fr.btpia.app
+name: parcours
+---
+- runFlow: connexion.yaml
+- takeScreenshot: ${OUT}/1-accueil
+- tapOn: "Chantiers"
+- extendedWaitUntil: { visible: "Nouveau chantier", timeout: 30000 }
+- takeScreenshot: ${OUT}/2-chantiers
+- tapOn: "Rénovation maison Lambert.*"
+- extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: ${OUT}/3-chantier
+- tapOn: "Planning"
+- extendedWaitUntil: { visible: "Cette semaine", timeout: 30000 }
+- takeScreenshot: ${OUT}/4-planning
+- tapOn: "Messages"
+- waitForAnimationToEnd
+- takeScreenshot: ${OUT}/5-messages

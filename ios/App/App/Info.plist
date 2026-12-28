@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>CFBundleDisplayName</key>
+	<string>BTP IA</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>fr</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>BTP IA utilise l'appareil photo pour joindre vos photos de chantier, lire le QR code d'un appareil ou d'un article, et montrer une réserve en vidéo.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>BTP IA utilise votre position quand vous pointez votre arrivée ou votre départ, pour vérifier que vous êtes sur le bon chantier. Elle n'est jamais suivie en continu.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>BTP IA utilise le micro quand vous appuyez sur le bouton vocal, pour écrire ce que vous dictez ou envoyer une note vocale.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>BTP IA enregistre dans vos photos les images de chantier que vous choisissez de garder.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>BTP IA ouvre vos photos pour joindre à un chantier, une tâche ou une dépense celles que vous choisissez.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>BTP IA transforme votre voix en texte quand vous dictez une note ou une demande à l'assistant.</string>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>btp-pro-liard.vercel.app</string>
+		<string>localhost</string>
+	</array>
+</dict>
+</plist>

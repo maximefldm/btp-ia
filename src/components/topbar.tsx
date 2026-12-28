@@ -45,7 +45,7 @@ export function TopBar({ ai, unread, sites }: { ai: boolean; unread: number; sit
   const router = useRouter();
   const site = useSearchParams().get("chantier") ?? "";
   return (
-    <div className="sticky top-0 z-20 hidden h-19 shrink-0 items-center gap-3 border-b border-line bg-canvas/85 px-8 backdrop-blur-md md:flex">
+    <div className="sticky top-0 z-20 hidden h-[calc(4.75rem+var(--safe-top))] shrink-0 items-center gap-3 border-b border-line bg-canvas/85 px-8 pt-[var(--safe-top)] backdrop-blur-md md:flex">
       {ai && !hasOwnAssistant(path) && <AskBar icon placeholder="Demandez, ou dictez ce qu'il faut faire" className="max-w-140 flex-1" />}
       <div className="ml-auto flex items-center gap-3">
         {path === "/" && sites.length > 1 && (

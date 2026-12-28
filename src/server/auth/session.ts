@@ -73,6 +73,12 @@ async function backTo(page: string) {
   return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") && path !== "/" && path.length < 500 ? `${page}?next=${encodeURIComponent(path)}` : page;
 }
 
+/**
+ * Double authentification dispensée : réglage de développement, ou compte de démonstration confié aux contrôleurs
+ * d'Apple et de Google, qui ne peuvent pas recevoir de code (BTP_NO_MFA_EMAILS). Jamais un compte réel.
+ */
+const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase());
+
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
 export const requireCtx = cache(async (): Promise<Ctx> => {
   const s = await getSession();
@@ -90,7 +96,7 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
     throw e;
   });
   // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
-  if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && process.env.BTP_ALLOW_NO_MFA !== "1") {
+  if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && !mfaExempt(s.u.email)) {
     redirect("/settings/security?setup2fa=1");
   }
   return ctx;

@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { Field } from "@/components/ui";
+import { redirect } from "next/navigation";
+import { nativeApp } from "@/server/lib/native";
 import { signupAction } from "@/app/_actions/auth";
 
 export const metadata = { title: "Créer mon entreprise" };
 
-export default function SignupPage() {
+export default async function SignupPage() {
+  // Magasins : l'abonnement se souscrit hors de l'application, qui ouvre seulement les comptes existants.
+  if (await nativeApp()) redirect("/login");
   return (
     <>
       <h1 className="mb-1 text-lg font-semibold">Créer mon entreprise</h1>

@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db, withSystem, withTenant } from "../db";
-import { aiUsage, companies, documents, invitations, memberships, plans, supportAccessGrants, supportTicketMessages, supportTickets, users } from "../db/schema";
+import { aiUsage, companies, documents, invitations, memberships, messages, plans, supportAccessGrants, supportTicketMessages, supportTickets, users } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
@@ -39,6 +39,28 @@ export async function createTicket(ctx: Ctx, input: z.input<typeof ticketInput>)
   const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: d.subject, body: d.body }).returning());
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject: d.subject } }));
   return t;
+}
+
+const reportInput = z.object({ kind: z.enum(["ai", "message"]), id: z.uuid().optional(), text: z.string().trim().max(4000).optional() });
+
+/** Signaler un contenu choquant ou faux. Réponse de l'IA : à l'équipe BTP IA. Message d'un collègue : au patron, qui peut le retirer et couper l'accès. */
+export async function reportContent(ctx: Ctx, input: z.input<typeof reportInput>) {
+  const d = parse(reportInput, input);
+  if (d.kind === "ai") {
+    const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: "Réponse de l'IA signalée", body: d.text || "(réponse non jointe)" }).returning());
+    await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject: t.subject } }));
+    return;
+  }
+  const { getConversation } = await import("./messaging");
+  const [m] = await read(ctx, (tx) => tx.select().from(messages).where(eq(messages.id, parse(zId, d.id))));
+  if (!m || m.deletedAt) throw notFound("Message");
+  await getConversation(ctx, m.channelId); // la personne doit voir cette conversation
+  const { notify } = await import("../events/processor");
+  await withTenant(ctx.companyId, async (tx) => {
+    const leaders = await tx.select({ id: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, ctx.companyId), eq(memberships.status, "active"), inArray(memberships.role, ["owner", "admin"])));
+    await notify(tx, ctx.companyId, leaders.map((l) => l.id), { type: "message", title: `Message signalé par ${ctx.userName}`, body: "Ouvrez-le pour le retirer si besoin.", link: `/messages/${m.channelId}#${m.id}`, priority: 1 });
+    await record(tx, ctx, { type: "message.reported", entityType: "message", entityId: m.id, payload: { channelId: m.channelId } });
+  });
 }
 
 async function ownTicket(ctx: Ctx, ticketId: string) {

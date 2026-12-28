@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
+import { nativeApp } from "@/server/lib/native";
 import { billingOverview } from "@/server/services/subscription-billing";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, PageHeader } from "@/components/ui";
@@ -10,7 +11,8 @@ export const metadata = { title: "Abonnement" };
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ paiement?: string }> }) {
   const ctx = await requireCtx();
-  if (ctx.role !== "owner") notFound();
+  // Aucun prix ni achat d'abonnement dans l'application : règle 3.1.1 d'Apple, politique Paiements de Google.
+  if (ctx.role !== "owner" || (await nativeApp())) notFound();
   const { paiement } = await searchParams;
   const b = await billingOverview(ctx);
   const st = b.subscription ? SUB_STATUS[b.subscription.status] : null;

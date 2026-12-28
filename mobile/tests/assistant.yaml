@@ -1,0 +1,8 @@
+appId: fr.btpia.app
+name: assistant
+---
+- runFlow: connexion.yaml
+- tapOn: "Menu"
+- tapOn: "Assistant"
+- waitForAnimationToEnd
+- takeScreenshot: ${OUT}/9-assistant

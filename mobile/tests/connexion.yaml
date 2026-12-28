@@ -1,0 +1,33 @@
+# Commun aux parcours : application neuve, connexion du compte de démonstration.
+appId: fr.btpia.app
+---
+- launchApp:
+    clearState: true
+    # Les autorisations sont demandées par le téléphone, comme pour un vrai utilisateur.
+    permissions: { all: unset }
+- extendedWaitUntil:
+    visible: "Se connecter"
+    timeout: 90000
+- tapOn: "Email"
+- inputText: "demo@btp-pro.fr"
+- tapOn: "Mot de passe"
+- inputText: ${PASSWORD}
+- takeScreenshot: ${OUT}/clavier
+- hideKeyboard:
+    optional: true
+- tapOn: "Se connecter"
+- extendedWaitUntil:
+    visible: "Bonjour Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
+    timeout: 60000
+- tapOn:
+    text: "Plus tard|Not Now"
+    optional: true
+# Au premier passage seulement : l'accord est demandé avant tout envoi à une IA.
+- runFlow:
+    when: { visible: "Autoriser l.assistant IA.*" }
+    commands:
+      - takeScreenshot: ${OUT}/accord-ia
+      - tapOn: "Autoriser"
+- extendedWaitUntil:
+    visible: "Bonjour Marc.*"
+    timeout: 60000

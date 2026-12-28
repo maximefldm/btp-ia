@@ -5,6 +5,7 @@ import type { TakePhoto } from "./three-view";
 import type { Eye } from "./scene-file";
 import type { DrawingData } from "@/lib/drawing";
 import { renderViewAction } from "@/app/_actions/trades";
+import { isNative } from "@/lib/native";
 
 const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm disabled:opacity-40";
 const save = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
@@ -53,7 +54,7 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
       {panel === "ar" && <Reality data={data} roomId={roomId} />}
       {panel === "server" && <RenderPanel evening={evening} data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
-        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4">
+        <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4 pt-[calc(1rem+var(--safe-top))]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={made} alt={`Image réaliste de ${name}`} className="min-h-0 max-w-full rounded-lg object-contain" />
           <p className="text-xs text-white">Image créée par IA, sans valeur contractuelle.</p>
@@ -120,7 +121,7 @@ function Reality({ data, roomId }: { data: DrawingData; roomId: string | null })
       {how === null && (qr
         // eslint-disable-next-line @next/next/no-img-element
         ? <><img src={qr} alt="Code à scanner avec le téléphone" className="mx-auto h-36 w-36" /><p className="text-xs text-ink-2">Scannez ce code avec votre téléphone : la caméra pose les meubles dans la vraie pièce. Enregistrez d&apos;abord vos modifications.</p></>
-        : <p className="text-xs text-ink-2">Il faut Safari sur iPhone, ou Chrome sur un téléphone Android compatible.</p>)}
+        : <p className="text-xs text-ink-2">{isNative() ? "Pas encore disponible dans l'application sur ce téléphone." : "Il faut Safari sur iPhone, ou Chrome sur un téléphone Android compatible."}</p>)}
       {state === "failed" && <p role="alert" className="text-xs text-danger">La caméra ne s&apos;ouvre pas : autorisez-la pour ce site, puis réessayez.</p>}
     </div></div>
   );

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
 import clsx from "clsx";
+import { isIosApp, isNative } from "@/lib/native";
 
 // API de reconnaissance vocale du navigateur (Chrome, Edge, Safari). Typage minimal : elle n'est pas dans lib.dom.
 export interface Recognition {
@@ -15,7 +16,9 @@ export interface Recognition {
   stop(): void;
 }
 type RecognitionCtor = new () => Recognition;
-export const getCtor = () => (typeof window === "undefined" ? null : ((window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition ?? null));
+/** L'application Android annonce cette API sans la fournir. */
+const noDictation = () => typeof window === "undefined" || (isNative() && !isIosApp());
+export const getCtor = () => (noDictation() ? null : ((window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition ?? null));
 
 /**
  * Dictée en français : le texte reconnu est ajouté au message. Le navigateur peut faire transcrire
@@ -53,7 +56,7 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
       for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) text += e.results[i][0].transcript;
       if (text.trim()) onText(text.trim());
     };
-    r.onerror = (e) => setError(e.error === "not-allowed" ? "Micro refusé dans les réglages du navigateur" : e.error === "no-speech" ? null : "Dictée interrompue");
+    r.onerror = (e) => setError(e.error === "not-allowed" ? "Micro refusé dans les réglages" : e.error === "no-speech" ? null : "Dictée interrompue");
     r.onend = () => setListening(false);
     rec.current = r;
     setError(null);

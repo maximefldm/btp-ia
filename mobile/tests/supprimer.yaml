@@ -1,0 +1,15 @@
+# Le contrôleur d'Apple cherche la suppression du compte dans l'application.
+appId: fr.btpia.app
+name: supprimer
+---
+- runFlow: connexion.yaml
+- tapOn: "Menu"
+- scrollUntilVisible: { element: "Paramètres", direction: DOWN }
+- tapOn: "Paramètres"
+- waitForAnimationToEnd
+- takeScreenshot: ${OUT}/parametres
+- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN }
+- tapOn: ".*Sécurité.*"
+- extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
+- scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN }
+- takeScreenshot: ${OUT}/supprimer-compte

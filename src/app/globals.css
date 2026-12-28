@@ -52,6 +52,9 @@
   --radius-card: 18px;
 }
 :root {
+  /* Encoche et barre du bas : nulles dans un navigateur, fournies par le téléphone dans l'application installée. */
+  --safe-top: 0px;
+  --safe-bottom: 0px;
   color-scheme: dark;
   --page: radial-gradient(900px 620px at 88% 80px, #131b3a, transparent 72%) no-repeat var(--color-canvas);
   --card: linear-gradient(180deg, var(--color-paper), var(--color-card-low) min(62%, 26rem));
@@ -185,3 +188,12 @@ tbody td.tabular-nums { font-weight: 500; }
 /* Fond de carte clair adouci en mode sombre. */
 .dark-map img { filter: invert(0.92) hue-rotate(180deg) saturate(0.25) brightness(0.95); }
 [data-theme="light"] .dark-map img { filter: none; }
+
+/* Application installée depuis un magasin : elle occupe tout l'écran et se comporte comme une application, pas comme une page. */
+[data-app] {
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  overscroll-behavior: none;
+}
+[data-app] body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+[data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

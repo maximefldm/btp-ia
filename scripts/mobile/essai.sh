@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Rejoue mobile/tests sur un émulateur Android (« android ») ou sur un simulateur Apple (nom de l'appareil).
+# Images et journaux dans essais/<appareil>.
+set -uo pipefail
+who=$1
+out="$PWD/essais/$(echo "$who" | tr -cd 'A-Za-z0-9')"
+mkdir -p "$out"
+if [ "$who" = android ]; then
+  adb reverse tcp:3000 tcp:3000
+  adb install -r android/app/build/outputs/apk/debug/app-debug.apk || exit 1
+  adb shell cmd locale set-app-locales fr.btpia.app --locales fr-FR || true
+  dev=()
+else
+  id=$(xcrun simctl list devices available | grep -E "$who" | tail -1 | grep -oE '[0-9A-F-]{36}')
+  [ -n "$id" ] || { xcrun simctl list devices available; exit 1; }
+  xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+  xcrun simctl spawn "$id" defaults write -g AppleLanguages -array fr-FR
+  xcrun simctl spawn "$id" defaults write -g AppleLocale -string fr_FR
+  xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+  xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  xcrun simctl install "$id" build/ios/Build/Products/Debug-iphonesimulator/App.app || exit 1
+  dev=(--device "$id")
+fi
+failed=0
+for t in parcours devis assistant scanner supprimer; do
+  maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" -e OUT="$out" --debug-output "$out/journal-$t" "mobile/tests/$t.yaml" || { echo "::error::Parcours $t refusé sur $who"; failed=1; }
+done
+[ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
+[ "$who" = android ] || xcrun simctl shutdown "$id"
+exit $failed

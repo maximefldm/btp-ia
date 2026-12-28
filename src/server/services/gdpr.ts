@@ -94,6 +94,17 @@ export async function exportMe(userId: string) {
  * Suppression du compte personnel : refusée si l'utilisateur est le seul patron d'une entreprise active
  * (il doit d'abord nommer un autre patron ou fermer l'entreprise avec le support).
  */
+/** Nom d'une entreprise dont la personne est le seul patron : son compte ne part qu'avec elle. */
+export async function onlyOwnerSomewhere(userId: string): Promise<string | null> {
+  const [r] = await db
+    .select({ name: schema.companies.name })
+    .from(memberships)
+    .innerJoin(schema.companies, eq(schema.companies.id, memberships.companyId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.role, "owner"), eq(memberships.status, "active"), sql`not exists (select 1 from memberships o where o.company_id = ${memberships.companyId} and o.role = 'owner' and o.status = 'active' and o.user_id <> ${userId})`))
+    .limit(1);
+  return r?.name ?? null;
+}
+
 export async function deleteMyAccount(userId: string, password: string, confirm: string) {
   if (confirm.trim().toUpperCase() !== "SUPPRIMER") throw new AppError("Tapez SUPPRIMER pour confirmer", "invalid");
   const [u] = await db.select().from(users).where(eq(users.id, userId));

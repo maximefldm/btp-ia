@@ -3,7 +3,7 @@ import { getPreferences } from "@/server/services/notification-prefs";
 import { ActionForm } from "@/components/action-form";
 import { Card, PageHeader } from "@/components/ui";
 import { savePreferencesAction } from "@/app/_actions/notifications";
-import { vapidPublicKey } from "@/server/services/push";
+import { nativePushReady, vapidPublicKey } from "@/server/services/push";
 import { PushToggle } from "@/components/push-toggle";
 
 export const metadata = { title: "Notifications" };
@@ -57,7 +57,7 @@ export default async function NotificationSettingsPage() {
         </ActionForm>
       </Card>
       <Card title="Notifications sur cet appareil" className="mt-4 max-w-2xl">
-        <PushToggle publicKey={vapidPublicKey()} />
+        <PushToggle publicKey={vapidPublicKey()} native={nativePushReady()} />
       </Card>
     </>
   );

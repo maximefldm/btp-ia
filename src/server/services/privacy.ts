@@ -266,6 +266,9 @@ async function eraseCompany(companyId: string, requestedBy: string) {
   for (const key of keys) await storage().remove(key).catch((e) => console.error("[closure] fichier", e));
 }
 
+/** Fournisseurs d'IA branchés, tels qu'annoncés à la personne avant de demander son accord. */
+export const aiRecipients = () => dataRecipients().filter((r) => r.active && ["Anthropic (Claude)", "Passerelle IA", "Mistral AI", "Google (Gemini)"].includes(r.name)).map((r) => ({ name: r.name, use: r.role.replace(/^./, (l) => l.toLowerCase()) }));
+
 /* ---------- Où vont les données ---------- */
 
 /** Prestataires qui reçoivent des données, et s'ils sont branchés sur cette installation. */

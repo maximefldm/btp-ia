@@ -40,15 +40,15 @@ function ProductCard({ p, cheaper }: { p: ShopProduct; cheaper: boolean }) {
 }
 
 export default async function ConnectPage() {
-  const { see } = await connectPage();
+  const { see, shop } = await connectPage();
   const [products, { open }] = await Promise.all([listProducts(), storefront()]);
   const better = new Set(products.flatMap((p) => cheaperThan(p, products).map((x) => x.key)));
   return (
     <>
-      <PageHeader title="BTP IA Connect" subtitle="Les appareils utiles sur un chantier, à commander et à relier à BTP IA." />
+      <PageHeader title="BTP IA Connect" subtitle={shop ? "Les appareils utiles sur un chantier, à commander et à relier à BTP IA." : "Les appareils de chantier à relier à BTP IA."} />
       <ConnectTabs current="/connect" see={see} />
       <div className="space-y-7">
-        {SHELVES.map((s) => {
+        {shop && SHELVES.map((s) => {
           const items = products.filter((p) => s.categories.includes(p.category));
           return items.length ? (
             <section key={s.title} aria-label={s.title}>
@@ -58,8 +58,8 @@ export default async function ConnectPage() {
             </section>
           ) : null;
         })}
-        <p className="text-xs text-muted">{open ? "Produits vendus par BTP IA, livrés chez vous ou sur le chantier." : "Produits vendus par BTP IA. Le paiement n'est pas encore ouvert : vous pouvez déjà faire vos demandes."}</p>
-        <Card title="Vous avez déjà des appareils ?">
+        {shop && <p className="text-xs text-muted">{open ? "Produits vendus par BTP IA, livrés chez vous ou sur le chantier." : "Produits vendus par BTP IA. Le paiement n'est pas encore ouvert : vous pouvez déjà faire vos demandes."}</p>}
+        <Card title={shop ? "Vous avez déjà des appareils ?" : "Ce qui peut se relier"}>
           <p className="mb-3 text-sm text-ink-2">BTP IA ne vous enferme pas dans une marque. Voici ce qui peut se relier aujourd&apos;hui.</p>
           <ul className="grid gap-x-8 sm:grid-cols-2">
             {FAMILIES.map((f) => (

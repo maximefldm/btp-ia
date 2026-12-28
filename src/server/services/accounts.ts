@@ -279,6 +279,12 @@ export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
   });
 }
 
+/** Accord ou refus d'envoyer des données à une IA extérieure. Vaut pour la personne, dans toutes ses entreprises. */
+export async function saveAiConsent(ctx: Ctx, consent: "yes" | "no") {
+  await db.update(memberships).set({ preferences: sql`${memberships.preferences} || ${JSON.stringify({ aiConsent: consent })}::jsonb` }).where(eq(memberships.userId, ctx.userId));
+  await mutate(ctx, (tx) => record(tx, ctx, { type: "ai.consent_changed", entityType: "membership", entityId: ctx.membershipId, payload: { consent } }));
+}
+
 /** Réglage de confiance de l'assistant, choisi par chacun à la première ouverture. */
 export async function saveAssistantTrust(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "ai.use");

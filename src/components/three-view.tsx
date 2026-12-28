@@ -343,7 +343,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
       <div ref={host} className="absolute inset-0" />
       {!ready && !error && <p role="status" className="absolute inset-0 flex items-center justify-center text-sm text-muted">Ouverture de la 3D…</p>}
       {!error && (
-        <div className="pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] flex flex-col-reverse items-start gap-2 sm:flex-row">
+        <div className="pointer-events-none absolute inset-x-3 top-[max(0.75rem,var(--safe-top))] flex flex-col-reverse items-start gap-2 sm:flex-row">
           <div className="shrink-0 space-y-2">
             {walking && place && <p role="status" className="w-fit rounded-md bg-paper px-3 py-1.5 text-sm font-medium">{place}</p>}
             {note && <p role="status" className="w-fit rounded-md bg-paper/90 px-2 py-1 text-xs text-ink-2">{note}</p>}
@@ -388,7 +388,7 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
       onPointerCancel={stop}
       onLostPointerCapture={stop}
       onContextMenu={(e) => e.preventDefault()}
-      className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 h-28 w-28 touch-none select-none rounded-full border border-line bg-paper/70"
+      className="absolute bottom-[max(1rem,var(--safe-bottom))] left-4 h-28 w-28 touch-none select-none rounded-full border border-line bg-paper/70"
     >
       <span className="absolute left-1/2 top-1/2 -ml-5 -mt-5 h-10 w-10 rounded-full bg-ink" style={{ transform: `translate(${at.x * 32}px, ${at.y * 32}px)` }} />
     </div>

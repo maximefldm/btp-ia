@@ -33,6 +33,7 @@ async function vocabulary(ctx: Ctx) {
 }
 
 export async function transcribe(ctx: Ctx, audio: File): Promise<string> {
+  if (ctx.aiConsent === "no") throw new AppError("Vous avez refusé l'envoi de vos données à l'IA : la voix n'est pas transcrite.", "forbidden");
   if (!speechConfigured()) throw new AppError("La transcription n'est pas encore activée", "invalid");
   if (!audio.size) throw new AppError("Enregistrement vide", "invalid");
   if (audio.size > MAX_AUDIO_BYTES) throw new AppError("Enregistrement trop long : deux minutes au maximum", "limit");
