@@ -90,10 +90,11 @@ jobs:
 
   iphone:
     if: github.event_name == 'push'
-    runs-on: xcode-27
+    # Xcode 27 sert aux versions des magasins ; ses machines manquent souvent chez GitHub, les essais prennent la précédente.
+    runs-on: macos-26
     # iPhone puis iPad sur la même machine : GitHub prête peu de Mac à la fois.
     timeout-minutes: 90
-    concurrency: { group: "essai-apple-${{ github.ref }}", cancel-in-progress: false }
+    concurrency: { group: "essai-mac-${{ github.ref }}", cancel-in-progress: false }
     env:
       CAP_SERVER_URL: http://localhost:3000
     steps:
