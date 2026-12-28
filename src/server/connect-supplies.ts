@@ -10,7 +10,7 @@ export interface Supply { seller: string; url: string; priceCents: number | null
 const checkedOn = "2026-12-27", resaleOk = false, marginBp = null;
 export const SUPPLIES: Record<string, Supply> = {
   "moa-patch": { seller: "MOA", url: "https://moainterfaces.com/", priceCents: null, vat: null, availability: "preorder", checkedOn, resaleOk, marginBp },
-  "peltor-ws-alert-xpv": { seller: "OfficeEasy", url: "https://www.officeeasy.fr/3m-peltor-ws-alert-xpv.html", priceCents: 47990, vat: null, availability: "low", checkedOn, resaleOk, marginBp },
+  "peltor-ws-alert-xpv": { seller: "OfficeEasy", url: "https://www.officeeasy.fr/3m-peltor-ws-alert-xpv.html", priceCents: 47990, vat: "ht", availability: "low", checkedOn: "2026-12-28", resaleOk, marginBp },
   "meta-quest-3s": { seller: "Fnac", url: "https://www.fnac.com/SearchResult/ResultList.aspx?Search=meta+quest+3s", priceCents: 35999, vat: "ttc", availability: "available", checkedOn: "2026-12-22", resaleOk, marginBp },
   "realwear-navigator-520": { seller: "Galaxus", url: "https://www.galaxus.fr/en/s1/product/realwear-navigator-520-ar-glasses-24935232", priceCents: 430900, vat: "ttc", availability: "low", checkedOn, resaleOk, marginBp },
   "meta-ray-ban-display": { seller: "Meta", url: "https://www.meta.com/fr/ai-glasses/", priceCents: 89900, vat: "ttc", availability: "available", checkedOn, resaleOk, marginBp },

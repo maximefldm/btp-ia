@@ -147,12 +147,14 @@ export const FAMILIES: { name: string; state: LinkLevel; how: string }[] = [
 
 /**
  * Photos du modèle exact que nous avons le droit de montrer, avec l'auteur et la licence à afficher.
- * Jamais la photo d'un modèle voisin. En attendant l'accord d'une marque, une illustration faite par nous (scripts/visuels/appareils.py).
+ * Jamais la photo d'un modèle voisin.
  */
 const TTN = "https://github.com/TheThingsNetwork/lorawan-devices/tree/master/vendor/milesight-iot", TTI = "https://github.com/TheThingsIndustries/lorawan-stack-docs/tree/master/doc/content/hardware";
 const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "meta-quest-3s": { credit: "WiiBoi, Wikimedia Commons, CC BY 4.0, recadrée", source: "https://commons.wikimedia.org/wiki/File:Meta_Quest_3S_Display_Unit.jpg", scene: true },
   "insta360-x5": { credit: "VlaDexa, Wikimedia Commons, CC BY 4.0, recadrée, bords prolongés", source: "https://commons.wikimedia.org/wiki/File:Insta360_X5.webp", scene: true },
+  "peltor-ws-alert-xpv": { credit: "3M", source: null },
+  "flir-one-edge-pro": { credit: "FLIR", source: null },
   "moa-patch": { credit: "MOA, image de concept : le produit final sera un peu différent", source: "https://moainterfaces.com/", scene: true },
   "realwear-navigator-520": { credit: "RealWear", source: null, scene: true },
   "meta-ray-ban-display": { credit: "Meta", source: null, scene: true },
@@ -164,9 +166,4 @@ const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "milesight-em300-th": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
   "milesight-ug65": { credit: "Milesight, documentation The Things Stack, licence Apache 2.0", source: TTI },
 };
-const DRAWN = new Set(["peltor-ws-alert-xpv", "flir-one-edge-pro"]);
-export const photoOf = (key: string): Photo | undefined => {
-  const src = `/connect/${key}.webp`;
-  if (PHOTOS[key]) return { src, ...PHOTOS[key] };
-  return DRAWN.has(key) ? { src, credit: null, source: null, illustration: true, scene: true } : undefined;
-};
+export const photoOf = (key: string): Photo | undefined => (PHOTOS[key] ? { src: `/connect/${key}.webp`, ...PHOTOS[key] } : undefined);
