@@ -42,7 +42,8 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   // Seule la liste des messages défile : l'assistant intégré à une page ne doit pas déplacer la page à l'ouverture.
   useEffect(() => {
     const list = end.current?.parentElement;
-    list?.scrollTo({ top: list.scrollHeight });
+    // Rien à suivre avant le premier message : le réglage de départ se lit depuis le haut.
+    if (msgs.length) list?.scrollTo({ top: list.scrollHeight });
   }, [msgs, busy]);
 
   // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.
@@ -115,7 +116,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-16.5rem-var(--safe-top,0px)-var(--safe-bottom,0px))] min-h-80 overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP IA
