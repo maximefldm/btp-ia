@@ -91,14 +91,9 @@ jobs:
   iphone:
     if: github.event_name == 'push'
     runs-on: xcode-27
-    timeout-minutes: 60
-    concurrency: { group: "essai-${{ matrix.nom }}-${{ github.ref }}", cancel-in-progress: false }
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { nom: iphone, appareil: "iPhone.*Pro Max" }
-          - { nom: ipad, appareil: "iPad Pro 13-inch" }
+    # iPhone puis iPad sur la même machine : GitHub prête peu de Mac à la fois.
+    timeout-minutes: 90
+    concurrency: { group: "essai-apple-${{ github.ref }}", cancel-in-progress: false }
     env:
       CAP_SERVER_URL: http://localhost:3000
     steps:
@@ -123,18 +118,22 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet build || { kill $s; exit 1; }
           wait $s
       - name: Construire aussi la version des magasins, sans signature
-        if: matrix.nom == 'ipad'
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Installer Maestro
         run: curl -fsSL https://get.maestro.mobile.dev | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-      - name: Essai sur appareil simulé
+      - name: Essai sur iPhone simulé
+        id: iphone
         timeout-minutes: 35
-        run: scripts/mobile/essai.sh "${{ matrix.appareil }}"
+        run: scripts/mobile/essai.sh "iPhone.*Pro Max"
+      - name: Essai sur iPad simulé
+        if: always() && steps.iphone.outcome != 'skipped'
+        timeout-minutes: 35
+        run: scripts/mobile/essai.sh "iPad Pro 13-inch"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "essai-${{ matrix.nom }}", path: "essais/", if-no-files-found: ignore }
+        with: { name: essai-apple, path: "essais/", if-no-files-found: ignore }
 
   magasin-android:
     if: github.event_name == 'workflow_dispatch' && inputs.envoyer
