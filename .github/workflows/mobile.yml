@@ -67,12 +67,13 @@ jobs:
         timeout-minutes: 35
         run: |
           SDK="$ANDROID_HOME"; TOOLS=$(dirname "$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -1)")
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$TOOLS:$SDK/platform-tools:$SDK/emulator:$PATH"
           IMAGE="system-images;android-36;google_apis;x86_64"
           (yes || true) | sdkmanager --licenses > /dev/null
           sdkmanager --install platform-tools emulator "$IMAGE" > /dev/null
           echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_7
-          printf 'hw.keyboard=no\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> "${ANDROID_AVD_HOME:-$HOME/.android/avd}/essai.avd/config.ini" || find / -name "essai.avd" 2>/dev/null
+          printf 'hw.keyboard=no\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/essai.avd/config.ini"
           emulator -avd essai -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated > emulateur.log 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulateur.log; exit 1; }
           for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
@@ -91,7 +92,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 45
-    concurrency: { group: "essai-${{ matrix.nom }}-${{ github.ref }}", cancel-in-progress: true }
+    concurrency: { group: "essai-${{ matrix.nom }}-${{ github.ref }}", cancel-in-progress: false }
     strategy:
       fail-fast: false
       matrix:
