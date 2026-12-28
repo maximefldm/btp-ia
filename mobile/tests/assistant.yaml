@@ -5,4 +5,4 @@ name: assistant
 - tapOn: "Menu"
 - tapOn: "Assistant"
 - waitForAnimationToEnd
-- takeScreenshot: ${OUT}/9-assistant
+- takeScreenshot: 9-assistant

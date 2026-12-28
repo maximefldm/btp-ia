@@ -6,10 +6,10 @@ name: devis
 - tapOn: "Menu"
 - tapOn: "Devis"
 - extendedWaitUntil: { visible: "Nouveau devis", timeout: 30000 }
-- takeScreenshot: ${OUT}/6-devis
+- takeScreenshot: 6-devis
 - tapOn: "DEV-.*"
 - extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 30000 }
-- takeScreenshot: ${OUT}/7-devis-detail
+- takeScreenshot: 7-devis-detail
 - tapOn: "PDF.*|.*PDF"
 - waitForAnimationToEnd: { timeout: 15000 }
-- takeScreenshot: ${OUT}/pdf-ouvert
+- takeScreenshot: pdf-ouvert

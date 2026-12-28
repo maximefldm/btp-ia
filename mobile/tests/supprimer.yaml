@@ -7,9 +7,9 @@ name: supprimer
 - scrollUntilVisible: { element: "Paramètres", direction: DOWN }
 - tapOn: "Paramètres"
 - waitForAnimationToEnd
-- takeScreenshot: ${OUT}/parametres
+- takeScreenshot: parametres
 - scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN }
 - tapOn: ".*Sécurité.*"
 - extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
 - scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN }
-- takeScreenshot: ${OUT}/supprimer-compte
+- takeScreenshot: supprimer-compte

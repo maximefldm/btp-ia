@@ -7,12 +7,12 @@ name: scanner
 - tapOn: "Terrain"
 - extendedWaitUntil: { visible: "Scanner un matériel", timeout: 30000 }
 - waitForAnimationToEnd
-- takeScreenshot: ${OUT}/8-terrain
+- takeScreenshot: 8-terrain
 - tapOn: "Scanner un matériel"
 - waitForAnimationToEnd
-- takeScreenshot: ${OUT}/scan-page
+- takeScreenshot: scan-page
 - tapOn:
     text: ".*caméra.*|Scanner"
     optional: true
 - waitForAnimationToEnd
-- takeScreenshot: ${OUT}/autorisation-camera
+- takeScreenshot: autorisation-camera

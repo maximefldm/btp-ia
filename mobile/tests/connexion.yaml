@@ -12,7 +12,7 @@ appId: fr.btpia.app
 - inputText: "demo@btp-pro.fr"
 - tapOn: "Mot de passe"
 - inputText: ${PASSWORD}
-- takeScreenshot: ${OUT}/clavier
+- takeScreenshot: clavier
 - hideKeyboard:
     optional: true
 - tapOn: "Se connecter"
@@ -26,7 +26,7 @@ appId: fr.btpia.app
 - runFlow:
     when: { visible: "Autoriser l.assistant IA.*" }
     commands:
-      - takeScreenshot: ${OUT}/accord-ia
+      - takeScreenshot: accord-ia
       - tapOn: "Autoriser"
 - extendedWaitUntil:
     visible: "Bonjour Marc.*"
