@@ -24,6 +24,15 @@ const jobs = [
     .composite([{ input: await sharp(logo("soft")).resize(420, 420).png().toBuffer(), gravity: "center" }])
     .png()
     .toFile("ios/App/App/Assets.xcassets/Splash.imageset/splash-2732x2732.png"),
+  // Bannière de la fiche Google Play.
+  sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500"><defs><radialGradient id="g" cx="80%" cy="10%" r="90%"><stop offset="0" stop-color="#1b2550"/><stop offset="1" stop-color="${NIGHT}"/></radialGradient></defs><rect width="1024" height="500" fill="url(#g)"/><rect x="96" y="150" width="200" height="200" rx="44" fill="${BLUE}"/><g font-family="Helvetica,Arial,Liberation Sans,sans-serif" fill="#fff"><text x="196" y="273" font-size="64" font-weight="700" text-anchor="middle">BTP</text><text x="346" y="240" font-size="76" font-weight="700">BTP IA</text><text x="348" y="298" font-size="34" fill="#c3cbe0">Chantiers, équipes, devis et factures</text></g></svg>`,
+    ),
+  )
+    .removeAlpha()
+    .png()
+    .toFile("mobile/store/banniere-google-play.png"),
 ];
 for (const [dir, px] of Object.entries({ mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 })) {
   jobs.push(

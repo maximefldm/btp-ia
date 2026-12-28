@@ -15,7 +15,7 @@ npm run dev                   # http://localhost:3000
 npm run worker                # dans un 2e terminal : événements, automatisations, surveillance, briefs
 ```
 
-Compte de démo : `demo@btp-pro.fr` / `demo-btp-pro`. Administration SaaS (développement uniquement) : `admin@btp-pro.fr` / `admin-btp-pro` sur `/admin`. En production, donnez le rôle avec `npm run platform:admin -- email`.
+Compte de démo : `demo@btp-pro.fr` / `demo-btp-pro` (en ligne : `DEMO_PASSWORD`). Administration SaaS (développement uniquement) : `admin@btp-pro.fr` / `admin-btp-pro` sur `/admin`. En production, donnez le rôle avec `npm run platform:admin -- email`.
 
 L'assistant IA nécessite `ANTHROPIC_API_KEY` (ou `AI_PROVIDER=openai-compatible` + `OPENAI_COMPAT_*` pour une passerelle type OmniRoute). Sans clé, l'assistant affiche un message clair et rien d'autre ne casse.
 

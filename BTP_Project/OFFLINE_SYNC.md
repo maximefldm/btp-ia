@@ -41,9 +41,7 @@ Les autres pages demandent du réseau ; hors ligne, un écran liste les pages di
 
 ## Applications Android / iOS (Capacitor 9)
 Coque native qui charge le serveur de production (`capacitor.config.ts`) ; le hors ligne est celui décrit ci-dessus.
-1. `CAP_SERVER_URL=https://app.exemple.fr npx cap add android` (et/ou `ios`).
-2. Android : permissions `CAMERA` et `ACCESS_FINE_LOCATION` dans `AndroidManifest.xml`. iOS : `NSCameraUsageDescription` et `NSLocationWhenInUseUsageDescription` dans `Info.plist`.
-3. `npm run mobile:sync`, puis build et signature dans Android Studio / Xcode.
+Construction, signature, essais et fiches : `BTP_Project/MAGASINS.md`. Sur iPhone, le hors ligne exige le domaine du serveur dans `WKAppBoundDomains` (écrit par `npm run mobile:sync`).
 
 ## Limites connues
 - Essayé avec Chromium (ordinateur et format téléphone), réseau coupé ; jamais sur un vrai téléphone.
