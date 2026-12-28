@@ -1,14 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import sharp from "sharp";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, notInArray, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { connectOffers, connectOrders, connectPhotos } from "../db/schema";
-import { AVAILABILITY, PRODUCT_MAP, PRODUCTS, type Offer } from "@/lib/connect-catalog";
+import { AVAILABILITY, PRODUCT_MAP, type Availability } from "@/lib/connect-catalog";
 import type { PlatformAdmin } from "../auth/session";
 import { AppError, notFound } from "../lib/errors";
 import { parse, zDate, zText } from "./_base";
-import { photoColumns, withOffer } from "./connect";
+import { stocked } from "./connect-shop";
 import { audit } from "./platform";
 
 const offerInput = z.object({
@@ -17,19 +17,19 @@ const offerInput = z.object({
   url: z.url({ protocol: /^https$/ }).max(1000),
   priceCents: z.number().int().min(0).max(100_000_000).nullish(),
   vat: z.enum(["ttc", "ht"]).nullish(),
-  availability: z.enum(Object.keys(AVAILABILITY) as [Offer["availability"], ...Offer["availability"][]]),
-  partner: z.boolean(),
+  availability: z.enum(Object.keys(AVAILABILITY) as [Availability, ...Availability[]]),
+  marginBp: z.number().int().min(0, "La marge ne peut pas être négative").max(10_000).nullish(),
+  resaleOk: z.boolean(),
   hidden: z.boolean(),
   checkedOn: zDate,
 });
 
-/** Offres et demandes, toutes entreprises confondues : des nombres seulement, jamais qui a demandé. */
+/** Achat, marge et demandes, toutes entreprises confondues : des nombres seulement, jamais qui a demandé. */
 export async function adminOffers() {
   return withSystem(async (tx) => {
-    const rows = new Map((await tx.select().from(connectOffers)).map((o) => [o.productKey, o]));
-    const pics = new Map((await tx.select(photoColumns).from(connectPhotos)).map((r) => [r.key, r]));
-    const wanted = new Map((await tx.select({ key: connectOrders.productKey, asked: sql<number>`sum(${connectOrders.quantity})::int`, bought: sql<number>`coalesce(sum(${connectOrders.quantity}) filter (where ${connectOrders.status} in ('ordered','received')), 0)::int` }).from(connectOrders).where(and(ne(connectOrders.status, "cancelled"), ne(connectOrders.status, "refused"))).groupBy(connectOrders.productKey)).map((r) => [r.key, r]));
-    return PRODUCTS.map((p) => ({ ...withOffer(p, rows.get(p.key), pics.get(p.key)), ownPhoto: pics.has(p.key), hidden: rows.get(p.key)?.hidden ?? false, asked: wanted.get(p.key)?.asked ?? 0, bought: wanted.get(p.key)?.bought ?? 0 }));
+    const { items } = await stocked(tx);
+    const wanted = new Map((await tx.select({ key: connectOrders.productKey, asked: sql<number>`sum(${connectOrders.quantity})::int`, bought: sql<number>`coalesce(sum(${connectOrders.quantity}) filter (where ${connectOrders.status} in ('paid','ordered','received')), 0)::int` }).from(connectOrders).where(notInArray(connectOrders.status, ["cancelled", "refused", "refunded"])).groupBy(connectOrders.productKey)).map((r) => [r.key, r]));
+    return items.map((i) => ({ ...i, asked: wanted.get(i.shop.key)?.asked ?? 0, bought: wanted.get(i.shop.key)?.bought ?? 0 }));
   });
 }
 
@@ -37,9 +37,9 @@ export async function saveOffer(admin: PlatformAdmin, input: z.input<typeof offe
   const d = parse(offerInput, input);
   if (!PRODUCT_MAP.has(d.productKey)) throw notFound("Produit");
   await withSystem(async (tx) => {
-    const values = { ...d, priceCents: d.priceCents ?? null, vat: d.vat ?? null, updatedAt: new Date() };
+    const values = { ...d, priceCents: d.priceCents ?? null, vat: d.vat ?? null, marginBp: d.marginBp ?? null, updatedAt: new Date() };
     await tx.insert(connectOffers).values(values).onConflictDoUpdate({ target: connectOffers.productKey, set: values });
-    await audit(tx, admin, null, "platform.offer_saved", { productKey: d.productKey, seller: d.seller, partner: d.partner });
+    await audit(tx, admin, null, "platform.offer_saved", { productKey: d.productKey, seller: d.seller, priceCents: d.priceCents, marginBp: d.marginBp, resaleOk: d.resaleOk });
   });
 }
 

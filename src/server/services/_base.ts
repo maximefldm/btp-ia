@@ -13,7 +13,7 @@ const FIELD: Record<string, string> = {
   clientId: "Client", siteId: "Chantier", supplierId: "Fournisseur", workerId: "Intervenant", workerIds: "Intervenants", email: "Email", phone: "Téléphone", address: "Adresse", city: "Ville", postalCode: "Code postal",
   siret: "SIRET", vatNumber: "N° de TVA", startDate: "Date de début", endDate: "Date de fin", dueDate: "Échéance", expectedDate: "Livraison", validUntil: "Date de validité", spentOn: "Date", paidOn: "Date", date: "Date",
   amountCents: "Montant", amountHtCents: "Montant HT", vatCents: "TVA", budgetCents: "Budget", salePriceCents: "Prix de vente", purchasePriceCents: "Prix d'achat", hourlyCostCents: "Coût horaire",
-  firstName: "Prénom", lastName: "Nom", description: "Description", notes: "Notes", password: "Mot de passe", companyName: "Nom de l'entreprise", category: "Catégorie", reason: "Motif", body: "Message", subject: "Objet",
+  firstName: "Prénom", lastName: "Nom", description: "Description", notes: "Notes", password: "Mot de passe", companyName: "Nom de l'entreprise", category: "Catégorie", reason: "Motif", body: "Message", subject: "Objet", marginBp: "Marge", sellerSiret: "SIRET", termsUrl: "Lien des conditions de vente", terms: "Conditions de vente", url: "Lien",
 };
 /** Nom lisible du champ en erreur, avec le numéro de ligne s'il y en a un. */
 const fieldName = (path: PropertyKey[]) => {

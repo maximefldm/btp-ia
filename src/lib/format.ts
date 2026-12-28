@@ -217,6 +217,8 @@ const FOLLOWUP_LABEL: Record<string, string> = {
   "regulation.removed": "Texte officiel retiré",
 };
 const ACTION_EXACT: Record<string, string> = {
+  "connect.order_requested": "Appareil demandé", "connect.order_approved": "Demande d'appareil acceptée", "connect.order_refused": "Demande d'appareil refusée", "connect.order_waiting": "Intérêt noté pour un appareil", "connect.order_cancelled": "Commande d'appareil annulée", "connect.order_received": "Appareil reçu",
+  "connect.payment_opened": "Paiement d'un appareil ouvert", "platform.connect_bought": "Appareil envoyé par BTP IA", "platform.connect_refunded": "Appareil remboursé par BTP IA",
   ...FOLLOWUP_LABEL,
   "absence.requested": "Absence demandée",
   "absence.approved": "Absence acceptée",

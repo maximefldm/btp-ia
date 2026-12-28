@@ -392,7 +392,10 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "connect.order_approved":
     case "connect.order_refused":
     case "connect.order_received":
-      if (p.requestedBy) await notify(tx, c, [p.requestedBy as string], { type: "device_order", title: `${p.name} : ${{ approved: "demande acceptée", refused: "demande refusée", received: "bien reçu" }[ev.type.slice(14)]}`, link: `/connect/orders/${ev.entityId}` }, actor);
+    case "connect.order_paid":
+    case "connect.order_ordered":
+    case "connect.order_refunded":
+      if (p.requestedBy) await notify(tx, c, [p.requestedBy as string], { type: "device_order", title: `${p.name} : ${{ approved: "demande acceptée", refused: "demande refusée", received: "bien reçu", paid: "payé, en préparation", ordered: "en cours de livraison", refunded: "commande remboursée" }[ev.type.slice(14)]}`, link: `/connect/orders/${ev.entityId}` }, actor);
       break;
   }
 }

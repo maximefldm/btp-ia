@@ -31,7 +31,9 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 - `connect_devices` : inventaire, liaison (empreinte de clé ou passerelle), rattachements, limites, dernier état.
 - `connect_readings` : relevés, positions, alertes, photos, cotes. Clé unique par entreprise contre les doublons.
 - `connect_orders` : demandes et commandes.
-- `connect_offers` : table globale, lue par tous, modifiée par l'administration de la plateforme.
+- `connect_offers` : fournisseur, prix d'achat et marge propre de chaque produit ; lue et écrite par la plateforme seule (0039).
+- `connect_settings` : une ligne, marge générale, vendeur, ouverture du paiement ; plateforme seule.
+- `connect_sales` : une ligne par paiement Stripe, avec notre achat réel ; plateforme seule, gardée si l'entreprise ferme son compte.
 - `connect_photos` : table globale (0038), une photo WebP par produit envoyée par l'administration ; servie par `/api/connect/photos/[key]`.
 
 ## Fonctions IA prioritaires (T-103, migration 0034)

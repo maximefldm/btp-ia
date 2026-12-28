@@ -45,3 +45,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 ## Appareils connectés (T-104)
 
 Information des personnes à confirmer avant toute caméra, balise ou appareil porté. Heures de collecte réglables. Position d'une personne gardée seulement avec une alerte. Positions effacées selon la durée « position » (60 jours par défaut), relevés après un an, photos comme les documents du chantier.
+
+## Vente d'appareils (T-109)
+
+Adresse de livraison et téléphone demandés au paiement, donnés au fournisseur et au transporteur pour livrer. Effacés avec l'entreprise. La vente (nom de l'entreprise, produit, montants) reste gardée comme pièce comptable. Carte bancaire : chez Stripe seulement.

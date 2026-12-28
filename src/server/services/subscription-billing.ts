@@ -15,11 +15,11 @@ import type { Ctx } from "../permissions";
 export const onlinePaymentConfigured = () => !!process.env.STRIPE_SECRET_KEY;
 
 let client: Stripe | null = null;
-function stripe() {
+export function stripe() {
   if (!process.env.STRIPE_SECRET_KEY) throw new AppError("Le paiement en ligne n'est pas configuré", "invalid");
   return (client ??= new Stripe(process.env.STRIPE_SECRET_KEY));
 }
-const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+export const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
 
 function requireOwner(ctx: Ctx) {
   if (ctx.role !== "owner") throw forbidden("Seul le patron gère l'abonnement");
@@ -127,17 +127,23 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   } catch {
     throw new AppError("Signature invalide", "forbidden");
   }
-  return withSystem(async (tx) => {
+  let sold: string | null = null;
+  const handled = await withSystem(async (tx) => {
     const inserted = await tx.insert(billingEvents).values({ providerEventId: event.id, type: event.type }).onConflictDoNothing().returning({ id: billingEvents.id });
     if (!inserted.length) return "duplicate";
     let companyId: string | null = null;
     switch (event.type) {
-      case "checkout.session.completed": {
+      case "checkout.session.completed":
+      // Moyens de paiement confirmés plus tard (prélèvement) : ventes d'appareils seulement.
+      case "checkout.session.async_payment_succeeded": {
         const cs = event.data.object;
         const subId = typeof cs.subscription === "string" ? cs.subscription : cs.subscription?.id;
         if (cs.mode === "subscription" && subId) {
           const s = await stripe().subscriptions.retrieve(subId);
           companyId = (await applySubscription(tx, s, cs.client_reference_id))?.companyId ?? null;
+        } else if (cs.mode === "payment" && cs.metadata?.kind === "connect") {
+          companyId = await (await import("./connect-sales")).applyOrderPayment(tx, cs);
+          sold = cs.id;
         }
         break;
       }
@@ -171,4 +177,9 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     if (companyId) await tx.update(billingEvents).set({ companyId }).where(eq(billingEvents.providerEventId, event.id));
     return event.type;
   });
+  if (sold) {
+    await (await import("./connect-sales")).tellAdmins(sold);
+    void import("../events/processor").then((m) => m.kickEventProcessor());
+  }
+  return handled;
 }
