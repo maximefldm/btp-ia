@@ -1,5 +1,6 @@
 # Un PDF s'ouvre dans le lecteur du téléphone, puis l'application est toujours là.
 appId: fr.btpia.app
+androidWebViewHierarchy: devtools
 name: devis
 ---
 - runFlow: ouvrir.yaml

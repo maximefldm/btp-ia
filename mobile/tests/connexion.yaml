@@ -28,6 +28,7 @@ appId: fr.btpia.app
     commands:
       - takeScreenshot: accord-ia
       - tapOn: "Autoriser"
+      - extendedWaitUntil: { notVisible: "Autoriser l.assistant IA.*", timeout: 30000 }
 - extendedWaitUntil:
     visible: "Bonjour Marc.*"
     timeout: 60000

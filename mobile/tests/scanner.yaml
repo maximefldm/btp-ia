@@ -1,5 +1,6 @@
 # Le lecteur de QR code du téléphone demande la caméra avec notre explication.
 appId: fr.btpia.app
+androidWebViewHierarchy: devtools
 name: scanner
 ---
 - runFlow: ouvrir.yaml

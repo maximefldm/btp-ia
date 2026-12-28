@@ -1,4 +1,5 @@
 appId: fr.btpia.app
+androidWebViewHierarchy: devtools
 name: assistant
 ---
 - runFlow: ouvrir.yaml

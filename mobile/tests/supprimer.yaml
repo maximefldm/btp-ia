@@ -1,5 +1,6 @@
 # Le contrôleur d'Apple cherche la suppression du compte dans l'application.
 appId: fr.btpia.app
+androidWebViewHierarchy: devtools
 name: supprimer
 ---
 - runFlow: ouvrir.yaml

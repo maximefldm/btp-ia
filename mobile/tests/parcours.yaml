@@ -1,5 +1,6 @@
 # Écrans principaux, et images des fiches des magasins.
 appId: fr.btpia.app
+androidWebViewHierarchy: devtools
 name: parcours
 ---
 - runFlow: connexion.yaml
