@@ -8,7 +8,7 @@ import { dateTimeFr } from "@/lib/format";
 import { PALETTE } from "./charts";
 
 const BY_CATEGORY: Record<DeviceCategory, LucideIcon> = { hub: Router, sensor: Thermometer, tracker: MapPin, camera: Camera, measure: Ruler, safety: Siren, voice: Mic, glasses: Glasses };
-const BY_PRODUCT: Record<string, LucideIcon> = { "moa-patch": Ear, "peltor-ws-alert-xpv": Headphones, "meta-quest-3s": ScanEye, "milesight-ws302": Volume2, "milesight-am319": Wind, "flir-one-edge-pro": ScanLine };
+const BY_PRODUCT: Record<string, LucideIcon> = { "moa-patch": Ear, "peltor-ws-alert-xpv": Headphones, "peltor-ws-alert-x": Headphones, "3m-worktunes-connect": Headphones, "meta-quest-3s": ScanEye, "milesight-ws302": Volume2, "milesight-am319": Wind, "milesight-am308l": Wind, "flir-one-edge-pro": ScanLine, "hikmicro-mini2-plus-v2": ScanLine };
 
 export function DeviceIcon({ category, product, size = 18 }: { category: DeviceCategory; product?: string | null; size?: number }) {
   const Icon = (product && BY_PRODUCT[product]) || BY_CATEGORY[category] || Router;

@@ -4,7 +4,7 @@ import { listProducts } from "@/server/services/connect";
 import { storefront } from "@/server/services/connect-shop";
 import { ConnectTabs, ProductImage } from "@/components/connect-parts";
 import { Badge, Card, PageHeader } from "@/components/ui";
-import { AVAILABILITY, FAMILIES, LINK_LEVEL, type ShopProduct } from "@/lib/connect-catalog";
+import { AVAILABILITY, cheaperThan, FAMILIES, LINK_LEVEL, type ShopProduct } from "@/lib/connect-catalog";
 import { euros } from "@/lib/format";
 import type { DeviceCategory } from "@/lib/connect";
 
@@ -18,7 +18,7 @@ const SHELVES: { title: string; hint: string; categories: DeviceCategory[] }[] =
   { title: "Filmer et contrôler", hint: "Photos 360° et images thermiques", categories: ["camera"] },
 ];
 
-function ProductCard({ p }: { p: ShopProduct }) {
+function ProductCard({ p, cheaper }: { p: ShopProduct; cheaper: boolean }) {
   const a = p.link === "soon" ? LINK_LEVEL.soon : AVAILABILITY[p.availability];
   return (
     <Link href={`/connect/products/${p.key}`} className="card press flex flex-col overflow-hidden p-0 hover:border-line-2">
@@ -29,6 +29,7 @@ function ProductCard({ p }: { p: ShopProduct }) {
         <Badge tone={a.tone}>{a.label}</Badge>
       </div>
       <p className="mt-1 flex-1 text-sm text-ink-2">{p.tagline}</p>
+      {cheaper && <p className="mt-2.5 text-sm font-medium text-ok">Le choix moins cher</p>}
       <div className="mt-3.5 flex items-baseline justify-between gap-2 border-t border-line pt-3 text-sm">
         <span className="font-semibold tabular-nums">{p.link === "soon" ? "Pas encore en vente" : p.price ? `${euros(p.price.htCents)} HT` : "Prix sur demande"}</span>
         <span className="text-accent">Découvrir</span>
@@ -41,6 +42,7 @@ function ProductCard({ p }: { p: ShopProduct }) {
 export default async function ConnectPage() {
   const { see } = await connectPage();
   const [products, { open }] = await Promise.all([listProducts(), storefront()]);
+  const better = new Set(products.flatMap((p) => cheaperThan(p, products).map((x) => x.key)));
   return (
     <>
       <PageHeader title="BTP IA Connect" subtitle="Les appareils utiles sur un chantier, à commander et à relier à BTP IA." />
@@ -52,7 +54,7 @@ export default async function ConnectPage() {
             <section key={s.title} aria-label={s.title}>
               <h2 className="text-lg font-semibold">{s.title}</h2>
               <p className="mb-3 text-sm text-muted">{s.hint}</p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{items.map((p) => <ProductCard key={p.key} p={p} />)}</div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{items.map((p) => <ProductCard key={p.key} p={p} cheaper={better.has(p.key)} />)}</div>
             </section>
           ) : null;
         })}

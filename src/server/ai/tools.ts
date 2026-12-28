@@ -2051,7 +2051,7 @@ export const TOOLS: ToolDef[] = [
     kind: "read",
     permission: "purchasing.request",
     input: z.object({}),
-    run: async () => (await connectSvc.listProducts()).map((p) => ({ key: p.key, name: p.name, uses: p.uses, link: LINK_LEVEL[p.link].label, how: p.linkText, limits: p.limits, priceHtCents: p.price?.htCents ?? null, priceTtcCents: p.price?.ttcCents ?? null, availability: AVAILABILITY[p.availability].label, url: `/connect/products/${p.key}` })),
+    run: async () => (await connectSvc.listProducts()).map((p) => ({ key: p.key, name: p.name, uses: p.uses, link: LINK_LEVEL[p.link].label, how: p.linkText, limits: p.limits, cheaperChoiceThan: p.insteadOf ?? null, priceHtCents: p.price?.htCents ?? null, priceTtcCents: p.price?.ttcCents ?? null, availability: AVAILABILITY[p.availability].label, url: `/connect/products/${p.key}` })),
   }),
   tool({
     name: "request_connect_product",
