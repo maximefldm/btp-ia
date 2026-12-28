@@ -14,6 +14,8 @@ if [ "$who" = android ]; then
     sleep 5
   done
   [ $ok -ge 3 ] || { echo "::error::Android ne répond pas"; exit 1; }
+  # Écran des meilleurs téléphones Android, pour des images de fiche plus fines.
+  adb shell wm size 1440x3200; adb shell wm density 560
   adb reverse tcp:3000 tcp:3000
   adb install -r android/app/build/outputs/apk/debug/app-debug.apk || exit 1
   dev=()

@@ -10,7 +10,7 @@ import sharp from "sharp";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const [from, device, to] = process.argv.slice(2);
 // Tailles demandées : iPhone 6,9 pouces, iPad 13 pouces, téléphone Android en 9:16 (Google refuse plus allongé que 2:1).
-const { w, h, top } = { iphone: { w: 1320, h: 2868, top: 0 }, ipad: { w: 2064, h: 2752, top: 0 }, android: { w: 1080, h: 1920, top: 128 } }[device];
+const { w, h, top } = { iphone: { w: 1320, h: 2868, top: 0 }, ipad: { w: 2064, h: 2752, top: 0 }, android: { w: 1440, h: 2560, top: 171 } }[device];
 const SHOTS = [
   ["1-accueil", "Votre entreprise en un coup d'œil"],
   ["3-chantier", "Avancement, heures et coûts de chaque chantier"],
@@ -33,14 +33,15 @@ for (const [i, [name, title]] of SHOTS.entries()) {
   if (!file) throw new Error(`Image manquante : ${name}`);
   // L'heure et la batterie de l'appareil d'essai Android ne sont pas montrées.
   const { width, height } = await sharp(`${from}/${file}`).metadata();
-  const img = (await sharp(`${from}/${file}`).extract({ left: 0, top, width, height: height - top }).toBuffer()).toString("base64");
+  const img = (await sharp(`${from}/${file}`).extract({ left: 0, top, width, height: height - top }).png().toBuffer()).toString("base64");
   await page.setContent(`<style>
     @font-face { font-family: G; src: url(data:font/woff2;base64,${font}); font-weight: 100 900 }
     body { margin: 0; width: ${w}px; height: ${h}px; overflow: hidden; background: radial-gradient(90% 45% at 80% 0, #26347a, transparent), #080c18; font-family: G }
     h1 { height: ${head}px; margin: 0; padding: 0 ${w * 0.08}px; display: grid; place-content: center; text-align: center; text-wrap: balance; color: #fff; font-size: ${Math.round(w * (device === "ipad" ? 0.05 : 0.071))}px; line-height: 1.12; letter-spacing: -.02em; font-weight: 650 }
     img { display: block; margin: auto; width: ${screen}px; border-radius: ${w * (device === "ipad" ? 0.025 : 0.055)}px; border: ${w * 0.006}px solid #39436b; box-shadow: 0 ${w * 0.02}px ${w * 0.1}px #000a }
-  </style><h1>${title}</h1><img src="data:image/jpeg;base64,${img}">`);
+  </style><h1>${title}</h1><img src="data:image/png;base64,${img}">`);
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: `${to}/${i + 1}-${name.slice(2)}.jpg`, type: "jpeg", quality: 92 });
+  // PNG sans transparence, comme les deux magasins le demandent : aucune perte.
+  await sharp(await page.screenshot()).removeAlpha().png().toFile(`${to}/${i + 1}-${name.slice(2)}.png`);
 }
 await browser.close();
