@@ -6,9 +6,16 @@ who=$1
 out="$PWD/essais/$(echo "$who" | tr -cd 'A-Za-z0-9')"
 mkdir -p "$out"
 if [ "$who" = android ]; then
+  # Le passage en français relance le système après le démarrage : on attend qu'il réponde trois fois de suite.
+  ok=0
+  for _ in $(seq 60); do
+    if [ "$(adb shell getprop persist.sys.locale)" = fr-FR ] && adb shell pm path android >/dev/null 2>&1; then ok=$((ok + 1)); else ok=0; fi
+    [ $ok -ge 3 ] && break
+    sleep 5
+  done
+  [ $ok -ge 3 ] || { echo "::error::Android ne répond pas"; exit 1; }
   adb reverse tcp:3000 tcp:3000
   adb install -r android/app/build/outputs/apk/debug/app-debug.apk || exit 1
-  adb shell cmd locale set-app-locales fr.btpia.app --locales fr-FR || true
   dev=()
 else
   id=$(xcrun simctl list devices available | grep -E "$who" | tail -1 | grep -oE '[0-9A-F-]{36}')
