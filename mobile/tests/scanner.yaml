@@ -11,8 +11,7 @@ name: scanner
 - tapOn: "Scanner un matériel"
 - waitForAnimationToEnd
 - takeScreenshot: scan-page
-- tapOn:
-    text: ".*caméra.*|Scanner"
-    optional: true
-- waitForAnimationToEnd
+- tapOn: "Ouvrir la caméra"
+# Demande du téléphone, ou message clair sur un simulateur sans caméra : le bouton ne reste jamais sans réponse.
+- extendedWaitUntil: { visible: "Caméra indisponible.*|.*(souhaite|voudrait|[Aa]utoriser).*|Visez le QR.*", timeout: 30000 }
 - takeScreenshot: autorisation-camera

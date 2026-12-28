@@ -60,12 +60,13 @@ export function QrScanner() {
       const { ScanResult } = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE, scanInstructions: "Visez le QR code de l'équipement", cancelButtonAccessibilityLabel: "Annuler" });
       if (ScanResult) router.push(`/q/${encodeURIComponent(codeFrom(ScanResult))}`);
     } catch (e) {
-      // Fermer le lecteur sans rien lire n'est pas une erreur.
-      if (/permission|denied|camera/i.test(e instanceof Error ? e.message : "") && !/cancel/i.test((e as Error).message)) setState("denied");
+      // Fermer le lecteur sans rien lire n'est pas une erreur ; tout le reste se dit, sinon le bouton paraît mort.
+      if (!/cancel/i.test(e instanceof Error ? e.message : "")) setState("denied");
     }
   }
 
   function startCamera() {
+    setState("idle");
     if (isNative()) return void scanNative();
     setState(typeof window !== "undefined" && window.BarcodeDetector && "mediaDevices" in navigator ? "on" : "unsupported");
   }

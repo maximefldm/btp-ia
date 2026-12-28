@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Sparkles } from "lucide-react";
 import { ActionForm } from "./action-form";
 import { saveAiConsentAction } from "@/app/_actions/ai";
@@ -7,12 +7,18 @@ import { saveAiConsentAction } from "@/app/_actions/ai";
 /** Accord demandé avant le premier envoi de données à une IA extérieure (règle 5.1.2 d'Apple). */
 export function AiConsent({ providers }: { providers: { name: string; use: string }[] }) {
   const box = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const d = box.current;
     // Page gardée hors ligne : la réponse ne pourrait pas être enregistrée, la question attend le réseau.
-    if (navigator.onLine && !box.current?.open) box.current?.showModal();
+    if (!d || !navigator.onLine) return;
+    if (!d.open) d.showModal();
+    // Le lecteur d'écran commence par la question, pas par le lien.
+    d.focus();
+    // Fermée avant d'être retirée : sinon l'iPhone laisse la page derrière muette pour VoiceOver.
+    return () => d.close();
   }, []);
   return (
-    <dialog ref={box} aria-labelledby="ai-consent" onCancel={(e) => e.preventDefault()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-card border border-line-2 bg-paper p-5 text-ink backdrop:bg-black/70">
+    <dialog ref={box} tabIndex={-1} aria-labelledby="ai-consent" onCancel={(e) => e.preventDefault()} className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-card border border-line-2 bg-paper p-5 text-ink outline-none backdrop:bg-black/70">
       <span aria-hidden className="tile inline-flex h-10 w-10 items-center justify-center rounded-lg"><Sparkles size={20} /></span>
       <h2 id="ai-consent" className="mt-3 text-lg font-semibold">Autoriser l&apos;assistant IA ?</h2>
       <p className="mt-2 text-sm">Pour vous répondre, il envoie votre demande et les données utiles (textes, photos, documents, voix) à :</p>

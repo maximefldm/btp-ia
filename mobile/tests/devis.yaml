@@ -12,5 +12,9 @@ name: devis
 - extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 30000 }
 - takeScreenshot: 7-devis-detail
 - tapOn: "PDF.*|.*PDF"
+- extendedWaitUntil:
+    visible: ".*(TVA|Total).*HT.*|.*DEV-.*pdf.*"
+    timeout: 20000
+    optional: true
 - waitForAnimationToEnd: { timeout: 15000 }
 - takeScreenshot: pdf-ouvert
