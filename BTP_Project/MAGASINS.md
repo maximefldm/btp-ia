@@ -12,6 +12,7 @@
 |---|---|
 | Préparer les projets | `CAP_SERVER_URL=https://… npm run mobile:sync` (Node 24) |
 | Refaire les icônes | `node scripts/mobile/icons.mjs` |
+| Images des fiches | `node scripts/mobile/fiches.mjs <dossier des essais> <iphone\|ipad\|android> <sortie>` (Playwright) |
 | Essais simulés | automatiques à chaque changement, `.github/workflows/mobile.yml` |
 | Versions signées | GitHub, onglet Actions, « Applications iPhone et Android », Run workflow |
 
@@ -117,4 +118,8 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 6. Noter le modèle du téléphone et ce qui a bloqué.
 
 ## Jamais essayé
-Un vrai téléphone, les notifications (clés absentes), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée et la caméra (absentes des appareils simulés).
+Un vrai téléphone, les notifications (clés absentes), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
+
+**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive.
+
+GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 minutes avec « not acquired » n'est pas une panne, la relancer plus tard.

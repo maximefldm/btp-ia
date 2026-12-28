@@ -9,7 +9,7 @@ name: assistant
     commands:
       - tapOn: "Menu"
 - tapOn: "Assistant"
-- extendedWaitUntil: { visible: "Donnez une consigne.*|C.est parti", timeout: 30000 }
+- extendedWaitUntil: { visible: "Le centre de commande.*", timeout: 30000 }
 - tapOn:
     text: "C.est parti"
     optional: true
