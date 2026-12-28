@@ -4,6 +4,8 @@ androidWebViewHierarchy: devtools
 name: parcours
 ---
 - runFlow: connexion.yaml
+# Sur iPad, la maison en 3D met quelques secondes à se dessiner.
+- waitForAnimationToEnd: { timeout: 15000 }
 - takeScreenshot: 1-accueil
 - runFlow:
     when: { visible: "Menu" }

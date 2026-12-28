@@ -198,4 +198,6 @@ tbody td.tabular-nums { font-weight: 500; }
 /* Bande unie sous l'heure et la batterie : le texte qui défile ne s'y mélange pas. */
 [data-app] body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe-top); background: var(--color-canvas); z-index: 10; pointer-events: none; }
 [data-app] body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+/* iPhone et iPad : une date vide garde sa largeur naturelle et déborde de sa colonne. */
+[data-app] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
 [data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
