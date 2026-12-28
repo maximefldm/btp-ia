@@ -1,0 +1,5 @@
+/* Textes du lecteur de QR code (OSBarcodeLib), écrits en anglais par ce module. */
+"Camera Access Not Enabled" = "Caméra non autorisée";
+"To continue, please go to the Settings app and enable it." = "Pour lire un QR code, autorisez la caméra dans Réglages.";
+"OK" = "OK";
+"Settings" = "Réglages";

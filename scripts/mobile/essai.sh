@@ -34,6 +34,8 @@ perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD=
 # En cas d'échec, ce que le téléphone annonce de l'écran (TalkBack lit la même chose).
 [ "$who" = android ] && [ $failed = 1 ] && { adb shell uiautomator dump /sdcard/ecran.xml && adb shell cat /sdcard/ecran.xml | grep -oE '(text|content-desc|class)="[^"]+"' | head -80; }
 [ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
+# Lecteur de PDF d'Apple : ses erreurs ne se voient que dans le journal du simulateur.
+[ "$who" = android ] || xcrun simctl spawn "$id" log show --last 25m --style compact --predicate '(process CONTAINS[c] "quicklook" OR process CONTAINS[c] "preview" OR (process == "App" AND subsystem CONTAINS[c] "quicklook")) AND messageType >= 16' 2>/dev/null | cut -c1-300 | tail -60
 [ "$who" = android ] || xcrun simctl shutdown "$id"
 echo "::group::images"; node scripts/mobile/images.mjs "$out"; echo "::endgroup::"
 exit $failed

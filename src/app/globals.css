@@ -159,7 +159,7 @@ h1, h2, h3 {
   }
 }
 /* Champs dont le cadre entier signale déjà le focus. */
-input.outline-none:focus-visible, textarea.outline-none:focus-visible { outline: none; }
+input.outline-none:focus-visible, textarea.outline-none:focus-visible, dialog.outline-none:focus-visible { outline: none; }
 
 /* Icône dans un carré. */
 .tile { background: var(--color-accent-soft); color: var(--color-accent); }
@@ -195,5 +195,7 @@ tbody td.tabular-nums { font-weight: 500; }
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   overscroll-behavior: none;
 }
+/* Bande unie sous l'heure et la batterie : le texte qui défile ne s'y mélange pas. */
+[data-app] body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe-top); background: var(--color-canvas); z-index: 10; pointer-events: none; }
 [data-app] body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
 [data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

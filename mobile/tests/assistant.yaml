@@ -5,7 +5,7 @@ name: assistant
 - runFlow: ouvrir.yaml
 - tapOn: "Menu"
 - tapOn: "Assistant"
-- waitForAnimationToEnd
+- extendedWaitUntil: { visible: "Donnez une consigne.*|C.est parti", timeout: 30000 }
 - tapOn:
     text: "C.est parti"
     optional: true
