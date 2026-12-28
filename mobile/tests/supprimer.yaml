@@ -4,7 +4,11 @@ androidWebViewHierarchy: devtools
 name: supprimer
 ---
 - runFlow: ouvrir.yaml
-- tapOn: "Menu"
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
 - scrollUntilVisible: { element: "Paramètres", direction: DOWN }
 - tapOn: "Paramètres"
 - waitForAnimationToEnd

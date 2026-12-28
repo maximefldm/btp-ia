@@ -3,7 +3,11 @@ androidWebViewHierarchy: devtools
 name: assistant
 ---
 - runFlow: ouvrir.yaml
-- tapOn: "Menu"
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
 - tapOn: "Assistant"
 - extendedWaitUntil: { visible: "Donnez une consigne.*|C.est parti", timeout: 30000 }
 - tapOn:
