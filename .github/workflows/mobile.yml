@@ -24,10 +24,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: mobile-${{ github.ref }}
-  cancel-in-progress: false
-
 env:
   DEMO_PASSWORD: essai-simulateur-2026
   NEXT_TELEMETRY_DISABLED: "1"
@@ -37,8 +33,9 @@ env:
 jobs:
   android:
     if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04 # l'émulateur ne s'installe pas encore sur 26.04
     timeout-minutes: 60
+    concurrency: { group: "essai-android-${{ github.ref }}", cancel-in-progress: true }
     services:
       postgres:
         image: postgres:17
@@ -90,6 +87,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: xcode-27
     timeout-minutes: 45
+    concurrency: { group: "essai-${{ matrix.nom }}-${{ github.ref }}", cancel-in-progress: true }
     strategy:
       fail-fast: false
       matrix:

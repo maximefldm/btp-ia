@@ -22,6 +22,11 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // L'écriture du rapport SARIF plante (défaut de lint 9.4.1). Les contrôles, eux, tournent tous.
+    lint {
+        sarifReport = false
+        textReport = true
+    }
     // Clé d'envoi vers Google Play : donnée par l'environnement, jamais dans le dépôt.
     def keystore = System.getenv("ANDROID_KEYSTORE_FILE")
     if (keystore) {
