@@ -1,14 +1,15 @@
+import Link from "next/link";
 import { Check as Tick, Info } from "lucide-react";
 import { connectPage } from "@/server/lib/connect-page";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
-import { getProduct, isWaiting } from "@/server/services/connect";
+import { getProduct, isWaiting, listProducts } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
 import { requestOrderAction } from "@/app/_actions/connect";
 import { ActionForm } from "@/components/action-form";
 import { ProductImage } from "@/components/connect-parts";
 import { Badge, Card, Field, LinkButton, PageHeader, Select } from "@/components/ui";
-import { AVAILABILITY, LINK_LEVEL } from "@/lib/connect-catalog";
+import { AVAILABILITY, cheaperThan, LINK_LEVEL } from "@/lib/connect-catalog";
 import { euros } from "@/lib/format";
 
 export const metadata = { title: "Produit" };
@@ -16,6 +17,9 @@ export const metadata = { title: "Produit" };
 export default async function ProductPage({ params }: { params: Promise<{ key: string }> }) {
   const { ctx, see } = await connectPage();
   const p = await orNotFound(getProduct((await params).key));
+  const all = await listProducts();
+  const cheaper = cheaperThan(p, all), original = all.find((x) => x.key === p.insteadOf);
+  const others = cheaper.length ? cheaper : original ? [original] : [];
   const sites = see.orders && can(ctx, "sites.read") ? await activeSiteNames(ctx) : [];
   const waiting = isWaiting(p);
   return (
@@ -33,6 +37,21 @@ export default async function ProductPage({ params }: { params: Promise<{ key: s
           {p.photo?.credit && <p className="text-xs text-muted">Photo : {p.photo.source ? <a href={p.photo.source} target="_blank" rel="noopener noreferrer" className="underline">{p.photo.credit}</a> : p.photo.credit}</p>}
           <Card title="Avec BTP IA" actions={<Badge tone={LINK_LEVEL[p.link].tone}>{LINK_LEVEL[p.link].label}</Badge>}><p className="text-sm">{p.linkText}</p></Card>
           <Card title="À savoir avant de choisir" icon={<Info size={17} />}><ul className="space-y-2 text-sm">{p.limits.map((l) => <li key={l} className="flex gap-2.5"><Info size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />{l}</li>)}</ul></Card>
+          {others.length > 0 && (
+            <Card title={cheaper.length ? "Il existe moins cher" : "À comparer avec"}>
+              <ul className="divide-y divide-line">
+                {others.map((o) => (
+                  <li key={o.key}>
+                    <Link href={`/connect/products/${o.key}`} className="flex items-center gap-3 py-3 hover:text-accent">
+                      <ProductImage p={o} small className="h-14 w-16 shrink-0 rounded-lg" />
+                      <span className="min-w-0 flex-1"><span className="block font-medium">{o.name}</span><span className="block text-sm text-muted">{o.tagline}</span></span>
+                      <span className="shrink-0 text-sm font-semibold tabular-nums">{o.link === "soon" ? "Bientôt" : o.price ? `${euros(o.price.htCents)} HT` : "Sur demande"}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
         <Card title={waiting ? "Être prévenu" : "Commander"} className="self-start">
           <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
