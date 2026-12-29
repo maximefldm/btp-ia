@@ -142,8 +142,8 @@ export async function sendInvoiceByEmail(ctx: Ctx, id: string, input: z.input<ty
 }
 
 /** Émission + archivage de l'exemplaire PDF. Un échec d'archivage n'annule pas l'émission (il est rejouable). */
-export async function issueInvoiceWithPdf(ctx: Ctx, id: string) {
-  const inv = await issueInvoice(ctx, id);
+export async function issueInvoiceWithPdf(ctx: Ctx, id: string, legal?: Parameters<typeof issueInvoice>[2]) {
+  const inv = await issueInvoice(ctx, id, legal);
   await archiveInvoicePdf(ctx, id).catch((e) => console.error("[pdf] archivage facture", id, e));
   return inv;
 }

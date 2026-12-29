@@ -55,6 +55,12 @@ export async function saveLegalAction(_: ActionState, fd: FormData): Promise<Act
         iban: str(fd, "iban"),
         latePenaltyRate: str(fd, "latePenaltyRate"),
         vatExempt: str(fd, "vatExempt") === "1",
+        vatOnDebits: str(fd, "vatOnDebits") === "1",
+        mediator: str(fd, "mediator"),
+        quoteFee: str(fd, "quoteFee"),
+        rge: str(fd, "rge"),
+        wasteSite: str(fd, "wasteSite"),
+        wasteMethod: str(fd, "wasteMethod"),
       },
     });
   });

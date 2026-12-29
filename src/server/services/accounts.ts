@@ -208,7 +208,7 @@ export const companySettingsInput = z.object({
   phone: opt(40),
   email: opt(200),
   defaultVatRate: z.number().min(0).max(100).optional(),
-  paymentTermsDays: z.number().int().min(0).max(120).optional(),
+  paymentTermsDays: z.number().int().min(0).max(60, "60 jours au plus entre professionnels").optional(),
   dailyBriefHour: z.number().int().min(0).max(23).optional(),
   laborHourlyCostCents: z.number().int().min(0).max(100_000).optional(),
   quotePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
@@ -231,6 +231,12 @@ export const companySettingsInput = z.object({
       iban: z.string().trim().toUpperCase().regex(/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}$/, "IBAN invalide").nullish().or(z.literal("")).transform((v) => v || null),
       latePenaltyRate: opt(200),
       vatExempt: z.boolean().optional(),
+      vatOnDebits: z.boolean().optional(),
+      mediator: opt(300),
+      quoteFee: opt(200),
+      rge: opt(200),
+      wasteSite: opt(300),
+      wasteMethod: opt(300),
     })
     .optional(),
 });

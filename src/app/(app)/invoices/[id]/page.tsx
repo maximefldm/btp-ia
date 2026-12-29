@@ -3,6 +3,9 @@ import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { MissingMentions } from "@/components/legal-mentions";
+import { missingMentions } from "@/lib/legal-mentions";
+import { companyInfo } from "@/server/services/pdf";
 import { getInvoice } from "@/server/services/billing";
 import { einvoiceState } from "@/server/services/connections";
 import { submitEInvoiceAction } from "@/app/_actions/connections";
@@ -35,7 +38,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { invoice: i, client, siteName, lines, payments, quote, totals } = await orNotFound(getInvoice(ctx, id));
+  const { invoice: i, client, siteName, place, legal, lines, payments, quote, totals } = await orNotFound(getInvoice(ctx, id));
   const now = dueNow(i);
   const delays = delaysOf(ctx);
   const credit = i.kind === "credit_note";
@@ -43,6 +46,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const canEmail = i.status !== "draft" && can(ctx, "invoices.issue") && (await emailReady(ctx.companyId));
   const online = i.status !== "draft" ? await invoicePayments(ctx, i.id) : null;
   const einv = i.status !== "draft" ? await einvoiceState(ctx, i.id) : null;
+  // La date de fin des travaux se saisit juste à côté du bouton : inutile de la signaler.
+  const missing = i.status === "draft" ? missingMentions({ type: i.kind as "invoice", company: await companyInfo(ctx), client, place, doc: { ...legal, serviceDate: legal.serviceDate ?? today() }, lines, totalHtCents: i.totalHtCents, reverseCharge: i.reverseCharge }) : [];
   return (
     <>
       <PageHeader
@@ -50,6 +55,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         subtitle={<span className="flex flex-wrap items-center gap-2"><Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>{i.title} · <Link className="hover:underline" href={`/clients/${client.id}`}>{client.name}</Link>{i.siteId && <Link className="hover:underline" href={`/sites/${i.siteId}`}>· {siteName}</Link>}{quote && <Link className="hover:underline" href={`/quotes/${quote.id}${i.kind === "progress" ? "/progress" : ""}`}>· devis {quote.number}</Link>}</span>}
         actions={<a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">PDF</a>}
       />
+      <MissingMentions list={missing} clientId={client.id} admin={can(ctx, "admin.settings")} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Détail">
           <Table head={["Désignation", "Qté", "PU HT", "TVA", "Total HT"]}>
@@ -74,6 +80,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <Card title="Émettre">
               <ActionForm action={issueInvoiceAction} submit="Émettre la facture">
                 <input type="hidden" name="id" value={i.id} />
+                {!credit && (
+                  <div className="mb-3 space-y-3">
+                    {i.kind !== "deposit" && i.kind !== "progress" && <Field label="Travaux terminés le" name="serviceDate" type="date" required defaultValue={legal.serviceDate ?? today()} />}
+                    <Select label="Cette facture porte sur" name="category" defaultValue={legal.category ?? "services"} options={[{ value: "services", label: "Des travaux, fournitures comprises" }, { value: "goods", label: "Une vente de matériel sans pose" }, { value: "mixed", label: "Les deux, séparément" }]} />
+                  </div>
+                )}
                 <p className="text-xs text-muted">Un numéro définitif est attribué et la facture ne pourra plus être modifiée (correction par avoir).</p>
                 <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme l&apos;émission</label>
               </ActionForm>

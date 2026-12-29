@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { companies, documents, invoices } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { renderBillingPdf, type BillingPdfInput, type SignBox } from "../pdf/billing-pdf";
+import { tradeName } from "@/lib/legal-mentions";
 import { getInvoice, getQuote } from "./billing";
 import { storeDocument } from "./documents";
 import { mutate, read } from "./_base";
@@ -10,7 +11,7 @@ import { withSystem } from "../db";
 
 export async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
   const [c] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
-  return { name: c.legalName || c.name, address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
+  return { name: tradeName(c.legalName || c.name, c.settings.legal?.legalForm), address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
 }
 
 export const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
@@ -38,6 +39,9 @@ export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean; on
     company: await companyInfo(ctx),
     client: clientInfo(q.client),
     siteName: q.siteName,
+    place: q.place,
+    doc: q.quote.legal,
+    withdrawal: q.client.kind === "individual",
     lines: q.lines,
     totals: q.totals,
     reverseCharge: q.quote.reverseCharge,
@@ -67,6 +71,8 @@ export async function invoicePdf(ctx: Ctx, id: string) {
     company: await companyInfo(ctx),
     client: clientInfo(r.client),
     siteName: r.siteName,
+    place: r.place,
+    doc: r.legal,
     lines: r.lines,
     totals: r.totals,
     reverseCharge: inv.reverseCharge,

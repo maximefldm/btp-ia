@@ -72,6 +72,17 @@ export async function updateQuoteLinesAction(_: ActionState, fd: FormData): Prom
   return run(async () => void (await billing.updateQuote(ctx, str(fd, "id") ?? "", { title: str(fd, "title") ?? undefined, notes: str(fd, "notes"), reverseCharge: fd.has("reverseChargeShown") ? fd.get("reverseCharge") === "1" : undefined, lines: parseLines(fd) })));
 }
 
+export async function quoteLegalAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const vatCase = str(fd, "vatCase") as "housing" | "other" | null;
+    await billing.updateQuote(ctx, str(fd, "id") ?? "", {
+      legal: { ...(vatCase ? { vatCase, vatReason: str(fd, "vatReason") } : {}), schedule: str(fd, "schedule"), wasteQuantity: str(fd, "wasteQuantity"), wasteCost: str(fd, "wasteCost"), energy: str(fd, "energy") === "1", subcontractors: str(fd, "subcontractors") },
+    });
+    return "Mentions enregistrées";
+  });
+}
+
 export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => void (await billing.setQuoteStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "sent") as "sent", str(fd, "reason") ?? undefined)));
@@ -123,7 +134,7 @@ export async function invoiceFromQuoteAction(_: ActionState, fd: FormData): Prom
 
 export async function issueInvoiceAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  return run(async () => `Facture ${(await issueInvoiceWithPdf(ctx, str(fd, "id") ?? "")).number} émise`);
+  return run(async () => `Facture ${(await issueInvoiceWithPdf(ctx, str(fd, "id") ?? "", { serviceDate: str(fd, "serviceDate") ?? undefined, category: (str(fd, "category") as "services" | null) ?? undefined })).number} émise`);
 }
 
 export async function paymentAction(_: ActionState, fd: FormData): Promise<ActionState> {

@@ -128,7 +128,13 @@ export interface CompanyLegal {
   insuranceCoverage?: string | null; // couverture géographique
   iban?: string | null;
   latePenaltyRate?: string | null; // ex. « 3 fois le taux d'intérêt légal »
-  vatExempt?: boolean; // franchise en base (art. 293 B du CGI)
+  vatExempt?: boolean; // franchise en base (art. 293 B du CGI, L. 233-3 du CIBS dès 2027)
+  vatOnDebits?: boolean; // TVA payée d'après les débits
+  mediator?: string | null; // médiateur de la consommation : nom, adresse, site
+  quoteFee?: string | null; // vide = devis gratuit
+  rge?: string | null; // qualification RGE : organisme, numéro, date de fin
+  wasteSite?: string | null; // point de collecte des déchets : nom, adresse, type
+  wasteMethod?: string | null; // tri et enlèvement
 }
 
 /** Adhésion d'un utilisateur à une entreprise, avec un rôle. */

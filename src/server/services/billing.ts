@@ -8,6 +8,7 @@ import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { LINE_KIND_KEYS } from "@/lib/quote-lines";
+import { maxDueDate, missingMentions } from "@/lib/legal-mentions";
 import { clientInput, insertClient, type ClientInput } from "./clients";
 import { followQuote } from "./crm";
 import { assertRefs, mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
@@ -44,8 +45,8 @@ export function computeTotals(lines: { quantity: number; unitPriceCents: number;
   return { totalHtCents: ht, totalVatCents: vat, totalTtcCents: ht + vat, estimatedCostCents: cost, vatBreakdown: [...vatByRate].map(([rate, base]) => ({ rate, baseCents: base })) };
 }
 
-/** Franchise en base (art. 293 B) : aucune TVA, quel que soit le taux saisi. Sinon l'application afficherait un TTC différent du PDF. */
-/** Autoliquidation (sous-traitance, art. 283-2 nonies du CGI) : la TVA est due par le donneur d'ordre. */
+/** Franchise en base : aucune TVA, quel que soit le taux saisi. Sinon l'application afficherait un TTC différent du PDF. */
+/** Autoliquidation (sous-traitance) : la TVA est due par le donneur d'ordre. */
 export const lineVat = (ctx: Ctx, rate: number | null | undefined, reverseCharge = false) => (ctx.settings.legal?.vatExempt || reverseCharge ? 0 : (rate ?? ctx.settings.defaultVatRate ?? 20));
 
 // ---------- Base de prix ----------
@@ -102,6 +103,26 @@ export async function upsertPriceItem(ctx: Ctx, input: z.input<typeof priceItemI
 
 // ---------- Devis ----------
 
+/** Mentions légales du document. Une clé absente garde sa valeur, une clé vide l'efface. */
+export const docLegalInput = z.object({
+  vatCase: z.enum(["housing", "other"]).optional(),
+  vatReason: zOptText(200),
+  energy: z.boolean().optional(),
+  subcontractors: zOptText(500),
+  schedule: zOptText(200),
+  wasteQuantity: zOptText(120),
+  wasteCost: zOptText(120),
+  category: z.enum(["services", "goods", "mixed"]).optional(),
+  serviceDate: zDate.nullish(),
+});
+
+/** Adresse des travaux : celle du chantier, sinon celle du client. */
+const sitePlace = { address: sites.address, postalCode: sites.postalCode, city: sites.city };
+const placeOf = (s: { address: string | null; postalCode: string | null; city: string | null } | null, c: { address: string | null; postalCode: string | null; city: string | null }) => {
+  const a = s?.address || s?.city ? s : c;
+  return [a.address, [a.postalCode, a.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") || null;
+};
+
 export const quoteInput = z.object({
   clientId: zId,
   siteId: zId.nullish(),
@@ -111,6 +132,7 @@ export const quoteInput = z.object({
   validUntil: zDate.nullish(),
   notes: zOptText(10000),
   reverseCharge: z.boolean().default(false),
+  legal: docLegalInput.nullish(),
   lines: z.array(lineInput).max(1000).default([]),
 });
 
@@ -168,7 +190,7 @@ export async function getQuote(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const scope = await quoteScope(tx, ctx);
     const [row] = await tx
-      .select({ quote: quotes, client: clients, siteName: sites.name })
+      .select({ quote: quotes, client: clients, siteName: sites.name, site: sitePlace })
       .from(quotes)
       .innerJoin(clients, eq(clients.id, quotes.clientId))
       .leftJoin(sites, eq(sites.id, quotes.siteId))
@@ -179,6 +201,7 @@ export async function getQuote(ctx: Ctx, id: string) {
     const linked = await tx.select({ id: invoices.id, number: invoices.number, kind: invoices.kind, status: invoices.status, totalTtcCents: invoices.totalTtcCents }).from(invoices).where(eq(invoices.quoteId, id));
     return {
       ...row,
+      place: placeOf(row.site, row.client),
       quote: showCost ? row.quote : { ...row.quote, estimatedCostCents: 0 },
       lines: showCost ? lines : lines.map((l) => ({ ...l, unitCostCents: null })),
       invoices: linked,
@@ -276,7 +299,7 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
       if (!c) throw notFound("Client");
     }
     if (data.parentQuoteId !== before.parentQuoteId) await assertRefs(tx, quotes, [data.parentQuoteId], "Devis d'origine");
-    const [q] = await tx.update(quotes).set({ ...data, version: before.version + 1 }).where(eq(quotes.id, id)).returning();
+    const [q] = await tx.update(quotes).set({ ...data, ...(data.legal ? { legal: { ...before.legal, ...parsePartial(docLegalInput, input.legal) } } : {}), version: before.version + 1 }).where(eq(quotes.id, id)).returning();
     if (q.reverseCharge) await assertReverseCharge(tx, ctx, q.clientId);
     // Case cochée ou décochée sans renvoyer les lignes : la TVA de chaque ligne suit.
     let rows: QuoteLineInput[] | null = lines ?? null;
@@ -319,7 +342,7 @@ export async function createQuoteVariant(ctx: Ctx, quoteId: string, label: strin
     const issueDate = today();
     const [q] = await tx
       .insert(quotes)
-      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, reverseCharge: src.reverseCharge, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
+      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, legal: src.legal, reverseCharge: src.reverseCharge, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
       .returning();
     const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[], q.reverseCharge, lines as QuoteLineInput[]);
     await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents, variantOf: src.id, variantLabel } });
@@ -470,6 +493,7 @@ export const invoiceInput = z.object({
   dueDate: zDate.nullish(),
   notes: zOptText(10000),
   reverseCharge: z.boolean().default(false),
+  legal: docLegalInput.nullish(),
   lines: z.array(lineInput).min(1).max(1000),
 });
 
@@ -532,7 +556,7 @@ export async function getInvoice(ctx: Ctx, id: string) {
   return read(ctx, async (tx) => {
     const scope = await invoiceScope(tx, ctx);
     const [row] = await tx
-      .select({ invoice: invoices, client: clients, siteName: sites.name })
+      .select({ invoice: invoices, client: clients, siteName: sites.name, site: sitePlace })
       .from(invoices)
       .innerJoin(clients, eq(clients.id, invoices.clientId))
       .leftJoin(sites, eq(sites.id, invoices.siteId))
@@ -542,8 +566,8 @@ export async function getInvoice(ctx: Ctx, id: string) {
       tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, id)).orderBy(asc(invoiceLines.position)),
       tx.select().from(payments).where(eq(payments.invoiceId, id)).orderBy(asc(payments.paidOn)),
     ]);
-    const quote = row.invoice.quoteId ? (await tx.select({ id: quotes.id, number: quotes.number, title: quotes.title }).from(quotes).where(eq(quotes.id, row.invoice.quoteId)))[0] : null;
-    return { ...row, lines, payments: pays, quote, totals: computeTotals(lines) };
+    const quote = row.invoice.quoteId ? (await tx.select({ id: quotes.id, number: quotes.number, title: quotes.title, legal: quotes.legal }).from(quotes).where(eq(quotes.id, row.invoice.quoteId)))[0] : null;
+    return { ...row, place: placeOf(row.site, row.client), legal: { ...quote?.legal, ...row.invoice.legal }, lines, payments: pays, quote, totals: computeTotals(lines) };
   });
 }
 
@@ -627,8 +651,9 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
 }
 
 /** Émission : numéro séquentiel attribué côté serveur ; la facture devient immuable (trigger SQL). */
-export async function issueInvoice(ctx: Ctx, id: string) {
+export async function issueInvoice(ctx: Ctx, id: string, input?: z.input<typeof docLegalInput>) {
   requirePerm(ctx, "invoices.issue");
+  const own = parsePartial(docLegalInput, input ?? {});
   return mutate(ctx, async (tx) => {
     const [before] = await tx.select().from(invoices).where(and(eq(invoices.id, id), await invoiceScope(tx, ctx, "invoices.issue"))).for("update");
     if (!before) throw notFound("Facture");
@@ -640,10 +665,16 @@ export async function issueInvoice(ctx: Ctx, id: string) {
       const [me] = await tx.select({ vat: companies.vatNumber }).from(companies).where(eq(companies.id, ctx.companyId));
       if (!me?.vat) throw new AppError("Autoliquidation : votre n° de TVA doit figurer sur la facture. Ajoutez-le dans Réglages, Entreprise", "invalid");
     }
+    const [who] = await tx.select({ c: clients, s: companies }).from(clients).innerJoin(companies, eq(companies.id, clients.companyId)).where(eq(clients.id, before.clientId));
+    const [src] = before.quoteId ? await tx.select({ legal: quotes.legal }).from(quotes).where(eq(quotes.id, before.quoteId)) : [];
+    const legal = { ...src?.legal, ...before.legal, ...own };
+    const missing = missingMentions({ type: before.kind as "invoice", company: { ...who.s, legal: who.s.settings.legal ?? {} }, client: who.c, place: null, doc: legal, lines: [], totalHtCents: before.totalHtCents, reverseCharge: before.reverseCharge }).filter((m) => m.blocks);
+    if (missing.length) throw new AppError(`Il manque une mention obligatoire. ${missing.map((m) => `${m.text} : ${m.where === "client" ? "à écrire sur sa fiche" : "à écrire dans Paramètres"}`).join(". ")}.`, "invalid");
     const prefix = before.kind === "credit_note" ? "AV" : (ctx.settings.invoicePrefix ?? "FA");
     const number = await nextNumber(tx, ctx.companyId, before.kind === "credit_note" ? "credit_note" : "invoice", prefix);
     const issueDate = today();
     const dueDate = before.dueDate ?? new Date(Date.now() + (ctx.settings.paymentTermsDays ?? 30) * 86400000).toISOString().slice(0, 10);
+    if (who.c.kind === "company" && before.kind !== "credit_note" && dueDate > maxDueDate(issueDate)) throw new AppError(`Entre professionnels, le paiement se fait au plus tard le ${dateFr(maxDueDate(issueDate))} pour une facture du jour. Raccourcissez le délai dans Paramètres`, "invalid");
     // Un avoir réduit d'abord ce que le client doit encore sur la facture d'origine (relances arrêtées si plus rien n'est dû).
     let imputed = 0;
     if (before.creditedInvoiceId) {
@@ -656,7 +687,7 @@ export async function issueInvoice(ctx: Ctx, id: string) {
     }
     // Rien à encaisser (ex. facture finale après 100 % d'acomptes) : soldée dès l'émission, sinon elle passerait en retard.
     const settled = before.kind === "credit_note" ? imputed === -before.totalTtcCents : before.totalTtcCents <= 0;
-    const [inv] = await tx.update(invoices).set({ number, status: settled ? "paid" : "issued", creditedCents: -imputed, issueDate, dueDate, issuedAt: new Date() }).where(eq(invoices.id, id)).returning();
+    const [inv] = await tx.update(invoices).set({ number, status: settled ? "paid" : "issued", creditedCents: -imputed, issueDate, dueDate, legal, issuedAt: new Date() }).where(eq(invoices.id, id)).returning();
     await record(tx, ctx, { type: "invoice.issued", entityType: "invoice", entityId: id, payload: { number, clientId: inv.clientId, siteId: inv.siteId, totalTtcCents: inv.totalTtcCents, dueDate } });
     return inv;
   });
