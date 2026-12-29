@@ -75,6 +75,7 @@ export async function deliverPendingEmails(limit = 50) {
     const link = p.n.link ? `${process.env.APP_URL ?? ""}${p.n.link}` : null;
     const r = await sendEmail({
       to: p.email,
+      onBehalfOf: p.n.companyId,
       subject: `${p.company} : ${p.n.title}`,
       text: [`Bonjour ${p.name},`, "", p.n.title, p.n.body ?? "", link ? `\nOuvrir : ${link}` : "", "", "Vous recevez cet email selon vos préférences de notifications BTP IA (Paramètres → Notifications)."].join("\n"),
     });

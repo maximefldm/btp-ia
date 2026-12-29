@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { rateLimit } from "./rate-limit";
+import { isTestCompany } from "./testers";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -24,6 +25,8 @@ export function envLimit(name: string, fallback: number) {
 
 /** Consomme une unité du plafond du jour. false = plafond atteint, ne pas envoyer. */
 export async function takeDaily(kind: DailyKind, companyId: string) {
+  // Compte de testeur : rien ne sort de l'application, sauf les images demandées à l'IA.
+  if (kind !== "image" && (await isTestCompany(companyId))) return false;
   const [env, fallback] = DAILY[kind];
   return rateLimit(`daily:${kind}:${companyId}`, envLimit(env, fallback), DAY);
 }

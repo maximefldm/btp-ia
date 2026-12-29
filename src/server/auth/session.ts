@@ -1,4 +1,5 @@
 import "server-only";
+import { isTesterEmail } from "../lib/testers";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
@@ -75,9 +76,10 @@ async function backTo(page: string) {
 
 /**
  * Double authentification dispensée : réglage de développement, ou compte de démonstration confié aux contrôleurs
- * d'Apple et de Google, qui ne peuvent pas recevoir de code (BTP_NO_MFA_EMAILS). Jamais un compte réel.
+ * d'Apple et de Google, qui ne peuvent pas recevoir de code (BTP_NO_MFA_EMAILS),
+ * ou fausse entreprise d'un testeur (TESTERS_PASSWORD). Jamais un compte réel.
  */
-const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase());
+const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase()) || isTesterEmail(email);
 
 const mfaMissing = (ctx: Ctx, u: { email: string; totpEnabled: boolean }) => MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !u.totpEnabled && !mfaExempt(u.email);
 

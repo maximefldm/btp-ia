@@ -6,7 +6,7 @@ import { companyConnections, einvoiceSubmissions, invoices } from "../db/schema"
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { can, loadCtx, requirePerm, type Ctx } from "../permissions";
-import { getConnection, makeOAuthState, patchConnection, providerReady, readOAuthState, readSecrets, sealSecrets, upsertConnection, type Connection, type Provider } from "../integrations/connections";
+import { getConnection, makeOAuthState, patchConnection, providerReady, readOAuthState, readSecrets, sealSecrets, refuseTestCompany, upsertConnection, type Connection, type Provider } from "../integrations/connections";
 import { exchangeCode, mailAuthorizeUrl, mailExchangeCode, verifyImap, type ImapConfig, type OAuthMailProvider } from "../integrations/mail";
 import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig } from "../integrations/meta-ads";
 import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
@@ -122,6 +122,7 @@ export async function connectImap(ctx: Ctx, input: unknown) {
   guard(ctx);
   const d = parse(imapInput, input);
   const cfg: ImapConfig = { imapHost: d.imapHost, imapPort: d.imapPort, smtpHost: d.smtpHost, smtpPort: d.smtpPort, user: d.user };
+  await refuseTestCompany(ctx.companyId);
   await verifyImap(cfg, d.password);
   await mutate(ctx, async (tx) => {
     await tx.update(companyConnections).set({ status: "disconnected" }).where(inArray(companyConnections.provider, ["gmail", "outlook"]));
@@ -141,6 +142,7 @@ export async function connectPhone(ctx: Ctx, input: unknown) {
   if (!ready.ok) throw new AppError(`Téléphonie pas encore activée par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
   const existing = await getConnection(ctx.companyId, "twilio");
   if (existing?.status === "connected") throw new AppError("Un numéro est déjà attribué : retirez-le d'abord", "invalid");
+  await refuseTestCompany(ctx.companyId); // avant l'achat du numéro
   if (d.mode === "attach" && !d.number) throw new AppError("Numéro manquant", "invalid");
   // Un numéro ne peut servir qu'à une seule entreprise.
   if (d.number) {

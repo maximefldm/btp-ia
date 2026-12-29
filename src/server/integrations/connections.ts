@@ -4,6 +4,7 @@ import { withSystem, withTenant, type Tx } from "../db";
 import { companyConnections } from "../db/schema";
 import { decrypt, encrypt, randomToken, sign, verifySignature } from "../lib/crypto";
 import { AppError } from "../lib/errors";
+import { isTestCompany } from "../lib/testers";
 
 /**
  * Socle des branchements : chaque entreprise connecte SES comptes (boîte mail, WhatsApp, numéro, plateforme e-facture).
@@ -79,7 +80,13 @@ export interface SaveConnection {
   secrets?: Record<string, unknown>;
   createdBy?: string | null;
 }
+/** Un compte de testeur ne relie ni boîte mail, ni numéro, ni publicité : ses données restent fausses et rien ne part. */
+export async function refuseTestCompany(companyId: string) {
+  if (await isTestCompany(companyId)) throw new AppError("Compte de test : les connexions extérieures sont désactivées", "invalid");
+}
+
 export async function upsertConnection(tx: Tx, s: SaveConnection) {
+  await refuseTestCompany(s.companyId);
   const values = {
     companyId: s.companyId,
     provider: s.provider,

@@ -1,5 +1,6 @@
 import "server-only";
 import { takeDaily } from "../lib/limits";
+import { isTestCompany } from "../lib/testers";
 import type { Attachment } from "./mail";
 
 export interface EmailMessage {
@@ -10,6 +11,8 @@ export interface EmailMessage {
   attachment?: Attachment;
   /** Entreprise expéditrice : si elle a connecté sa boîte mail, le message part de sa propre adresse. */
   companyId?: string;
+  /** Entreprise à l'origine du message quand il part de l'adresse de BTP IA, jamais de sa boîte. */
+  onBehalfOf?: string;
   /** Message demandé à l'instant par la personne (code de signature, copie du contrat) : passe outre un ancien STOP commercial. */
   requested?: boolean;
 }
@@ -17,6 +20,7 @@ export type EmailResult = { sent: true; provider: string; id?: string } | { sent
 
 /** Un email peut-il partir pour cette entreprise (boîte reliée ou service de la plateforme) ? */
 export async function emailReady(companyId: string) {
+  if (await isTestCompany(companyId)) return false;
   if (process.env.EMAIL_PROVIDER) return true;
   const { getEmailConnection } = await import("./connections");
   return !!(await getEmailConnection(companyId));
@@ -28,6 +32,10 @@ export async function emailReady(companyId: string) {
  * Sinon, fournisseur de la plateforme (EMAIL_PROVIDER). On ne prétend jamais avoir envoyé un message.
  */
 export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
+  // Domaines réservés aux exemples : jamais distribués, chaque essai abîmerait la réputation de l'expéditeur.
+  if (/[@.](example|example\.(com|org|net))$/i.test(msg.to.trim())) return { sent: false, reason: "Adresse d'exemple : le message ne peut pas être distribué" };
+  const origin = msg.companyId ?? msg.onBehalfOf;
+  if (origin && (await isTestCompany(origin))) return { sent: false, reason: "Compte de test : aucun message ne part vers l'extérieur" };
   if (msg.companyId) {
     const { emailStopped } = await import("../services/contacts");
     if (!msg.requested && (await emailStopped(msg.companyId, msg.to))) return { sent: false, reason: "Cette personne a demandé à ne plus être contactée par email (STOP)" };

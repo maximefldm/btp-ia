@@ -23,6 +23,7 @@ import { refreshAllRisks } from "../services/risks";
 import { runWatch } from "../services/watch";
 import { reviewChangedSites } from "../ai/site-review";
 import { refreshEInvoiceStatuses } from "../services/connections";
+import { prepareNextTester } from "../demo/testers";
 
 /**
  * Travail d'arrière-plan en une passe, pour les hébergements sans processus permanent (Vercel) :
@@ -64,6 +65,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
   { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },
   { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },
+  // En dernier : un compte de testeur par passage, une fois TESTERS_PASSWORD saisi, puis plus rien à faire.
+  { name: "testers", every: 4 * MIN, run: prepareNextTester },
 ];
 
 export async function runTick() {
