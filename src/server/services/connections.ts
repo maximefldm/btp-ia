@@ -11,6 +11,7 @@ import { exchangeCode, mailAuthorizeUrl, mailExchangeCode, verifyImap, type Imap
 import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig } from "../integrations/meta-ads";
 import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
 import { googleBusinessLocations, type GoogleBusinessConfig } from "../integrations/google-business";
+import { linkedinPages, metaSocialAuthorizeUrl, metaSocialOnboard, socialConfig, type SocialConfig } from "../integrations/social";
 import { whatsappAuthorizeUrl, whatsappOnboard } from "../integrations/whatsapp";
 import { attachNumber, buyNumber, releaseNumber, type TwilioNumber } from "../integrations/twilio";
 import { einvoiceAdapter, type EInvoiceConfig } from "../integrations/einvoice";
@@ -30,17 +31,17 @@ export async function listConnections(ctx: Ctx) {
 
 // ---------- OAuth : Gmail, Outlook, WhatsApp ----------
 
-export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads" | "google_business";
-export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads", "google_business"];
+export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads" | "google_business" | "meta_social" | "linkedin";
+export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin"];
 /** Écran d'où part la connexion : les canaux publicitaires se relient depuis la prospection. */
-export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : p === "google_business" ? "/avis" : "/settings/connections");
+export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : p === "google_business" ? "/avis" : p === "meta_social" || p === "linkedin" ? "/publications" : "/settings/connections");
 
 export function startOAuth(ctx: Ctx, p: OAuthProvider) {
   guard(ctx);
   const ready = providerReady(p);
   if (!ready.ok) throw new AppError(`Branchement pas encore activé par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
   const { state, nonce } = makeOAuthState(ctx.companyId, ctx.userId, p);
-  return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : p === "meta_ads" ? metaAdsAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
+  return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : p === "meta_ads" ? metaAdsAuthorizeUrl(state) : p === "meta_social" ? metaSocialAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
 }
 
 /** Retour du fournisseur : vérifie l'état signé, puis enregistre la connexion pour l'entreprise d'origine. */
@@ -85,6 +86,28 @@ export async function completeOAuth(p: OAuthProvider, q: { state: string | null;
       await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
     });
     if (config.selected.length) await (await import("./reviews")).firstReviewSync(ctx.companyId).catch((e) => console.warn("[reviews] première relève", (e as Error).message));
+    return;
+  }
+  if (p === "meta_social" || p === "linkedin") {
+    let config: SocialConfig, secrets: Record<string, unknown>;
+    if (p === "meta_social") {
+      const r = await metaSocialOnboard(q.code);
+      config = r.config;
+      secrets = { ...r.secrets };
+    } else {
+      const s = await exchangeCode(p, q.code);
+      const pages = await linkedinPages(s.accessToken);
+      config = { pages, pageId: pages[0].id, until: s.until ?? null };
+      secrets = { ...s };
+    }
+    // Nouvelle connexion : la page déjà choisie le reste.
+    const before = await getConnection(ctx.companyId, p);
+    const kept = before && config.pages.find((x) => x.id === socialConfig(before).pageId);
+    if (kept) config.pageId = kept.id;
+    await mutate(ctx, async (tx) => {
+      await upsertConnection(tx, { companyId: ctx.companyId, provider: p, label: config.pages.find((x) => x.id === config.pageId)!.name, config: { ...config }, secrets, createdBy: ctx.userId });
+      await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
+    });
     return;
   }
   const { email, secrets } = await mailExchangeCode(p, q.code);
@@ -268,6 +291,7 @@ export async function disconnect(ctx: Ctx, provider: Provider) {
   }
   await mutate(ctx, async (tx) => {
     await tx.update(companyConnections).set({ status: "disconnected", secrets: null, externalId: null, syncCursor: null, ...(provider === "google_business" ? { config: {}, label: null, lastError: null } : {}) }).where(eq(companyConnections.id, c.id));
+    if (provider === "meta_social" || provider === "linkedin") await (await import("./social")).socialDisconnected(tx, provider);
     // Fiche Google débranchée : avis copiés, réponses préparées et accord sont effacés aussitôt.
     if (provider === "google_business") await tx.delete(googleReviews).where(eq(googleReviews.companyId, ctx.companyId));
     await record(tx, ctx, { type: "connection.removed", entityType: "connection", payload: { provider } });

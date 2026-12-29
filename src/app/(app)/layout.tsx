@@ -86,6 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/avis", label: "Avis Google", icon: "star" },
+    can(ctx, "prospects.read") && { group: "Commercial", href: "/publications", label: "Réseaux sociaux", icon: "megaphone" },
     canWebsite(ctx) && !(await nativeApp()) && { group: "Commercial", href: "/site-web", label: "Mon site web", icon: "globe" },
     can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
     grantOf(ctx, "finance.read")?.scope === "all" && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },

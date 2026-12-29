@@ -34,22 +34,26 @@ export function metaAdsAuthorizeUrl(state: string) {
   return `https://www.facebook.com/${V()}/dialog/oauth?${q}`;
 }
 
+/** Code d'autorisation contre jeton (publicités et publications : même application Meta, autorisations séparées). */
+export async function metaCode(provider: "meta_ads" | "meta_social", code: string) {
+  const q = new URLSearchParams({ client_id: process.env.META_APP_ID ?? "", client_secret: process.env.META_APP_SECRET ?? "", code, redirect_uri: redirectUri(provider) });
+  return (await httpJson<{ access_token: string }>(G(`oauth/access_token?${q}`))).access_token;
+}
+/** Jeton d'utilisateur système : les éléments partagés sont listés dans les autorisations du jeton. */
+export async function metaSharedIds(token: string, scope: string) {
+  const dbg = await httpJson<{ data: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(G(`debug_token?${new URLSearchParams({ input_token: token, access_token: `${process.env.META_APP_ID}|${process.env.META_APP_SECRET}` })}`));
+  return dbg.data.granular_scopes?.find((s) => s.scope === scope)?.target_ids?.slice(0, 20) ?? [];
+}
+
 /** Échange du code, puis lecture des comptes publicitaires et des pages que l'entreprise a partagés. */
 export async function metaAdsOnboard(code: string) {
-  const appId = process.env.META_APP_ID ?? "";
-  const appSecret = process.env.META_APP_SECRET ?? "";
-  const { access_token: token } = await httpJson<{ access_token: string }>(G(`oauth/access_token?${new URLSearchParams({ client_id: appId, client_secret: appSecret, code, redirect_uri: redirectUri("meta_ads") })}`));
+  const token = await metaCode("meta_ads", code);
   type Acc = { account_id: string; name?: string; currency: string };
   type Page = { id: string; name: string; access_token?: string };
   let accs = (await get<{ data: Acc[] }>(token, "me/adaccounts?fields=account_id,name,currency&limit=50")).data;
   let pages = (await get<{ data: Page[] }>(token, "me/accounts?fields=id,name,access_token&limit=50")).data;
-  if (!accs.length || !pages.length) {
-    // Jeton d'utilisateur système : les éléments partagés sont listés dans les autorisations du jeton.
-    const dbg = await httpJson<{ data: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(G(`debug_token?${new URLSearchParams({ input_token: token, access_token: `${appId}|${appSecret}` })}`));
-    const ids = (scope: string) => dbg.data.granular_scopes?.find((s) => s.scope === scope)?.target_ids?.slice(0, 20) ?? [];
-    if (!accs.length) accs = await Promise.all(ids("ads_management").map((id) => get<Acc>(token, `act_${id.replace(/^act_/, "")}?fields=account_id,name,currency`)));
-    if (!pages.length) pages = await Promise.all(ids("pages_show_list").map((id) => get<Page>(token, `${id}?fields=id,name,access_token`)));
-  }
+  if (!accs.length) accs = await Promise.all((await metaSharedIds(token, "ads_management")).map((id) => get<Acc>(token, `act_${id.replace(/^act_/, "")}?fields=account_id,name,currency`)));
+  if (!pages.length) pages = await Promise.all((await metaSharedIds(token, "pages_show_list")).map((id) => get<Page>(token, `${id}?fields=id,name,access_token`)));
   pages = pages.filter((p) => p.access_token);
   if (!accs.length) throw new AppError("Aucun compte publicitaire partagé : créez-en un dans Meta Business Suite, puis recommencez", "invalid");
   if (!pages.length) throw new AppError("Aucune page Facebook partagée : une page est nécessaire pour diffuser une publicité", "invalid");

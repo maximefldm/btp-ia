@@ -76,4 +76,22 @@ export async function shareFile(href: string, name: string, size: number): Promi
   if (!navigator.canShare?.({ files: [file] })) return false;
   return navigator.share({ files: [file] }).then(() => true, () => false);
 }
+/** Plusieurs photos et leur texte vers l'application choisie. Certaines (Instagram) ignorent le texte : il est aussi copié. */
+export async function sharePost(hrefs: string[], text: string): Promise<boolean> {
+  await navigator.clipboard?.writeText(text).catch(() => {});
+  const blobs = await Promise.all(hrefs.map(async (h) => {
+    const res = await fetch(h);
+    if (!res.ok) throw new Error("Photo indisponible. Rechargez la page.");
+    return res.blob();
+  }));
+  if (isNative()) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
+    await Filesystem.rmdir({ path: "partages", directory: Directory.Cache, recursive: true }).catch(() => {});
+    const files: string[] = [];
+    for (const [i, b] of blobs.entries()) files.push((await Filesystem.writeFile({ path: `partages/photo-${i + 1}.jpg`, data: await base64(b), directory: Directory.Cache, recursive: true })).uri);
+    return Share.share({ text, ...(files.length ? { files } : {}) }).then(() => true, () => false);
+  }
+  const files = blobs.map((b, i) => new File([b], `photo-${i + 1}.jpg`, { type: "image/jpeg" }));
+  return navigator.share({ text, ...(files.length ? { files } : {}) }).then(() => true, () => false);
+}
 export const canShareFiles = () => isNative() || (typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] }));
