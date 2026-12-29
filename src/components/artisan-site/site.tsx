@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { inkOn, JOBS, type SiteData } from "./data";
 import { Stage } from "./stage";
-import type { Part } from "./steps";
+import { CHAPTERS, type Part } from "./steps";
 import "./site.css";
 
 export type QuoteRequest = { jobs: string[]; details: string; name: string; phone: string; email: string; zip: string; trap: string };
@@ -26,9 +26,9 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
 
   return (
     <div ref={root} className="as" data-ink={ink === "#ffffff" ? "light" : "dark"} style={{ "--brand": site.brand, "--ink-day": ink } as CSSProperties}>
-      <Stage root={root} brand={site.brand} quote={jobs.length ? JOBS[jobs[jobs.length - 1]].pose : "devis"} marked={jobs} onPick={toggle} />
+      <Stage root={root} brand={site.brand} assets={site.assets ?? "/site-artisan/3d/"} quote={jobs.length ? JOBS[jobs[jobs.length - 1]].pose : "devis"} marked={jobs} onPick={toggle} />
       <header className="as-top">
-        <a href="#as-debut" className="as-name">{site.name}</a>
+        <a href="#as-debut" className="as-name">{site.name}{site.trade && <small>{site.trade}{site.city && `, ${site.city}`}</small>}</a>
         <nav aria-label="Le site">{site.works.length > 0 && <a href="#as-realisations">Réalisations</a>}{site.reviews.length > 0 && <a href="#as-avis">Avis</a>}</nav>
         {site.payUrl && <a href={site.payUrl} className="as-call as-pay">Payer ma facture</a>}
         <a href={tel} className="as-call">{site.phone}</a>
@@ -43,11 +43,12 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
           </div>
         </section>
         {site.steps.map((s) => (
-          <section className="as-step" key={s.pose} data-pose={s.pose}>
+          <section className="as-step" id={`as-${s.pose}`} key={s.pose} data-pose={s.pose}>
             <div className="as-say"><h2>{s.title}</h2><p>{s.text}</p></div>
           </section>
         ))}
 
+        <ol className="as-fil" aria-label="Les étapes">{site.steps.map((s) => <li key={s.pose}><a href={`#as-${s.pose}`}>{CHAPTERS[s.pose]}</a></li>)}</ol>
         <div className="as-solid" data-solid>
           {site.works.length > 0 && (
             <section className="as-band as-works" id="as-realisations">

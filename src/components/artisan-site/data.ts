@@ -19,6 +19,8 @@ export type SiteData = {
   follow?: boolean;
   /** Adresse où payer une facture, si l'entreprise encaisse en ligne. */
   payUrl?: string;
+  /** Dossier des photos du décor, si ce n'est pas celui du site. */
+  assets?: string;
   facts: { label: string; value: string }[];
   legal: string[];
 };
