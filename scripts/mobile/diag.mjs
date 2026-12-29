@@ -21,6 +21,9 @@ console.log(await js("navigator.userAgent + ' ' + devicePixelRatio + ' ' + inner
 console.log(await js("(document.querySelector('[data-camera]')?.outerHTML ?? 'pas de caméra').replace(/<path[^>]*>|<\\/path>/g,'').slice(0,3500)"));
 await seen("tel quel");
 await seen("encore");
+console.log("AXTREE", ((await cdp("Accessibility.getFullAXTree")).nodes ?? []).map((x) => `${x.ignored ? "IGNORÉ " : ""}${x.role?.value} ${x.name?.value ?? ""}`).join(" | ").slice(0, 3000));
+await seen("après lecture de l'arbre");
+await js("document.querySelector('[aria-label=\"Prendre la photo\"]').focus()"); await seen("déclencheur ciblé");
 await js("document.querySelector('[data-camera]').style.background='#000'"); await seen("fond noir");
 await js("document.querySelector('[data-camera]').style.background=''; document.querySelectorAll('[data-camera] span[aria-hidden]').forEach(e=>{if(getComputedStyle(e).boxShadow!=='none')e.style.boxShadow='none'})"); await seen("sans ombre");
 await js("document.querySelector('[data-camera]').removeAttribute('aria-modal')"); await seen("sans aria-modal");
