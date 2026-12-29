@@ -5,6 +5,7 @@ import { withSystem, type Tx } from "../db";
 import { connectSettings } from "../db/schema";
 import type { PlatformAdmin } from "../auth/session";
 import { AppError } from "../lib/errors";
+import { inDays, OPENING_DAYS } from "../lib/trial";
 import { paymentReady } from "./connect-shop";
 import { audit } from "./platform";
 import { stripe } from "./subscription-billing";
@@ -30,6 +31,7 @@ export async function saveSaleSettings(admin: PlatformAdmin, id: Sale, raw: Sale
     const taxRateId = old?.taxRateId ?? (d.salesOpen ? (await stripe().taxRates.create({ display_name: "TVA", percentage: 20, inclusive: false, country: "FR" })).id : null);
     const values = { salesOpen: d.salesOpen, sellerName: d.sellerName ?? null, sellerSiret: d.sellerSiret ?? null, termsUrl: d.termsUrl ?? null, taxRateId, updatedAt: new Date() };
     await tx.insert(connectSettings).values({ id, marginBp: 0, ...values }).onConflictDoUpdate({ target: connectSettings.id, set: values });
+    if (id === "subscription" && d.salesOpen && !old?.salesOpen) await (await import("./trials")).graceTrials(tx, inDays(OPENING_DAYS));
     await audit(tx, admin, null, `platform.${id}_settings`, { salesOpen: d.salesOpen });
   });
 }

@@ -173,6 +173,16 @@ export async function sendSubscriptionLink(admin: PlatformAdmin, companyId: stri
   return sent;
 }
 
+/** Fin de l'essai gratuit d'une entreprise : prolongé, écourté, ou sans limite si la date est vide. */
+export async function setTrialEnd(admin: PlatformAdmin, input: { companyId: string; date?: string | null }) {
+  const d = parse(z.object({ companyId: zId, date: z.iso.date().nullish() }), input);
+  await withSystem(async (tx) => {
+    const [c] = await tx.update(companies).set({ trialEndsAt: d.date ? new Date(`${d.date}T23:59:59Z`) : null, trialNotice: null }).where(eq(companies.id, d.companyId)).returning({ id: companies.id });
+    if (!c) throw notFound("Entreprise");
+    await audit(tx, admin, d.companyId, "platform.trial_changed", { date: d.date ?? null });
+  });
+}
+
 const statusInput = z.object({ companyId: zId, status: z.enum(["active", "suspended"]), reason: zOptText(500) });
 
 export async function setCompanyStatus(admin: PlatformAdmin, input: z.input<typeof statusInput>) {

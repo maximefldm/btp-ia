@@ -1,6 +1,6 @@
 "use server";
 import { requirePlatformAdmin } from "@/server/auth/session";
-import { replyTicketAdmin, requestSupportAccess, savePlan, sendSubscriptionLink, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin } from "@/server/services/platform";
+import { replyTicketAdmin, requestSupportAccess, savePlan, sendSubscriptionLink, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin, setTrialEnd } from "@/server/services/platform";
 import { cents, list, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
 
@@ -44,6 +44,11 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
     });
     return "Formule enregistrée";
   });
+}
+
+export async function setTrialEndAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => { await setTrialEnd(admin, { companyId: str(fd, "companyId") ?? "", date: str(fd, "date") }); return "Essai modifié"; });
 }
 
 export async function sendSubscriptionLinkAction(_: ActionState, fd: FormData): Promise<ActionState> {

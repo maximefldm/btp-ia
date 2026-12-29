@@ -33,7 +33,7 @@ const d = (offset: number) => new Date(Date.now() + offset * 86400000).toISOStri
 
 /** Crée l'entreprise, son patron et ses données de base. Les compléments viennent de completeDemo. */
 export async function createDemo({ email, password, plan }: { email: string; password: string; plan: string }) {
-  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" });
+  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" }, { unlimited: true });
   const ctx = await loadCtx(user.id, company.id);
   const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, plan));
   if (pro) {

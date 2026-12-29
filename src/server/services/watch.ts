@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
@@ -80,7 +81,7 @@ export async function runWatch() {
   await syncCurated();
   await readFeeds();
   const now = today();
-  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
+  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(companyOpen()));
   for (const c of list) await withSystem(async (tx) => {
     const mine = (await profileOf(tx, c.id)).trades;
     const near = await tx.select().from(regulations).where(and(eq(regulations.active, true), eq(regulations.importance, 1), sql`(${regulations.companyId} is null or ${regulations.companyId} = ${c.id})`, sql`${regulations.effectiveOn} between ${now}::date and ${addDays(now, 45)}::date`, sql`not exists (select 1 from ${regulationFollows} f where f.regulation_id = ${regulations.id} and f.company_id = ${c.id} and f.status <> 'todo')`));

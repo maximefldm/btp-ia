@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { eachCompany } from "../jobs/each-company";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -24,7 +25,7 @@ const eur = (cents: number) => `${Math.round(cents / 100).toLocaleString("fr-FR"
  * Émet aussi les événements temporels (invoice.overdue, stock.low, delivery.delayed) pour les automatisations.
  */
 export async function runMonitor() {
-  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
+  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(companyOpen()));
   // Surveillance suspendue par l'entreprise (Agents → Tâches programmées).
   const off = new Set((await withSystem((tx) => tx.select({ c: scheduledJobs.companyId }).from(scheduledJobs).where(and(eq(scheduledJobs.kind, "monitor"), eq(scheduledJobs.enabled, false))))).map((r) => r.c));
   await eachCompany("monitor", list.filter((c) => !off.has(c.id)), async (c) => {

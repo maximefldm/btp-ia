@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
@@ -171,7 +172,7 @@ export async function reviewChangedSites() {
   if (!aiConfigured()) return;
   const list = await withSystem((tx) =>
     tx.select({ id: sites.id, companyId: sites.companyId }).from(sites).innerJoin(companies, eq(companies.id, sites.companyId))
-      .where(and(eq(companies.status, "active"), sql`${companies.settings}->>'autoReviewSites' = 'true'`, isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed')`,
+      .where(and(companyOpen(), sql`${companies.settings}->>'autoReviewSites' = 'true'`, isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed')`,
         sql`exists (select 1 from documents d where d.site_id = ${sites.id} and d.deleted_at is null and d.created_at > coalesce((select max(a.created_at) from audit_logs a where a.entity_id = ${sites.id} and a.action in ('site.documents_compared','site.compare_started')), now() - interval '7 days'))`))
       .limit(2),
   );

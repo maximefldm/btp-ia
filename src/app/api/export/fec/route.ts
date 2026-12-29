@@ -8,7 +8,7 @@ export const maxDuration = 60;
 
 /** Fichier des écritures comptables (FEC) de la période demandée. */
 export async function GET(req: NextRequest) {
-  const ctx = await getCtx();
+  const ctx = await getCtx({ evenLocked: true });
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   const limited = await tooMany(`fec:${ctx.userId}`, 20, 60 * 60_000);
   if (limited) return limited;

@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { assertAiBudget } from "./budget";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -160,7 +161,7 @@ export async function orchestrateAlerts() {
       .select({ alert: alerts, settings: companies.settings })
       .from(alerts)
       .innerJoin(companies, eq(companies.id, alerts.companyId))
-      .where(and(eq(alerts.status, "open"), eq(companies.status, "active"), inArray(alerts.type, Object.keys(PLAYBOOKS)), sql`not exists (select 1 from ${agentRuns} r where r.company_id = ${alerts.companyId} and r.trigger_key = ${alerts.key})`))
+      .where(and(eq(alerts.status, "open"), companyOpen(), inArray(alerts.type, Object.keys(PLAYBOOKS)), sql`not exists (select 1 from ${agentRuns} r where r.company_id = ${alerts.companyId} and r.trigger_key = ${alerts.key})`))
       .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
       .limit(10),
   );
@@ -197,7 +198,7 @@ export async function analyzeMessages() {
       .from(messages)
       .innerJoin(channels, eq(channels.id, messages.channelId))
       .innerJoin(companies, eq(companies.id, messages.companyId))
-      .where(and(eq(companies.status, "active"), eq(messages.authorKind, "user"), sql`${messages.aiAnalysis} is null and ${messages.deletedAt} is null and ${messages.createdAt} > now() - interval '15 minutes' and ${channels.siteId} is not null`))
+      .where(and(companyOpen(), eq(messages.authorKind, "user"), sql`${messages.aiAnalysis} is null and ${messages.deletedAt} is null and ${messages.createdAt} > now() - interval '15 minutes' and ${channels.siteId} is not null`))
       .orderBy(asc(messages.createdAt))
       .limit(20),
   );

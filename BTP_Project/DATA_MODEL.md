@@ -3,7 +3,7 @@
 Toutes les tables métier portent `company_id` et sont protégées par RLS (politique `tenant_isolation`). Montants en centimes (`integer`). Suppression logique (`deleted_at`) sur les entités principales. Verrouillage optimiste par `version` sur les chantiers.
 
 ## Identité (`schema/identity.ts`)
-users, sessions (hash SHA-256 du jeton), companies (`settings` JSON : modules désactivés, autonomie, TVA, préfixes, délais de paiement, heure du brief, coût horaire), memberships (rôle par entreprise), invitations, role_permissions, member_permission_overrides, resource_shares, audit_logs (append-only par trigger).
+users, sessions (hash SHA-256 du jeton), companies (`settings` JSON : modules désactivés, autonomie, TVA, préfixes, délais de paiement, heure du brief, coût horaire ; `trial_ends_at` : fin de l'essai, vide = jamais bloqué ; `trial_notice` : dernier rappel envoyé), memberships (rôle par entreprise), invitations, role_permissions, member_permission_overrides, resource_shares, audit_logs (append-only par trigger).
 
 ## Cœur (`schema/core.ts`)
 clients, sites (statuts, adresse géocodée, budget, avancement), workers (salarié ou sous-traitant, lien facultatif vers un compte), site_assignments, tasks, task_assignees, task_dependencies, absences, time_entries, appointments, site_events (incidents, blocages, journal).
