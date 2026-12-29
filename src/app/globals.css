@@ -227,6 +227,9 @@ tbody td.tabular-nums { font-weight: 500; }
 /* Outils de chantier en filigrane, dans la couleur du texte : valable en sombre comme en clair. */
 .chat-wall { position: relative; isolation: isolate; background: var(--color-chat); }
 .chat-wall::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--color-ink); opacity: 0.045; -webkit-mask: url(/chat-motif.svg) 0 0 / 300px 220px; mask: url(/chat-motif.svg) 0 0 / 300px 220px; }
+/* Emojis dessinés par l'application, à la hauteur du texte qui les entoure. */
+.emoji { display: inline-block; width: 1.25em; height: 1.25em; margin: 0 0.04em; vertical-align: -0.27em; }
+.emoji-text { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .bubble { position: relative; border-radius: 1.05rem; padding: 0.4rem 0.7rem 0.45rem; font-size: 0.9375rem; line-height: 1.35; box-shadow: 0 1px 1px #0000002e; --bubble-muted: var(--color-muted); }
 .bubble-in { background: var(--color-bubble-in); }
 .bubble-out { background: var(--color-bubble-out); --bubble-muted: var(--color-bubble-out-muted); }

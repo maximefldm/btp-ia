@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { canControl } from "@/server/services/findings";
@@ -28,6 +29,7 @@ import { canCall } from "@/server/services/calls";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
 import { OfflineBar } from "@/components/offline-bar";
+import { EmojiSystem } from "@/components/emoji";
 import { AiConsent } from "@/components/ai-consent";
 import { nativeApp } from "@/server/lib/native";
 import { aiRecipients } from "@/server/services/privacy";
@@ -154,7 +156,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-5 md:px-8 md:pt-6">
           {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
-          {children}
+          <EmojiSystem apple={/iPhone|iPad|iPod|Macintosh/.test((await headers()).get("user-agent") ?? "")}>{children}</EmojiSystem>
         </main>
       </div>
       <LiveUpdates />

@@ -3,11 +3,13 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
-import { ChevronDown, ChevronLeft, ChevronRight, CheckCheck, Copy, Flag, Info, Reply, RotateCw, Trash2, X } from "lucide-react";
-import { dayFr, isPhoto, REACTIONS, sameDay, summary, type MessageView } from "@/lib/messages";
+import { ChevronDown, ChevronLeft, ChevronRight, Info, Reply, RotateCw, Trash2, X } from "lucide-react";
+import { dayFr, isPhoto, sameDay, summary, type MessageView } from "@/lib/messages";
 import { deleteMessageAction, olderMessagesAction, postMessageAction, postVoiceMessageAction, reactAction } from "@/app/_actions/messaging";
 import { reportContentAction } from "@/app/_actions/support";
 import type { ActionState } from "@/lib/forms";
+import { Emoji } from "./emoji";
+import { MessageMenu, type MenuTarget } from "./message-menu";
 import { fileUrl, MessageBubble, type Shown } from "./message-bubble";
 import { MessageComposer, type Draft } from "./message-composer";
 
@@ -33,7 +35,7 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
   const [reply, setReply] = useState<MessageView | null>(null);
-  const [menu, setMenu] = useState<{ m: MessageView; top: number; left: number } | null>(null);
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [photo, setPhoto] = useState<{ m: Shown; i: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [away, setAway] = useState(false);
@@ -178,10 +180,8 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
       setSlid((l) => l.filter((x) => x.id !== m.id));
     }
   }
-  const openMenu = (m: Shown, el: HTMLElement) => {
-    if (m.state) return;
-    const r = el.getBoundingClientRect();
-    setMenu({ m, top: r.top, left: m.mine ? r.right - 256 : r.left });
+  const openMenu = (m: Shown, first: boolean, el: HTMLElement, view?: "info") => {
+    if (!m.state) setMenu({ m, first, rect: el.getBoundingClientRect(), view });
   };
 
   return (
@@ -206,7 +206,7 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
                 {day && <li className="sticky top-0 z-10 mx-auto my-2.5"><span suppressHydrationWarning className="rounded-full bg-bubble-in px-3 py-1 text-xs font-medium text-ink-2 shadow-sm">{dayFr(m.at)}</span></li>}
                 {m.id === firstUnread && <li id="non-lus" className="-mx-3.5 my-2 bg-accent-soft py-1.5 text-center text-xs font-semibold text-accent md:-mx-6">{unreadCount > 1 ? `${unreadCount} messages non lus` : "1 message non lu"}</li>}
                 <Row m={m} first={first} group={group} marked={marked === m.id} canReply={canWrite} onMenu={openMenu} onReply={() => setReply(m)} onPhoto={(n) => setPhoto({ m, i: n })} onQuote={jump}
-                  onReact={(e) => void act(() => reactAction(m.id, e))} onRetry={() => retry(m as Pending)} onDrop={() => setPending((l) => l.filter((x) => x.id !== m.id))} />
+                  onRetry={() => retry(m as Pending)} onDrop={() => setPending((l) => l.filter((x) => x.id !== m.id))} />
               </Fragment>
             );
           })}
@@ -217,54 +217,24 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
         <p className="sr-only" role="status">{all.at(-1) && !all.at(-1)!.mine ? `${all.at(-1)!.author} : ${summary(all.at(-1)!)}` : ""}</p>
       </div>
       {menu && (
-        <Sheet label="Actions sur le message" at={menu} onClose={() => setMenu(null)}>
-          {canWrite && (
-            <div className="flex justify-between border-b border-line p-2" role="group" aria-label="Réagir">
-              {REACTIONS.map((e) => { const on = menu.m.reactions.some((r) => r.emoji === e && r.mine); return <button key={e} type="button" aria-pressed={on} aria-label={`Réagir ${e}`} onClick={() => void act(() => reactAction(menu.m.id, e))} className={clsx("press flex h-11 w-11 items-center justify-center rounded-full text-2xl md:h-9 md:w-9 md:text-xl", on ? "bg-accent-soft" : "hover:bg-soft")}>{e}</button>; })}
-            </div>
-          )}
-          <div className="p-1.5">
-            {canWrite && <Item icon={<Reply size={18} aria-hidden />} onClick={() => { setReply(menu.m); setMenu(null); }}>Répondre</Item>}
-            {menu.m.body && <Item icon={<Copy size={18} aria-hidden />} onClick={() => { void navigator.clipboard?.writeText(menu.m.body).catch(() => setError("Copie impossible sur cet appareil.")); setMenu(null); }}>Copier le texte</Item>}
-            {menu.m.mine && menu.m.seen !== "none" && <p className="flex items-start gap-3 px-3 py-2.5 text-sm text-ink-2"><CheckCheck size={18} className="shrink-0" aria-hidden /><span>{menu.m.seenBy.length ? `Vu par ${menu.m.seenBy.join(", ")}` : "Vu"}</span></p>}
-            {native && !menu.m.mine && menu.m.kind !== "system" && <Item icon={<Flag size={18} aria-hidden />} onClick={() => void act(() => reportContentAction(null, withId(menu.m.id, { kind: "message" })))}>Signaler</Item>}
-            {(menu.m.mine || canModerate) && <Item danger icon={<Trash2 size={18} aria-hidden />} onClick={() => void remove(menu.m)}>Retirer pour tout le monde</Item>}
-          </div>
-        </Sheet>
+        <MessageMenu at={menu} group={group} canWrite={canWrite} canRemove={menu.m.mine || canModerate} canReport={native && !menu.m.mine && menu.m.kind !== "system"} onClose={() => setMenu(null)}
+          onReact={(e) => void act(() => reactAction(menu.m.id, e))}
+          onReply={() => { setReply(menu.m); setMenu(null); }}
+          onCopy={() => { void navigator.clipboard?.writeText(menu.m.body).catch(() => setError("Copie impossible sur cet appareil.")); setMenu(null); }}
+          onReport={() => void act(() => reportContentAction(null, withId(menu.m.id, { kind: "message" })))}
+          onRemove={() => void remove(menu.m)} />
       )}
       {photo && <PhotoView m={photo.m} start={photo.i} onClose={() => setPhoto(null)} />}
     </>
   );
 }
 
-function Item({ icon, danger, onClick, children }: { icon: React.ReactNode; danger?: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" onClick={onClick} className={clsx("flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] hover:bg-soft md:min-h-10 md:text-sm", danger && "text-danger")}>{icon}{children}</button>;
-}
-
-/** Feuille en bas de l'écran sur téléphone, petit menu à côté du message sur ordinateur. */
-function Sheet({ label, at, onClose, children }: { label: string; at: { top: number; left: number }; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDialogElement>(null);
-  const [top, setTop] = useState(at.top);
-  useIso(() => {
-    const d = box.current!;
-    d.showModal();
-    d.focus();
-    setTop(Math.max(12, Math.min(at.top, window.innerHeight - d.offsetHeight - 12)));
-  }, [at]);
-  return (
-    <dialog ref={box} tabIndex={-1} aria-label={label} onClose={onClose} onClick={(e) => e.target === e.currentTarget && box.current?.close()} style={{ "--top": `${top}px`, "--left": `${Math.max(12, at.left)}px` } as React.CSSProperties}
-      className="m-0 mt-auto w-full max-w-none rounded-t-2xl border border-line-2 bg-paper p-0 pb-[var(--safe-bottom)] text-ink shadow-2xl outline-none backdrop:bg-black/55 md:fixed md:left-[var(--left)] md:top-[var(--top)] md:mt-0 md:w-64 md:rounded-2xl md:backdrop:bg-transparent">
-      {children}
-    </dialog>
-  );
-}
-
 interface RowProps {
   m: Shown; first: boolean; group: boolean; marked: boolean; canReply: boolean;
-  onMenu: (m: Shown, el: HTMLElement) => void; onReply: () => void; onPhoto: (i: number) => void; onQuote: (id: string) => void; onReact: (emoji: string) => void; onRetry: () => void; onDrop: () => void;
+  onMenu: (m: Shown, first: boolean, el: HTMLElement, view?: "info") => void; onReply: () => void; onPhoto: (i: number) => void; onQuote: (id: string) => void; onRetry: () => void; onDrop: () => void;
 }
 /** Une ligne : appui long pour les actions, glisser vers la droite pour répondre. */
-function Row({ m, first, group, marked, canReply, onMenu, onReply, onPhoto, onQuote, onReact, onRetry, onDrop }: RowProps) {
+function Row({ m, first, group, marked, canReply, onMenu, onReply, onPhoto, onQuote, onRetry, onDrop }: RowProps) {
   const box = useRef<HTMLDivElement>(null);
   const touch = useRef<{ x: number; y: number; dx: number; mode: "wait" | "swipe" | "off"; timer: ReturnType<typeof setTimeout> } | null>(null);
   const held = useRef(false);
@@ -278,6 +248,7 @@ function Row({ m, first, group, marked, canReply, onMenu, onReply, onPhoto, onQu
     setDx(0);
   };
   useEffect(() => () => clearTimeout(touch.current?.timer), []);
+  const reacted = m.reactions.reduce((n, r) => n + r.names.length, 0);
   return (
     <li id={m.id} className={clsx("group/row relative flex scroll-my-20 flex-col", m.mine ? "items-end" : "items-start", first ? "mt-2.5" : "mt-0.5", marked && "-mx-3.5 bg-accent-soft px-3.5 md:-mx-6 md:px-6")}>
       {dx > 8 && <span aria-hidden className={clsx("absolute left-1 top-1/2 -translate-y-1/2 rounded-full bg-bubble-in p-1.5", dx > 52 ? "text-accent" : "text-muted")}><Reply size={17} /></span>}
@@ -285,12 +256,18 @@ function Row({ m, first, group, marked, canReply, onMenu, onReply, onPhoto, onQu
         <div
           ref={box}
           className="min-w-0 touch-pan-y"
-          onContextMenu={(e) => { if (matchMedia("(pointer: coarse)").matches) e.preventDefault(); }}
+          onContextMenu={(e) => {
+            // Ordinateur : le clic droit ouvre le menu, sauf sur un lien ou un texte sélectionné.
+            if (matchMedia("(pointer: coarse)").matches) return e.preventDefault();
+            if (m.state || (e.target as HTMLElement).closest("a") || getSelection()?.toString()) return;
+            e.preventDefault();
+            onMenu(m, first, box.current!);
+          }}
           onTouchStart={(e) => {
             held.current = false;
             if (e.touches.length > 1 || m.state) return end(true);
             const p = e.touches[0];
-            touch.current = { x: p.clientX, y: p.clientY, dx: 0, mode: (e.target as HTMLElement).closest("input") ? "off" : "wait", timer: setTimeout(() => { if (touch.current?.mode !== "wait") return; held.current = true; touch.current = null; onMenu(m, box.current!); }, 450) };
+            touch.current = { x: p.clientX, y: p.clientY, dx: 0, mode: (e.target as HTMLElement).closest("input") ? "off" : "wait", timer: setTimeout(() => { if (touch.current?.mode !== "wait") return; held.current = true; touch.current = null; onMenu(m, first, box.current!); }, 450) };
           }}
           onTouchMove={(e) => {
             const t = touch.current;
@@ -304,12 +281,14 @@ function Row({ m, first, group, marked, canReply, onMenu, onReply, onPhoto, onQu
         >
           <MessageBubble m={m} first={first} group={group} onPhoto={onPhoto} onQuote={onQuote} />
         </div>
-        {!m.state && <button type="button" onClick={() => onMenu(m, box.current!)} aria-label="Actions sur ce message" aria-haspopup="dialog" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-bubble-in text-muted opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:sr-only"><ChevronDown size={17} aria-hidden /></button>}
+        {!m.state && <button type="button" onClick={() => onMenu(m, first, box.current!)} aria-label="Actions sur ce message" aria-haspopup="dialog" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-bubble-in text-muted opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 pointer-coarse:sr-only"><ChevronDown size={17} aria-hidden /></button>}
       </div>
       {m.reactions.length > 0 && (
-        <div className={clsx("relative -mt-1.5 flex gap-1", m.mine ? "mr-2" : "ml-2")}>
-          {m.reactions.map((r) => <button key={r.emoji} type="button" disabled={!canReply} aria-pressed={r.mine} onClick={() => onReact(r.emoji)} title={r.names.join(", ")} aria-label={`${r.emoji} par ${r.names.join(", ")}`} className={clsx("flex h-7 items-center gap-1 rounded-full border px-2 text-sm leading-none", r.mine ? "border-accent bg-accent-soft" : "border-line-2 bg-bubble-in")}>{r.emoji}{r.names.length > 1 && <span className="text-xs font-semibold tabular-nums">{r.names.length}</span>}</button>)}
-        </div>
+        <button type="button" onClick={() => onMenu(m, first, box.current!, "info")} aria-label={`Réactions : ${m.reactions.map((r) => `${r.emoji} par ${r.names.join(", ")}`).join(" ; ")}`}
+          className={clsx("press relative -mt-1.5 flex h-7 items-center gap-0.5 rounded-full border border-line-2 bg-bubble-in px-1.5 text-base leading-none shadow-sm", m.mine ? "mr-2" : "ml-2")}>
+          {[...m.reactions].sort((a, b) => b.names.length - a.names.length).slice(0, 4).map((r) => <Emoji key={r.emoji} e={r.emoji} />)}
+          {reacted > 1 && <span className="px-0.5 text-xs font-semibold tabular-nums text-ink-2">{reacted}</span>}
+        </button>
       )}
       {m.state === "failed" && (
         <p role="alert" className="mt-1 flex items-center gap-1 text-[13px] text-danger">

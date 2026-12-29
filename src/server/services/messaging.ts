@@ -11,7 +11,7 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
 import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, visibilityScope } from "./documents";
-import { REACTIONS, VOICE_BARS, VOICE_MAX_SECONDS, summary, type MessageAttachment, type MessageView } from "@/lib/messages";
+import { VOICE_BARS, VOICE_MAX_SECONDS, isEmoji, summary, type MessageAttachment, type MessageView } from "@/lib/messages";
 
 /**
  * Canaux :
@@ -198,7 +198,7 @@ export async function conversationView(ctx: Ctx, channelId: string, opts: { befo
       places: m.places,
       at: m.createdAt.toISOString(),
       reply: q ? { id: q.id, author: q.who === ctx.membershipId ? "Vous" : authorOf(q.kind, q.name), who: q.who, text: q.deletedAt ? "Message retiré" : summary(q).slice(0, 200) } : null,
-      reactions: REACTIONS.flatMap((emoji) => {
+      reactions: [...new Set(Object.values(m.reactions))].sort().flatMap((emoji) => {
         const who = Object.entries(m.reactions).filter(([, e]) => e === emoji).map(([id]) => id);
         return who.length ? [{ emoji, mine: who.includes(ctx.membershipId), names: who.map((id) => (id === ctx.membershipId ? "Vous" : (extra.reactors.get(id) ?? "Ancien membre"))) }] : [];
       }),
@@ -214,7 +214,7 @@ const PAGE = 80;
 /** Réagir à un message ; la même réaction une seconde fois la retire. */
 export async function reactToMessage(ctx: Ctx, input: unknown) {
   requirePerm(ctx, "messaging.write");
-  const d = parse(z.object({ id: zId, emoji: z.enum(REACTIONS as [string, ...string[]]) }), input);
+  const d = parse(z.object({ id: zId, emoji: z.string().refine(isEmoji, "Emoji inconnu") }), input);
   return mutate(ctx, async (tx) => {
     const [m] = await tx.select({ channelId: messages.channelId }).from(messages).where(and(eq(messages.id, d.id), isNull(messages.deletedAt)));
     if (!m) throw notFound("Message");

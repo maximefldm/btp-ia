@@ -31,6 +31,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
       {
+        // Dessins des emojis : ils ne changent jamais sous le même nom.
+        source: "/emojis/:file",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         // Le service worker doit être revalidé à chaque visite pour que les mises à jour arrivent.
         source: "/sw.js",
         headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],

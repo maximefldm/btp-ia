@@ -13,6 +13,7 @@ import { ChannelList } from "./channel-list";
 import { AudiencePicker } from "./channel-settings";
 import { Check, PickList } from "./check";
 import { NewChat } from "./new-chat";
+import { EmojiText } from "./emoji";
 import { Field, Select } from "./ui";
 
 /** Colonne des conversations : seule à l'écran sur téléphone, à gauche de la conversation ouverte sur ordinateur. */
@@ -56,7 +57,7 @@ export async function ChatPane({ ctx, rows, activeId, q = "", className }: { ctx
                 <li key={h.id} className="border-b border-line">
                   <Link href={`/messages/${h.channelId}#${h.id}`} className="block px-4 py-3 text-sm hover:bg-soft">
                     <span className="flex items-baseline gap-2"><span className="min-w-0 flex-1 truncate font-semibold">{channelTitle({ kind: h.channelKind, name: h.channelName }, h.siteName)}</span><span className="shrink-0 text-xs text-muted">{whenFr(h.createdAt)}</span></span>
-                    <span className="mt-0.5 line-clamp-2 text-ink-2">{h.authorName ? `${h.authorName} : ` : ""}{h.body}</span>
+                    <span className="mt-0.5 line-clamp-2 text-ink-2">{h.authorName ? `${h.authorName} : ` : ""}<EmojiText>{h.body}</EmojiText></span>
                   </Link>
                 </li>
               ))}
