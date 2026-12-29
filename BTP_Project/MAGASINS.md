@@ -118,7 +118,7 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
 6. Noter le modèle du téléphone et ce qui a bloqué.
 
-## Appels entre collègues (T-115, T-116)
+## Appels entre collègues (T-115, T-118)
 Un appel fait sonner le téléphone comme un appel ordinaire, application fermée et téléphone verrouillé compris. Il faut les clés APNs et FCM ; sans elles, l'appel sonne seulement dans l'application ouverte.
 
 - **iPhone** : écran d'appel d'Apple (PushKit et CallKit, `ios/App/App/Calls.swift`). Répondre sur un téléphone verrouillé demande Face ID, puis la conversation s'ouvre dans l'application. L'écran annonce toujours un appel vidéo : c'est ce qui fait ouvrir l'application par iOS. La caméra reste éteinte.

@@ -10,7 +10,8 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
-import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, uploadDocument, visibilityScope } from "./documents";
+import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, visibilityScope } from "./documents";
+import { VOICE_BARS, VOICE_MAX_SECONDS, isEmoji, summary, type MessageAttachment, type MessageView } from "@/lib/messages";
 
 /**
  * Canaux :
@@ -55,33 +56,49 @@ async function loadChannel(tx: Tx, ctx: Ctx, id: string) {
 export async function listChannels(ctx: Ctx) {
   requirePerm(ctx, "messaging.read");
   return read(ctx, async (tx) => {
-    const lastAt = sql<Date | null>`(select max(m.created_at) from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null)`;
+    // Dernier message de chaque conversation, avec son auteur : une seule lecture de l'index par conversation.
+    const last = tx
+      .select({ lastAt: messages.createdAt, lastBody: messages.body, lastAttachments: messages.attachments, lastAuthorId: messages.authorMembershipId, lastAuthor: users.name })
+      .from(messages)
+      .leftJoin(memberships, eq(memberships.id, messages.authorMembershipId))
+      .leftJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(messages.channelId, channels.id), isNull(messages.deletedAt)))
+      .orderBy(desc(messages.createdAt))
+      .limit(1)
+      .as("last");
     const rows = await tx
       .select({
         channel: channels,
         siteName: sites.name,
-        lastAt,
-        lastBody: sql<string | null>`(select m.body from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null order by m.created_at desc limit 1)`,
+        lastAt: last.lastAt,
+        lastBody: last.lastBody,
+        lastAttachments: last.lastAttachments,
+        lastAuthorId: last.lastAuthorId,
+        lastAuthor: last.lastAuthor,
         unread: sql<number>`(select count(*)::int from ${messages} m where m.channel_id = ${channels.id} and m.deleted_at is null
           and (m.author_membership_id is null or m.author_membership_id <> ${ctx.membershipId})
           and m.created_at > coalesce((select cm.last_read_at from ${channelMembers} cm where cm.channel_id = ${channels.id} and cm.membership_id = ${ctx.membershipId}), 'epoch'::timestamptz))`,
       })
       .from(channels)
       .leftJoin(sites, eq(sites.id, channels.siteId))
+      .leftJoinLateral(last, sql`true`)
       .where(await visibleChannelFilter(tx, ctx))
-      .orderBy(sql`${lastAt} desc nulls last`, desc(channels.createdAt))
+      .orderBy(sql`${last.lastAt} desc nulls last`, desc(channels.createdAt))
       .limit(300);
     // Nom affiché d'une conversation directe : l'autre personne.
     const directIds = rows.filter((r) => r.channel.kind === "direct").map((r) => r.channel.id);
     const others = directIds.length
       ? await tx
-          .select({ channelId: channelMembers.channelId, name: users.name })
+          .select({ channelId: channelMembers.channelId, name: users.name, membershipId: memberships.id })
           .from(channelMembers)
           .innerJoin(memberships, eq(memberships.id, channelMembers.membershipId))
           .innerJoin(users, eq(users.id, memberships.userId))
           .where(and(inArray(channelMembers.channelId, directIds), ne(channelMembers.membershipId, ctx.membershipId)))
       : [];
-    return rows.map((r) => ({ ...r, title: channelTitle(r.channel, r.siteName, others.find((o) => o.channelId === r.channel.id)?.name) }));
+    return rows.map((r) => {
+      const other = others.find((o) => o.channelId === r.channel.id);
+      return { ...r, otherId: other?.membershipId ?? null, title: channelTitle(r.channel, r.siteName, other?.name) };
+    });
   });
 }
 
@@ -133,12 +150,80 @@ export async function getConversation(ctx: Ctx, channelId: string, opts: { befor
       .where(and(eq(messages.channelId, channelId), isNull(messages.deletedAt), opts.before ? lt(messages.createdAt, opts.before) : undefined))
       .orderBy(desc(messages.createdAt))
       .limit(Math.min(opts.limit ?? 80, 200));
+    const [me] = await tx.select({ lastReadAt: channelMembers.lastReadAt }).from(channelMembers).where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.membershipId, ctx.membershipId)));
     await tx
       .insert(channelMembers)
       .values({ companyId: ctx.companyId, channelId, membershipId: ctx.membershipId, lastReadAt: new Date() })
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
     const siteName = channel.siteId ? (await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, channel.siteId)))[0]?.name : null;
-    return { channel, siteName, messages: rows.reverse() };
+    return { channel, siteName, messages: rows.reverse(), readBefore: me?.lastReadAt ?? null };
+  });
+}
+
+const authorOf = (kind: string, name: string | null) => (kind === "ai" ? `Assistant${name ? ` pour ${name}` : ""}` : kind === "system" ? "BTP IA" : (name ?? "Ancien membre"));
+
+/** La conversation telle que l'écran l'affiche : réponses citées, réactions, et qui a vu quoi. */
+export async function conversationView(ctx: Ctx, channelId: string, opts: { before?: Date } = {}) {
+  const conv = await getConversation(ctx, channelId, { ...opts, limit: PAGE });
+  const rows = conv.messages.map((r) => r.message);
+  const extra = await read(ctx, async (tx) => {
+    const ids = [...new Set(rows.flatMap((m) => (m.replyToId ? [m.replyToId] : [])))];
+    const people = [...new Set(rows.flatMap((m) => Object.keys(m.reactions)))];
+    // L'une après l'autre : une transaction n'a qu'une connexion.
+    const quotes = ids.length
+      ? await tx.select({ id: messages.id, body: messages.body, attachments: messages.attachments, kind: messages.authorKind, who: messages.authorMembershipId, deletedAt: messages.deletedAt, name: users.name }).from(messages)
+          .leftJoin(memberships, eq(memberships.id, messages.authorMembershipId)).leftJoin(users, eq(users.id, memberships.userId))
+          .where(and(eq(messages.channelId, channelId), inArray(messages.id, ids)))
+      : [];
+    const reactors = people.length ? await tx.select({ id: memberships.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(inArray(memberships.id, people)) : [];
+    const readers = await tx.select({ name: users.name, at: channelMembers.lastReadAt }).from(channelMembers).innerJoin(memberships, eq(memberships.id, channelMembers.membershipId)).innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(channelMembers.channelId, channelId), ne(channelMembers.membershipId, ctx.membershipId), eq(memberships.status, "active")));
+    return { quotes, reactors: new Map(reactors.map((p) => [p.id, p.name])), readers };
+  });
+  // Conversation ouverte par rôle : on ne connaît que ceux qui l'ont déjà ouverte, donc jamais « vu par tous ».
+  const listed = conv.channel.kind === "direct" || conv.channel.kind === "group";
+  const views = conv.messages.map(({ message: m, authorName }): MessageView => {
+    const mine = m.authorMembershipId === ctx.membershipId;
+    const seen = mine ? extra.readers.filter((p) => p.at && p.at >= m.createdAt).map((p) => p.name) : [];
+    const q = m.replyToId ? extra.quotes.find((x) => x.id === m.replyToId) : undefined;
+    return {
+      id: m.id,
+      cmid: mine ? m.clientMutationId : null,
+      mine,
+      kind: m.authorKind as MessageView["kind"],
+      author: authorOf(m.authorKind, authorName),
+      who: m.authorMembershipId,
+      body: m.body,
+      attachments: m.attachments,
+      places: m.places,
+      at: m.createdAt.toISOString(),
+      reply: q ? { id: q.id, author: q.who === ctx.membershipId ? "Vous" : authorOf(q.kind, q.name), who: q.who, text: q.deletedAt ? "Message retiré" : summary(q).slice(0, 200) } : null,
+      reactions: [...new Set(Object.values(m.reactions))].sort().flatMap((emoji) => {
+        const who = Object.entries(m.reactions).filter(([, e]) => e === emoji).map(([id]) => id);
+        return who.length ? [{ emoji, mine: who.includes(ctx.membershipId), names: who.map((id) => (id === ctx.membershipId ? "Vous" : (extra.reactors.get(id) ?? "Ancien membre"))) }] : [];
+      }),
+      seen: !seen.length ? "none" : listed && seen.length === extra.readers.length ? "all" : "some",
+      // Un client ou un sous-traitant sait que c'est vu, pas par quel salarié.
+      seenBy: isStaff(ctx) ? seen : [],
+    };
+  });
+  return { ...conv, messages: views, more: rows.length === PAGE };
+}
+const PAGE = 80;
+
+/** Réagir à un message ; la même réaction une seconde fois la retire. */
+export async function reactToMessage(ctx: Ctx, input: unknown) {
+  requirePerm(ctx, "messaging.write");
+  const d = parse(z.object({ id: zId, emoji: z.string().refine(isEmoji, "Emoji inconnu") }), input);
+  return mutate(ctx, async (tx) => {
+    const [m] = await tx.select({ channelId: messages.channelId }).from(messages).where(and(eq(messages.id, d.id), isNull(messages.deletedAt)));
+    if (!m) throw notFound("Message");
+    await loadChannel(tx, ctx, m.channelId);
+    // Écrit sur la valeur en base, pas sur une copie : deux réactions au même instant ne s'effacent pas.
+    await tx.update(messages).set({
+      reactions: sql`case when ${messages.reactions} ->> ${ctx.membershipId}::text = ${d.emoji}::text then ${messages.reactions} - ${ctx.membershipId}::text else ${messages.reactions} || jsonb_build_object(${ctx.membershipId}::text, ${d.emoji}::text) end`,
+    }).where(eq(messages.id, d.id));
+    await publish(tx, { c: ctx.companyId, k: "message", ch: m.channelId });
   });
 }
 
@@ -147,6 +232,7 @@ export const messageInput = z.object({
   body: z.string().trim().max(8000).default(""),
   documentIds: z.array(zId).max(10).default([]),
   clientMutationId: z.string().max(80).nullish(),
+  replyToId: zId.nullish(),
 });
 
 const WORDS = ["rue", "avenue", "av\\.?", "boulevard", "bd", "chemin", "impasse", "all[ée]e", "place", "route", "quai", "cours", "square", "voie", "lotissement", "r[ée]sidence", "chauss[ée]e", "passage", "faubourg", "hameau", "lieu-dit"];
@@ -174,7 +260,7 @@ async function locate(text: string) {
   ).then((l) => l.filter((x): x is NonNullable<typeof x> => x !== null));
 }
 
-export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>) {
+export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>, voice?: Pick<MessageAttachment, "seconds" | "peaks">) {
   requirePerm(ctx, "messaging.write");
   const d = parse(messageInput, input);
   if (!d.body && !d.documentIds.length) throw new AppError("Message vide", "invalid");
@@ -187,16 +273,20 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
       if (dup) return dup; // renvoi hors ligne : idempotent
     }
     // Pièces jointes : documents existants du même chantier, visibles par l'auteur.
-    let attachments: { documentId: string; name: string; mimeType: string }[] = [];
+    let attachments: MessageAttachment[] = [];
     if (d.documentIds.length) {
       // Hors chantier, joindre un fichier l'ouvre aux membres : on ne joint que ses propres envois.
       const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), channel.siteId ? visibilityScope(ctx) : and(eq(documents.visibility, CHAT), eq(documents.uploadedBy, ctx.userId))));
       if (docs.length !== d.documentIds.length || docs.some((x) => x.siteId !== channel.siteId)) throw forbidden("Pièce jointe invalide pour cette conversation");
-      attachments = docs.map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType }));
+      attachments = d.documentIds.map((id) => docs.find((x) => x.id === id)!).map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType, ...voice }));
+    }
+    if (d.replyToId) {
+      const [quoted] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.id, d.replyToId), eq(messages.channelId, channel.id)));
+      if (!quoted) throw notFound("Message cité");
     }
     const [m] = await tx
       .insert(messages)
-      .values({ companyId: ctx.companyId, channelId: channel.id, authorMembershipId: ctx.membershipId, authorKind: ctx.actor === "ai" ? "ai" : "user", body: d.body, attachments, places, clientMutationId: d.clientMutationId ?? null })
+      .values({ companyId: ctx.companyId, channelId: channel.id, authorMembershipId: ctx.membershipId, authorKind: ctx.actor === "ai" ? "ai" : "user", body: d.body, attachments, places, replyToId: d.replyToId ?? null, clientMutationId: d.clientMutationId ?? null })
       .returning();
     await tx
       .insert(channelMembers)
@@ -204,7 +294,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>)
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
     await tx.update(channels).set({ updatedAt: new Date() }).where(eq(channels.id, channel.id));
     await publish(tx, { c: ctx.companyId, k: "message", ch: channel.id });
-    await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, name: channel.name, siteId: channel.siteId, preview: d.body.slice(0, 140) }, audit: false });
+    await record(tx, ctx, { type: "message.posted", entityType: "message", entityId: m.id, payload: { channelId: channel.id, kind: channel.kind, name: channel.name, siteId: channel.siteId, preview: summary({ body: d.body, attachments }).slice(0, 140) }, audit: false });
     return m;
   });
 }
@@ -216,7 +306,7 @@ export async function deleteMessage(ctx: Ctx, id: string) {
     if (!m || m.deletedAt) throw notFound("Message");
     if (m.authorMembershipId !== ctx.membershipId && ctx.role !== "owner" && ctx.role !== "admin") throw forbidden("Vous ne pouvez retirer que vos messages");
     await loadChannel(tx, ctx, m.channelId);
-    await tx.update(messages).set({ deletedAt: new Date(), body: "", attachments: [] }).where(eq(messages.id, id));
+    await tx.update(messages).set({ deletedAt: new Date(), body: "", attachments: [], places: [], reactions: {} }).where(eq(messages.id, id));
     await tx.delete(notifications).where(eq(notifications.link, `/messages/${m.channelId}#${id}`));
     await publish(tx, { c: ctx.companyId, k: "message", ch: m.channelId });
     await record(tx, ctx, { type: "message.deleted", entityType: "message", entityId: id, payload: { channelId: m.channelId } });
@@ -339,34 +429,33 @@ export async function listColleagues(ctx: Ctx) {
 /** Un fichier envoyé dans une conversation doit pouvoir être ouvert par ceux qui la lisent. */
 export const fileVisibility = (c: { kind: string; audience: string[] }) => (c.kind === "client" ? ("client" as const) : c.kind === "subcontractors" || (c.kind === "topic" && c.audience.includes("subcontractor")) ? ("shared" as const) : ("internal" as const));
 
-/**
- * Message vocal : l'enregistrement devient un document du chantier (visibilité alignée sur le canal)
- * puis une pièce jointe du message. Réservé aux canaux de chantier, pour que tous les membres puissent l'écouter.
- */
-export async function postVoiceMessage(ctx: Ctx, channelId: string, file: { name: string; bytes: Uint8Array }, clientMutationId?: string | null) {
-  requirePerm(ctx, "messaging.write");
-  const channel = await read(ctx, (tx) => loadChannel(tx, ctx, channelId));
-  if (!canPost(ctx, channel)) throw forbidden("Seuls les responsables écrivent dans cette conversation");
-  if (!channel.siteId) throw new AppError("Les messages vocaux sont disponibles dans les conversations de chantier");
-  const doc = await uploadDocument(ctx, { siteId: channel.siteId, kind: "file", visibility: fileVisibility(channel), description: "Message vocal" }, file);
-  if (!AUDIO_MIMES.has(doc.mimeType)) throw new AppError("Enregistrement audio non reconnu");
-  return postMessage(ctx, { channelId, body: "", documentIds: [doc.id], clientMutationId });
+/** Message vocal : même chemin qu'un fichier, donc écoutable par ceux qui lisent la conversation, et par eux seuls hors chantier. */
+export async function postVoiceMessage(ctx: Ctx, input: unknown, file: FileInput) {
+  const d = parse(z.object({ channelId: zId, clientMutationId: z.string().max(80).nullish(), replyToId: zId.nullish(), seconds: z.number().min(0).max(VOICE_MAX_SECONDS + 5), peaks: z.array(z.number().int().min(0).max(100)).max(VOICE_BARS) }), input);
+  return postFiles(ctx, { channelId: d.channelId, clientMutationId: d.clientMutationId, replyToId: d.replyToId }, [file], { seconds: d.seconds, peaks: d.peaks });
 }
 
 /** Photos et documents envoyés dans une conversation. Sur un chantier, ils rejoignent aussi son dossier. */
-export async function postFiles(ctx: Ctx, input: unknown, files: FileInput[]) {
+export async function postFiles(ctx: Ctx, input: unknown, files: FileInput[], voice?: Pick<MessageAttachment, "seconds" | "peaks">) {
   requirePerm(ctx, "messaging.write");
-  const d = parse(z.object({ channelId: zId, body: z.string().trim().max(8000).default(""), clientMutationId: z.string().max(80).nullish() }), input);
+  const d = parse(z.object({ channelId: zId, body: z.string().trim().max(8000).default(""), clientMutationId: z.string().max(80).nullish(), replyToId: zId.nullish() }), input);
   if (!files.length || files.length > 10) throw new AppError("Choisissez de 1 à 10 fichiers", "invalid");
   const documentIds = await mutate(ctx, async (tx) => {
     const channel = await loadChannel(tx, ctx, d.channelId);
     if (!canPost(ctx, channel)) throw forbidden("Seuls les responsables écrivent dans cette conversation");
     const visibility = channel.siteId ? fileVisibility(channel) : CHAT;
+    // Renvoi après une coupure : le message est déjà là, les fichiers ne sont pas enregistrés deux fois.
+    if (d.clientMutationId && (await tx.select({ id: messages.id }).from(messages).where(eq(messages.clientMutationId, d.clientMutationId))).length) return [];
     const ids: string[] = [];
-    for (const f of files) ids.push((await storeDocument(tx, ctx, { siteId: channel.siteId, folderId: null, visibility, description: null }, f)).id);
+    for (const f of files) {
+      const doc = await storeDocument(tx, ctx, { siteId: channel.siteId, folderId: null, visibility, description: voice ? "Message vocal" : null }, f);
+      if (voice && !AUDIO_MIMES.has(doc.mimeType)) throw new AppError("Enregistrement audio non reconnu", "invalid");
+      ids.push(doc.id);
+    }
     return ids;
   });
-  return postMessage(ctx, { ...d, documentIds });
+  if (!documentIds.length) return;
+  return postMessage(ctx, { ...d, documentIds }, voice);
 }
 
 // ---------- Membres et règles d'accès ----------

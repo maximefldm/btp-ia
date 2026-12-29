@@ -302,11 +302,11 @@ export function CallCenter() {
 
 /** Boutons « Appeler » et « Vidéo » d'une personne. */
 export function CallButtons({ to, name, compact }: { to: string; name: string; compact?: boolean }) {
-  const style = "press inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-line-2 bg-paper text-sm font-medium hover:bg-soft";
+  const style = clsx("press inline-flex items-center justify-center gap-2 text-sm font-medium", compact ? "h-10 rounded-full bg-soft" : "h-11 rounded-lg border border-line-2 bg-paper hover:bg-soft");
   return (
     <span className="flex shrink-0 gap-2">
-      <button type="button" onClick={() => callColleague({ to, name, video: true })} aria-label={`Appel vidéo avec ${name}`} className={clsx(style, "w-11")}><Video size={18} aria-hidden /></button>
-      <button type="button" onClick={() => callColleague({ to, name, video: false })} aria-label={`Appeler ${name}`} className={clsx(style, compact ? "w-11" : "px-4")}><Phone size={18} aria-hidden />{!compact && "Appeler"}</button>
+      <button type="button" onClick={() => callColleague({ to, name, video: true })} aria-label={`Appel vidéo avec ${name}`} className={clsx(style, compact ? "w-10" : "w-11")}><Video size={18} aria-hidden /></button>
+      <button type="button" onClick={() => callColleague({ to, name, video: false })} aria-label={`Appeler ${name}`} className={clsx(style, compact ? "w-10" : "px-4")}><Phone size={18} aria-hidden />{!compact && "Appeler"}</button>
     </span>
   );
 }

@@ -36,6 +36,12 @@
   --color-danger: #ff938a;
   --color-ok-fill: #14784a;
   --color-danger-fill: #b3332c;
+  /* Conversations : fond, bulles reçues, bulles envoyées. */
+  --color-chat: #0b1020;
+  --color-bubble-in: #1b2540;
+  --color-bubble-out: #33449c;
+  --color-bubble-out-muted: #c3ccf5;
+  --color-seen: #7fd4ff;
   /* Fond des images, des films et des vues 3D : la nuit, dans les deux modes. */
   --color-night: #080c18;
   /* Fonds et filets d'état : déduits des couleurs ci-dessus, rien à régler. */
@@ -89,6 +95,11 @@
   --color-danger: #b3261e;
   --color-ok-fill: #12713d;
   --color-danger-fill: #b3261e;
+  --color-chat: #e9ebf3;
+  --color-bubble-in: #ffffff;
+  --color-bubble-out: #d9dffd;
+  --color-bubble-out-muted: #4a5278;
+  --color-seen: #0b6fd0;
   --page: var(--color-canvas);
   --card: var(--color-paper);
   --card-shadow: 0 1px 2px #0c0e160a;
@@ -201,3 +212,32 @@ tbody td.tabular-nums { font-weight: 500; }
 /* iPhone et iPad : une date vide garde sa largeur naturelle et déborde de sa colonne. */
 [data-app] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
 [data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Conversations. Téléphone : tout l'écran, au-dessus des onglets, et la hauteur suit le clavier (--vv-*, conversation.tsx). Ordinateur : une plaque à deux colonnes. */
+.chat-shell { display: flex; overflow: hidden; background: var(--color-card-low); }
+.chat-shell > * { min-width: 0; }
+@media (max-width: 47.99rem) {
+  .chat-shell[data-open] { position: fixed; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); z-index: 30; }
+  body:has(.chat-shell[data-open]) { overflow: hidden; }
+  .chat-shell:not([data-open]) { margin: -1.25rem -1rem 0; background: none; }
+}
+@media (min-width: 48rem) {
+  .chat-shell { height: calc(100dvh - 7.75rem - var(--safe-top)); min-height: 26rem; margin-bottom: -4.5rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
+}
+/* Outils de chantier en filigrane, dans la couleur du texte : valable en sombre comme en clair. */
+.chat-wall { position: relative; isolation: isolate; background: var(--color-chat); }
+.chat-wall::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--color-ink); opacity: 0.045; -webkit-mask: url(/chat-motif.svg) 0 0 / 300px 220px; mask: url(/chat-motif.svg) 0 0 / 300px 220px; }
+/* Emojis dessinés par l'application, à la hauteur du texte qui les entoure. */
+.emoji { display: inline-block; width: 1.25em; height: 1.25em; margin: 0 0.04em; vertical-align: -0.27em; }
+.emoji-text { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.bubble { position: relative; border-radius: 1.05rem; padding: 0.4rem 0.7rem 0.45rem; font-size: 0.9375rem; line-height: 1.35; box-shadow: 0 1px 1px #0000002e; --bubble-muted: var(--color-muted); }
+.bubble-in { background: var(--color-bubble-in); }
+.bubble-out { background: var(--color-bubble-out); --bubble-muted: var(--color-bubble-out-muted); }
+/* Pointe : seulement sur le premier message d'une série. */
+.bubble-tail.bubble-in { border-top-left-radius: 0; }
+.bubble-tail.bubble-out { border-top-right-radius: 0; }
+.bubble-tail::before { content: ""; position: absolute; top: 0; width: 9px; height: 13px; background: inherit; }
+.bubble-tail.bubble-in::before { left: -8px; clip-path: path("M9 0 H2 Q0 0 1 2 L9 13 Z"); }
+.bubble-tail.bubble-out::before { right: -8px; clip-path: path("M0 0 H7 Q9 0 8 2 L0 13 Z"); }
+@media (pointer: coarse) { .bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+@media (min-width: 48rem) { .bubble { font-size: 0.875rem; } }
