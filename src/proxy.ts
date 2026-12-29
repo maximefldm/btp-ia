@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { APP_COOKIE, APP_MARK } from "@/lib/app-mark";
 
+/** Nom de domaine qui n'est ni celui de BTP IA, ni une adresse technique de l'hébergeur. */
+function artisanDomain(host: string | null) {
+  const app = process.env.APP_URL;
+  if (!host || !app?.startsWith("https:")) return null;
+  const name = host.toLowerCase().replace(/:\d+$/, "").replace(/^www\./, "");
+  if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(name) || name === new URL(app).hostname.replace(/^www\./, "") || name.endsWith(".vercel.app")) return null;
+  return name;
+}
+
 /**
  * Content Security Policy stricte avec nonce par requête : seuls les scripts émis par l'application
  * s'exécutent (protection XSS), aucune intégration dans un site tiers, formulaires vers l'application seulement.
@@ -34,7 +43,10 @@ export function proxy(request: NextRequest) {
   // Chemin demandé, pour revenir sur la page après connexion (ex. scan d'une étiquette QR).
   headers.set("x-path", request.nextUrl.pathname + request.nextUrl.search);
   headers.set("Content-Security-Policy", csp);
-  const res = NextResponse.next({ request: { headers } });
+  // Adresse achetée pour un artisan : elle montre son site, et rien d'autre de l'application.
+  const domain = artisanDomain(request.headers.get("host"));
+  if (domain && request.nextUrl.pathname !== "/") return NextResponse.redirect(`https://${domain}/`);
+  const res = domain ? NextResponse.rewrite(new URL(`/s/${domain}`, request.url), { request: { headers } }) : NextResponse.next({ request: { headers } });
   res.headers.set("Content-Security-Policy", csp);
   // Les demandes faites par le service worker perdent la marque de l'application : le cookie prend le relais.
   if (APP_MARK.test(request.headers.get("user-agent") ?? "") || request.cookies.has(APP_COOKIE))
