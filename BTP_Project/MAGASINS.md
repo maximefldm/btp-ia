@@ -118,7 +118,10 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
 6. Noter le modèle du téléphone et ce qui a bloqué.
 
-## Appareil photo de l'application (T-112)
+## Appels entre collègues (T-115)
+Dans l'application, un appel sonne quand elle est ouverte. Fermée, le téléphone reçoit une notification ordinaire (clés APNs et FCM nécessaires), pas une sonnerie plein écran. Ne pas promettre davantage dans la fiche. Pour le contrôleur : Menu > Appels ; un second compte est nécessaire pour décrocher.
+
+## Appareil photo de l'application (T-116)
 Module `@capgo/camera-preview`, réglé par `scripts/mobile/camera.mjs` à chaque `npm run mobile:sync`. Une nouvelle version du module arrête la construction tant que ces réglages n'ont pas été relus.
 
 **Sur un vrai iPhone et un vrai Android, avant l'envoi** :

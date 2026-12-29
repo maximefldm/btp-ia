@@ -1,8 +1,9 @@
 import "server-only";
 import { assertAiBudget, recordAiUsage } from "./budget";
 import { z } from "zod";
-import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
-import { aiConversations, aiMemories, aiMessages } from "../db/schema";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { memoriesFor } from "../services/ai-memory";
+import { aiConversations, aiMessages } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { ROLE_LABELS } from "../permissions/catalog";
 import { AppError, notFound } from "../lib/errors";
@@ -79,14 +80,7 @@ La demande a été dictée à la voix sur un chantier, puis transcrite :
 - Réponds en une ou deux phrases simples, sans liste ni mise en forme : elles peuvent être lues à voix haute. Si une suite évidente existe (chantier fini : pointer la fin de journée), propose-la en une phrase.`;
 
 async function buildSystem(ctx: Ctx, page?: OpenPage, voice?: boolean) {
-  const memories = await read(ctx, (tx) =>
-    tx
-      .select({ scope: aiMemories.scope, key: aiMemories.key, content: aiMemories.content, siteId: aiMemories.siteId })
-      .from(aiMemories)
-      .where(and(eq(aiMemories.active, true), or(isNull(aiMemories.userId), eq(aiMemories.userId, ctx.userId))))
-      .orderBy(desc(aiMemories.confidence))
-      .limit(60),
-  );
+  const memories = await memoriesFor(ctx);
   const today = new Date();
   const dateFr = today.toLocaleDateString("fr-FR", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Europe/Paris" });
   return `Tu es l'assistant de BTP IA, le logiciel de gestion de l'entreprise « ${ctx.companyName} ». Tu travailles pour ${ctx.userName} (rôle : ${ROLE_LABELS[ctx.role]}).

@@ -63,3 +63,8 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Chaque tâche a sa cadence (événements à chaque passage, messages et agents toutes les 4 min, surveillance 14 min, e-facture 29 min, nettoyage horaire, documents quotidien), mémorisée dans `rate_limits`.
 - Sur la démo : tâche pg_cron `btp-tick` (`*/5 * * * *`) dans Supabase, jeton lu dans Vault (`btp_cron_secret`). Suivi : `select * from cron.job_run_details order by start_time desc limit 10;` et `select status_code, content from net._http_response order by created desc limit 5;`.
 - Changer le jeton : le modifier dans Vercel (CRON_SECRET, puis redéployer) et dans Vault (`vault.update_secret`).
+
+## Appels entre collègues
+- Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
+- Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
+- Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.

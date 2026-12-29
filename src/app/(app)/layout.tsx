@@ -1,7 +1,7 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { canControl } from "@/server/services/findings";
-import { can } from "@/server/permissions";
+import { can, grantOf } from "@/server/permissions";
 import { canDispute } from "@/server/services/disputes";
 import { canRisks, highRiskCount } from "@/server/services/risks";
 import { canCapture } from "@/server/services/captures";
@@ -24,6 +24,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { BellLink, TopBar } from "@/components/topbar";
 import { canConnect } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
+import { canCall } from "@/server/services/calls";
+import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
 import { OfflineBar } from "@/components/offline-bar";
 import { AiConsent } from "@/components/ai-consent";
@@ -55,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
     can(ctx, "inbox.read") && { href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
+    canCall(ctx) && { href: "/messages/appels", label: "Appels", icon: "phone" },
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
     canCapture(ctx) && { group: "Chantiers", href: "/capture", label: "Montrer et dire", icon: "capture" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
@@ -76,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
-    can(ctx, "finance.read") && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
+    grantOf(ctx, "finance.read")?.scope === "all" && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
     can(ctx, "automations.read") && { group: "Gestion", href: "/automations", label: "Automatisations", icon: "bolt" },
     canDispute(ctx) && { group: "Gestion", href: "/litiges", label: "Litiges et preuves", icon: "dispute" },
     canWatch(ctx) && { group: "Gestion", href: "/vigie", label: "Vigie réglementaire", icon: "law" },
@@ -155,6 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </main>
       </div>
       <LiveUpdates />
+      {canCall(ctx) && <CallCenter />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
     </div>

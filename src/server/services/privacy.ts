@@ -1,10 +1,12 @@
 import "server-only";
 import { and, eq, getTableName, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { relayConfigured } from "../lib/ice";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
-import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { cutAccess } from "./workers";
+import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, calls, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -60,6 +62,7 @@ export async function applyRetention() {
       // Paroles transcrites : les phrases partent, le résumé et les actions restent.
       await tx.update(siteCaptures).set({ text: null, points: sql`(select coalesce(jsonb_agg(p || '{"quote":null}'), '[]') from jsonb_array_elements(${siteCaptures.points}) p)` }).where(and(eq(siteCaptures.companyId, c.id), isNotNull(siteCaptures.text), lt(siteCaptures.createdAt, old("captures"))));
       const history = before(HISTORY_DAYS);
+      await tx.delete(calls).where(and(eq(calls.companyId, c.id), lt(calls.createdAt, history)));
       await tx.delete(notifications).where(and(eq(notifications.companyId, c.id), lt(notifications.createdAt, history)));
       await tx.delete(dailyBriefs).where(and(eq(dailyBriefs.companyId, c.id), lt(dailyBriefs.createdAt, history)));
       await tx.delete(agentRuns).where(and(eq(agentRuns.companyId, c.id), ne(agentRuns.status, "running"), lt(agentRuns.createdAt, history)));
@@ -178,7 +181,7 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     if (w.membershipId) {
       const [m] = await tx.select({ role: memberships.role }).from(memberships).where(eq(memberships.id, w.membershipId));
       if (m?.role === "owner") throw new AppError("La fiche d'un patron ne peut pas être effacée ici", "conflict");
-      await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, w.membershipId));
+      await cutAccess(tx, ctx, w.membershipId);
     }
     await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
     await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));
@@ -279,6 +282,7 @@ export function dataRecipients() {
   return [
     { name: /supabase/.test(e.DATABASE_URL ?? "") ? "Supabase" : "Serveur PostgreSQL", role: "Base de données", data: "Toutes les données de l'entreprise", place: region ? `Union européenne (${region})` : "Voir l'hébergeur", active: true },
     { name: e.VERCEL ? "Vercel" : "Serveur de l'application", role: "Hébergement de l'application", data: "Données affichées ou envoyées, le temps du traitement", place: e.VERCEL ? `Exécution : ${e.VERCEL_REGION ?? "région réglée"} ; société américaine` : "Voir l'hébergeur", active: true },
+    { name: "Cloudflare", role: "Appels entre collègues", data: `Adresse internet de l'appareil pendant l'appel${relayConfigured() ? ", et passage de la voix et de l'image chiffrées, qu'il ne peut pas lire" : ""}. Aucun enregistrement`, place: "Réseau mondial, société américaine", active: true },
     { name: "Stockage de fichiers", role: "Photos, plans, PDF", data: "Tous les documents déposés", place: e.STORAGE_DRIVER === "s3" ? e.S3_REGION || "Voir l'hébergeur" : "Serveur de l'application", active: true },
     { name: "Anthropic (Claude)", role: "Assistant, agents, lecture de plans et de photos", data: "La demande et les données utiles pour y répondre", place: "États-Unis et autres pays ; pas d'entraînement sur vos données", active: !!e.ANTHROPIC_API_KEY },
     { name: "Passerelle IA", role: "Tâches simples de l'IA", data: "Messages de chantier à trier, relances", place: "Selon la passerelle", active: gateway && !!e.OPENAI_COMPAT_BASE_URL },

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import { absences, siteAssignments, sites, taskAssignees, tasks, timeEntries, workers } from "../db/schema";
+import { absences, invitations, memberships, pushSubscriptions, sessions, siteAssignments, sites, taskAssignees, tasks, timeEntries, users, workers } from "../db/schema";
 import { accessibleSiteIds, can, grantOf, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import type { Tx } from "../db";
 import { record } from "../events/record";
@@ -28,7 +28,12 @@ export const workerInput = z.object({
 });
 export type WorkerInput = z.input<typeof workerInput>;
 
-const hideCost = (ctx: Ctx, w: typeof workers.$inferSelect) => redact(ctx, w, { "field.worker.cost": ["hourlyCostCents"] });
+/** Fiche d'une personne selon qui la lit : coordonnées avec le droit de voir l'équipe, notes avec celui de la gérer. */
+export function workerFor(ctx: Ctx, w: typeof workers.$inferSelect) {
+  const seen = redact(ctx, w, { "field.worker.cost": ["hourlyCostCents"] });
+  const contact = w.id === ctx.workerId || can(ctx, "team.read");
+  return { ...seen, notes: can(ctx, "team.write") ? w.notes : null, email: contact ? w.email : null, phone: contact ? w.phone : null };
+}
 export const workerName = (w: { firstName: string; lastName: string }) => `${w.firstName} ${w.lastName}`.trim();
 
 export async function listWorkers(ctx: Ctx, opts: { q?: string; kind?: string; activeOnly?: boolean; agencyId?: string } = {}) {
@@ -48,7 +53,7 @@ export async function listWorkers(ctx: Ctx, opts: { q?: string; kind?: string; a
         ),
       )
       .orderBy(asc(workers.firstName));
-    return rows.map((w) => hideCost(ctx, w));
+    return rows.map((w) => workerFor(ctx, w));
   });
 }
 
@@ -82,7 +87,7 @@ export async function getWorker(ctx: Ctx, id: string) {
       self || can(ctx, "absences.read") ? tx.select().from(absences).where(eq(absences.workerId, id)).orderBy(desc(absences.startDate)).limit(50) : [],
       tx.select().from(timeEntries).where(and(eq(timeEntries.workerId, id), siteFilter(timeEntries.siteId, timeSites))).orderBy(desc(timeEntries.startedAt)).limit(50),
     ]);
-    return { worker: hideCost(ctx, w), assignments: assignments.map((a) => ({ ...a, canOpenSite: seen(a.site.id) })), tasks: workerTasks, absences: workerAbsences, timeEntries: entries.map((t) => redact(ctx, t, { "field.worker.cost": ["hourlyCostCents"] })) };
+    return { worker: workerFor(ctx, w), assignments: assignments.map((a) => ({ ...a, canOpenSite: seen(a.site.id) })), tasks: workerTasks, absences: workerAbsences, timeEntries: entries.map((t) => redact(ctx, t, { "field.worker.cost": ["hourlyCostCents"] })) };
   });
 }
 
@@ -94,8 +99,26 @@ export async function createWorker(ctx: Ctx, input: WorkerInput) {
     await assertAgency(tx, data.agencyId);
     const [w] = await tx.insert(workers).values({ ...data, companyId: ctx.companyId }).returning();
     await record(tx, ctx, { type: "worker.created", entityType: "worker", entityId: w.id, payload: { name: workerName(w), kind: w.kind } });
-    return hideCost(ctx, w);
+    return workerFor(ctx, w);
   });
+}
+
+/**
+ * Coupe tout de suite l'accès d'une personne : compte désactivé, invitations et notifications supprimées.
+ * Pour revenir, il lui faut une nouvelle invitation.
+ */
+export async function cutAccess(tx: Tx, ctx: Ctx, membershipId: string) {
+  const [m] = await tx.select({ role: memberships.role, status: memberships.status, userId: memberships.userId, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.id, membershipId), eq(memberships.companyId, ctx.companyId)));
+  if (!m) return;
+  await tx.delete(invitations).where(and(eq(invitations.companyId, ctx.companyId), eq(invitations.email, m.email), isNull(invitations.acceptedAt)));
+  if (m.status !== "active") return;
+  if (m.userId === ctx.userId) throw new AppError("Vous ne pouvez pas couper votre propre accès", "conflict");
+  if (m.role === "owner") throw forbidden("L'accès du patron ne se coupe pas ici");
+  if (m.role === "admin" && ctx.role !== "owner") throw forbidden("Seul le patron peut couper l'accès d'un administrateur");
+  await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, membershipId));
+  await tx.delete(sessions).where(and(eq(sessions.companyId, ctx.companyId), eq(sessions.userId, m.userId)));
+  await tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.companyId, ctx.companyId), eq(pushSubscriptions.userId, m.userId)));
+  await record(tx, ctx, { type: "member.disabled", entityType: "membership", entityId: membershipId });
 }
 
 export async function updateWorker(ctx: Ctx, id: string, input: Partial<WorkerInput>) {
@@ -106,18 +129,9 @@ export async function updateWorker(ctx: Ctx, id: string, input: Partial<WorkerIn
     await assertAgency(tx, data.agencyId);
     const [w] = await tx.update(workers).set({ ...data, version: sql`${workers.version} + 1` }).where(eq(workers.id, id)).returning();
     if (!w) throw notFound("Intervenant");
+    if (data.active === false && w.membershipId) await cutAccess(tx, ctx, w.membershipId);
     await record(tx, ctx, { type: "worker.updated", entityType: "worker", entityId: id, payload: { changes: Object.keys(data) } });
-    return hideCost(ctx, w);
-  });
-}
-
-export async function deactivateWorker(ctx: Ctx, id: string) {
-  requirePerm(ctx, "team.write");
-  return mutate(ctx, async (tx) => {
-    const [w] = await tx.update(workers).set({ active: false }).where(eq(workers.id, id)).returning();
-    if (!w) throw notFound("Intervenant");
-    await record(tx, ctx, { type: "worker.deactivated", entityType: "worker", entityId: id });
-    return w;
+    return workerFor(ctx, w);
   });
 }
 

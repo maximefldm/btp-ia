@@ -10,6 +10,8 @@ import { getWorker } from "@/server/services/workers";
 import { CertificationFields, CertificationList } from "@/components/certifications";
 import { Check } from "@/components/check";
 import { saveCertificationAction, updateWorkerAction } from "@/app/_actions/team";
+import { callableMember } from "@/server/services/calls";
+import { CallButtons } from "@/components/call-center";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
 import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
@@ -22,14 +24,14 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { worker: w, assignments, tasks, absences, timeEntries } = await orNotFound(getWorker(ctx, id));
   const manage = can(ctx, "team.write");
-  const [certs, agencies] = await Promise.all([listCertifications(ctx, id), agencyChoices(ctx)]);
+  const [certs, agencies, callee] = await Promise.all([listCertifications(ctx, id), agencyChoices(ctx), callableMember(ctx, w.membershipId)]);
   const day = today();
   const away = absences.find((a) => a.status === "approved" && a.startDate <= day && a.endDate >= day);
   const on = assignments.filter((a) => ["in_progress", "planned", "delayed"].includes(a.site.status) && (a.a.startDate ?? a.site.startDate ?? "0") <= day && (a.a.endDate ?? a.site.endDate ?? "9") >= day);
   const cost = can(ctx, "field.worker.cost");
   return (
     <>
-      <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} />
+      <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} actions={callee && <CallButtons to={callee.membershipId} name={callee.name} />} />
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         {!w.active ? <Badge>Inactif</Badge> : away ? <Badge tone="amber">Absent jusqu&apos;au {dateFr(away.endDate)}</Badge> : on.length ? <Badge tone="blue">Sur {on.map((a) => a.site.name).join(", ")}</Badge> : <Badge tone="green">Disponible aujourd&apos;hui</Badge>}
         {w.kind === "subcontractor" && <Badge>Sous-traitant</Badge>}
@@ -67,6 +69,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
                 <Field label="Compétences" name="skills" hint="Séparées par des virgules" defaultValue={w.skills.join(", ")} />
                 <TextArea label="Notes" name="notes" rows={2} defaultValue={w.notes ?? ""} />
                 <Check name="active" label="En activité" defaultChecked={w.active} />
+                <p className="text-xs text-muted">Décocher coupe tout de suite son accès à l&apos;application. Pour le lui rendre, envoyez-lui une nouvelle invitation.</p>
               </ActionForm>
             </details>
           </Card>

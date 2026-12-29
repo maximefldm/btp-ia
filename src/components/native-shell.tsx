@@ -90,6 +90,8 @@ export function NativeShell() {
       const token = await PushNotifications.addListener("registration", ({ value }) => void saveToken(value).catch(() => {}));
       off = () => void Promise.all([tap.remove(), token.remove()]);
       if (gone) return off();
+      // Android : un appel sonne et s'affiche en bandeau, même si les autres notifications sont discrètes. Sans effet sur iPhone.
+      await PushNotifications.createChannel({ id: "appels", name: "Appels des collègues", importance: 5, visibility: 1, vibration: true }).catch(() => {});
       if (localStorage.getItem(PUSH_ON) && (await PushNotifications.checkPermissions()).receive === "granted") await PushNotifications.register();
     });
     return () => {

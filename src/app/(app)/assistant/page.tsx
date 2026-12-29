@@ -1,10 +1,8 @@
 import { redirect } from "next/navigation";
-import { desc } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { trustGroups } from "@/server/ai/executor";
-import { read } from "@/server/services/_base";
-import { aiMemories } from "@/server/db/schema";
+import { listMemories } from "@/server/services/ai-memory";
 import { requirePerm } from "@/server/permissions";
 import { ChatPanel } from "@/components/chat-panel";
 import { ActionForm } from "@/components/action-form";
@@ -18,20 +16,20 @@ export default async function AssistantPage() {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   requirePerm(ctx, "ai.use");
-  const memories = await read(ctx, (tx) => tx.select().from(aiMemories).orderBy(desc(aiMemories.updatedAt)).limit(100));
+  const memories = await listMemories(ctx);
   return (
     <>
       <PageHeader title="Assistant" subtitle="Le centre de commande de l'application : chaque action passe par les mêmes règles et permissions que l'interface." />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2"><ChatPanel inline team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} /></div>
-        <Card title="Mémoire de l'entreprise">
+        <Card title="Mémoire de l'assistant">
           {memories.length ? (
             <ul className="divide-y divide-line">
               {memories.map((m) => (
                 <li key={m.id} className={`py-2 text-sm ${m.active ? "" : "opacity-50"}`}>
-                  <div className="text-xs text-muted">{SCOPE[m.scope] ?? m.scope} · {m.key}</div>
+                  <div className="text-xs text-muted">{SCOPE[m.scope] ?? m.scope} · {m.key} · {m.userId ? "vous seul" : "partagé"}</div>
                   <div>{m.content}</div>
-                  <div className="mt-1 flex gap-3">
+                  {m.editable && <div className="mt-1 flex gap-3">
                     <ActionForm action={deleteMemoryAction} hideSubmit>
                       <input type="hidden" name="id" value={m.id} />
                       <input type="hidden" name="active" value={m.active ? "0" : "1"} />
@@ -41,7 +39,7 @@ export default async function AssistantPage() {
                       <input type="hidden" name="id" value={m.id} />
                       <button className="text-xs text-muted hover:text-danger">Supprimer</button>
                     </ActionForm>
-                  </div>
+                  </div>}
                 </li>
               ))}
             </ul>

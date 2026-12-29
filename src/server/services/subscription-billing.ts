@@ -1,4 +1,5 @@
 import "server-only";
+import { isTestCompany } from "../lib/testers";
 import Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
@@ -37,6 +38,7 @@ export async function billingOverview(ctx: Ctx) {
 /** Ouvre une session de paiement Stripe pour la formule choisie ; renvoie l'URL de redirection. */
 export async function startCheckout(ctx: Ctx, planId: string) {
   requireOwner(ctx);
+  if (await isTestCompany(ctx.companyId)) throw new AppError("Compte de test : aucun paiement possible", "invalid");
   const { plan, sub, company, email } = await withSystem(async (tx) => {
     const [plan] = await tx.select().from(plans).where(and(eq(plans.id, planId), eq(plans.active, true)));
     if (!plan) throw notFound("Formule");

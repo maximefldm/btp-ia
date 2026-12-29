@@ -206,3 +206,5 @@ tbody td.tabular-nums { font-weight: 500; }
 html.camera-on, html.camera-on body { background: transparent !important; }
 html.camera-on body > *:not([data-camera]) { visibility: hidden !important; }
 html.camera-on body::before { content: none !important; }
+/* Un appel reçu pendant la prise de vue reste visible, et permet de répondre. */
+html.camera-on dialog[open] { visibility: visible !important; }

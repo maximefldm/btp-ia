@@ -4,6 +4,7 @@ import { can } from "@/server/permissions";
 import { listChannels } from "@/server/services/messaging";
 import { tooMany } from "@/server/lib/limits";
 import { subscribe, type LiveEvent } from "@/server/lib/realtime";
+import { canCall, onRing } from "@/server/services/calls";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,14 @@ export async function GET(req: NextRequest) {
           void refreshChannels(!channels.has(e.ch)).then(() => channels.has(e.ch) && send("message", { channelId: e.ch }));
         }
       });
+      const rung = new Set<string>();
+      const stopRings = canCall(ctx)
+        ? onRing((r) => {
+            if (r.membershipId !== ctx.membershipId || rung.has(r.id)) return;
+            rung.add(r.id);
+            send("call", {});
+          })
+        : () => {};
       const ping = setInterval(() => write(": ping\n\n"), PING);
       const timer = setTimeout(() => close(), MAX_AGE);
       close = () => {
@@ -63,6 +72,7 @@ export async function GET(req: NextRequest) {
         clearInterval(ping);
         clearTimeout(timer);
         unsubscribe();
+        stopRings();
         try {
           controller.close();
         } catch {}

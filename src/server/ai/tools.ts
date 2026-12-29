@@ -45,8 +45,7 @@ import { EXPERT_KINDS, periodFr } from "@/lib/format";
 import { TAKEOFF_KINDS, computeItem } from "@/lib/takeoff";
 import { companySettingsInput, updateCompanySettings } from "../services/accounts";
 import { mutate, zDate, zId } from "../services/_base";
-import { aiMemories } from "../db/schema";
-import { record } from "../events/record";
+import * as aiMemorySvc from "../services/ai-memory";
 import { AppError } from "../lib/errors";
 import { getInboxThread, listInbox, replyInbox } from "../services/inbox";
 import { LINE_KIND_KEYS } from "@/lib/quote-lines";
@@ -1789,20 +1788,12 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "remember",
     description:
-      "Mémorise une information durable : préférence du patron, règle de l'entreprise, habitude observée, info propre à un chantier. Ne pas transformer une décision ponctuelle en règle sans confirmation explicite.",
+      "Mémorise une information durable : préférence du patron, règle de l'entreprise, habitude observée, info propre à un chantier. Une règle, une habitude ou une info de chantier est lue par toute l'équipe : chiffres confidentiels, avis sur une personne et choix personnels = owner_preference, visible de son auteur seul. Hors direction, l'information n'est gardée que pour la personne : le lui dire (champ note). Ne pas transformer une décision ponctuelle en règle sans confirmation explicite.",
     agent: "admin",
     kind: "write",
     permission: "ai.use",
     input: z.object({ scope: z.enum(["site", "owner_preference", "company_rule", "observed_habit"]), key: z.string(), content: z.string(), siteId: zId.nullish(), confidence: z.number().int().min(0).max(100).optional() }),
-    run: (ctx, i) =>
-      mutate(ctx, async (tx) => {
-        const [m] = await tx
-          .insert(aiMemories)
-          .values({ companyId: ctx.companyId, scope: i.scope, key: i.key.slice(0, 120), content: i.content.slice(0, 2000), siteId: i.siteId ?? null, userId: i.scope === "owner_preference" ? ctx.userId : null, confidence: i.confidence ?? 70, createdBy: ctx.userId, source: { type: "chat" } })
-          .returning();
-        await record(tx, ctx, { type: "ai.memory_saved", entityType: "ai_memory", entityId: m.id, payload: { key: m.key, scope: m.scope } });
-        return m;
-      }),
+    run: (ctx, i) => aiMemorySvc.remember(ctx, i),
     summarize: (i) => `Mémoriser : ${i.key}`,
   }),
   tool({

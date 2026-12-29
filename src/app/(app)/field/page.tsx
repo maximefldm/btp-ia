@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
+import { canCall } from "@/server/services/calls";
 import { LinkButton, PageHeader } from "@/components/ui";
 import { FieldApp } from "@/components/field-app";
 
@@ -12,7 +13,7 @@ export default async function FieldPage() {
   if (ctx.role === "client") redirect("/portal");
   return (
     <>
-      <PageHeader title="Terrain" subtitle="Pointage, tâches, photos et messages, même sans réseau." actions={can(ctx, "stock.read") ? <LinkButton href="/stock/scan">Scanner un matériel</LinkButton> : undefined} />
+      <PageHeader title="Terrain" subtitle="Pointage, tâches, photos et messages, même sans réseau." actions={<>{canCall(ctx) && <LinkButton href="/messages/appels">Appeler un collègue</LinkButton>}{can(ctx, "stock.read") && <LinkButton href="/stock/scan">Scanner un matériel</LinkButton>}</>} />
       <FieldApp />
     </>
   );

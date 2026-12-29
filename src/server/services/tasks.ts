@@ -5,7 +5,7 @@ import { auditLogs, documents, siteDefects, siteZones, sites, taskAssignees, tas
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { mutate, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
+import { assertRefs, mutate, parse, read, zDate, zId, zOptText, zText, parsePartial } from "./_base";
 import { storeDocument, visibleDocumentScope, type FileInput } from "./documents";
 import type { Tx } from "../db";
 import { pushFollowers, spanOf, type Change, type PlanTask } from "@/lib/schedule";
@@ -125,6 +125,7 @@ async function setAssignees(tx: Tx, ctx: Ctx, taskId: string, ids: string[], lea
 
 async function setDependencies(tx: Tx, ctx: Ctx, taskId: string, ids: string[]) {
   if (ids.includes(taskId)) throw new AppError("Une tâche ne peut pas dépendre d'elle-même");
+  await assertRefs(tx, tasks, ids, "Tâche précédente");
   await tx.delete(taskDependencies).where(eq(taskDependencies.taskId, taskId));
   if (!ids.length) return;
   // Détection de cycle : aucune des dépendances ne doit (transitivement) dépendre de cette tâche.
@@ -150,6 +151,7 @@ export async function createTask(ctx: Ctx, input: TaskInput) {
     if (data.siteId) await assertSiteAccess(tx, ctx, "tasks.write", data.siteId);
     else if (g.scope !== "all") throw forbidden("Une tâche hors chantier nécessite un accès global");
     if (data.zoneId) await checkZone(tx, data.zoneId, data.siteId);
+    await assertRefs(tx, tasks, [data.parentId], "Tâche principale");
     const [t] = await tx.insert(tasks).values({ ...data, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     await setAssignees(tx, ctx, t.id, assigneeIds, data.leadWorkerId ?? null);
     await setDependencies(tx, ctx, t.id, dependsOnIds);
@@ -172,6 +174,7 @@ export async function updateTask(ctx: Ctx, id: string, input: Partial<TaskInput>
     if (data.zoneId) await checkZone(tx, data.zoneId, data.siteId !== undefined ? data.siteId : before.siteId);
     // La zone appartient au chantier : elle ne suit pas une tâche déplacée ailleurs.
     else if (data.siteId !== undefined && data.siteId !== before.siteId) data.zoneId = null;
+    if (data.parentId !== before.parentId) await assertRefs(tx, tasks, [data.parentId], "Tâche principale");
     const [t] = await tx.update(tasks).set({ ...data, ...((start !== before.startDate || due !== before.dueDate) && { skippedDays: [] }), version: before.version + 1 }).where(eq(tasks.id, id)).returning();
     if (data.siteId !== undefined || data.estimatedHours !== undefined) for (const s of new Set([before.siteId, t.siteId])) if (s) await refreshSiteProgress(tx, s, true);
     if (assigneeIds || leadWorkerId !== undefined) {

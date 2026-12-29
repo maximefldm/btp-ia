@@ -13,6 +13,7 @@ import { purgeDocuments } from "../services/documents";
 import { applyRetention, eraseClosedCompanies } from "../services/privacy";
 import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
+import { closeStaleCalls } from "../services/calls";
 import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
@@ -23,6 +24,7 @@ import { refreshAllRisks } from "../services/risks";
 import { runWatch } from "../services/watch";
 import { reviewChangedSites } from "../ai/site-review";
 import { refreshEInvoiceStatuses } from "../services/connections";
+import { prepareNextTester } from "../demo/testers";
 
 /**
  * Travail d'arrière-plan en une passe, pour les hébergements sans processus permanent (Vercel) :
@@ -34,6 +36,7 @@ import { refreshEInvoiceStatuses } from "../services/connections";
 const MIN = 60_000;
 const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "events", every: 0, run: () => processPendingEvents(200) },
+  { name: "calls", every: 0, run: closeStaleCalls },
   { name: "push", every: 0, run: () => deliverPendingPush() },
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
   { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },
@@ -64,6 +67,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
   { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },
   { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },
+  // En dernier : un compte de testeur par passage, une fois TESTERS_PASSWORD saisi, puis plus rien à faire.
+  { name: "testers", every: 4 * MIN, run: prepareNextTester },
 ];
 
 export async function runTick() {

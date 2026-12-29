@@ -5,6 +5,10 @@
 - Permissions vérifiées côté serveur à chaque service ; champs sensibles masqués.
 - Mots de passe argon2id ; sessions par jeton aléatoire stocké haché (SHA-256), cookie httpOnly, SameSite=Lax, Secure en production, durée 14 jours.
 - 2FA TOTP, obligatoire pour patron et administrateur ; secret chiffré AES-256-GCM.
+- `getCtx` (exports, PDF, documents, assistant) applique la même obligation de second facteur que les pages.
+- Changer de mot de passe déconnecte les autres appareils. Décocher « En activité » sur une fiche coupe l'accès : compte désactivé, sessions, invitations et notifications supprimées ; le retour passe par une nouvelle invitation.
+- Comptes rendus des agents : réservés à la direction, plus les missions que la personne a confiées elle-même.
+- Mémoire de l'assistant : personnelle ou partagée. Seule la direction écrit une règle partagée (et le responsable d'un chantier, pour ce chantier).
 - Validation zod de toutes les entrées.
 - Journal d'audit append-only (trigger).
 - Factures émises protégées par trigger.
@@ -46,7 +50,7 @@
 - **Envois** : `SMS_DAILY_LIMIT`, `WHATSAPP_DAILY_LIMIT`, `EMAIL_DAILY_LIMIT`, `CALL_DAILY_LIMIT`, par entreprise et par 24 h.
 - **Boucles** : chaque événement porte la chaîne des automatisations traversées ; une automatisation ne se redéclenche pas elle-même, 5 au maximum en cascade, 500 exécutions par jour puis désactivation. Un seul passage d'arrière-plan à la fois.
 - **Accord et STOP** (`server/services/contacts.ts`) : `contact_permissions` garde la décision, la date et la source, avec une empreinte de l'adresse. Tout nouvel envoi doit passer par `sendEmail` (avec `companyId`) ou `assertCanReply`.
-- **RLS** : toutes les tables à `company_id` sont bornées à l'entreprise, sauf `memberships`, `invitations` et `billing_events`, lues avant que l'entreprise soit connue. Règles réservées au rôle `btp_app`.
+- **RLS** : toutes les tables à `company_id` sont bornées à l'entreprise. `memberships`, `invitations`, `sessions`, `billing_events` et `companies` le sont aussi dès que l'entreprise est connue (migration 0040) ; hors transaction bornée (connexion, invitation), elles sont lues par jeton ou par personne. `users`, `plans` et `rate_limits` sont communs à toutes les entreprises.
 - **À régler chez les prestataires** : pare-feu Vercel, plafond de dépense Vercel (Pro), plafond mensuel dans la console Anthropic, solde prépayé Twilio sans recharge automatique.
 
 ## Données personnelles (T-082)
@@ -66,3 +70,8 @@
 ## Entrée des appareils (T-104)
 
 `POST /api/connect/ingest` : clé par appareil (empreinte SHA-256 en base, montrée une fois, révocable), jamais dans l'adresse. Limites de débit par adresse et par appareil, 512 Ko de JSON ou 4 Mo d'image. Un appareil relayé inconnu reste « à identifier » et ses données sont jetées. Aucune commande n'est envoyée à un appareil.
+
+## Fiches citées et montants limités (T-113)
+
+- Une clé étrangère ne suffit pas : PostgreSQL la vérifie sans RLS. Toute fiche citée par son identifiant dans une création ou une modification passe par `assertRefs` (`services/_base.ts`) ou un contrôle équivalent.
+- Droit « finances » limité à ses chantiers : bilan, séries mensuelles, impayés et devis en attente ne comptent que ces chantiers. Simulations, banque et alertes d'entreprise demandent la portée « tous ».

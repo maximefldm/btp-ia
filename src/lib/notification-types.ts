@@ -2,6 +2,7 @@
 export const NOTIFICATION_CATEGORIES = [
   { key: "sites", label: "Chantiers, incidents et planning", types: ["incident", "site_blocker", "risks", "surplus", "planning", "assignment"] },
   { key: "messages", label: "Messages qui vous sont adressés", types: ["message"] },
+  { key: "calls", label: "Appels de vos collègues", types: ["call"] },
   { key: "tasks", label: "Tâches", types: ["task", "task_blocked"] },
   { key: "hr", label: "Absences et pointages", types: ["absence", "time"] },
   { key: "prospecting", label: "Prospection : annonces de travaux, demandes et publicités", types: ["lead", "ad"] },

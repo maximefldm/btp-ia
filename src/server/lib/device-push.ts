@@ -9,10 +9,14 @@ import { connect } from "node:http2";
  */
 export const APP_ID = "fr.btpia.app";
 const e = process.env;
+/** Canal Android des appels (sonnerie et bandeau), créé par l'application dans src/components/native-shell.tsx. */
+const CALL_CHANNEL = "appels";
 export const apnsConfigured = () => !!(e.APNS_KEY && e.APNS_KEY_ID && e.APNS_TEAM_ID);
 export const fcmConfigured = () => !!e.FCM_SERVICE_ACCOUNT;
 
-export interface PushNote { title: string; body: string; link: string; tag: string; urgent: boolean }
+export interface PushNote { title: string; body: string; link: string; tag: string; urgent: boolean;
+  /** Appel : la notification ne vaut que le temps de la sonnerie. */
+  ringSeconds?: number }
 /** `gone` : l'application a été retirée du téléphone, l'abonnement est à effacer. */
 export type PushResult = "sent" | "gone" | "failed";
 
@@ -41,7 +45,7 @@ export async function sendApns(token: string, n: PushNote): Promise<PushResult> 
     const req = client.request({
       ":method": "POST", ":path": `/3/device/${token}`, authorization: `bearer ${appleJwt()}`,
       "apns-topic": APP_ID, "apns-push-type": "alert", "apns-priority": n.urgent ? "10" : "5",
-      "apns-expiration": String(Math.floor(Date.now() / 1000) + 86_400), "apns-collapse-id": n.tag.slice(0, 64),
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + (n.ringSeconds ?? 86_400)), "apns-collapse-id": n.tag.slice(0, 64),
     });
     let status = 0, text = "";
     req.setEncoding("utf8");
@@ -78,7 +82,7 @@ export async function sendFcm(token: string, n: PushNote): Promise<PushResult> {
     const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${await googleToken(account)}`, "content-type": "application/json" },
-      body: JSON.stringify({ message: { token, notification: { title: n.title, body: n.body }, data: { link: n.link }, android: { priority: n.urgent ? "HIGH" : "NORMAL", ttl: "86400s", collapse_key: n.tag, notification: { tag: n.tag } } } }),
+      body: JSON.stringify({ message: { token, notification: { title: n.title, body: n.body }, data: { link: n.link }, android: { priority: n.urgent ? "HIGH" : "NORMAL", ttl: `${n.ringSeconds ?? 86_400}s`, collapse_key: n.tag, notification: { tag: n.tag, ...(n.ringSeconds ? { channel_id: CALL_CHANNEL } : {}) } } } }),
       signal: AbortSignal.timeout(10_000),
     });
     if (res.ok) return "sent";
