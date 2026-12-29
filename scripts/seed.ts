@@ -2,9 +2,9 @@
 import "dotenv/config";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, withTenant } from "../src/server/db";
-import { memberships, plans, sessions, users, workers } from "../src/server/db/schema";
+import { companies, memberships, plans, sessions, users, workers } from "../src/server/db/schema";
 import { hashPassword, verifyPassword } from "../src/server/auth/password";
-import { completeDemo, createDemo } from "../src/server/demo/seed";
+import { completeDemo, createDemo, fillDemoLegal } from "../src/server/demo/seed";
 import { signup } from "../src/server/services/accounts";
 
 /** Formules de base et compte d'administration plateforme de développement (idempotent). */
@@ -78,6 +78,8 @@ async function main() {
   // Vigie réglementaire : textes officiels fournis, communs à toutes les entreprises.
   const { syncCurated } = await import("../src/server/services/watch");
   await syncCurated().catch((e) => console.error("Vigie : textes non mis à jour", e));
+  // Entreprises fictives des testeurs déjà créées : mêmes mentions que la démo.
+  for (const c of await db.select({ id: companies.id }).from(companies).innerJoin(plans, eq(plans.id, companies.planId)).where(eq(plans.code, "testeurs"))) await fillDemoLegal(c.id);
   const email = DEMO_EMAIL;
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {

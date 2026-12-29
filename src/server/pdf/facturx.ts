@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { AFRelationship, PDFHexString, PDFName, PDFString, type PDFDocument } from "pdf-lib";
 import type { BillingPdfInput } from "./billing-pdf";
+import { exemptText, mentions, reverseText } from "@/lib/legal-mentions";
 
 /**
  * Factur-X 1.0, profil EN 16931 (norme européenne de facture électronique).
@@ -41,7 +42,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const sign = d.type === "credit_note" && d.totals.totalHtCents < 0 ? -1 : 1;
   const reverse = !exempt && !!d.reverseCharge;
   const cat = (rate: number) => (exempt ? "E" : reverse ? "AE" : rate === 0 ? "Z" : "S");
-  const exemption = exempt ? `<ram:ExemptionReason>TVA non applicable, art. 293 B du CGI</ram:ExemptionReason>` : reverse ? `<ram:ExemptionReason>AUTOLIQUIDATION DE TVA, art. 283-2 nonies du CGI</ram:ExemptionReason>` : "";
+  const exemption = exempt ? `<ram:ExemptionReason>${exemptText(d.issueDate)}</ram:ExemptionReason>` : reverse ? `<ram:ExemptionReason>${reverseText(d.issueDate)}</ram:ExemptionReason>` : "";
   const exemptionCode = exempt ? `<ram:ExemptionReasonCode>VATEX-FR-FRANCHISE</ram:ExemptionReasonCode>` : reverse ? `<ram:ExemptionReasonCode>VATEX-FR-AE</ram:ExemptionReasonCode>` : "";
 
   const lines = d.lines.map((l, i) => {
@@ -66,7 +67,7 @@ export function buildFacturXml(d: BillingPdfInput): string {
   const siren = (d.company.siret ?? "").replace(/\s/g, "").slice(0, 9);
   const iban = d.company.legal.iban?.replace(/\s/g, "").toUpperCase();
   const buyerId = d.client.siret?.replace(/\s/g, "").slice(0, 9);
-  const notes = [d.title, d.company.legal.latePenaltyRate ? `Pénalités de retard : ${d.company.legal.latePenaltyRate}. Indemnité forfaitaire pour frais de recouvrement : 40 €.` : null, d.company.legal.insurer ? `Assurance décennale : ${d.company.legal.insurer}${d.company.legal.insurancePolicy ? `, police ${d.company.legal.insurancePolicy}` : ""}.` : null].filter(Boolean) as string[];
+  const notes = [d.title, d.company.legal.latePenaltyRate ? `Pénalités de retard : ${d.company.legal.latePenaltyRate}. Indemnité forfaitaire pour frais de recouvrement : 40 €.` : null, d.company.legal.insurer ? `Assurance décennale : ${d.company.legal.insurer}${d.company.legal.insurancePolicy ? `, police ${d.company.legal.insurancePolicy}` : ""}.` : null, d.place && `Lieu des travaux : ${d.place}`, ...mentions({ type: d.type, company: d.company, client: d.client, place: d.place ?? null, doc: d.doc ?? {}, lines: d.lines, totalHtCents: d.totals.totalHtCents, reverseCharge: !!d.reverseCharge })].filter(Boolean) as string[];
 
   // Norme XP Z12-014, cas n° 26 : la retenue reste dans le montant à payer, une note ABU « clause de réserve » la signale.
   const retention = d.retentionCents ? `<ram:IncludedNote><ram:Content>Clause de réserve : retenue de garantie de ${amt(d.retentionCents)} EUR, comprise dans le total TTC, à verser un an après la réception des travaux.</ram:Content><ram:SubjectCode>ABU</ram:SubjectCode></ram:IncludedNote>` : "";

@@ -337,6 +337,20 @@
       "when": 1798567429780,
       "tag": "0047_paiements",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798569557192,
+      "tag": "0048_conformite_legale",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798570355850,
+      "tag": "0049_essai_gratuit",
+      "breakpoints": true
     }
   ]
 }

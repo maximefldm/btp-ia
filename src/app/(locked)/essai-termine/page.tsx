@@ -31,6 +31,7 @@ export default async function TrialEndedPage({ searchParams }: { searchParams: P
     ads: (await tx.select({ n: sql<number>`count(*)::int` }).from(adCampaigns).where(and(eq(adCampaigns.status, "active"), inArray(adCampaigns.channel, ["meta", "google"]))))[0].n,
   })) : null;
   const more = !!mine && (mine.invoices.length > PAGE || mine.docs.length > PAGE);
+  const year = new Date().getFullYear();
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12 pt-[calc(2rem+var(--safe-top))]">
       <header className="mb-6">
@@ -49,9 +50,10 @@ export default async function TrialEndedPage({ searchParams }: { searchParams: P
           <>
             {mine.ads > 0 && <Card title="Vos publicités continuent"><p className="text-sm">{mine.ads} campagne(s) toujours en cours sur votre compte Meta ou Google. Arrêtez-les là-bas si vous ne continuez pas.</p></Card>}
             <Card title="Récupérer vos données">
-              <p className="text-sm">Vous devez garder vos factures 10 ans. Vos clients peuvent encore signer et payer avec les liens déjà reçus.</p>
+              <p className="text-sm">Vous devez garder vos factures 10 ans et le journal des paiements 6 ans. Vos clients peuvent encore signer et payer avec les liens déjà reçus.</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Toutes les données (fichier JSON)</a>
+                {[year, year - 1].map((y) => <a key={y} href={`/api/export/payments?from=${y}-01-01&to=${y}-12-31`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Journal des paiements {y}</a>)}
               </div>
               {(mine.invoices.length > 0 || mine.docs.length > 0 || page > 0) && (
                 <details className="mt-3 text-sm" open={page > 0}>

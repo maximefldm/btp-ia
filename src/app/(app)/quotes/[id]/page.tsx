@@ -8,6 +8,9 @@ import { canCapacity } from "@/server/services/capacity";
 import { getQuote, quoteRenewalAsked, searchPrices } from "@/server/services/billing";
 import { ActionForm } from "@/components/action-form";
 import { ReverseCharge } from "@/components/reverse-charge";
+import { MissingMentions, QuoteLegalFields } from "@/components/legal-mentions";
+import { missingMentions } from "@/lib/legal-mentions";
+import { companyInfo } from "@/server/services/pdf";
 import { QuoteEditor } from "@/components/quote-editor";
 import { Badge, Card, Field, LinkButton, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { INVOICE_KIND, quoteExpired, quoteStatus, dateFr, dateTimeFr, qtyFr, euros, invoiceStatus, roundCents } from "@/lib/format";
@@ -19,7 +22,7 @@ import { quoteLink, quoteSignature } from "@/server/services/signing";
 import { CheckSigned } from "@/components/quote-signing";
 import { CopyButton } from "@/components/copy-button";
 import { SIGN_CHANNEL, firstPayment } from "@/lib/signing";
-import { extendQuoteAction, invoiceFromQuoteAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+import { extendQuoteAction, invoiceFromQuoteAction, quoteLegalAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
 
@@ -27,7 +30,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { id } = await params;
-  const { quote: q, client, siteName, lines, invoices, totals } = await orNotFound(getQuote(ctx, id));
+  const { quote: q, client, siteName, place, lines, invoices, totals } = await orNotFound(getQuote(ctx, id));
   const editable = can(ctx, "quotes.write") && q.status !== "accepted";
   const canEmail = can(ctx, "quotes.send") && (await emailReady(ctx.companyId));
   const vatExempt = !!ctx.settings.legal?.vatExempt;
@@ -36,6 +39,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const margins = marginByKind(lines);
   const signature = await quoteSignature(ctx, q.id);
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
+  const missing = editable && lines.length ? missingMentions({ type: "quote", company: await companyInfo(ctx), client, place, doc: q.legal ?? {}, lines, totalHtCents: q.totalHtCents, reverseCharge: q.reverseCharge }) : [];
   return (
     <>
       <PageHeader
@@ -48,6 +52,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         </>}
       />
       {flagged > 0 && <p className="mb-4 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm text-warn">{flagged} ligne(s) avec un prix estimé ou manquant : à vérifier avant envoi.</p>}
+      <MissingMentions list={missing} clientId={client.id} admin={can(ctx, "admin.settings")} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Card title="Lignes">
           {editable ? (
@@ -91,6 +96,14 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 </ul>
               ) : null}
               <div className="text-xs text-muted">Coût estimé {euros(q.estimatedCostCents)} · {q.totalHtCents ? Math.round(((q.totalHtCents - q.estimatedCostCents) / q.totalHtCents) * 100) : 0} %</div>
+            </Card>
+          )}
+          {editable && lines.length > 0 && (
+            <Card title="Mentions légales">
+              <ActionForm action={quoteLegalAction} submit="Enregistrer" variant="secondary">
+                <input type="hidden" name="id" value={q.id} />
+                <QuoteLegalFields doc={q.legal ?? {}} mention={{ lines, reverseCharge: q.reverseCharge, vatExempt }} />
+              </ActionForm>
             </Card>
           )}
           {can(ctx, "quotes.write") && lines.length > 0 && (

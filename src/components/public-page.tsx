@@ -11,6 +11,7 @@ export function PublicPage({ title, intro, children }: { title: string; intro?: 
       <div className="mt-6 space-y-6 text-sm leading-relaxed [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:mt-1 [&_ul]:list-disc [&_ul]:pl-5">{children}</div>
       <nav aria-label="Informations" className="mt-10 flex flex-wrap gap-4 border-t border-line pt-4 text-sm">
         <Link href="/confidentialite" className="text-accent">Confidentialité</Link>
+        <Link href="/mentions-legales" className="text-accent">Mentions légales</Link>
         <Link href="/assistance" className="text-accent">Assistance</Link>
         <Link href="/supprimer-compte" className="text-accent">Supprimer mon compte</Link>
       </nav>
