@@ -30,6 +30,7 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
       <header className="as-top">
         <a href="#as-debut" className="as-name">{site.name}</a>
         <nav aria-label="Le site">{site.works.length > 0 && <a href="#as-realisations">Réalisations</a>}{site.reviews.length > 0 && <a href="#as-avis">Avis</a>}</nav>
+        {site.payUrl && <a href={site.payUrl} className="as-call as-pay">Payer ma facture</a>}
         <a href={tel} className="as-call">{site.phone}</a>
       </header>
 

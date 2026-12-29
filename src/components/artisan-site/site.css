@@ -14,6 +14,7 @@
 .as-top{position:absolute;inset:0 0 auto;z-index:3;display:flex;align-items:center;gap:28px;padding:22px max(4vw,18px)}
 .as-name{font-weight:800;font-stretch:118%;font-size:21px;letter-spacing:-.02em;margin-right:auto}
 .as-top nav{display:flex;gap:24px}.as-top nav a:hover{text-decoration:underline;text-underline-offset:5px}
+.as-pay{text-decoration:underline;text-underline-offset:5px}
 .as-call{white-space:nowrap;font-weight:650;padding:10px 0}
 .as-hero,.as-step{display:flex;align-items:center;padding:0 max(4vw,18px);touch-action:pan-y;cursor:grab;user-select:none}
 .as-hero:active,.as-step:active{cursor:grabbing}
@@ -85,7 +86,7 @@
 .as-legal{font-size:14px;color:#c4c2ba;display:grid;gap:8px;align-content:start}
 .as-stick{display:none}
 @media(max-width:820px){
-  .as-top nav{display:none}
+  .as-top nav{display:none}.as-top:has(.as-pay){flex-wrap:wrap;gap:0 20px}.as-top:has(.as-pay) .as-name{width:100%}
   .as-stage::after{background:linear-gradient(0deg,var(--ciel,var(--brand)) 26%,transparent 54%)}
   .as-hero{align-items:flex-end;padding-bottom:104px}
   .as-step{min-height:150svh;padding-top:46svh}

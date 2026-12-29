@@ -13,6 +13,7 @@ import { dueNow } from "@/lib/progress-billing";
 import { REMINDER_DEFAULTS, claimOf, timeLimit, type ReminderDelays } from "@/lib/recovery";
 import { addDays } from "@/lib/workdays";
 import { getInvoice } from "./billing";
+import { payLinkFor, paymentPending } from "./invoice-payments";
 import { clientInfo, companyInfo, invoicePdf, quotePdf } from "./pdf";
 import { mutate, parse, read, today, zDate, zOptText } from "./_base";
 
@@ -79,6 +80,7 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
   // La retenue de garantie n'est réclamée qu'une fois libérée.
   const due = dueNow(inv);
   if (!due.cents) return { skipped: true, reason: "Il ne reste que la retenue de garantie, pas encore exigible : aucune relance" };
+  if (await paymentPending(ctx, inv.id)) return { skipped: true, reason: "Un paiement en ligne est en cours de vérification : aucune relance" };
   if (inv.remindersSent >= 2) {
     const leaders = await leadersOf(ctx);
     const already = await read(ctx, (tx) => tx.select({ id: invoiceReminders.id }).from(invoiceReminders).where(and(eq(invoiceReminders.invoiceId, inv.id), eq(invoiceReminders.level, 3))).limit(1));
@@ -88,7 +90,7 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
     await mutate(ctx, (tx) => notify(tx, ctx.companyId, leaders.map((l) => l.u), { type: "invoice_difficulty", title: `${client?.name ?? "Client"} : mise en demeure prête à relire`, body: `La facture ${inv.number} (${euros(due.cents)}) reste impayée après deux relances. Relisez la lettre, puis envoyez-la.`, link: `/invoices/${inv.id}/notice`, priority: 1 }));
     return { skipped: true, reason: "Deux relances déjà faites : mise en demeure prête à relire, patron prévenu" };
   }
-  const remaining = euros(due.cents);
+  const remaining = euros(due.cents), payUrl = await payLinkFor(ctx, inv);
   const n = inv.remindersSent + 1;
   const text = [
     `Bonjour${client?.contactName ? ` ${client.contactName}` : ""},`,
@@ -96,6 +98,7 @@ export async function sendInvoiceReminder(ctx: Ctx, invoiceId: string) {
     n === 1
       ? `Sauf erreur de notre part, la facture ${inv.number} arrivée à échéance le ${dateFr(due.since)} reste à régler (${remaining}). Pourriez-vous vérifier de votre côté ?`
       : `La facture ${inv.number}, échue le ${dateFr(due.since)}, reste impayée malgré notre premier message (${remaining}). Merci de la régler sous huit jours, ou de nous dire ce qui bloque : nous trouverons une solution ensemble. Sans réponse, nous devrons vous adresser une mise en demeure.`,
+    ...(payUrl ? ["", `Vous pouvez la payer en ligne ici, en deux minutes : ${payUrl}`] : []),
     "",
     "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
     "",

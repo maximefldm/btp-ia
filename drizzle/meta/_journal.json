@@ -330,6 +330,13 @@
       "when": 1798565680891,
       "tag": "0046_site_web",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798567429780,
+      "tag": "0047_paiements",
+      "breakpoints": true
     }
   ]
 }

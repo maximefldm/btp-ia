@@ -22,6 +22,7 @@ import * as dashboard from "../services/dashboard";
 import * as automationsSvc from "../services/automations";
 import * as flows from "../services/flows";
 import { quoteLink, quoteSignature } from "../services/signing";
+import { invoicePayments } from "../services/invoice-payments";
 import * as docsSvc from "../services/documents";
 import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
@@ -1871,6 +1872,15 @@ export const TOOLS: ToolDef[] = [
     permission: "invoices.read",
     input: z.object({ invoiceId: zId }),
     run: async (ctx, i) => ({ ...(await remindersSvc.recovery(ctx, i.invoiceId)), url: `/invoices/${i.invoiceId}/notice` }),
+  }),
+  tool({
+    name: "invoice_payment_link",
+    description: "Lien où le client paie sa facture en ligne (carte ou virement), et état des paiements en ligne. Lien null : paiement par carte pas relié (Paramètres > Paiement des factures), facture réglée ou au-dessus du montant maximum. BTP IA ne prend aucune commission, seuls les frais de Stripe s'appliquent.",
+    agent: "finance",
+    kind: "read",
+    permission: "invoices.read",
+    input: z.object({ invoiceId: zId }),
+    run: (ctx, i) => invoicePayments(ctx, i.invoiceId),
   }),
   tool({
     name: "send_invoice_reminder",

@@ -1,6 +1,6 @@
 "use server";
 import { requirePlatformAdmin } from "@/server/auth/session";
-import { replyTicketAdmin, requestSupportAccess, savePlan, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin } from "@/server/services/platform";
+import { replyTicketAdmin, requestSupportAccess, savePlan, sendSubscriptionLink, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin } from "@/server/services/platform";
 import { cents, list, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
 
@@ -38,11 +38,17 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
       modules: list(fd, "modules"),
       maxUsers: num(fd, "maxUsers"),
       maxStorageMb: num(fd, "maxStorageMb"),
+      quote: str(fd, "quote") === "1",
       maxAiTokensMonthly: num(fd, "maxAiTokensMonthly"),
       active: str(fd, "active") === "1",
     });
     return "Formule enregistrée";
   });
+}
+
+export async function sendSubscriptionLinkAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => `Lien envoyé par email (${await sendSubscriptionLink(admin, str(fd, "companyId") ?? "")} destinataire(s))`);
 }
 
 export async function replyTicketAdminAction(_: ActionState, fd: FormData): Promise<ActionState> {
