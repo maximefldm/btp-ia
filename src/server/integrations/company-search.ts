@@ -14,7 +14,7 @@ const answer = z.object({
 });
 /** L'annuaire écrit tout en capitales. « SARL MARTIN ET FILS » devient « SARL Martin et Fils » : dans un nom, les mots de 4 lettres ou moins peuvent être des sigles. */
 const title = (s: string, sigles = 0) =>
-  s.replace(/\p{L}+/gu, (w, at: number) => (w !== w.toUpperCase() ? w : at && /^(DE|DU|DES|LA|LE|LES|ET|FILS|AU|AUX|EN|SUR|SOUS)$/.test(w) ? w.toLowerCase() : w.length > sigles ? w[0] + w.slice(1).toLowerCase() : w));
+  s.replace(/\p{L}+/gu, (w, at: number) => (w !== w.toUpperCase() ? w : at && !/\d $/.test(s.slice(0, at)) && /^(DE|DU|DES|LA|LE|LES|ET|FILS|AU|AUX|EN|SUR|SOUS)$/.test(w) ? w.toLowerCase() : w.length > sigles ? w[0] + w.slice(1).toLowerCase() : w));
 
 /** Annuaire public des entreprises (État, sans clé, 7 appels par seconde). Panne ou refus : liste vide, la saisie libre suffit. */
 export async function searchCompanies(q: string): Promise<FoundCompany[]> {
@@ -22,7 +22,7 @@ export async function searchCompanies(q: string): Promise<FoundCompany[]> {
     const res = await fetch(`${BASE()}/search?q=${encodeURIComponent(q)}&etat_administratif=A&page=1&per_page=4`, { signal: AbortSignal.timeout(3000), next: { revalidate: 86_400 } });
     if (!res.ok) return [];
     return answer.parse(await res.json()).results.flatMap((r) =>
-      r ? [{ name: title(r.nom_complet, 4).slice(0, 200), siret: r.siege.siret, address: title(r.siege.adresse ?? "").slice(0, 300), city: title(r.siege.libelle_commune ?? ""), naf: r.activite_principale ?? "" }] : [],
+      r ? [{ name: title(r.nom_complet.replace(/^(.*) \((.+)\)$/, (all, a: string, b: string) => (a.includes(b) ? a : all)), 4).slice(0, 200), siret: r.siege.siret, address: title(r.siege.adresse ?? "").slice(0, 300), city: title(r.siege.libelle_commune ?? ""), naf: r.activite_principale ?? "" }] : [],
     );
   } catch {
     return [];
