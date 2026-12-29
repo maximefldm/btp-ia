@@ -308,9 +308,10 @@ export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", s
 
 /** Historique d'un chantier : le journal garde des codes, l'écran affiche une phrase. */
 /** Catégories de documents que l'on choisit soi-même. */
-export const DOC_CATEGORY: Record<string, string> = { photo: "Photo", plan: "Plan", contract: "Contrat", report: "Rapport", file: "Autre" };
+export const DOC_CATEGORY: Record<string, string> = { photo: "Photo", video: "Vidéo", plan: "Plan", contract: "Contrat", report: "Rapport", file: "Autre" };
 export const HISTORY_LABEL: Record<string, string> = {
   ...FOLLOWUP_LABEL,
+  "document.original_received": "Original reçu",
   "site.created": "Chantier créé",
   "site.measures_added": "Cotes ajoutées",
   "site.measure_removed": "Cote retirée",

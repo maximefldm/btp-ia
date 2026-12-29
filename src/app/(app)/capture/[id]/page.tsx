@@ -69,7 +69,7 @@ export default async function CaptureDetailPage({ params }: { params: Promise<{ 
           {c.files.length > 0 && <Card title="Photos et documents" count={c.files.length}>
             <ul className="grid grid-cols-3 gap-2">{c.files.map((f) => <li key={f.id}><Link href={`/documents/${f.id}`} title={f.name}>
               {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi par l'API */}
-              {f.mimeType.startsWith("image/") ? <img src={`/api/documents/${f.id}`} alt={f.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" /> : <span className="flex aspect-square items-center overflow-hidden rounded-lg border border-line bg-soft p-2 text-xs [overflow-wrap:anywhere]">{f.name}</span>}
+              {f.kind === "video" || f.mimeType.startsWith("image/") ? <img src={`/api/documents/${f.id}?size=thumb`} alt={f.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" /> : <span className="flex aspect-square items-center overflow-hidden rounded-lg border border-line bg-soft p-2 text-xs [overflow-wrap:anywhere]">{f.name}</span>}
             </Link></li>)}</ul>
           </Card>}
           {c.status === "done" && <Card title="Compte rendu">

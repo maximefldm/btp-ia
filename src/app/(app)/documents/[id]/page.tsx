@@ -37,7 +37,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const staff = ctx.role !== "client" && ctx.role !== "subcontractor";
   const sharedWith = doc.visibility === "client" ? "Visible par le client et les sous-traitants" : "Visible par les sous-traitants";
   const url = `/api/documents/${doc.id}`;
-  const isImg = doc.mimeType.startsWith("image/") && INLINE_MIMES.has(doc.mimeType);
+  const isVideo = doc.kind === "video";
+  // Une photo d'iPhone (HEIC) se montre par sa version légère, l'original se télécharge.
+  const isImg = !isVideo && doc.mimeType.startsWith("image/") && (INLINE_MIMES.has(doc.mimeType) || !!doc.previewKey);
   const canTakeoff = staff && can(ctx, "quotes.write");
   const quality = isImg && doc.siteId && doc.kind !== "render" && ctx.role !== "client" && can(ctx, "sites.read");
   const renders = isImg && staff && can(ctx, "documents.write") && can(ctx, "ai.use");
@@ -71,6 +73,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
         }
         actions={
           <>
+          {doc.siteId && staff && ["photo", "video"].includes(doc.kind) && !doc.replacedAt && <LinkButton href={`/sites/${doc.siteId}/photos?photo=${doc.id}`}>Plein écran</LinkButton>}
           {isImg && can(ctx, "documents.write") && (
             <Link href={`/documents/${doc.id}/annotate`} className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Annoter</Link>
           )}
@@ -87,11 +90,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           {isImg ? (
             <div className="relative mx-auto w-fit">
               {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-              <img src={url} alt={doc.description ?? doc.name} className="max-h-[70vh] rounded-lg" />
+              <img src={`${url}?size=view`} alt={doc.description ?? doc.name} className="max-h-[70vh] rounded-lg" />
               {defects.map((f, i) => f.x != null && f.y != null && (
                 <span key={f.id} title={f.title} aria-hidden className="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-danger text-xs font-semibold text-white shadow" style={{ left: `${f.x * 100}%`, top: `${f.y * 100}%` }}>{i + 1}</span>
               ))}
             </div>
+          ) : isVideo ? (
+            doc.originalPending ? <p role="status" className="rounded-lg bg-soft p-4 text-sm">La vidéo est en cours d&apos;envoi depuis le téléphone. Elle se lira ici dès qu&apos;elle sera arrivée.</p> : <video controls playsInline preload="metadata" poster={`${url}?size=view`} src={url} className="mx-auto max-h-[70vh] rounded-lg" aria-label={doc.description ?? doc.name} />
           ) : doc.mimeType === "application/pdf" ? (
             <iframe src={url} title={doc.name} className="h-[70vh] w-full rounded-lg border border-line" />
           ) : doc.mimeType === IFC_MIME ? (
@@ -117,7 +122,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
                   <li key={r.id}>
                     <Link href={`/documents/${r.id}`}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-                      <img src={`/api/documents/${r.id}`} alt={r.description ?? r.name} loading="lazy" className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
+                      <img src={`/api/documents/${r.id}?size=view`} alt={r.description ?? r.name} loading="lazy" className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
                     </Link>
                     <p className="mt-1 text-xs text-muted">{r.description}</p>
                   </li>

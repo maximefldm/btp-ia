@@ -2,18 +2,20 @@
 import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Camera, FileText, Mic, Square, Users, Video, X } from "lucide-react";
+import { Camera, FileText, Images, Mic, Square, Users, Video, X } from "lucide-react";
 import clsx from "clsx";
 import { CAPTURE_LIMITS } from "@/lib/capture";
 import { readVideo, recordLong, type LongRecorder } from "@/lib/media";
 import { currentOwner } from "@/lib/offline/owner";
 import { queueAdd, queueAll, rejectedAll, rejectedRemove } from "@/lib/offline/store";
 import { flush } from "@/lib/offline/sync";
-import { shrink } from "./file-input";
+import { wholeFile } from "@/lib/offline/originals";
+import { LIGHT_MAX, lighten, queueShot, type Prepared } from "@/lib/photo";
+import { CameraButton } from "./camera";
 import { VoiceButton } from "./voice-button";
 
 interface Props { sites: { id: string; name: string }[]; zones: { id: string; siteId: string; name: string }[]; siteId: string | null; zoneId: string | null; ready: boolean; speech: boolean }
-type Piece = { id: string; file: File; url: string | null };
+type Piece = { id: string; shot: Prepared; url: string | null };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const input = "w-full rounded-lg border border-line-2 bg-paper px-3 py-2.5 text-sm";
 const big = "press flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-2 bg-paper px-2 py-3 text-center text-sm font-semibold hover:bg-soft focus-within:ring-2 focus-within:ring-accent-soft disabled:opacity-50";
@@ -78,16 +80,32 @@ export function CaptureForm({ sites, zones, siteId, zoneId, ready, speech }: Pro
   const op = (o: string, form: string, fields: Record<string, string>, label: string, later?: boolean) => queueAdd({ id: crypto.randomUUID(), owner: o, kind: "form", at: new Date().toISOString(), payload: { form, fields }, label, ...(later ? { later } : {}) });
   const name = sites.find((s) => s.id === site)?.name ?? "";
 
-  function add(list: File[]) {
+  function add(list: Prepared[]) {
     setFiles((now) => {
       const room = CAPTURE_LIMITS.files - now.length;
       if (list.length > room) setError(`${CAPTURE_LIMITS.files} fichiers au plus par fiche.`);
-      return [...now, ...list.slice(0, room).map((file) => {
-        const url = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+      return [...now, ...list.slice(0, room).map((shot) => {
+        const url = shot.file.type.startsWith("image/") ? URL.createObjectURL(shot.file) : null;
         if (url) previews.current.add(url);
-        return { id: crypto.randomUUID(), file, url };
+        return { id: crypto.randomUUID(), shot, url };
       })];
     });
+  }
+  /** L'IA lit des images tirées du film et sa bande son. Le film, lui, est gardé entier. */
+  async function film(f: File): Promise<Prepared[]> {
+    setBusy("Lecture de la vidéo…");
+    const v = await readVideo(f, speech).catch(() => { throw new Error("Cette vidéo ne se lit pas dans ce navigateur. Prenez plutôt des photos."); });
+    setVoices((x) => [...x, ...v.sound]);
+    if (v.cut) setError(`Seules les ${CAPTURE_LIMITS.videoSeconds / 60} premières minutes de la vidéo sont lues.`);
+    return v.frames.map((file) => ({ file, name: file.name }));
+  }
+  async function shoot(shot: Prepared) {
+    const o = shot.original;
+    add([shot]);
+    if (!o?.video || o.size > 150 * 1024 * 1024) return;
+    try {
+      add(await film(new File([await wholeFile(o)], o.name, { type: o.mime })));
+    } catch { /* la vidéo reste jointe, l'IA ne la lira pas */ } finally { setBusy(null); }
   }
   async function pick(list: FileList | null, el: HTMLInputElement) {
     const chosen = [...(list ?? [])];
@@ -96,18 +114,14 @@ export function CaptureForm({ sites, zones, siteId, zoneId, ready, speech }: Pro
     setError(null);
     setBusy("Préparation…");
     try {
-      const ok: File[] = [];
+      const ok: Prepared[] = [];
       for (const f of chosen) {
         if (f.type.startsWith("video/")) {
-          setBusy("Lecture de la vidéo…");
-          const v = await readVideo(f, speech).catch(() => { throw new Error("Cette vidéo ne se lit pas dans ce navigateur. Prenez plutôt des photos."); });
-          ok.push(...v.frames);
-          setVoices((x) => [...x, ...v.sound]);
-          if (v.cut) setError(`Seules les ${CAPTURE_LIMITS.videoSeconds / 60} premières minutes de la vidéo sont lues.`);
+          ok.push(await lighten(f), ...(await film(f)));
           continue;
         }
-        const light = await shrink(f);
-        if (light.size > CAPTURE_LIMITS.bytes) throw new Error(`« ${f.name} » dépasse 4 Mo. Déposez-le dans Documents.`);
+        const light = await lighten(f);
+        if (light.file.size > LIGHT_MAX) throw new Error(`« ${f.name} » dépasse 4 Mo. Déposez-le dans Documents.`);
         ok.push(light);
       }
       add(ok);
@@ -158,7 +172,7 @@ export function CaptureForm({ sites, zones, siteId, zoneId, ready, speech }: Pro
       const o = owner(), started = meeting.current, id = started ?? crypto.randomUUID();
       if (!started) await op(o, "capture_save", { id, siteId: site, zoneId: zone, kind: mode, text, expected: String(files.length), ...(mode === "meeting" ? { consent: "on" } : {}) }, `Montrer et dire : ${name}`);
       else if (text.trim()) await op(o, "capture_text", { id, text }, `Notes de réunion : ${name}`);
-      for (const f of files) await queueAdd({ id: f.id, owner: o, kind: "photo", at: new Date().toISOString(), payload: { siteId: site, zoneId: zone || null, captureId: id, description: null, file: f.file, name: f.file.name || "photo.jpg" }, label: `${f.url ? "Photo" : "Fichier"} : ${name}` });
+      for (const f of files) await queueShot({ owner: o, siteId: site, zoneId: zone || null, captureId: id, shot: f.shot, label: `${f.shot.original?.video ? "Vidéo" : f.url ? "Photo" : "Fichier"} : ${name}` });
       for (const v of voices) await voiceOp(o, id, v);
       if (ready) await op(o, "capture_understand", { id }, `Analyse : ${name}`, true);
       meeting.current = null;
@@ -219,8 +233,9 @@ export function CaptureForm({ sites, zones, siteId, zoneId, ready, speech }: Pro
       {!recording && seconds > 0 && <p role="status" className="flex items-center gap-3 text-sm font-medium"><Mic size={16} aria-hidden />{clock(seconds)} enregistrées{mode === "field" && <button type="button" onClick={() => { setVoices([]); setSeconds(0); }} className="font-medium text-danger">Effacer</button>}</p>}
       {!seconds && voices.length > 0 && <p role="status" className="flex items-center gap-3 text-sm font-medium"><Mic size={16} aria-hidden />Son de la vidéo prêt<button type="button" onClick={() => setVoices([])} className="font-medium text-danger">Effacer</button></p>}
 
+      {site && <CameraButton sites={sites.filter((s) => s.id === site)} fixed place={{ siteId: site, zoneId: zone || null }} onShot={(s) => void shoot(s)} className="press flex min-h-14 w-full items-center justify-center gap-2.5 rounded-xl border border-line-2 bg-paper text-[15px] font-semibold hover:bg-soft"><Camera size={22} aria-hidden />Ouvrir l&apos;appareil photo</CameraButton>}
       <div className="grid grid-cols-3 gap-2">
-        <label className={big}><Camera size={24} aria-hidden />Photos<input type="file" accept="image/*" multiple disabled={!!busy} className="sr-only" onChange={(e) => void pick(e.target.files, e.target)} /></label>
+        <label className={big}><Images size={24} aria-hidden />Photos<input type="file" accept="image/*" multiple disabled={!!busy} className="sr-only" onChange={(e) => void pick(e.target.files, e.target)} /></label>
         <label className={big}><Video size={24} aria-hidden />Vidéo<input type="file" accept="video/*" disabled={!!busy} className="sr-only" onChange={(e) => void pick(e.target.files, e.target)} /></label>
         <label className={big}><FileText size={24} aria-hidden />Document<input type="file" accept="application/pdf,.docx,.xlsx,.odt,.ods,.csv,.txt" multiple disabled={!!busy} className="sr-only" onChange={(e) => void pick(e.target.files, e.target)} /></label>
       </div>
@@ -229,8 +244,8 @@ export function CaptureForm({ sites, zones, siteId, zoneId, ready, speech }: Pro
           {files.map((f) => (
             <li key={f.id} className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local, pas encore envoyé */}
-              {f.url ? <img src={f.url} alt={f.file.name} className="aspect-square w-full rounded-lg border border-line object-cover" /> : <span className="flex aspect-square w-full items-center overflow-hidden rounded-lg border border-line bg-soft p-2 text-xs [overflow-wrap:anywhere]">{f.file.name}</span>}
-              <button type="button" disabled={!!busy} onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))} aria-label={`Retirer ${f.file.name}`} className="press absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-night text-white"><X size={16} /></button>
+              {f.url ? <img src={f.url} alt={f.shot.name} className="aspect-square w-full rounded-lg border border-line object-cover" /> : <span className="flex aspect-square w-full items-center overflow-hidden rounded-lg border border-line bg-soft p-2 text-xs [overflow-wrap:anywhere]">{f.shot.name}</span>}
+              <button type="button" disabled={!!busy} onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))} aria-label={`Retirer ${f.shot.name}`} className="press absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-night text-white"><X size={16} /></button>
             </li>
           ))}
         </ul>

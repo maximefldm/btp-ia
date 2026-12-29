@@ -19,6 +19,8 @@ on:
       - capacitor.config.ts
       - src/lib/native.ts
       - src/components/native-shell.tsx
+      - src/components/call-center.tsx
+      - src/lib/native-calls.ts
       - .github/workflows/mobile.yml
 
 permissions:
@@ -54,6 +56,7 @@ jobs:
       - name: Serveur et application
         run: |
           npm run mobile:sync -- android
+          npm install --no-save --no-audit --no-fund playwright-core
           scripts/mobile/serveur-essai.sh & s=$!
           (cd android && ./gradlew --no-daemon assembleDebug) || { kill $s; exit 1; }
           wait $s

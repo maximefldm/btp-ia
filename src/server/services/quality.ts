@@ -249,7 +249,7 @@ export async function setPhotoZone(ctx: Ctx, input: { siteId: string; photoIds: 
       if (!z) throw notFound("Endroit");
     }
     const scope = await visibleDocumentScope(tx, ctx);
-    const rows = await tx.update(documents).set({ zoneId: d.zoneId }).where(and(inArray(documents.id, d.photoIds), eq(documents.siteId, d.siteId), eq(documents.kind, "photo"), scope)).returning({ id: documents.id });
+    const rows = await tx.update(documents).set({ zoneId: d.zoneId }).where(and(inArray(documents.id, d.photoIds), eq(documents.siteId, d.siteId), inArray(documents.kind, ["photo", "video"]), scope)).returning({ id: documents.id });
     if (rows.length !== d.photoIds.length) throw notFound("Photo");
     await record(tx, ctx, { type: "zone.photos_set", entityType: "site", entityId: d.siteId, payload: { zoneId: d.zoneId, photos: d.photoIds } });
     return rows.length;

@@ -116,7 +116,7 @@ export async function reviewSite(ctx: Ctx, siteId: string) {
   for (const d of readable) {
     if (n >= MAX_FILES) { skipped.push(d.name); continue; }
     if (d.kind === "photo" && photos >= 3) continue;
-    const got = await readDocumentFile(ctx, d.id).catch(() => null); // fichier absent ou pas accessible à cette personne
+    const got = await readDocumentFile(ctx, d.id, { view: true }).catch(() => null); // fichier absent ou pas accessible à cette personne
     if (!got) { skipped.push(d.name); continue; }
     const ref = `D${n + 1}`;
     const image = PHOTO_MIMES.some((m) => m === d.mimeType);

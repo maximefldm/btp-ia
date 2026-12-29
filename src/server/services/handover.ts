@@ -204,7 +204,7 @@ async function pdfOf(ctx: Ctx, b: Awaited<ReturnType<typeof buildHandover>>) {
   const { site } = b.file;
   const h = b.handover;
   const photos = b.docs.filter((d) => d.on && d.section === "photos" && /^image\/(jpeg|png|webp)$/.test(d.mimeType)).sort((x, y) => x.at.getTime() - y.at.getTime()).slice(0, MAX_PHOTOS);
-  const keys = photos.length ? await read(ctx, (tx) => tx.select({ id: documents.id, key: documents.storageKey }).from(documents).where(inArray(documents.id, photos.map((p) => p.id)))) : [];
+  const keys = photos.length ? await read(ctx, (tx) => tx.select({ id: documents.id, key: sql<string>`coalesce(${documents.previewKey}, ${documents.storageKey})` }).from(documents).where(inArray(documents.id, photos.map((p) => p.id)))) : [];
   const images = (await Promise.all(photos.map(async (p) => {
     try {
       const jpeg = await sharp(await storage().get(keys.find((k) => k.id === p.id)!.key)).rotate().resize({ width: 1000, height: 1000, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 72 }).toBuffer();

@@ -213,6 +213,12 @@ tbody td.tabular-nums { font-weight: 500; }
 [data-app] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
 [data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
+/* Appareil photo dans l'application : la caméra du téléphone est affichée derrière la page, qui devient transparente. */
+html.camera-on, html.camera-on body { background: transparent !important; }
+html.camera-on body > *:not([data-camera]) { visibility: hidden !important; }
+html.camera-on body::before { content: none !important; }
+/* Un appel reçu pendant la prise de vue reste visible, et permet de répondre. */
+html.camera-on dialog[open] { visibility: visible !important; }
 /* Conversations. Téléphone : tout l'écran, au-dessus des onglets, et la hauteur suit le clavier (--vv-*, conversation.tsx). Ordinateur : une plaque à deux colonnes. */
 .chat-shell { display: flex; overflow: hidden; background: var(--color-card-low); }
 .chat-shell > * { min-width: 0; }

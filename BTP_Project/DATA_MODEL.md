@@ -46,3 +46,6 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 
 ## Jumeau, passeport, relevés de terrain (T-107, migration 0037)
 `zone_progress` (une ligne par déclaration, jamais écrasée), `zone_materials`, `drawing_versions` (état d'un plan avant modification, 50 au plus) ; `buildings`, `building_events` ; `site_captures`. `zone_id` ajouté aux tâches, événements, appareils, relevés et équipements ; `site_zones.drawing_id` et `room_id` ; `sites.building_id` ; `installed_equipment` appartient à un chantier ou à un bâtiment (contrainte), avec `care_months` et `last_care_on`. Toutes les tables sont sous RLS par entreprise.
+
+## Photos et vidéos d'origine (T-119, migration 0043)
+`documents` : `storage_key` reste le fichier d'origine ; `preview_key` (2048 px) et `thumb_key` (480 px) sont ses versions légères, faites à la première demande et effacées avec lui ; `width`, `height`, `duration_s` ; `original_pending` tant que l'original n'est pas arrivé. Genre `video` ajouté.

@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { shrink } from "./file-input";
+import { Camera } from "lucide-react";
+import { CameraButton } from "./camera";
 import { currentOwner } from "@/lib/offline/owner";
-import { QUEUE_EVENT, queueAdd, queueAll } from "@/lib/offline/store";
+import { lighten, queueShot } from "@/lib/photo";
+import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
 import { flush } from "@/lib/offline/sync";
 
 /** Photo prise pour un endroit suivi. Gardée d'abord sur l'appareil : elle part tout de suite, ou au retour du réseau. */
@@ -27,9 +29,7 @@ export function ZonePhoto({ siteId, zoneId, zoneName }: { siteId: string; zoneId
     setState(null);
     try {
       for (const f of files.slice(0, 10)) {
-        // L'heure de prise de vue disparaît quand l'image est réduite : une photo légère part telle quelle.
-        const file = f.size > 4_000_000 ? await shrink(f) : f;
-        await queueAdd({ id: crypto.randomUUID(), owner, kind: "photo", at: new Date().toISOString(), payload: { siteId, zoneId, description: zoneName, file, name: f.name || "photo.jpg" }, label: `Photo : ${zoneName}` });
+        await queueShot({ owner, siteId, zoneId, description: zoneName, shot: await lighten(f), label: `Photo : ${zoneName}` });
       }
       const r = navigator.onLine ? await flush(owner) : null;
       if (r?.ok) router.refresh();
@@ -42,9 +42,10 @@ export function ZonePhoto({ siteId, zoneId, zoneName }: { siteId: string; zoneId
     }
   }
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <CameraButton sites={[{ id: siteId, name: zoneName }]} fixed place={{ siteId, zoneId }} onDone={(n) => n && router.refresh()} className="press flex items-center gap-2 rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-brand-ink"><Camera size={16} aria-hidden />Prendre une photo</CameraButton>
       <label className="press cursor-pointer rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium focus-within:ring-2 focus-within:ring-accent-soft hover:bg-soft">
-        {busy ? "Un instant…" : "Ajouter une photo"}
+        {busy ? "Un instant…" : "Choisir dans mes photos"}
         <input ref={input} type="file" accept="image/*" multiple disabled={busy} className="sr-only" onChange={(e) => void add([...(e.target.files ?? [])])} />
       </label>
       {state?.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}

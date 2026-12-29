@@ -35,7 +35,7 @@ import { canConnect, listConnected, siteMeasures } from "@/server/services/conne
 import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
-import { Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
+import { LinkButton, Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
 import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel, Building2, ScanEye } from "lucide-react";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
@@ -369,7 +369,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
           )}
 
           {canDocs && (
-            <Card title="Documents et photos" className={docs.length ? "sm:col-span-2" : undefined} count={docs.length} icon={<FolderOpen size={17} />}>
+            <Card title="Documents et photos" className={docs.length ? "sm:col-span-2" : undefined} count={docs.length} icon={<FolderOpen size={17} />} actions={<LinkButton href={`/sites/${s.id}/photos`}>Toutes les photos</LinkButton>}>
               {folders.length > 0 && docs.length > 0 && (
                 <p className="mb-3 flex flex-wrap gap-1.5 text-xs text-muted">
                   {folders

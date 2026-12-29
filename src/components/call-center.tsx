@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Maximize2, Mic, MicOff, Minimize2, Phone, PhoneOff, SwitchCamera, Video, VideoOff } from "lucide-react";
 import { callColleague, callLength, onCallColleague, onCheckIncoming, type CallTarget } from "@/lib/calls";
+import { onPhoneCall, phoneRingDone, phoneTalking } from "@/lib/native-calls";
 import { CallSession, type CallView } from "@/lib/call-session";
 import { ring } from "@/lib/ringtone";
 
@@ -60,6 +61,9 @@ export function CallCenter() {
   const [problem, setProblem] = useState<string | null>(null);
   const live = useRef<CallSession | null>(null);
   const refused = useRef(new Set<string>());
+  /** Appel décroché sur le téléphone encore verrouillé : rien d'autre que l'appel ne doit se voir. */
+  const [locked, setLocked] = useState(false);
+  const [phoneRings, setPhoneRings] = useState<string | null>(null);
   const box = useRef<HTMLDialogElement>(null);
 
   const open = useCallback((name: string, target: CallTarget | null, id?: string) => {
@@ -79,6 +83,7 @@ export function CallCenter() {
     setIncoming(null);
     setProblem(null);
     setSmall(false);
+    setLocked(false);
     setView(session.view);
     setCurrent({ session, name, target });
     return session;
@@ -98,6 +103,23 @@ export function CallCenter() {
     if (live.current && live.current.view.phase !== "ended") return;
     setIncoming((was) => (call && !refused.current.has(call.id) ? (was?.id === call.id ? was : call) : null));
   }, []);
+  // Application des magasins : l'écran d'appel du téléphone a sonné, on prend la suite.
+  useEffect(
+    () =>
+      onPhoneCall({
+        ringing: setPhoneRings,
+        answered: (c) => {
+          setPhoneRings(null);
+          if (live.current && live.current.view.phase !== "ended") return void phoneTalking(null);
+          // Voix seule : la caméra ne s'allume que d'un appui.
+          void open(c.name, null, c.id).answer(false);
+          setLocked(c.locked);
+        },
+        hangUp: () => void live.current?.hangUp(),
+      }),
+    [open],
+  );
+
   // Ouverture de l'application (souvent depuis la notification), retour sur l'onglet, flux temps réel.
   useEffect(() => {
     const first = setTimeout(look, 0);
@@ -113,16 +135,19 @@ export function CallCenter() {
 
   // Tant que ça sonne : vérifie que l'appelant n'a pas renoncé et que personne n'a décroché ailleurs.
   const ringingId = incoming?.id;
+  // L'iPhone montre déjà son propre écran d'appel : un seul des deux sonne.
+  const elsewhere = !!ringingId && phoneRings === ringingId;
   useEffect(() => {
     if (!ringingId) return;
     const t = setInterval(look, 1500);
-    const stop = ring("incoming");
     return () => {
       clearInterval(t);
-      stop();
+      void phoneRingDone(ringingId);
       void navigator.serviceWorker?.getRegistration().then(async (r) => (await r?.getNotifications({ tag: "call" }))?.forEach((n) => n.close())).catch(() => {});
     };
   }, [ringingId, look]);
+  const sounds = !!ringingId && !elsewhere;
+  useEffect(() => (sounds ? ring("incoming") : undefined), [sounds]);
 
   const waiting = view?.phase === "ringing";
   useEffect(() => (waiting ? ring("waiting") : undefined), [waiting]);
@@ -151,9 +176,14 @@ export function CallCenter() {
     };
   }, [talking]);
 
+  // Application : le micro reste ouvert quand on change d'application ou que l'écran s'éteint.
+  const partner = talking ? current!.name : null;
+  const linked = talking && view?.phase !== "preparing";
+  useEffect(() => void phoneTalking(partner, linked), [partner, linked]);
+
   // Fenêtre du navigateur : au-dessus de tout quand elle est ouverte en grand, sans bloquer la page une fois réduite.
-  const shown = !!incoming || !!current;
-  const reduced = small && talking && !incoming;
+  const shown = (!!incoming && !elsewhere) || !!current;
+  const reduced = small && talking && !incoming && !locked;
   useEffect(() => {
     const d = box.current;
     if (!d) return;
@@ -228,7 +258,7 @@ export function CallCenter() {
             <div className={clsx("relative px-6 pt-[calc(1.25rem+var(--safe-top))]", pictures && "bg-gradient-to-b from-black/75 to-transparent pb-8")}>
               <div className="flex min-h-10 items-start gap-3">
                 {pictures && <p className="min-w-0 flex-1"><span className="block truncate text-lg font-semibold">{name}</span><span className="text-sm text-white/85" aria-live="polite">{status}</span></p>}
-                {!incoming && !ended && <button type="button" onClick={() => setSmall(true)} aria-label="Réduire l'appel" className="press ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15"><Minimize2 size={18} aria-hidden /></button>}
+                {!incoming && !ended && !locked && <button type="button" onClick={() => setSmall(true)} aria-label="Réduire l'appel" className="press ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15"><Minimize2 size={18} aria-hidden /></button>}
               </div>
             </div>
             {!pictures && (

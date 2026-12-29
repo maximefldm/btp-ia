@@ -17,6 +17,7 @@ Signature des devis : le code part par `EMAIL_PROVIDER` si le service est régl�
 ## Sauvegardes et restauration
 - **Base** : en plus des sauvegardes et du PITR de l'hébergeur, `npm run db:backup -- /chemin` (script `ops/backup.sh`) produit une archive `pg_dump` (format custom) vérifiée par `pg_restore --list`, une archive des fichiers si le stockage est local, et un fichier de sommes SHA-256. Rétention `BACKUP_RETENTION_DAYS` (14 j). `BACKUP_GPG_RECIPIENT` chiffre les archives. Les tables étant en `FORCE ROW LEVEL SECURITY`, le script passe `app.system=on` et `--enable-row-security`.
 - À planifier chaque nuit (cron ou tâche planifiée de l'hébergeur) et à copier hors du site (autre région ou autre fournisseur).
+- **Taille des originaux** : `STORAGE_MAX_FILE_MB` (50 par défaut, la limite de Supabase gratuit). Avec Supabase Pro, relever d'abord la limite dans Supabase (Storage > Settings), puis mettre 2000 : les vidéos passent alors en 4K par défaut.
 - **Gros fichiers** : Vercel refuse les envois de plus de 4,5 Mo. Avec `STORAGE_DRIVER=s3`, le navigateur envoie directement au stockage (100 Mo maximum) : autoriser en CORS sur le bucket la méthode `PUT` et l'en-tête `Content-Type` depuis l'adresse de l'application.
 - **Fichiers S3** : activer le versionnement du bucket et la réplication vers une autre région ; règle de cycle de vie pour les anciennes versions (90 j).
 - **Restauration** : `RESTORE_DATABASE_URL=... npm run db:restore -- btp-db-XXXX.dump [btp-files-XXXX.tar.gz]` (script `ops/restore.sh`). Le script vérifie les sommes, refuse une base ou un dossier non vide, puis restaure. Recréer ensuite le rôle applicatif sans `BYPASSRLS` et ses droits, faire pointer `DATABASE_URL` sur la base restaurée, redémarrer l'application et le worker.
@@ -67,3 +68,4 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
 - Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
 - Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.
+- Sonnerie des applications, même fermées : `APNS_*` et `FCM_SERVICE_ACCOUNT` (voir MAGASINS.md). La même clé Apple sert aux notifications et aux appels.

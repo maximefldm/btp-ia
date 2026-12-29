@@ -1,10 +1,10 @@
 import "server-only";
 import { assertQuota } from "./support";
 import { z } from "zod";
-import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, like, ne, or, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
-import { db, withTenant } from "../db";
-import { automations, clients, companies, invitations, memberships, resourceShares, sessions, users, workers, type CompanySettings } from "../db/schema";
+import { db, withSystem, withTenant } from "../db";
+import { automations, clients, companies, invitations, memberships, pushSubscriptions, resourceShares, sessions, users, workers, type CompanySettings } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
@@ -121,6 +121,8 @@ export async function changePassword(userId: string, current: string, next: stri
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
     await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
   });
+  // Et ne sonnent plus. L'application se réinscrit seule à sa prochaine ouverture, si elle est encore connectée.
+  await withSystem((tx) => tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), or(...["voip:%", "fcm:%", "apns:%"].map((k) => like(pushSubscriptions.endpoint, k))))));
 }
 
 // ---------- Invitations (multi-entreprises) ----------

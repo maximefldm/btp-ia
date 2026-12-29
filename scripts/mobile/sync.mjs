@@ -19,5 +19,7 @@ const after = before.replace(/(<key>WKAppBoundDomains<\/key>\s*<array>\n)[\s\S]*
 if (!after.includes(domains)) throw new Error("WKAppBoundDomains introuvable dans Info.plist");
 if (after !== before) writeFileSync(plist, after);
 
+await import("./camera.mjs");
+
 const only = process.argv[2]; // ios, android ou rien pour les deux
 execFileSync("npx", ["cap", "sync", ...(only ? [only] : [])], { stdio: "inherit" });

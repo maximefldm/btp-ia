@@ -1,0 +1,46 @@
+# L'appareil photo de l'application : photo, vidéo, puis la page des photos du chantier.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: camera
+---
+- runFlow: ouvrir.yaml
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
+- tapOn: "Terrain"
+- extendedWaitUntil: { visible: "Scanner un matériel", timeout: 30000 }
+- waitForAnimationToEnd
+- scrollUntilVisible: { element: "Ouvrir l.appareil photo", centerElement: true }
+- tapOn: "Ouvrir l.appareil photo"
+# Le simulateur Apple n'a pas de caméra : l'écran le dit et propose les photos du téléphone.
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - extendedWaitUntil: { visible: "Choisir dans mes photos", timeout: 30000 }
+      - takeScreenshot: camera-absente
+      - tapOn: "Fermer l.appareil photo"
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - repeat:
+          times: 2
+          commands:
+            - tapOn: { text: "(?i)(lorsque|pendant|autoriser|en cours).*", optional: true }
+      - extendedWaitUntil: { visible: "Prendre la photo", timeout: 30000 }
+      - waitForAnimationToEnd
+      - takeScreenshot: camera-photo
+      - tapOn: "Prendre la photo"
+      - extendedWaitUntil: { visible: "1 prise. Terminer", timeout: 30000 }
+      - tapOn: "Vidéo"
+      - extendedWaitUntil: { visible: "Filmer", timeout: 30000 }
+      - tapOn: "Filmer"
+      - extendedWaitUntil: { visible: "00:(0[2-9]|[1-5][0-9])", timeout: 30000 }
+      - takeScreenshot: camera-film
+      - tapOn: "Arrêter la vidéo"
+      - extendedWaitUntil: { visible: "2 prises. Terminer", timeout: 40000 }
+      - tapOn: "2 prises. Terminer"
+- extendedWaitUntil: { visible: "Ouvrir l.appareil photo", timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: camera-terrain

@@ -37,7 +37,7 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
   const field = pathname === "/field"; // l'espace Terrain affiche déjà son propre état et envoie sa file
 
   const reload = useCallback(async () => {
-    setQueue((await queueAll()).filter((q) => q.owner === owner));
+    setQueue((await queueAll()).filter((q) => q.owner === owner && q.kind !== "original"));
     setRefused((await rejectedAll()).filter((r) => !r.owner || r.owner === owner));
   }, [owner]);
 

@@ -77,7 +77,7 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
                   {f.documentId && (
                     <Link href={`/documents/${f.documentId}`} aria-label={`Voir la photo : ${f.title}`} className="shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-                      <img src={`/api/documents/${f.documentId}`} alt="" loading="lazy" className="h-20 w-20 rounded-lg border border-line object-cover" />
+                      <img src={`/api/documents/${f.documentId}?size=thumb`} alt="" loading="lazy" className="h-20 w-20 rounded-lg border border-line object-cover" />
                     </Link>
                   )}
                   <div className="min-w-0 flex-1">

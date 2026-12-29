@@ -1,14 +1,22 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { getCtx } from "@/server/auth/session";
 import { AppError } from "@/server/lib/errors";
+import { callKeyCtx } from "@/server/lib/call-key";
 import { iceServers } from "@/server/lib/ice";
 import { tooMany } from "@/server/lib/limits";
 import { sameOrigin } from "@/server/lib/same-origin";
 import { callState, updateCall } from "@/server/services/calls";
-import { deliverPendingPush } from "@/server/services/push";
+import { deliverPendingPush, pushRingStop } from "@/server/services/push";
 
 export const maxDuration = 60;
 type Params = { params: Promise<{ id: string }> };
+
+/** Téléphone qui sonne application fermée : il présente la clé reçue avec l'appel, sans session ni cookie. */
+const keyed = (req: NextRequest) => req.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
+const who = (req: NextRequest, id: string) => {
+  const key = keyed(req);
+  return key ? callKeyCtx(key, id) : getCtx();
+};
 
 function failed(e: unknown) {
   if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: e.code === "not_found" ? 404 : e.code === "forbidden" ? 403 : e.code === "conflict" ? 409 : 400 });
@@ -18,10 +26,11 @@ function failed(e: unknown) {
 
 /** État de l'appel, relu par chaque appareil pendant la conversation. */
 export async function GET(req: NextRequest, { params }: Params) {
-  const ctx = await getCtx();
+  const { id } = await params;
+  const ctx = await who(req, id);
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   try {
-    return NextResponse.json(await callState(ctx, (await params).id, req.nextUrl.searchParams.get("device") ?? ""), { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(await callState(ctx, id, req.nextUrl.searchParams.get("device") ?? ""), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return failed(e);
   }
@@ -29,14 +38,18 @@ export async function GET(req: NextRequest, { params }: Params) {
 
 /** Décrocher, échanger une description de connexion, raccrocher ou refuser. */
 export async function POST(req: NextRequest, { params }: Params) {
-  if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });
-  const ctx = await getCtx();
+  if (!keyed(req) && !sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });
+  const { id } = await params;
+  const ctx = await who(req, id);
   if (!ctx) return NextResponse.json({ error: "Session expirée : reconnectez-vous" }, { status: 401 });
   const limited = await tooMany(`call-action:${ctx.userId}`, 60);
   if (limited) return limited;
   try {
     const body = (await req.json().catch(() => null)) as { action?: string } | null;
-    const r = await updateCall(ctx, (await params).id, body);
+    // La clé du téléphone ne sert qu'à refuser : décrocher demande d'être connecté.
+    if (keyed(req) && body?.action !== "end") return NextResponse.json({ error: "Connexion demandée" }, { status: 403 });
+    const r: { rang?: boolean; missed?: boolean } = await updateCall(ctx, id, body);
+    if (r.rang) after(() => pushRingStop(ctx, id));
     if (r.missed) after(() => deliverPendingPush(20));
     return NextResponse.json(body?.action === "accept" ? { ok: true, iceServers: await iceServers() } : { ok: true });
   } catch (e) {

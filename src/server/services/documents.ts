@@ -10,13 +10,14 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { sign, verifySignature } from "../lib/crypto";
+import { photoVersion } from "../lib/photo-versions";
 import { scanBytes } from "../lib/antivirus";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 /** Maquettes et relevés, envoyés directement au stockage. */
 export const MAX_DIRECT_BYTES = 100 * 1024 * 1024;
-export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf", "render", "model", "survey"] as const;
+export const DOCUMENT_KINDS = ["file", "photo", "plan", "contract", "report", "quote_pdf", "invoice_pdf", "render", "model", "survey", "video"] as const;
 export const VISIBILITIES = ["internal", "shared", "client"] as const;
 
 export const IFC_MIME = "model/ifc";
@@ -40,7 +41,7 @@ export async function storePrivateFile(ctx: Ctx, file: FileInput) {
 }
 
 /** Type réel déterminé par les premiers octets : le type annoncé par le navigateur n'est pas fiable. */
-function sniff(b: Uint8Array): { mime: string; ext: string } | null {
+export function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   const hex = Buffer.from(b.subarray(0, 12)).toString("hex");
   const ascii = Buffer.from(b.subarray(0, 12)).toString("latin1");
   if (ascii.startsWith("%PDF")) return { mime: "application/pdf", ext: "pdf" };
@@ -48,6 +49,8 @@ function sniff(b: Uint8Array): { mime: string; ext: string } | null {
   if (hex.startsWith("89504e470d0a1a0a")) return { mime: "image/png", ext: "png" };
   if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return { mime: "image/webp", ext: "webp" };
   if (ascii.slice(4, 8) === "ftyp" && /hei[cfx]|mif1|msf1/.test(ascii.slice(8, 12))) return { mime: "image/heic", ext: "heic" };
+  // Vidéo de l'iPhone.
+  if (ascii.slice(4, 12) === "ftypqt  ") return { mime: "video/quicktime", ext: "mov" };
   // Maquette BIM : fichier texte STEP dont l'en-tête annonce un schéma IFC.
   if (ascii === "ISO-10303-21" && /FILE_SCHEMA\s*\(\s*\(\s*'IFC/i.test(Buffer.from(b.subarray(0, 20_000)).toString("latin1"))) return { mime: IFC_MIME, ext: "ifc" };
   // Relevés de drone : orthophoto ou modèle d'élévation (TIFF, BigTIFF), nuage de points (LAS, LAZ).
@@ -80,7 +83,7 @@ const OFFICE: Record<string, string> = {
   ods: "application/vnd.oasis.opendocument.spreadsheet",
 };
 
-export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "audio/webm", "audio/mp4", "audio/ogg", "video/mp4", "video/webm"]);
+export const INLINE_MIMES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "audio/webm", "audio/mp4", "audio/ogg", "video/mp4", "video/webm", "video/quicktime"]);
 export const AUDIO_MIMES = new Set(["audio/webm", "audio/mp4", "audio/ogg"]);
 
 const outsider = (ctx: Ctx) => ctx.role === "client" || ctx.role === "subcontractor";
@@ -156,6 +159,9 @@ export async function listDocuments(ctx: Ctx, opts: { siteId?: string; clientId?
         description: documents.description,
         createdAt: documents.createdAt,
         uploadedByName: users.name,
+        durationS: documents.durationS,
+        /** S'affiche comme une image : photo lisible par un navigateur, ou version légère déjà reçue. */
+        viewable: sql<boolean>`(${documents.kind} = 'video' or ${documents.previewKey} is not null or ${documents.mimeType} in ('image/jpeg', 'image/png', 'image/webp'))`,
       })
       .from(documents)
       .leftJoin(sites, eq(sites.id, documents.siteId))
@@ -201,7 +207,7 @@ export function autoFolder(kind: string | undefined, mime: string, name: string)
   if (kind === "report" || /compte[ -]?rendu|\bcr\b|proces[ -]verbal|\bpv\b/.test(n)) return "Comptes rendus";
   if (kind === "contract" || /\b(contrat|avenant|marche)\b/.test(n)) return "Contrats";
   if (/\b(kbis|attestation|assurance|urssaf|decennale|dict|permis)\b/.test(n)) return "Documents administratifs";
-  if (kind === "photo" || mime.startsWith("image/")) return "Photos";
+  if (kind === "photo" || kind === "video" || /^(image|video)\//.test(mime)) return "Photos";
   return null;
 }
 
@@ -224,13 +230,27 @@ export function takenDate(bytes: Uint8Array): Date | null {
   return at.getTime() > Date.now() + 3_600_000 || Number(y) < 2000 ? null : at;
 }
 
+/** Ce que le téléphone sait d'une photo ou d'une vidéo dont l'original suit. */
+export interface MediaInfo { video: boolean; width: number | null; height: number | null; durationS: number | null; takenAt: Date | null; pending: boolean }
+
+export const mediaInfo = z.object({
+  video: z.boolean().default(false),
+  width: z.number().int().min(1).max(100_000).nullish().transform((v) => v ?? null),
+  height: z.number().int().min(1).max(100_000).nullish().transform((v) => v ?? null),
+  durationS: z.number().min(0).max(86_400).nullish().transform((v) => (v == null ? null : Math.max(1, Math.round(v)))),
+  takenAt: z.iso.datetime().nullish().transform((v) => {
+    const d = v ? new Date(v) : null;
+    return d && d.getTime() <= Date.now() + 3_600_000 && d.getFullYear() >= 2000 ? d : null;
+  }),
+});
+
 /** Écrit le fichier puis la ligne en base. Utilisé par l'upload et par la génération de PDF. */
 export async function storeDocument(
   tx: Tx,
   ctx: Ctx,
   meta: Omit<z.output<typeof uploadMeta>, "clientId" | "visibility"> & { clientId?: string | null; visibility: (typeof VISIBILITIES)[number] | typeof CHAT },
   file: FileInput,
-  extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string; taskId?: string; taskProof?: boolean; versionGroupId?: string; versionNo?: number } = {},
+  extra: { textContent?: string | null; annotatedFromId?: string; storedKey?: string; taskId?: string; taskProof?: boolean; versionGroupId?: string; versionNo?: number; id?: string; media?: MediaInfo } = {},
 ) {
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
   const max = extra.storedKey ? MAX_DIRECT_BYTES : MAX_UPLOAD_BYTES;
@@ -273,10 +293,11 @@ export async function storeDocument(
     if (!c) throw notFound("Client");
   }
 
-  const id = extra.storedKey?.split("/")[1] ?? randomUUID();
+  const id = extra.storedKey?.split("/")[1] ?? extra.id ?? randomUUID();
   const key = `${ctx.companyId}/${id}`;
   if (!extra.storedKey) await storage().put(key, file.bytes, mime);
-  const kind = meta.kind ?? (mime === IFC_MIME || mime === GLB_MIME ? "model" : mime === TIFF_MIME || mime === LAS_MIME ? "survey" : mime === "image/vnd.dwg" || mime === DXF_MIME ? "plan" : mime.startsWith("image/") ? "photo" : "file");
+  const media = extra.media;
+  const kind = meta.kind ?? (media?.video || (mime.startsWith("video/") && !AUDIO_MIMES.has(mime)) ? "video" : mime === IFC_MIME || mime === GLB_MIME ? "model" : mime === TIFF_MIME || mime === LAS_MIME ? "survey" : mime === "image/vnd.dwg" || mime === DXF_MIME ? "plan" : mime.startsWith("image/") ? "photo" : "file");
   const [doc] = await tx
     .insert(documents)
     .values({
@@ -298,7 +319,11 @@ export async function storeDocument(
       visibility: meta.visibility,
       textContent: extra.textContent ?? null,
       annotatedFromId: extra.annotatedFromId,
-      takenAt: mime === "image/jpeg" ? takenDate(file.bytes) : null,
+      takenAt: (mime === "image/jpeg" ? takenDate(file.bytes) : null) ?? media?.takenAt ?? null,
+      width: media?.width ?? null,
+      height: media?.height ?? null,
+      durationS: media?.durationS ?? null,
+      originalPending: media?.pending ?? false,
       uploadedBy: ctx.userId,
     })
     .returning();
@@ -313,14 +338,14 @@ export async function storeDocument(
   return doc;
 }
 
-export async function uploadDocument(ctx: Ctx, metaInput: unknown, file: FileInput, storedKey?: string) {
+export async function uploadDocument(ctx: Ctx, metaInput: unknown, file: FileInput, extra: { storedKey?: string; media?: MediaInfo } = {}) {
   requirePerm(ctx, "documents.write");
   const meta = parse(uploadMeta, metaInput);
   if (ctx.role === "client" || ctx.role === "subcontractor") meta.visibility = ctx.role === "client" ? "client" : "shared";
   return mutate(ctx, async (tx) => {
     if (meta.siteId) await assertSiteAccess(tx, ctx, "documents.write", meta.siteId);
     else if ((await accessibleSiteIds(tx, ctx, "documents.write")) !== null) throw forbidden("Un document doit être rattaché à un de vos chantiers");
-    return storeDocument(tx, ctx, meta, file, { storedKey });
+    return storeDocument(tx, ctx, meta, file, extra);
   });
 }
 
@@ -342,14 +367,21 @@ export async function startDirectUpload(ctx: Ctx, input: unknown) {
 }
 
 /** Contrôle le fichier reçu (taille, type réel, antivirus) puis l'enregistre. Refusé : il est effacé. */
-export async function finishDirectUpload(ctx: Ctx, metaInput: unknown, up: { key: string; until: number; ticket: string; name: string }) {
+export async function finishDirectUpload(ctx: Ctx, metaInput: unknown, up: { key: string; until: number; ticket: string; name: string }, light?: { bytes: Uint8Array; info: unknown }) {
   const st = storage();
   if (!st.size || !up.key.startsWith(`${ctx.companyId}/`) || !verifySignature(`upload:${ctx.userId}:${up.key}:${up.until}`, up.ticket) || up.until < Date.now()) throw new AppError("Envoi expiré : recommencez", "invalid");
   const known = await read(ctx, (tx) => tx.select({ id: documents.id }).from(documents).where(eq(documents.storageKey, up.key)));
   if (known.length) throw new AppError("Fichier déjà enregistré", "conflict");
   try {
     if ((await st.size(up.key)) > MAX_DIRECT_BYTES) throw new AppError("Fichier trop volumineux", "limit");
-    return await uploadDocument(ctx, metaInput, { name: up.name, bytes: await st.get(up.key) }, up.key);
+    const info = light && sniff(light.bytes)?.mime === "image/jpeg" ? parse(mediaInfo, light.info) : null;
+    const doc = await uploadDocument(ctx, metaInput, { name: up.name, bytes: await st.get(up.key) }, { storedKey: up.key, media: info ? { ...info, pending: false } : undefined });
+    if (info && light) {
+      const key = `${ctx.companyId}/${randomUUID()}`;
+      // L'original est enregistré : un aperçu manqué ne doit pas le faire effacer.
+      await st.put(key, light.bytes, "image/jpeg").then(() => mutate(ctx, (tx) => tx.update(documents).set({ previewKey: key }).where(eq(documents.id, doc.id)))).catch((e) => console.error("[aperçu]", e));
+    }
+    return doc;
   } catch (e) {
     await st.remove(up.key).catch(() => undefined);
     throw e;
@@ -380,10 +412,17 @@ export async function getDocument(ctx: Ctx, id: string) {
   });
 }
 
-/** Contenu binaire, après contrôle d'accès. */
-export async function readDocumentFile(ctx: Ctx, id: string) {
+/** Fiche d'un document, après contrôle d'accès. */
+export async function openDocument(ctx: Ctx, id: string) {
   requirePerm(ctx, "documents.read");
-  const doc = await read(ctx, (tx) => loadDoc(tx, ctx, id, "documents.read"));
+  return read(ctx, (tx) => loadDoc(tx, ctx, id, "documents.read"));
+}
+
+/** Contenu binaire, après contrôle d'accès. `view` : la version légère d'une photo suffit (analyse par l'IA, publicité), l'original d'un iPhone n'étant pas toujours lisible ici. */
+export async function readDocumentFile(ctx: Ctx, id: string, opts: { view?: boolean } = {}) {
+  const doc = await openDocument(ctx, id);
+  const light = opts.view && doc.mimeType.startsWith("image/") ? await photoVersion(doc, "view") : null;
+  if (light) return { doc: { ...doc, mimeType: light.mime }, bytes: light.bytes ?? (await storage().get(light.key)) };
   return { doc, bytes: await storage().get(doc.storageKey) };
 }
 
@@ -493,10 +532,10 @@ export async function purgeDocuments(limit = 2000) {
   const days = Math.max(1, Number(process.env.DOCUMENT_RETENTION_DAYS) || 30);
   const cutoff = new Date(Date.now() - days * 86_400_000);
   const expired = await withSystem((tx) =>
-    tx.select({ id: documents.id, key: documents.storageKey }).from(documents).where(and(lt(documents.deletedAt, cutoff), ne(documents.kind, "invoice_pdf"))).limit(limit),
+    tx.select({ id: documents.id, key: documents.storageKey, preview: documents.previewKey, thumb: documents.thumbKey }).from(documents).where(and(lt(documents.deletedAt, cutoff), ne(documents.kind, "invoice_pdf"))).limit(limit),
   );
   for (const d of expired) {
-    await storage().remove(d.key);
+    for (const key of [d.key, d.preview, d.thumb]) if (key) await storage().remove(key);
     await withSystem((tx) => tx.delete(documents).where(eq(documents.id, d.id)));
   }
 
@@ -505,6 +544,8 @@ export async function purgeDocuments(limit = 2000) {
   const flush = async () => {
     const known = new Set((await withSystem(async (tx) => [
       ...(await tx.select({ key: documents.storageKey }).from(documents).where(inArray(documents.storageKey, batch))),
+      ...(await tx.select({ key: documents.previewKey }).from(documents).where(inArray(documents.previewKey, batch))),
+      ...(await tx.select({ key: documents.thumbKey }).from(documents).where(inArray(documents.thumbKey, batch))),
       ...(await tx.select({ key: absences.proofKey }).from(absences).where(inArray(absences.proofKey, batch))),
       ...(await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(inArray(workerCertifications.fileKey, batch))),
     ])).map((r) => r.key));

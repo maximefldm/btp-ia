@@ -6,6 +6,7 @@ import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { nativePushReady, vapidPublicKey } from "@/server/services/push";
 import { CallButtons } from "@/components/call-center";
 import { PushToggle } from "@/components/push-toggle";
+import { RingSetup } from "@/components/ring-setup";
 import { Avatar, Card, Empty, PageHeader } from "@/components/ui";
 import { callLength } from "@/lib/calls";
 import { dateTimeFr } from "@/lib/format";
@@ -67,6 +68,7 @@ export default async function CallsPage() {
             )}
           </Card>
           <Card title="Être prévenu quand l'application est fermée" icon={<BellRing size={17} />}>
+            <RingSetup />
             <PushToggle publicKey={vapidPublicKey()} native={nativePushReady()} />
             <p className="mt-2 text-[13px] text-ink-2">À activer une fois sur chaque téléphone. Vos <Link href="/settings/notifications" className="text-accent hover:underline">heures calmes</Link> sont respectées : l&apos;appel reste alors dans vos appels manqués.</p>
           </Card>

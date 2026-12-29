@@ -8,12 +8,27 @@
 const DB = "btp-pro-offline";
 const VERSION = 2;
 
+/** Fichier tel que l'appareil photo l'a donné : gardé par le navigateur, ou dans le dossier de l'application (`path` relatif à Directory.Data, l'adresse complète change à chaque mise à jour sur iPhone). */
+export interface OriginalFile {
+  source: Blob | { path: string };
+  name: string;
+  mime: string;
+  size: number;
+  video: boolean;
+  width: number | null;
+  height: number | null;
+  durationS: number | null;
+  takenAt: string | null;
+}
+
 export type QueuedOp =
   | { id: string; owner: string; kind: "clock_in"; at: string; payload: { siteId: string; latitude?: number | null; longitude?: number | null } ; label: string }
   | { id: string; owner: string; kind: "clock_out"; at: string; payload: { breakMinutes: number }; label: string }
   | { id: string; owner: string; kind: "message"; at: string; payload: { siteId: string; body: string }; label: string }
   | { id: string; owner: string; kind: "task_status"; at: string; payload: { taskId: string; status: string }; label: string }
-  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; zoneId?: string | null; captureId?: string; description: string | null; file: Blob; name: string }; label: string }
+  | { id: string; owner: string; kind: "photo"; at: string; payload: { siteId: string; zoneId?: string | null; captureId?: string; description: string | null; file: Blob; name: string; original?: OriginalFile }; label: string }
+  /** Original d'une photo ou d'une vidéo, après sa version légère. `refused` : gardé ici tant que la personne ne l'a pas enregistré ailleurs. */
+  | { id: string; owner: string; kind: "original"; at: string; payload: { documentId: string; siteId: string; original: OriginalFile; upload?: Record<string, unknown>; partSize?: number; refused?: string }; label: string }
   /** Enregistrement d'un « Montrer et dire », gardé compressé et effacé dès qu'il est transcrit. */
   | { id: string; owner: string; kind: "audio"; at: string; payload: { captureId: string; file: Blob }; label: string }
   | { id: string; owner: string; kind: "form"; at: string; payload: { form: string; fields: Record<string, string> }; label: string; later?: boolean };

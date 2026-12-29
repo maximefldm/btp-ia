@@ -83,7 +83,7 @@ export async function renderView(ctx: Ctx, input: z.input<typeof viewInput>, byt
 export async function createRenders(ctx: Ctx, input: z.input<typeof renderInput>) {
   const d = parse(renderInput, input);
   allowed(ctx);
-  const { doc, bytes } = await readDocumentFile(ctx, d.documentId);
+  const { doc, bytes } = await readDocumentFile(ctx, d.documentId, { view: true });
   if (!(PHOTO_MIMES as readonly string[]).includes(doc.mimeType)) throw new AppError("Choisissez une photo JPEG, PNG ou WebP", "invalid");
   const photo = (await lightPhoto(bytes, 1536)).toString("base64");
   const base = doc.name.replace(/^Projection IA non contractuelle \d* ?- /, "").replace(/\.[^.]+$/, "").slice(0, 120);

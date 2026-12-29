@@ -61,7 +61,8 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 >
 > SUR LE CHANTIER
 > • Pointez vos heures, avec ou sans position.
-> • Prenez des photos et rattachez-les au bon chantier.
+> • Prenez vos photos et vos vidéos dans l'application, en qualité d'origine, rangées par jour et par endroit.
+> • Refaites la même vue plus tard avec « Même cadrage », et montrez l'avant et l'après.
 > • Consultez vos tâches et vos plans sans réseau. Vos saisies partent au retour du réseau.
 > • Scannez l'étiquette d'un matériel pour ouvrir sa fiche.
 >
@@ -84,6 +85,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
 >
 > Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
+> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers and messages can be reported with "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
@@ -112,17 +114,39 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 ### À faire faire à chaque testeur (15 minutes)
 1. Installer, se connecter, répondre à la question sur l'assistant.
 2. Dicter une phrase avec « Appuyer et parler ».
-3. Terrain : pointer une arrivée, prendre une photo, passer en mode avion, cocher une tâche, remettre le réseau.
+3. Terrain : pointer une arrivée, prendre une photo et une vidéo avec « Ouvrir l'appareil photo », passer en mode avion, en prendre une autre, cocher une tâche, remettre le réseau.
 4. Ouvrir un devis en PDF et l'envoyer par le bouton de partage.
 5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
 6. Noter le modèle du téléphone et ce qui a bloqué.
 
-## Appels entre collègues (T-115)
-Dans l'application, un appel sonne quand elle est ouverte. Fermée, le téléphone reçoit une notification ordinaire (clés APNs et FCM nécessaires), pas une sonnerie plein écran. Ne pas promettre davantage dans la fiche. Pour le contrôleur : Menu > Appels ; un second compte est nécessaire pour décrocher.
+## Appels entre collègues (T-115, T-118)
+Un appel fait sonner le téléphone comme un appel ordinaire, application fermée et téléphone verrouillé compris. Il faut les clés APNs et FCM ; sans elles, l'appel sonne seulement dans l'application ouverte.
+
+- **iPhone** : écran d'appel d'Apple (PushKit et CallKit, `ios/App/App/Calls.swift`). Répondre sur un téléphone verrouillé demande Face ID, puis la conversation s'ouvre dans l'application. L'écran annonce toujours un appel vidéo : c'est ce qui fait ouvrir l'application par iOS. La caméra reste éteinte.
+- **Android** : écran d'appel plein écran (`RingActivity`). On parle sans déverrouiller, et rien de l'entreprise ne se voit. Pendant l'appel, une notification propose de raccrocher.
+- Pour le contrôleur : Menu > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
+
+**À déclarer à Apple** : modes d'arrière-plan `voip` et `audio`, utilisés seulement pour les appels entre membres d'une entreprise. CallKit n'est pas admis en Chine : ne pas y publier.
+
+**À déclarer dans la Play Console** (Contenu de l'application) :
+- `USE_FULL_SCREEN_INTENT` : application d'appel, oui.
+- `FOREGROUND_SERVICE_MICROPHONE` : appel vocal ou vidéo en cours, avec une courte vidéo qui montre un appel lancé, puis l'écran éteint.
+
+**Ne pas ajouter de bibliothèque d'appel (WebRTC) dans l'application iPhone sans préparer ce point** : elle apporterait son propre chiffrement, et Apple demande alors pour la France une déclaration à l'ANSSI. D'autres éditeurs ont attendu environ un mois. Aujourd'hui l'application n'utilise que le chiffrement d'iOS et n'a rien à fournir. C'est la condition pour parler sur iPhone sans le déverrouiller.
+
+## Appareil photo de l'application (T-119)
+Module `@capgo/camera-preview`, réglé par `scripts/mobile/camera.mjs` à chaque `npm run mobile:sync`. Une nouvelle version du module arrête la construction tant que ces réglages n'ont pas été relus.
+
+**Sur un vrai iPhone et un vrai Android, avant l'envoi** :
+1. Photo, puis « Informations » : au moins 12 Mpx, 24 ou 48 selon le téléphone. Tenir le téléphone droit, couché, puis à l'envers : la photo doit être dans le bon sens.
+2. Vidéo de 20 secondes avec du son, relue dans la page Photos du chantier.
+3. « Même cadrage » : la photo d'avant se superpose à la vue.
+4. Un appel reçu pendant une vidéo ; l'application fermée pendant un envoi, puis rouverte : l'envoi reprend.
+5. Refuser l'accès à la caméra : l'écran explique où l'autoriser et propose les photos du téléphone.
 
 ## Jamais essayé
-Un vrai téléphone, les notifications (clés absentes), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
+Un vrai téléphone, les notifications et la sonnerie de l'iPhone (clés absentes, et le simulateur ne reçoit pas ces messages), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
 
-**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive.
+**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive. Fermer puis rouvrir l'application plusieurs fois : la page est restée vide une fois sur le simulateur (29/12), sans cause trouvée.
 
 GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 minutes avec « not acquired » n'est pas une panne, la relancer plus tard.

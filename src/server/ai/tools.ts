@@ -364,7 +364,7 @@ export const TOOLS: ToolDef[] = [
     permission: "documents.read",
     input: z.object({ documentId: zId }),
     run: async (ctx, i) => {
-      const { doc, bytes } = await docsSvc.readDocumentFile(ctx, i.documentId);
+      const { doc, bytes } = await docsSvc.readDocumentFile(ctx, i.documentId, { view: true });
       const VISUAL = ["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"] as const;
       const mediaType = VISUAL.find((m) => m === doc.mimeType);
       if (bytes.length > 10_000_000) return { error: "Fichier trop lourd pour l'analyse (10 Mo maximum)." };
