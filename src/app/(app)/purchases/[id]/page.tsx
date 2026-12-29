@@ -3,12 +3,13 @@ import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { getPurchaseOrder } from "@/server/services/stock";
+import { orderReminders } from "@/server/services/auto-send";
 import { orderReview } from "@/server/services/sourcing";
 import { reviewDeliveryAction } from "@/app/_actions/followup";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Select, Table, Td } from "@/components/ui";
-import { purchaseOrderStatusAction, receivePurchaseOrderAction } from "@/app/_actions/stock";
-import { PO_STATUS_LABEL, dateFr, qtyFr, euros } from "@/lib/format";
+import { purchaseOrderStatusAction, receivePurchaseOrderAction, setExpectedDateAction } from "@/app/_actions/stock";
+import { PO_STATUS_LABEL, dateFr, dateTimeFr, qtyFr, euros } from "@/lib/format";
 
 const MARKS = [5, 4, 3, 2, 1].map((n) => ({ value: String(n), label: `${n} sur 5` }));
 export const metadata = { title: "Commande" };
@@ -19,6 +20,9 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
   const { po, canOpenSite, supplier, siteName, lines } = await orNotFound(getPurchaseOrder(ctx, id));
   const received = ["partially_delivered", "delivered", "closed"].includes(po.status);
   const review = received && can(ctx, "stock.write") ? await orderReview(ctx, po.id) : null;
+  const waiting = ["requested", "approved", "ordered", "partially_delivered"].includes(po.status);
+  const canDate = waiting && can(ctx, "purchasing.order");
+  const reminders = await orderReminders(ctx, po.id);
   const st = PO_STATUS_LABEL[po.status];
   const actions: { status: string; label: string; show: boolean; variant?: "secondary" | "danger"; hint?: string }[] = [
     { status: "approved", label: "Valider la demande", show: po.status === "requested" && can(ctx, "purchasing.approve") },
@@ -36,6 +40,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={st?.tone}>{st?.label ?? po.status}</Badge>
+            {po.automatic && <Badge tone="blue">Envoyée automatiquement</Badge>}
             {supplier.name}
             {canOpenSite ? (
               <Link href={`/sites/${po.siteId}`} className="hover:underline">
@@ -99,6 +104,21 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
               </div>
               <Field label="Remarque" name="comment" maxLength={1000} defaultValue={review?.comment ?? ""} />
             </ActionForm>
+          </Card>
+        )}
+        {(canDate || reminders.length > 0) && (
+          <Card title="Livraison">
+            {canDate && (
+              <ActionForm action={setExpectedDateAction} variant="secondary" className="space-y-2">
+                <input type="hidden" name="id" value={po.id} />
+                <Field label={po.expectedDate ? "Nouvelle date annoncée" : "Date annoncée"} name="date" type="date" required defaultValue={po.expectedDate ?? ""} />
+              </ActionForm>
+            )}
+            {reminders.length > 0 && (
+              <ul className="mt-3 space-y-1 text-sm">
+                {reminders.map((r) => <li key={r.id}>{r.status === "failed" ? <span className="text-danger">Relance non partie le {dateTimeFr(r.createdAt)} : {r.error}</span> : <>Fournisseur relancé le {dateTimeFr(r.createdAt)}</>}</li>)}
+              </ul>
+            )}
           </Card>
         )}
         {actions.some((a) => a.show) && (

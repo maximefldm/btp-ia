@@ -24,6 +24,7 @@ import { sendDueSocialPosts } from "../src/server/services/social";
 import { refreshReviews } from "../src/server/services/reviews";
 import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
+import { runAutoSend } from "../src/server/services/auto-send";
 import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
 import { upgradeDefaultAutomations } from "../src/server/services/automations";
@@ -83,6 +84,8 @@ void loop("social", 60_000, sendDueSocialPosts);
 void loop("reviews", 15 * 60_000, refreshReviews);
 // Factures payées en ligne : paiements dont le message de Stripe ne serait pas arrivé.
 void loop("payments", 10 * 60_000, sweepPayments);
+// Rappels de rendez-vous, points aux clients, relances de fournisseurs et d'attestations (entreprises qui les ont activés).
+void loop("auto-send", 10 * 60_000, runAutoSend);
 void loop("trials", 60 * 60_000, remindTrials);
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.

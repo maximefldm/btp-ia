@@ -5,8 +5,11 @@ import { can } from "@/server/permissions";
 import { listAppointments, parisParts, proposeSlots } from "@/server/services/appointments";
 import { listTasks } from "@/server/services/tasks";
 import { listSites } from "@/server/services/sites";
+import { listClients } from "@/server/services/clients";
 import { listWorkers } from "@/server/services/workers";
 import { ActionForm } from "@/components/action-form";
+import { Check } from "@/components/check";
+import { autoSendOf } from "@/lib/auto-send";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
 import { createAppointmentAction, deleteAppointmentAction } from "@/app/_actions/appointments";
 import { dateFr } from "@/lib/format";
@@ -29,13 +32,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const writer = can(ctx, "tasks.write");
   const chosen = (Array.isArray(p.w) ? p.w : p.w ? [p.w] : []).filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 10);
   const duration = Math.min(Math.max(Number(p.duration) || 0, 0), 600);
-  const [appts, tasks, sites, workers, slots] = await Promise.all([
+  const [appts, tasks, sites, workers, slots, clients] = await Promise.all([
     listAppointments(ctx, { from: days[0], to: days[6] }),
     listTasks(ctx, { from: days[0], to: days[6] }),
     can(ctx, "sites.read") ? listSites(ctx, {}) : Promise.resolve([]),
     can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : Promise.resolve([]),
     duration ? proposeSlots(ctx, { durationMinutes: duration, workerIds: chosen }) : Promise.resolve(null),
+    writer && can(ctx, "clients.read") ? listClients(ctx, { limit: 500 }) : Promise.resolve([]),
   ]);
+  const reminding = autoSendOf(ctx.settings).appointment.on;
   const workerName = new Map(workers.map((w) => [w.id, `${w.firstName} ${w.lastName}`.trim()]));
   const siteOpts = sites.filter((s) => !["cancelled", "archived"].includes(s.status)).map((s) => ({ value: s.id, label: s.name }));
   const workerOpts = workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }));
@@ -70,6 +75,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                       <div className="font-medium">{parisParts(a.startsAt).time}–{parisParts(a.endsAt).time} · {a.title}</div>
                       <div className="opacity-75">{[siteName, clientName, a.location].filter(Boolean).join(" · ")}</div>
                       {a.workerIds.length > 0 && <div className="opacity-75">{a.workerIds.map((w) => workerName.get(w) ?? "?").join(", ")}</div>}
+                      {a.remindClient && <div className="opacity-75">{a.remindedAt ? "Client prévenu" : "Le client sera prévenu"}</div>}
                       {writer && (
                         <ActionForm action={deleteAppointmentAction} submit="Annuler" variant="secondary" className="mt-1 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_p]:text-white">
                           <input type="hidden" name="id" value={a.id} />
@@ -121,9 +127,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                   <Field label="Fin" name="end" type="time" required defaultValue={hh(p.end) ?? "10:00"} />
                 </div>
                 {siteOpts.length > 0 && <Select label="Chantier" name="siteId" defaultValue={p.site ?? ""} options={[{ value: "", label: "—" }, ...siteOpts]} />}
+                {clients.length > 0 && <Select label="Client" name="clientId" defaultValue="" options={[{ value: "", label: "Celui du chantier" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
                 {workerOpts.length > 0 && <Select label="Intervenants" name="workerIds" multiple defaultValue={chosen} options={workerOpts} />}
                 <Field label="Lieu" name="location" maxLength={300} />
                 <Field label="Notes" name="notes" maxLength={2000} />
+                <Check name="remindClient" label="Prévenir le client avant le rendez-vous" />
+                <p className="text-xs text-muted">{reminding ? "Il verra l'objet, l'heure et le lieu, jamais les notes." : "Aucun rappel ne part pour l'instant : la direction doit l'activer dans Automatisations."}</p>
               </ActionForm>
             </Card>
           </div>

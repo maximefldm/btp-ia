@@ -3,6 +3,8 @@ import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
+import { clientUpdate } from "@/server/services/auto-send";
+import { sendClientUpdateAction, setClientUpdatesAction } from "@/app/_actions/automations";
 import { canCapture } from "@/server/services/captures";
 import { canPassport } from "@/server/services/passport";
 import { canTwin, zoneChoices } from "@/server/services/twin";
@@ -36,7 +38,8 @@ import { SiteMap } from "@/components/site-map";
 import { SiteSupplies } from "@/components/site-supplies";
 import { agencyChoices } from "@/server/services/agencies";
 import { LinkButton, Avatar, Badge, Card, Empty, Field, IconTile, KeyPoints, PageHeader, Select, Stat, TextArea, type KeyPoint } from "@/components/ui";
-import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel, Building2, ScanEye } from "lucide-react";
+import { Box, Camera, Clock, HardHat, Target, Wallet, ClipboardCheck, ClipboardList, FileText, FolderOpen, History, Info, ListChecks, MapPinned, MessageSquare, NotebookPen, Ruler, UsersRound, CalendarDays, ShieldCheck, Wrench, FolderCheck, Recycle, ShieldAlert, Scale, Gavel, Building2, ScanEye, Send } from "lucide-react";
+import { WEEKDAYS } from "@/lib/auto-send";
 import { EXPERT_KINDS, EXPERT_STATUS, HISTORY_LABEL, quoteStatus, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros, invoiceStatus } from "@/lib/format";
 import { SITE_STATUSES } from "@/server/db/schema";
 import {
@@ -84,6 +87,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   const profit = can(ctx, "finance.read") ? await siteProfitability(ctx, id).catch(() => null) : null;
   const mapsUrl = s.latitude != null ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}` : s.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([s.address, s.postalCode, s.city].filter(Boolean).join(" "))}` : null;
   const schedule = can(ctx, "invoices.read") ? await siteSchedule(ctx, id).catch(() => []) : [];
+  const update = canWrite && s.clientId ? await clientUpdate(ctx, id).catch(() => null) : null;
   const [forecast] = await siteForecasts(ctx, id);
   const defects = await defectCounts(ctx, id);
   const control = await findingCounts(ctx, id);
@@ -580,6 +584,23 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                 <Select label="Pour" name="pour" options={[{ value: "equipe", label: "L'entreprise (complet)" }, { value: "client", label: "Le client (travaux et photos partagées)" }]} />
                 <button className="press rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium hover:bg-soft">Créer le PDF</button>
               </form>
+            </Tool>
+          )}
+          {update && (
+            <Tool icon={<Send size={17} />} title="Point au client" action={update.last && <span className="text-xs text-muted">Envoyé le {dateFr(update.last)}</span>}>
+              {update.company.on && (
+                <p className="text-[13px] text-ink-2">{!update.on ? "Arrêté pour ce chantier." : !update.email ? "Rien ne part : ce client n'a pas d'adresse email." : !["in_progress", "delayed"].includes(s.status) ? "Partira chaque semaine quand le chantier aura commencé." : update.news ? `Part tout seul le ${WEEKDAYS[update.company.day - 1]} à partir de ${update.company.hour} h.` : "Rien de nouveau depuis le dernier point : il ne partira pas."}</p>
+              )}
+              <details className="mt-1 text-[13px]">
+                <summary className="cursor-pointer text-accent">Lire et envoyer</summary>
+                <p className="my-2 whitespace-pre-wrap break-words rounded-lg bg-soft p-3">{update.text}</p>
+                {update.email ? <ActionForm action={sendClientUpdateAction} submit="Envoyer maintenant" variant="secondary"><input type="hidden" name="id" value={s.id} /></ActionForm> : <p className="text-warn">Ajoutez une adresse email à la fiche du client.</p>}
+              </details>
+              {update.company.on && (
+                <ActionForm action={setClientUpdatesAction} submit={update.on ? "Ne plus l'envoyer pour ce chantier" : "Reprendre l'envoi chaque semaine"} variant="secondary" className="mt-2">
+                  <input type="hidden" name="id" value={s.id} /><input type="hidden" name="on" value={update.on ? "0" : "1"} />
+                </ActionForm>
+              )}
             </Tool>
           )}
           {control && (

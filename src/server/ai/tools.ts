@@ -98,6 +98,8 @@ export interface ToolDef<S extends z.ZodType = z.ZodType> {
   input: S;
   run: (ctx: Ctx, input: z.infer<S>) => Promise<unknown>;
   summarize?: (input: z.infer<S>) => string;
+  /** Étape d'une automatisation, jamais proposée à l'IA : l'accord et les limites sont dans un réglage de l'entreprise, contrôlés par le service. */
+  internal?: boolean;
 }
 
 export type AgentKey = "admin" | "sales" | "finance" | "sites" | "planning" | "purchasing" | "hr" | "documents" | "customer" | "monitoring";
@@ -1196,7 +1198,7 @@ export const TOOLS: ToolDef[] = [
     agent: "planning",
     kind: "write",
     permission: "tasks.write",
-    input: z.object({ title: z.string(), day: zDate, start: z.string().describe("HH:MM"), end: z.string().describe("HH:MM"), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional() }),
+    input: z.object({ title: z.string(), day: zDate, start: z.string().describe("HH:MM"), end: z.string().describe("HH:MM"), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional(), remindClient: z.boolean().optional().describe("rappel envoyé au client la veille ; à mettre seulement si le client est attendu à ce rendez-vous") }),
     run: (ctx, i) => apptSvc.createAppointment(ctx, i),
     summarize: (i) => `Créer le rendez-vous « ${i.title} » le ${i.day} de ${i.start} à ${i.end}`,
   }),
@@ -1206,7 +1208,7 @@ export const TOOLS: ToolDef[] = [
     agent: "planning",
     kind: "write",
     permission: "tasks.write",
-    input: z.object({ id: zId, title: z.string().optional(), day: zDate.optional(), start: z.string().optional(), end: z.string().optional(), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional() }),
+    input: z.object({ id: zId, title: z.string().optional(), day: zDate.optional(), start: z.string().optional(), end: z.string().optional(), siteId: zId.nullish(), clientId: zId.nullish(), location: z.string().nullish(), notes: z.string().nullish(), workerIds: z.array(zId).optional(), remindClient: z.boolean().optional() }),
     run: (ctx, { id, ...rest }) => apptSvc.updateAppointment(ctx, id, rest),
     summarize: (i) => `Modifier le rendez-vous${i.day ? ` (nouvelle date ${i.day}${i.start ? ` à ${i.start}` : ""})` : ""}`,
   }),
@@ -1990,6 +1992,17 @@ export const TOOLS: ToolDef[] = [
     run: (ctx, i) => eventTools.restockNeed(ctx, i.stockItemId),
   }),
   tool({
+    name: "auto_order",
+    description: "Stock bas : envoie la commande au fournisseur, seulement si l'envoi automatique est activé et sous les plafonds de l'entreprise.",
+    agent: "purchasing",
+    kind: "write",
+    internal: true,
+    permission: "purchasing.request",
+    input: z.object({ stockItemId: zId }),
+    run: (ctx, i) => eventTools.autoOrder(ctx, i.stockItemId),
+    summarize: () => "Envoyer la commande sous le plafond",
+  }),
+  tool({
     name: "prepare_restock",
     description: "Prépare la commande de réapprovisionnement d'un article sous son seuil. Refusé si une commande est déjà en route.",
     agent: "purchasing",
@@ -2389,7 +2402,7 @@ export const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
 
 /** Outils visibles pour un utilisateur : jamais plus que ses permissions. */
 export function toolsFor(ctx: Ctx) {
-  return TOOLS.filter((t) => !t.permission || can(ctx, t.permission));
+  return TOOLS.filter((t) => !t.internal && (!t.permission || can(ctx, t.permission)));
 }
 
 export const permissionLabel = (p?: Permission) => (p ? PERMISSIONS[p].label : "");

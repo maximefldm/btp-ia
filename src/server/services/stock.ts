@@ -1,9 +1,9 @@
 import "server-only";
 import { z } from "zod";
-import { dateFr } from "@/lib/format";
+import { dateFr, euros } from "@/lib/format";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
-import { expenses, purchaseOrderLines, purchaseOrders, sites, stockItems, stockMovements, suppliers } from "../db/schema";
+import { companies, expenses, purchaseOrderLines, purchaseOrders, sites, stockItems, stockMovements, suppliers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -283,8 +283,11 @@ export async function getPurchaseOrder(ctx: Ctx, id: string) {
   });
 }
 
-/** Demande de commande (ouvrier, chef) ou commande directe (responsable achats : statut « approved »). */
-export async function createPurchaseOrder(ctx: Ctx, input: z.input<typeof poInput>) {
+/**
+ * Demande de commande (ouvrier, chef) ou commande directe (responsable achats : statut « approved »).
+ * `automatic` : commande faite sans personne. Contrôle des plafonds dans la même transaction ; il lève une erreur pour tout arrêter.
+ */
+export async function createPurchaseOrder(ctx: Ctx, input: z.input<typeof poInput>, automatic?: (tx: Tx, totalCents: number) => Promise<void>) {
   requirePerm(ctx, "purchasing.request");
   const d = parse(poInput, input);
   const direct = can(ctx, "purchasing.approve");
@@ -297,11 +300,12 @@ export async function createPurchaseOrder(ctx: Ctx, input: z.input<typeof poInpu
       const found = await tx.select({ id: stockItems.id }).from(stockItems).where(inArray(stockItems.id, itemIds));
       if (found.length !== new Set(itemIds).size) throw new AppError("Article de stock inconnu", "invalid");
     }
-    const number = await nextNumber(tx, ctx.companyId, "purchase_order", "BC");
     const total = d.lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPriceCents), 0);
+    await automatic?.(tx, total);
+    const number = await nextNumber(tx, ctx.companyId, "purchase_order", "BC");
     const [po] = await tx
       .insert(purchaseOrders)
-      .values({ companyId: ctx.companyId, number, supplierId: d.supplierId, siteId: d.siteId ?? null, expectedDate: d.expectedDate ?? null, notes: d.notes, status: direct ? "approved" : "requested", totalHtCents: total, requestedBy: ctx.userId, approvedBy: direct ? ctx.userId : null })
+      .values({ companyId: ctx.companyId, number, supplierId: d.supplierId, siteId: d.siteId ?? null, expectedDate: d.expectedDate ?? null, notes: d.notes, status: direct ? "approved" : "requested", automatic: !!automatic, totalHtCents: total, requestedBy: ctx.userId, approvedBy: direct ? ctx.userId : null })
       .returning();
     await tx.insert(purchaseOrderLines).values(d.lines.map((l) => ({ ...l, stockItemId: l.stockItemId ?? null, companyId: ctx.companyId, purchaseOrderId: po.id })));
     await record(tx, ctx, { type: direct ? "purchase_order.approved" : "purchase_order.requested", entityType: "purchase_order", entityId: po.id, payload: { number, siteId: po.siteId, totalHtCents: total } });
@@ -342,18 +346,38 @@ export async function sendPurchaseOrder(ctx: Ctx, id: string) {
   const { po, supplier, siteName, lines } = await getPurchaseOrder(ctx, id);
   if (po.status !== "approved") throw new AppError("Seule une commande validée peut être envoyée", "conflict");
   if (!supplier.email) throw new AppError("Ce fournisseur n'a pas d'adresse email", "invalid");
+  const [place] = await read(ctx, (tx) => po.siteId
+    ? tx.select({ address: sites.address, postalCode: sites.postalCode, city: sites.city }).from(sites).where(eq(sites.id, po.siteId))
+    : tx.select({ address: companies.address, postalCode: sql<null>`null`, city: sql<null>`null` }).from(companies).where(eq(companies.id, ctx.companyId)));
+  const where = [place?.address, [place?.postalCode, place?.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const text = [
     `Bonjour${supplier.contactName ? ` ${supplier.contactName}` : ""},`,
     "",
     `Merci de bien vouloir nous livrer la commande ${po.number}${siteName ? ` pour le chantier « ${siteName} »` : ""}${po.expectedDate ? `, pour le ${dateFr(po.expectedDate)}` : ""} :`,
     ...lines.map((l) => `- ${l.quantity} ${l.unit} ${l.label}`),
+    where ? `\nAdresse de livraison : ${where}` : "",
     po.notes ? `\n${po.notes}` : "",
+    // Personne n'a relu les prix : le fournisseur doit parler avant de livrer plus cher.
+    po.automatic ? `\nMontant attendu d'après vos derniers prix : ${euros(po.totalHtCents)} HT. Si vos prix ont augmenté, prévenez-nous avant de livrer.` : "",
     "",
     `Cordialement,\n${ctx.userName}\n${ctx.companyName}`,
   ].join("\n");
   const r = await sendEmail({ to: supplier.email, subject: `Commande ${po.number} - ${ctx.companyName}`, text, companyId: ctx.companyId });
   if (!r.sent) throw new AppError("Email non envoyé : aucun service d'envoi n'est configuré. Transmettez la commande au fournisseur puis marquez-la « commandée ».", "invalid");
   return setPurchaseOrderStatus(ctx, id, "ordered");
+}
+
+/** Nouvelle date annoncée par le fournisseur : l'alerte de retard et les relances repartent de cette date. */
+export async function setExpectedDate(ctx: Ctx, id: string, date: string) {
+  requirePerm(ctx, "purchasing.order");
+  const expectedDate = parse(zDate, date);
+  await mutate(ctx, async (tx) => {
+    const [po] = await tx.select().from(purchaseOrders).where(and(eq(purchaseOrders.id, parse(zId, id)), await poScope(tx, ctx))).for("update");
+    if (!po) throw notFound("Commande");
+    if (!["requested", "approved", "ordered", "partially_delivered"].includes(po.status)) throw new AppError("Cette commande n'attend plus de livraison", "conflict");
+    await tx.update(purchaseOrders).set({ expectedDate, updatedAt: new Date() }).where(eq(purchaseOrders.id, po.id));
+    await record(tx, ctx, { type: "purchase_order.rescheduled", entityType: "purchase_order", entityId: po.id, payload: { number: po.number, siteId: po.siteId, from: po.expectedDate, to: expectedDate } });
+  });
 }
 
 /** Réception (partielle ou totale). Les lignes liées au stock l'alimentent ; les autres deviennent des dépenses du chantier. */

@@ -55,3 +55,7 @@ Adresse de livraison et téléphone demandés au paiement, donnés au fournisseu
 ## Paiements (T-126)
 
 Un paiement enregistré ne se modifie ni ne s'efface tant que l'entreprise est cliente : obligation fiscale (six ans, LPF art. L102 B). Il part avec la fermeture complète de l'entreprise, prévenue de télécharger son Journal des paiements avant.
+
+## Envois automatiques (T-128)
+
+`auto_messages` contient l'adresse et le texte des messages partis seuls. Conservés un an, effacés avec la fiche du client ou du sous-traitant, présents dans l'export de l'entreprise.
