@@ -92,8 +92,8 @@ export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<A
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await requireUser();
   return run(async () => {
-    await changePassword(s.u.id, str(fd, "current") ?? "", str(fd, "next") ?? "");
-    return "Mot de passe modifié";
+    await changePassword(s.u.id, str(fd, "current") ?? "", str(fd, "next") ?? "", s.s.id);
+    return "Mot de passe modifié. Vos autres appareils sont déconnectés.";
   });
 }
 

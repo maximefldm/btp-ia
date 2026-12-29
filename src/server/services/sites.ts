@@ -28,6 +28,7 @@ import {
   suppliers,
   lessons,
 } from "../db/schema";
+import { workerFor } from "./workers";
 import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { openAlerts } from "./alerts";
@@ -107,6 +108,13 @@ export async function listSites(ctx: Ctx, opts: { q?: string; status?: string; c
 export const activeSiteNames = (ctx: Ctx) =>
   read(ctx, async (tx) => tx.select({ id: sites.id, name: sites.name }).from(sites).where(and(isNull(sites.deletedAt), siteFilter(sites.id, await accessibleSiteIds(tx, ctx, "sites.read")), sql`${sites.status} in ('planned','in_progress','delayed','paused')`)).orderBy(asc(sites.name)).limit(100));
 
+/** Sur le chantier, l'équipe a besoin du nom et du téléphone du client, rien de plus de sa fiche. */
+function siteClient(ctx: Ctx, c: typeof clients.$inferSelect) {
+  const { id, name, contactName, phone } = c;
+  const full = can(ctx, "clients.read");
+  return { id, name, contactName, phone, email: full ? c.email : null, notes: full ? c.notes : null };
+}
+
 export async function getSite360(ctx: Ctx, id: string) {
   requirePerm(ctx, "sites.read");
   return read(ctx, async (tx) => {
@@ -158,8 +166,8 @@ export async function getSite360(ctx: Ctx, id: string) {
 
     return {
       site: showMoney ? site : { ...site, budgetCents: null },
-      client,
-      team: team.map((t) => ({ ...t.a, worker: redact(ctx, t.w, { "field.worker.cost": ["hourlyCostCents"] }) })),
+      client: client && siteClient(ctx, client),
+      team: team.map((t) => ({ ...t.a, worker: workerFor(ctx, t.w) })),
       tasks: siteTasks.map((t) => ({ ...t, assigneeIds: assignees.filter((a) => a.taskId === t.id).map((a) => a.workerId) })),
       quotes: can(ctx, "field.site.budget") ? siteQuotes : siteQuotes.map((q) => ({ ...q, estimatedCostCents: 0 })),
       invoices: siteInvoices,

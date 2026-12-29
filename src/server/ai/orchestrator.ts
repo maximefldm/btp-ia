@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { agentRuns, alerts, channels, companies, memberships, messages } from "../db/schema";
-import { loadCtx, type Ctx } from "../permissions";
+import { isLeader, loadCtx, type Ctx } from "../permissions";
 import { mutate, read } from "../services/_base";
 import { notify } from "../events/processor";
 import { AGENTS, type AgentDef } from "./agents";
@@ -236,10 +236,12 @@ export async function delegate(ctx: Ctx, agent: AgentKey, mission: string, siteI
   if (!aiConfigured()) return { started: false, reason: "Aucun fournisseur IA configuré" };
   const steps: Step[] = [{ agent, instructions: mission }];
   // Lancement détaché : la réponse du chat n'attend pas la fin de la mission.
-  void runChain({ ...ctx, actor: "ai" }, { steps, trigger: "delegation", entityType: siteId ? "site" : undefined, entityId: siteId ?? null, context: mission }).catch((e) => console.error("[delegate]", e));
+  void runChain({ ...ctx, actor: "ai" }, { steps, trigger: "delegation", entityType: siteId ? "site" : undefined, entityId: siteId ?? null, context: mission, requireApproval: ctx.requireApproval }).catch((e) => console.error("[delegate]", e));
   return { started: true, agent: AGENTS[agent].label, followUp: "Le compte rendu arrivera dans les notifications et sur la page Agents." };
 }
 
+/** Les agents travaillent avec les droits du patron : leurs comptes rendus sont pour la direction. Les autres ne voient que les missions qu'ils ont confiées. */
 export async function listAgentRuns(ctx: Ctx, limit = 50) {
-  return read(ctx, (tx) => tx.select().from(agentRuns).orderBy(desc(agentRuns.createdAt)).limit(limit));
+  const mine = isLeader(ctx) ? undefined : eq(agentRuns.actingUserId, ctx.userId);
+  return read(ctx, (tx) => tx.select().from(agentRuns).where(mine).orderBy(desc(agentRuns.createdAt)).limit(limit));
 }

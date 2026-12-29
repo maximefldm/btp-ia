@@ -38,7 +38,7 @@ Défaut : 3 en conversation, 2 en arrière-plan, réglable par module dans Param
 Consommation enregistrée dans `ai_usage`.
 
 ## Mémoire et brief
-`remember` enregistre des faits d'entreprise injectés dans le prompt. Le brief quotidien est généré à l'heure configurée.
+`remember` enregistre des faits injectés dans le prompt (`services/ai-memory.ts`). Avec `user_id`, le fait ne vaut que pour son auteur ; sans, il est lu par l'assistant de toute l'équipe, et seule la direction peut l'écrire. Le brief quotidien est généré à l'heure configurée.
 
 ## Agents spécialisés et orchestrateur
 Code : `src/server/ai/agents.ts` (missions, limites), `src/server/ai/orchestrator.ts`.

@@ -157,6 +157,7 @@ export default async function SettingsPage() {
                 <li key={m.id} className="flex items-center gap-2 py-2 text-sm">
                   <span className="flex-1">{m.name} <span className="text-xs text-muted">{m.email}</span></span>
                   <span className="text-xs">{ROLE_LABELS[m.role as Role]}</span>
+                  {m.status !== "active" && <span className="text-xs text-muted">Accès coupé</span>}
                 </li>
               ))}
             </ul>

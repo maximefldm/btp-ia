@@ -4,6 +4,7 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
+import { cutAccess } from "./workers";
 import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
@@ -178,7 +179,7 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     if (w.membershipId) {
       const [m] = await tx.select({ role: memberships.role }).from(memberships).where(eq(memberships.id, w.membershipId));
       if (m?.role === "owner") throw new AppError("La fiche d'un patron ne peut pas être effacée ici", "conflict");
-      await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, w.membershipId));
+      await cutAccess(tx, ctx, w.membershipId);
     }
     await tx.update(workers).set({ email: null, phone: null, notes: null, skills: [], active: false, version: sql`${workers.version} + 1` }).where(eq(workers.id, id));
     await tx.update(timeEntries).set({ latitude: null, longitude: null, note: null }).where(eq(timeEntries.workerId, id));

@@ -116,8 +116,9 @@ export const quoteInput = z.object({
 async function quoteScope(tx: Tx, ctx: Ctx, perm: Permission = "quotes.read") {
   const ids = await accessibleSiteIds(tx, ctx, perm);
   if (ids === null) return undefined;
-  const clientCond = ctx.role === "client" ? sql`${quotes.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})` : sql`false`;
-  return or(ids.length ? inArray(quotes.siteId, ids) : sql`false`, clientCond);
+  // Un client ne voit jamais un brouillon, même avec son adresse exacte.
+  if (ctx.role === "client") return and(ne(quotes.status, "draft"), or(ids.length ? inArray(quotes.siteId, ids) : sql`false`, sql`${quotes.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})`));
+  return ids.length ? inArray(quotes.siteId, ids) : sql`false`;
 }
 
 export async function listQuotes(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; q?: string; page?: number } = {}) {
@@ -469,8 +470,9 @@ export const invoiceInput = z.object({
 async function invoiceScope(tx: Tx, ctx: Ctx, perm: Permission = "invoices.read") {
   const ids = await accessibleSiteIds(tx, ctx, perm);
   if (ids === null) return undefined;
-  const clientCond = ctx.role === "client" ? sql`${invoices.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})` : sql`false`;
-  return or(ids.length ? inArray(invoices.siteId, ids) : sql`false`, clientCond);
+  // Un client ne voit jamais un brouillon, même avec son adresse exacte.
+  if (ctx.role === "client") return and(ne(invoices.status, "draft"), or(ids.length ? inArray(invoices.siteId, ids) : sql`false`, sql`${invoices.clientId} in (select id from clients where portal_membership_id = ${ctx.membershipId})`));
+  return ids.length ? inArray(invoices.siteId, ids) : sql`false`;
 }
 
 export async function listInvoices(ctx: Ctx, opts: { status?: string; clientId?: string; siteId?: string; overdue?: boolean; q?: string; page?: number } = {}) {

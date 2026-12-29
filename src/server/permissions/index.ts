@@ -40,7 +40,12 @@ export interface Ctx {
   aiConsent?: "yes" | "no";
   /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
   automationChain?: string[];
+  /** Travail lancé par le texte d'un tiers : toute écriture attend un accord, y compris dans une mission déléguée. */
+  requireApproval?: boolean;
 }
+
+/** Direction de l'entreprise : patron et administrateurs. */
+export const isLeader = (ctx: Pick<Ctx, "role">) => ctx.role === "owner" || ctx.role === "admin";
 
 /**
  * Résolution des 7 niveaux :

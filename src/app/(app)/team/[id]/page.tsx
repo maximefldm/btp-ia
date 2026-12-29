@@ -67,6 +67,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
                 <Field label="Compétences" name="skills" hint="Séparées par des virgules" defaultValue={w.skills.join(", ")} />
                 <TextArea label="Notes" name="notes" rows={2} defaultValue={w.notes ?? ""} />
                 <Check name="active" label="En activité" defaultChecked={w.active} />
+                <p className="text-xs text-muted">Décocher coupe tout de suite son accès à l&apos;application. Pour le lui rendre, envoyez-lui une nouvelle invitation.</p>
               </ActionForm>
             </details>
           </Card>

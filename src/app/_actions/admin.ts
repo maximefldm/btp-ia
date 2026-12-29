@@ -5,9 +5,10 @@ import { updateAutomation } from "@/server/services/automations";
 import { DASHBOARD_WIDGETS, inviteMember, saveDashboardLayout, updateCompanySettings } from "@/server/services/accounts";
 import { CORE_MODULES, MODULES, ROLE_LABELS } from "@/server/permissions/catalog";
 import { mutate } from "@/server/services/_base";
-import { aiMemories, notifications } from "@/server/db/schema";
+import { changeMemory } from "@/server/services/ai-memory";
+import { parse, zId } from "@/server/services/_base";
+import { notifications } from "@/server/db/schema";
 import { requirePerm } from "@/server/permissions";
-import { record } from "@/server/events/record";
 import { list, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
 import { setJob } from "@/server/services/jobs";
@@ -83,16 +84,8 @@ export async function inviteAction(_: ActionState, fd: FormData): Promise<Action
 
 export async function deleteMemoryAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  requirePerm(ctx, "ai.use");
-  return run(async () =>
-    void (await mutate(ctx, async (tx) => {
-      const id = str(fd, "id") ?? "";
-      const active = str(fd, "active");
-      if (active != null) await tx.update(aiMemories).set({ active: active === "1" }).where(eq(aiMemories.id, id));
-      else await tx.delete(aiMemories).where(eq(aiMemories.id, id));
-      await record(tx, ctx, { type: active != null ? "ai.memory_toggled" : "ai.memory_deleted", entityType: "ai_memory", entityId: id });
-    })),
-  );
+  const active = str(fd, "active");
+  return run(async () => changeMemory(ctx, parse(zId, str(fd, "id")), active == null ? undefined : active === "1"));
 }
 
 export async function saveAgentsSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
