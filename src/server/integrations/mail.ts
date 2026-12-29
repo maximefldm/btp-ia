@@ -96,6 +96,14 @@ const OAUTH = {
     secret: () => process.env.GOOGLE_CLIENT_SECRET ?? "",
     extra: { access_type: "offline", prompt: "consent" } as Record<string, string>,
   },
+  google_business: {
+    authorize: "https://accounts.google.com/o/oauth2/v2/auth",
+    token: "https://oauth2.googleapis.com/token",
+    scope: "openid email https://www.googleapis.com/auth/business.manage",
+    id: () => process.env.GOOGLE_CLIENT_ID ?? "",
+    secret: () => process.env.GOOGLE_CLIENT_SECRET ?? "",
+    extra: { access_type: "offline", prompt: "consent" } as Record<string, string>,
+  },
   outlook: {
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -106,7 +114,7 @@ const OAUTH = {
   },
 };
 type OAuthAccount = keyof typeof OAUTH;
-export type OAuthMailProvider = Exclude<OAuthAccount, "google_ads">;
+export type OAuthMailProvider = Exclude<OAuthAccount, "google_ads" | "google_business">;
 export const redirectUri = (p: string) => `${appUrl()}/api/integrations/oauth/${p}/callback`;
 
 export function mailAuthorizeUrl(p: OAuthAccount, state: string) {

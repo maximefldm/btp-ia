@@ -1,10 +1,11 @@
 import {
   AlertTriangle, Banknote, BarChart3, Bell, BookOpen, Bot, Box, Building2, CalendarDays, CalendarX2, ChartColumn, ClipboardCheck, Clock, FileText, FolderOpen, HardHat, History, Info, Landmark, LayoutGrid, Link2, ListChecks, Mail, MapPinned,
-  Megaphone, MessageSquare, Package, PenLine, Plus, QrCode, Receipt, Ruler, Scale, Send, Settings, ShieldCheck, Sparkles, Target, Trash2, Truck, Upload, UserRound, Users, UsersRound, Zap, type LucideIcon,
+  Megaphone, MessageSquare, Package, PenLine, Plus, QrCode, Receipt, Ruler, Scale, Send, Settings, ShieldCheck, Sparkles, Star, Target, Trash2, Truck, Upload, UserRound, Users, UsersRound, Zap, type LucideIcon,
 } from "lucide-react";
 
 /** Icône d'une carte d'après son titre : un même sujet garde le même repère sur toutes les pages. La première règle qui correspond gagne. */
 const RULES: [RegExp, LucideIcon][] = [
+  [/avis google|fiche google|avis sur/i, Star],
   [/^(supprimer|effacer|zone sensible|fermer l'|fermeture|refuser|cette personne a quitté)/i, Trash2],
   [/^alerte|à vérifier|fuite/i, AlertTriangle],
   [/^(import|charger)/i, Upload],
