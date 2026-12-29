@@ -120,6 +120,19 @@ async function saved(cache, key) {
   return res && age(res) <= MAX_AGE ? res : null;
 }
 
+/** Connexion perdue un instant (application rouverte, passage du Wi-Fi à la 4G) : deux nouveaux essais avant la page gardée. */
+async function navigate(req) {
+  for (const wait of [400, 1200]) {
+    try {
+      return await fetch(req.clone());
+    } catch (e) {
+      if (!navigator.onLine) throw e;
+      await new Promise((ok) => setTimeout(ok, wait));
+    }
+  }
+  return fetch(req);
+}
+
 async function offlinePage(url) {
   const cache = await caches.open(PAGES);
   const hit = (await saved(cache, url.pathname + url.search)) || ((ANY_QUERY.includes(url.pathname) || ANY_QUERY_PATH.test(url.pathname)) && (await saved(cache, url.pathname))) || (url.pathname === "/" && (await saved(cache, "/field")));
@@ -163,7 +176,7 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     const started = epoch;
     e.respondWith(
-      fetch(req)
+      navigate(req)
         .then((res) => {
           if (res.ok && !res.redirected && kept(url.pathname)) {
             const copy = res.clone();
