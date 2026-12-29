@@ -15,9 +15,15 @@ const adb = (...a) => execFileSync("adb", a, { encoding: "utf8", maxBuffer: 1e8 
 const sh = (c) => adb("shell", c);
 const sql = (q) => execFileSync("psql", ["postgres://btp:btp@localhost:5432/btp", "-v", "ON_ERROR_STOP=1", "-Atqc", `begin; select set_config('app.system','on',true); ${q}; commit`], { encoding: "utf8" }).trim().split("\n").slice(1).join("\n");
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const shot = (name) => writeFileSync(`${out}/${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e8 }));
+const shot = (name) => {
+  const png = execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e8 });
+  writeFileSync(`${out}/${name}.png`, png);
+  return png;
+};
 const front = () => sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|ResumedActivity'").trim();
 const locked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|mKeyguardShowing=true|showing=true/.test(sh("dumpsys window | grep -E 'mDreamingLockscreen|KeyguardShowing' ; dumpsys window policy | grep -A3 KeyguardServiceDelegate"));
+/** L'application s'affiche par-dessus l'écran de verrouillage, au lieu d'être cachée derrière. */
+const overLock = () => /occluded=true|KeyguardOccluded=true/i.test(sh("dumpsys window policy; dumpsys window | grep -i occluded; true"));
 function check(what, ok, extra = "") {
   console.log(ok ? "OK   " : "ECHEC", what, extra);
   if (!ok) throw new Error(what);
@@ -26,13 +32,17 @@ async function until(what, fn, ms = 30_000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(500)) if (await fn()) return check(what, true);
   check(what, false);
 }
-async function tap(label) {
+async function find(label) {
   for (let i = 0; i < 12; i++, await wait(700)) {
-    sh("uiautomator dump /sdcard/e.xml >/dev/null 2>&1 || true");
+    sh("rm -f /sdcard/e.xml; uiautomator dump /sdcard/e.xml >/dev/null 2>&1 || true");
     const m = sh("cat /sdcard/e.xml 2>/dev/null || true").match(new RegExp(`content-desc="${label}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
-    if (m) return sh(`input tap ${(+m[1] + +m[3]) / 2} ${(+m[2] + +m[4]) / 2}`);
+    if (m) return m;
   }
   throw new Error(`Bouton introuvable : ${label}`);
+}
+async function tap(label) {
+  const m = await find(label);
+  sh(`input tap ${(+m[1] + +m[3]) / 2} ${(+m[2] + +m[4]) / 2}`);
 }
 
 // Un collègue ouvrier de l'entreprise de démonstration, avec sa session.
@@ -54,10 +64,19 @@ sh(`appops set ${APP} USE_FULL_SCREEN_INTENT allow`);
 sh("locksettings set-pin 1234");
 /** Application fermée et téléphone verrouillé, écran éteint. */
 async function sleepPhone() {
+  sh("input keyevent WAKEUP");
+  await wait(1000);
+  if (locked()) {
+    // Après une conversation, l'application est restée devant : on déverrouille pour en sortir, comme une personne.
+    sh("wm dismiss-keyguard");
+    await wait(1500);
+    sh("input text 1234; input keyevent ENTER");
+    await wait(2500);
+  }
   sh("input keyevent HOME");
-  await wait(1500);
-  sh(`am kill ${APP}`);
-  if (/mWakefulness=Awake/.test(sh("dumpsys power"))) sh("input keyevent POWER");
+  await wait(2000);
+  for (let i = 0; i < 10 && sh(`pidof ${APP} || true`).trim(); i++, await wait(1000)) sh(`am kill ${APP}`);
+  sh("input keyevent POWER");
   await wait(2500);
   check("téléphone verrouillé, application fermée", locked() && !sh(`pidof ${APP} || true`).trim());
 }
@@ -90,7 +109,7 @@ try {
 
   await sleepPhone();
   await ring();
-  await wait(1200);
+  await find("Refuser");
   shot("appel-1-sonne");
   await tap("Refuser");
   await page.getByText("Appel refusé").waitFor({ timeout: 15_000 });
@@ -105,7 +124,8 @@ try {
   await page.getByRole("button", { name: "Caméra", exact: true }).waitFor({ timeout: 45_000 });
   check("conversation établie sans déverrouiller", locked());
   await wait(3000);
-  shot("appel-3-parle");
+  const speaking = shot("appel-3-parle");
+  check("écran d'appel visible pendant la conversation, téléphone verrouillé", overLock());
   const before = await heard();
   sh("input keyevent POWER");
   await wait(8000);
@@ -114,10 +134,11 @@ try {
   sh("input keyevent WAKEUP");
   await wait(1500);
   shot("appel-4-ecran-rallume");
+  check("écran d'appel de retour quand on rallume", overLock());
   await page.getByRole("button", { name: "Raccrocher" }).click();
   await wait(3500);
-  shot("appel-5-fini");
-  check("après l'appel, le téléphone est de nouveau verrouillé", locked() && !front().includes("RingActivity"), front());
+  const over = shot("appel-5-fini");
+  check("après l'appel, le téléphone est de nouveau verrouillé", locked() && !overLock() && !speaking.equals(over));
   check("service d'appel arrêté", !sh(`dumpsys activity services ${APP}`).includes("CallService"));
 
   // L'appelant renonce.
@@ -132,6 +153,7 @@ try {
   console.log("::error::Essai d'appel :", e.message);
   shot("appel-echec");
   console.log(front());
+  console.log(sh("dumpsys window policy | grep -A14 KeyguardServiceDelegate; true"));
   console.log(sh("logcat -d -t 1500").split("\n").filter((l) => /BTPIA|AndroidRuntime|fr\.btpia|chromium|CallStyle|Capacitor/.test(l)).slice(-80).join("\n"));
 } finally {
   sh("locksettings clear --old 1234 || true");

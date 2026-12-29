@@ -19,6 +19,8 @@ public class MainActivity extends BridgeActivity {
 
     private final Handler clock = new Handler(Looper.getMainLooper());
     private View cover;
+    /** Décroché téléphone verrouillé, la page n'a pas encore pris l'appel. */
+    private boolean awaiting;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,7 +60,12 @@ public class MainActivity extends BridgeActivity {
             // On parle sans déverrouiller, mais rien de l'entreprise ne se voit : la page est masquée jusqu'à l'écran d'appel.
             RingActivity.overLock(this, true);
             cover(i.getStringExtra(Ring.NAME));
-            clock.postDelayed(() -> talking(false), 25_000);
+            awaiting = true;
+            clock.removeCallbacksAndMessages(null);
+            clock.postDelayed(() -> {
+                awaiting = false;
+                talking(false);
+            }, 25_000);
         }
         Ring.stop(this, id);
         CallsPlugin.answered(id, i.getStringExtra(Ring.NAME), locked);
@@ -66,6 +73,9 @@ public class MainActivity extends BridgeActivity {
 
     /** L'écran d'appel est affiché (true) ou fermé (false) dans la page. */
     void talking(boolean on) {
+        // En s'ouvrant, la page annonce « aucun appel » avant de prendre celui-ci : le verrouillage recouvrirait l'écran d'appel.
+        if (!on && awaiting) return;
+        awaiting = false;
         clock.removeCallbacksAndMessages(null);
         if (on) {
             clock.postDelayed(this::uncover, 400);
