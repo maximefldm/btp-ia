@@ -12,10 +12,10 @@ export async function postMessageAction(_: ActionState, fd: FormData): Promise<A
     const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
     if (files.length) {
       const read = await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
-      await msg.postFiles(ctx, { channelId: str(fd, "channelId") ?? "", body: str(fd, "body") ?? "", clientMutationId: str(fd, "cmid") }, read);
+      await msg.postFiles(ctx, { channelId: str(fd, "channelId") ?? "", body: str(fd, "body") ?? "", clientMutationId: str(fd, "cmid"), replyToId: str(fd, "replyToId") }, read);
       return "";
     }
-    await msg.postMessage(ctx, { channelId: str(fd, "channelId") ?? "", body: str(fd, "body") ?? "", documentIds: list(fd, "documentIds"), clientMutationId: str(fd, "cmid") });
+    await msg.postMessage(ctx, { channelId: str(fd, "channelId") ?? "", body: str(fd, "body") ?? "", documentIds: list(fd, "documentIds"), clientMutationId: str(fd, "cmid"), replyToId: str(fd, "replyToId") });
     return "";
   });
 }
@@ -102,7 +102,22 @@ export async function postVoiceMessageAction(fd: FormData): Promise<ActionState>
     const f = fd.get("audio");
     if (!(f instanceof File) || !f.size) throw new AppError("Enregistrement vide", "invalid");
     if (f.size > 10_000_000) throw new AppError("Message vocal trop long (10 Mo maximum)", "limit");
-    await msg.postVoiceMessage(ctx, str(fd, "channelId") ?? "", { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }, str(fd, "cmid"));
+    const peaks = (str(fd, "peaks") ?? "").split(",").filter(Boolean).map(Number);
+    await msg.postVoiceMessage(ctx, { channelId: str(fd, "channelId"), clientMutationId: str(fd, "cmid"), replyToId: str(fd, "replyToId"), seconds: Number(str(fd, "seconds") ?? 0), peaks }, { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
     return "Message vocal envoyé";
   });
+}
+
+export async function reactAction(id: string, emoji: string): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => void (await msg.reactToMessage(ctx, { id, emoji })));
+}
+
+/** Messages plus anciens, chargés en remontant la conversation. */
+export async function olderMessagesAction(channelId: string, before: string) {
+  const ctx = await requireCtx();
+  const at = new Date(before);
+  if (Number.isNaN(at.getTime())) return { messages: [], more: false };
+  const { messages, more } = await msg.conversationView(ctx, channelId, { before: at });
+  return { messages, more };
 }
