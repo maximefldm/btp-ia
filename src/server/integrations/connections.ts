@@ -12,7 +12,7 @@ import { isTestCompany } from "../lib/testers";
  * sont chiffrés au repos et ne sont jamais renvoyés au navigateur.
  */
 
-export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "leboncoin", "lead_emails"] as const;
+export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "google_business", "leboncoin", "lead_emails"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const EMAIL_PROVIDERS: Provider[] = ["gmail", "outlook", "imap"];
 export type Connection = typeof companyConnections.$inferSelect;
@@ -35,6 +35,8 @@ export function providerReady(p: Provider): { ok: boolean; missing: string[] } {
     meta_ads: ["META_APP_ID", "META_APP_SECRET", "META_ADS_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
     // Projet Google Cloud avec l'API Google Ads activée : même client OAuth que Gmail.
     google_ads: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_ADS_ENABLED"],
+    // Même client OAuth. Google n'ouvre l'API des fiches qu'après avoir accepté la demande d'accès du projet.
+    google_business: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_BUSINESS_ENABLED"],
     leboncoin: [],
     lead_emails: [],
   };
@@ -81,12 +83,12 @@ export interface SaveConnection {
   createdBy?: string | null;
 }
 /** Un compte de testeur ne relie ni boîte mail, ni numéro, ni publicité : ses données restent fausses et rien ne part. */
-export async function refuseTestCompany(companyId: string) {
-  if (await isTestCompany(companyId)) throw new AppError("Compte de test : les connexions extérieures sont désactivées", "invalid");
+export async function refuseTestCompany(companyId: string, tx?: Tx) {
+  if (await isTestCompany(companyId, tx)) throw new AppError("Compte de test : les connexions extérieures sont désactivées", "invalid");
 }
 
 export async function upsertConnection(tx: Tx, s: SaveConnection) {
-  await refuseTestCompany(s.companyId);
+  await refuseTestCompany(s.companyId, tx);
   const values = {
     companyId: s.companyId,
     provider: s.provider,

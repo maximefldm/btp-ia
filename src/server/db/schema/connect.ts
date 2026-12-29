@@ -24,7 +24,7 @@ export const connectOffers = pgTable("connect_offers", {
 
 /** Réglages de la vente : une seule ligne, lue et écrite par la plateforme seule. */
 export const connectSettings = pgTable("connect_settings", {
-  id: text("id").primaryKey(), // toujours « main »
+  id: text("id").primaryKey(), // main = appareils, website = option site web (D-056)
   marginBp: integer("margin_bp").notNull().default(1500),
   salesOpen: boolean("sales_open").notNull().default(false),
   sellerName: text("seller_name"),

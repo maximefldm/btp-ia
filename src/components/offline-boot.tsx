@@ -4,6 +4,8 @@ import { useEffect } from "react";
 /** Enregistre le service worker (production uniquement, contexte sécurisé). */
 export function OfflineBoot() {
   useEffect(() => {
+    // Site d'un artisan : un visiteur n'a pas à installer BTP IA sur son appareil.
+    if (document.querySelector(".as")) return;
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);

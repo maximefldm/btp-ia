@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import clsx from "clsx";
 import type { Hour } from "./house-3d";
 import { ThreeView, type View3D } from "./three-view";

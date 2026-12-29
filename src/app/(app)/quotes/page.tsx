@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { PAGE_SIZE } from "@/server/services/_base";

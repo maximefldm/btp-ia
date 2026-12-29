@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { publisher } from "@/lib/publisher";
 
 /** Page publique de texte (confidentialité, assistance, suppression) : lisible sans compte. */

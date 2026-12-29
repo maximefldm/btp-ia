@@ -309,6 +309,34 @@
       "when": 1798555073448,
       "tag": "0043_originaux_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798556972333,
+      "tag": "0044_montee_en_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798564835867,
+      "tag": "0045_avis_google",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798565680891,
+      "tag": "0046_site_web",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798567429780,
+      "tag": "0047_paiements",
+      "breakpoints": true
     }
   ]
 }

@@ -1,16 +1,17 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useEffect, useRef } from "react";
 import clsx from "clsx";
-import { Bell, BookOpen, Box, Calendar, CalendarOff, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, ListChecks, Landmark, Gavel, Recycle, ShieldAlert, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap, RadioTower, Building2, ScanEye, Phone } from "lucide-react";
+import { Bell, BookOpen, Box, Calendar, CalendarOff, ChartColumn, Clock, FileText, Folder, HardHat, House, Inbox, ListChecks, Landmark, Gavel, Recycle, ShieldAlert, Menu, MessageSquare, Package, Receipt, Settings, Scale, Smartphone, Sparkles, Target, Users, UsersRound, X, Zap, RadioTower, Building2, ScanEye, Phone, Star, Globe } from "lucide-react";
 
-const ICONS = { risk: ShieldAlert, recycle: Recycle, dispute: Gavel, law: Landmark, home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, calendarOff: CalendarOff, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box, check: ListChecks, book: BookOpen, connect: RadioTower, building: Building2, capture: ScanEye, phone: Phone };
+const ICONS = { globe: Globe, risk: ShieldAlert, recycle: Recycle, dispute: Gavel, law: Landmark, home: House, sparkles: Sparkles, hardhat: HardHat, users: Users, calendar: Calendar, calendarOff: CalendarOff, team: UsersRound, file: FileText, receipt: Receipt, chart: ChartColumn, bolt: Zap, bell: Bell, settings: Settings, folder: Folder, clock: Clock, message: MessageSquare, package: Package, smartphone: Smartphone, target: Target, scale: Scale, inbox: Inbox, cube: Box, check: ListChecks, book: BookOpen, connect: RadioTower, building: Building2, capture: ScanEye, phone: Phone, star: Star };
 /** Module de chaque adresse, la plus précise d'abord. */
 const PAGES: [string, keyof typeof ICONS][] = [
+  ["/site-web", "globe"],
   ["/sites/drawings", "cube"], ["/sites", "hardhat"], ["/assistant", "sparkles"], ["/agents", "sparkles"], ["/setup", "settings"], ["/clients", "users"], ["/planning", "calendar"], ["/team/absences", "calendarOff"], ["/team", "team"],
   ["/quotes", "file"], ["/invoices", "receipt"], ["/finance", "chart"], ["/simulations", "scale"], ["/automations", "bolt"], ["/notifications", "bell"], ["/settings", "settings"], ["/documents", "folder"],
-  ["/time", "clock"], ["/messages/appels", "phone"], ["/messages", "message"], ["/stock", "package"], ["/purchases", "package"], ["/field", "smartphone"], ["/prospects", "target"], ["/inbox", "inbox"], ["/controle", "check"], ["/risques", "risk"], ["/materiaux", "recycle"], ["/litiges", "dispute"], ["/vigie", "law"], ["/memoire", "book"], ["/passeports", "building"], ["/capture", "capture"], ["/connect", "connect"],
+  ["/time", "clock"], ["/messages/appels", "phone"], ["/messages", "message"], ["/stock", "package"], ["/purchases", "package"], ["/field", "smartphone"], ["/prospects", "target"], ["/avis", "star"], ["/inbox", "inbox"], ["/controle", "check"], ["/risques", "risk"], ["/materiaux", "recycle"], ["/litiges", "dispute"], ["/vigie", "law"], ["/memoire", "book"], ["/passeports", "building"], ["/capture", "capture"], ["/connect", "connect"],
 ];
 /** Icône du module visé par un lien (notifications). */
 export function LinkIcon({ href, size = 18 }: { href: string; size?: number }) {

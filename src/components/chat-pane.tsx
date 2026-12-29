@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Phone } from "lucide-react";
 import type { Ctx } from "@/server/permissions";
 import { can } from "@/server/permissions";

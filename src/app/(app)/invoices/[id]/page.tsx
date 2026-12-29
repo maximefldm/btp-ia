@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
@@ -15,6 +15,9 @@ import { emailReady } from "@/server/integrations/email";
 import { delaysOf } from "@/server/services/reminders";
 import { today } from "@/server/services/_base";
 import { invoiceEmailText } from "@/server/services/flows";
+import { invoicePayments } from "@/server/services/invoice-payments";
+import { refundCreditNoteAction, refundExcessAction } from "@/app/_actions/payments";
+import { CopyButton } from "@/components/copy-button";
 import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction, resumeRemindersAction, sendInvoiceAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Facture" };
@@ -38,6 +41,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const credit = i.kind === "credit_note";
   const remaining = (credit ? -1 : 1) * (i.totalTtcCents - i.paidCents - i.creditedCents);
   const canEmail = i.status !== "draft" && can(ctx, "invoices.issue") && (await emailReady(ctx.companyId));
+  const online = i.status !== "draft" ? await invoicePayments(ctx, i.id) : null;
   const einv = i.status !== "draft" ? await einvoiceState(ctx, i.id) : null;
   return (
     <>
@@ -81,11 +85,35 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <ActionForm action={sendInvoiceAction} submit="Envoyer par email" className="space-y-2">
                   <input type="hidden" name="id" value={i.id} />
                   <Field label="Email du client" name="to" type="email" required defaultValue={client.email ?? ""} />
-                  <TextArea label="Message" name="message" rows={7} required defaultValue={invoiceEmailText(ctx, i, client)} />
+                  <TextArea label="Message" name="message" rows={7} required defaultValue={invoiceEmailText(ctx, i, client, online?.link)} />
                 </ActionForm>
               ) : (
                 <p className="text-xs text-muted">Pour l&apos;envoyer d&apos;ici, {can(ctx, "admin.settings") ? <Link href="/settings/connections" className="underline">reliez votre boîte mail</Link> : "demandez à la direction de relier la boîte mail"}. En attendant, téléchargez le PDF et envoyez-le vous-même.</p>
               )}
+            </Card>
+          )}
+          {online && !credit && (online.link || online.rows.length > 0) && (
+            <Card title="Paiement en ligne" actions={online.link && <Badge tone="green">0 % de commission</Badge>}>
+              {online.link && (
+                <>
+                  <p className="text-sm">Votre client paie par carte ou par virement depuis ce lien. Il est déjà dans votre email et dans les relances.</p>
+                  <div className="mt-3 flex flex-wrap gap-2"><CopyButton text={online.link} label="Copier le lien" /><a href={online.link} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm">Voir la page</a></div>
+                </>
+              )}
+              {online.rows.map((p) => (
+                <div key={p.id} className="mt-3 border-t border-line pt-3 text-sm">
+                  <div className="flex items-center justify-between gap-2"><span>{dateFr(p.at)}, {euros(p.amountCents)}</span><Badge tone={p.dispute === "open" || p.dispute === "lost" ? "red" : p.status === "paid" ? "green" : "amber"}>{p.dispute === "open" ? "Contesté" : p.dispute === "lost" ? "Contestation perdue" : p.status === "paid" ? "Payé" : "En vérification"}</Badge></div>
+                  {p.excessCents > 0 && can(ctx, "payments.write") && (
+                    <ActionForm action={refundExcessAction} submit={`Rendre ${euros(p.excessCents)} payés en trop`} variant="secondary"><input type="hidden" name="id" value={p.id} /></ActionForm>
+                  )}
+                </div>
+              ))}
+            </Card>
+          )}
+          {credit && online && online.refundable > 0 && remaining > 0 && ["issued", "partially_paid"].includes(i.status) && can(ctx, "payments.write") && (
+            <Card title="Rembourser sur la carte">
+              <p className="text-sm">Votre client avait payé par carte. {euros(Math.min(remaining, online.refundable))} lui sont rendus sur la même carte. Stripe ne rend pas ses frais.</p>
+              <ActionForm action={refundCreditNoteAction} submit={`Rendre ${euros(Math.min(remaining, online.refundable))}`} variant="danger"><input type="hidden" name="id" value={i.id} /><label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" required /> Je confirme le remboursement</label></ActionForm>
             </Card>
           )}
           {["issued", "partially_paid"].includes(i.status) && i.kind !== "credit_note" && (

@@ -8,7 +8,7 @@ import { QuoteSigning } from "@/components/quote-signing";
 import { Card } from "@/components/ui";
 import { dateFr, euros } from "@/lib/format";
 
-export const metadata = { title: "Votre devis", robots: { index: false }, referrer: "no-referrer" as const };
+export const metadata = { title: "Votre devis", robots: { index: false }, referrer: "same-origin" as const };
 
 /** Lecture et signature d'un devis par le lien reçu par email. Publique, sans compte. */
 export default async function QuoteLinkPage({ params }: { params: Promise<{ token: string }> }) {

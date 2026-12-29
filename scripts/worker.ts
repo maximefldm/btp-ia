@@ -11,6 +11,7 @@ import { inspectNewPhotos } from "../src/server/ai/inspect";
 import { lt } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
+import { purgeLiveEvents } from "../src/server/lib/realtime";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
 import { purgeStaleProspects } from "../src/server/services/prospects";
 import { purgeDocuments } from "../src/server/services/documents";
@@ -19,6 +20,8 @@ import { deliverPendingEmails } from "../src/server/services/notification-prefs"
 import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
+import { refreshReviews } from "../src/server/services/reviews";
+import { sweepPayments } from "../src/server/services/invoice-payments";
 import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
 import { upgradeDefaultAutomations } from "../src/server/services/automations";
@@ -73,12 +76,17 @@ void loop("mailboxes", 2 * 60_000, syncAllMailboxes);
 void loop("einvoices", 10 * 60_000, refreshEInvoiceStatuses);
 // Publicités Facebook, Instagram et Google : résultats, refus, demandes manquées.
 void loop("ads", 30 * 60_000, refreshAds);
+// Avis Google : nouveaux avis, réponses préparées ou publiées.
+void loop("reviews", 15 * 60_000, refreshReviews);
+// Factures payées en ligne : paiements dont le message de Stripe ne serait pas arrivé.
+void loop("payments", 10 * 60_000, sweepPayments);
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);
 // Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).
 void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();
+  await purgeLiveEvents();
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await purgeStaleProspects();
 });

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChartLine, History } from "lucide-react";
 import { connectPage } from "@/server/lib/connect-page";
 import { deviceChoices } from "@/server/lib/device-choices";

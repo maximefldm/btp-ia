@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { getCtx, requireUser } from "@/server/auth/session";
 import { onlyOwnerSomewhere } from "@/server/services/gdpr";
 import { aiRecipients } from "@/server/services/privacy";
@@ -24,7 +24,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             <li>Appuyez sur le bouton ci-dessous et ajoutez BTP IA dans cette application.</li>
             <li>Recopiez le code à 6 chiffres qu&apos;elle affiche.</li>
           </ol>
-          <TotpSetup next="/setup" />
+          <TotpSetup next="/signup/pret" />
         </Card>
         <p className="mt-3 text-sm text-muted">Ce code vous sera demandé à chaque connexion. Même avec votre mot de passe, personne d&apos;autre ne pourra entrer.</p>
       </div>

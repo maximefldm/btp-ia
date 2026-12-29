@@ -1,6 +1,6 @@
 "use client";
 import { Fragment } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import clsx from "clsx";
 import { Check, CheckCheck, Clock3, Download, FileText, MapPin, Navigation, Sparkles, TriangleAlert } from "lucide-react";
 import { bigEmoji, colorOf, hourFr, isPhoto, isVoice, splitLinks, type MessageAttachment, type MessageQuote, type MessageView } from "@/lib/messages";

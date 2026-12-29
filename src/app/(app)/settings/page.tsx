@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { desc, eq } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -49,6 +49,7 @@ export default async function SettingsPage() {
             {can(ctx, "admin.settings") && <Link href="/settings/connections" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Connexions</Link>}
             {can(ctx, "admin.settings") && <Link href="/settings/privacy" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Données personnelles</Link>}
             {can(ctx, "admin.settings") && <Link href="/settings/support" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Support</Link>}
+            {ctx.role === "owner" && <Link href="/settings/payments" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Paiement des factures</Link>}
             {ctx.role === "owner" && !native && <Link href="/settings/billing" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Abonnement</Link>}
             {ctx.role === "owner" && <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Exporter les données</a>}
             {can(ctx, "ai.use") && <Link href="/settings/assistant" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Assistant</Link>}

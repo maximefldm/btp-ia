@@ -6,6 +6,7 @@ export const NOTIFICATION_CATEGORIES = [
   { key: "tasks", label: "Tâches", types: ["task", "task_blocked"] },
   { key: "hr", label: "Absences et pointages", types: ["absence", "time"] },
   { key: "prospecting", label: "Prospection : annonces de travaux, demandes et publicités", types: ["lead", "ad"] },
+  { key: "reviews", label: "Avis Google : nouveaux avis et réponses", types: ["review"] },
   { key: "billing", label: "Devis, factures et paiements", types: ["quote_accepted", "quote_refused", "invoice_paid", "quote_renewal", "invoice_difficulty", "reminder_draft"] },
   { key: "ai", label: "IA : brief du jour, agents et automatisations", types: ["daily_brief", "agents.report", "automation"] },
   { key: "support", label: "Support BTP IA et accès à vos données", types: ["support_reply", "support_access", "support_access_request", "support_ticket"] },

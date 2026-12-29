@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { logoutAction } from "@/app/_actions/auth";
 
@@ -17,6 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <Link href="/admin/tickets" className="hover:text-ink">Support</Link>
             <Link href="/admin/plans" className="hover:text-ink">Formules</Link>
             <Link href="/admin/connect" className="hover:text-ink">Connect</Link>
+            <Link href="/admin/sites" className="hover:text-ink">Sites web</Link>
           </nav>
           <div className="ml-auto flex items-center gap-4 text-xs text-ink-2">
             <span>{admin.name}</span>

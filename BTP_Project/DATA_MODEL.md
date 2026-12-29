@@ -34,6 +34,7 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 - `connect_offers` : fournisseur, prix d'achat et marge propre de chaque produit ; lue et écrite par la plateforme seule (0039).
 - `connect_settings` : une ligne, marge générale, vendeur, ouverture du paiement ; plateforme seule.
 - `connect_sales` : une ligne par paiement Stripe, avec notre achat réel ; plateforme seule, gardée si l'entreprise ferme son compte.
+- `payment_settings` : compte Stripe, logo et réglages d'encaissement d'une entreprise ; `online_payments` : un paiement ouvert par un client sur une facture, avec trop-perçu, remboursement et contestation. Aucune donnée de carte.
 - `connect_photos` : table globale (0038), une photo WebP par produit envoyée par l'administration ; servie par `/api/connect/photos/[key]`.
 
 ## Fonctions IA prioritaires (T-103, migration 0034)

@@ -1,6 +1,6 @@
 import "server-only";
 import { publish } from "../lib/realtime";
-import { dateFr, periodFr } from "@/lib/format";
+import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { alerts, channelMembers, clients, domainEvents, memberships, messages, notificationPreferences, notifications, siteAssignments, siteFindings, sites, taskAssignees, taskComments, tasks, users, workers, connectDevices } from "../db/schema";
@@ -309,8 +309,12 @@ async function builtInReactions(tx: Tx, ev: Event) {
     case "quote.withdrawn":
       await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} : le client se rétracte`, body: "Ne commencez pas les travaux, ou arrêtez-les. Les sommes déjà versées sont à rembourser sous 14 jours.", link: `/quotes/${ev.entityId}`, priority: 1 });
       break;
+    case "payment.received":
+      // Paiement partiel fait en ligne par le client : personne ne l'a saisi, le patron ne le saurait pas.
+      if (ev.actorKind === "system") await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} : ${euros(Number(p.amountCents))} reçus`, link: `/invoices/${ev.entityId}` });
+      break;
     case "invoice.paid":
-      await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} payée`, link: `/invoices/${ev.entityId}` }, actor);
+      await notify(tx, c, await usersByRoles(tx, c, ["owner"]), { type: "invoice_paid", title: `Facture ${p.number} payée`, link: `/invoices/${ev.entityId}` }, ev.actorKind === "system" ? null : actor);
       await resolveAlerts(tx, c, [`invoice_overdue:${ev.entityId}`]);
       break;
     case "site.blocker_reported":

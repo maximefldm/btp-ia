@@ -1,6 +1,6 @@
 import { dueNow } from "@/lib/progress-billing";
 import { Progress, siteColor } from "@/components/charts";
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { portalDocuments, portalOverview } from "@/server/services/portal";
@@ -75,6 +75,7 @@ export default async function PortalPage() {
                   <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="text-sm underline">
                     PDF
                   </a>
+                  {i.payUrl && <a href={i.payUrl} className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Payer</a>}
                 </li>
               ))}
             </ul>

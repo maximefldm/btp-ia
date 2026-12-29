@@ -1,6 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { db } from "../db";
+import { db, type Tx } from "../db";
 import { companies, plans } from "../db/schema";
 
 /**
@@ -17,7 +17,7 @@ export const testersPassword = () => process.env.TESTERS_PASSWORD || null;
 const EMAILS = new Set(Array.from({ length: TESTER_COUNT }, (_, i) => testerEmail(i + 1)));
 export const isTesterEmail = (email: string) => !!testersPassword() && EMAILS.has(email.toLowerCase());
 
-export async function isTestCompany(companyId: string) {
-  const [row] = await db.select({ code: plans.code }).from(companies).innerJoin(plans, eq(plans.id, companies.planId)).where(eq(companies.id, companyId));
+export async function isTestCompany(companyId: string, tx?: Tx) {
+  const [row] = await (tx ?? db).select({ code: plans.code }).from(companies).innerJoin(plans, eq(plans.id, companies.planId)).where(eq(companies.id, companyId));
   return row?.code === TESTER_PLAN;
 }

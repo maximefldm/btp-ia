@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Building2 } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";

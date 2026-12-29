@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 /** Pages de compte accessibles avant la configuration de la 2FA (hors coque applicative). */
 export default function AccountLayout({ children }: { children: React.ReactNode }) {

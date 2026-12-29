@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 import { saveFinanceAction } from "@/app/_actions/insights";
 import { defaultFinance, simulateFinance, type FinanceBase, type FinanceInputs } from "@/lib/finance-sim";

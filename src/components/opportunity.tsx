@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Field, Select } from "@/components/ui";
 import { OPEN_STAGES, STAGES, type Stage } from "@/lib/opportunities";

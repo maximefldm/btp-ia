@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { SiteVariance } from "@/server/services/variance";
 import { TASK_STATUS, dateFr, euros } from "@/lib/format";
 import { Bars, Legend, Measure, PALETTE } from "./charts";

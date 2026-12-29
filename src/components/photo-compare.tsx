@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { ZonesView } from "@/server/services/quality";
 import { CONFIDENCE, PHOTO_LIMIT, POINT_KINDS } from "@/lib/quality";
 import { dateFr } from "@/lib/format";

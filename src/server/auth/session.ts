@@ -1,5 +1,6 @@
 import "server-only";
 import { isTesterEmail } from "../lib/testers";
+import { nativeApp } from "../lib/native";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
@@ -13,6 +14,8 @@ import { THEME_COOKIE, asTheme, type Theme } from "@/lib/theme";
 import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
 
 const COOKIE = "btp_session";
+/** Appareil déjà connecté une fois : il retrouve la connexion, pas les questions de bienvenue. */
+const KNOWN = "btp_known";
 const TTL_MS = 1000 * 60 * 60 * 24 * 14;
 
 export async function createSession(userId: string, companyId: string | null, mfaPassed: boolean) {
@@ -34,6 +37,7 @@ export async function createSession(userId: string, companyId: string | null, mf
     path: "/",
     maxAge: TTL_MS / 1000,
   });
+  (await cookies()).set(KNOWN, "1", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
   const [pref] = await db.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.userId, userId)).limit(1);
   await rememberTheme(asTheme(pref?.p.theme));
 }
@@ -83,10 +87,16 @@ const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (pr
 
 const mfaMissing = (ctx: Ctx, u: { email: string; totpEnabled: boolean }) => MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !u.totpEnabled && !mfaExempt(u.email);
 
+/** Première arrivée sur l'accueil : l'inscription guidée. Un lien précis, un appareil connu ou l'application des magasins (sans inscription, D-046) : la connexion. */
+async function entry() {
+  const to = await backTo("/login");
+  return to === "/login" && (await headers()).get("x-path") === "/" && !(await cookies()).has(KNOWN) && !(await nativeApp()) ? "/signup" : to;
+}
+
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
 export const requireCtx = cache(async (): Promise<Ctx> => {
   const s = await getSession();
-  if (!s) redirect(await backTo("/login"));
+  if (!s) redirect(await entry());
   if (!s.s.mfaPassed && s.u.totpEnabled) redirect(await backTo("/login/2fa"));
   let companyId = s.s.companyId;
   if (!companyId) {

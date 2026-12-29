@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";

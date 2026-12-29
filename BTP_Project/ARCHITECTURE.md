@@ -40,7 +40,15 @@ Boucle : événements en attente, reprise des automatisations en délai, surveil
 
 Voir DECISIONS.md.
 
+## Capacité mesurée (T-121)
+Copie locale : 16 980 entreprises, 100 800 personnes, 2 cœurs pour l'application, 1 pour la base.
+- 20 fois plus d'entreprises dans la base : médiane d'une page de 30 à 33 ms.
+- 5 000 personnes, une page toutes les 75 s : médiane 49 ms, 95 % sous 337 ms. Au-delà d'environ 100 pages par seconde, les 2 cœurs de l'application saturent ; en ligne, Vercel ajoute des instances.
+- La base est la seule ressource partagée. Requêtes réelles rejouées contre elle seule, une page toutes les 75 s par personne : 20 000 personnes sur 1 cœur (95 % des transactions sous 13 ms) ; 50 000 sur 2 cœurs avec `DATABASE_PREPARE=1` (sous 1,5 ms). Données déjà en mémoire : résultat favorable.
+- Une entreprise de 33 500 pointages, 9 200 messages et 300 chantiers : 33 pages, toutes sous 160 ms côté serveur.
+- Téléphone simulé (processeur ralenti 4 fois, 4G) : 0,1 à 0,3 s entre l'appui et la page.
+
 ## Temps réel et notifications push
-- Les écritures publient un événement `pg_notify('btp_live', …)` dans leur transaction (envoyé au COMMIT). Chaque instance Next garde une connexion `LISTEN` partagée et la diffuse aux flux SSE `/api/stream` de ses utilisateurs.
+- Les écritures ajoutent un événement à `live_events` dans leur transaction (visible au COMMIT, identifiants seulement). Chaque instance relit cette table toutes les 2 secondes, une seule fois quel que soit le nombre de personnes connectées, puis prévient les flux SSE ouverts (`/api/stream`). LISTEN/NOTIFY n'est plus utilisé : il ne traverse pas le pooler de la base en ligne. Lignes effacées après 10 minutes.
 - Un événement ne contient que des identifiants (entreprise, utilisateurs, conversation). Le flux filtre par entreprise, par destinataire et par conversations lisibles ; le navigateur recharge ensuite les données par les routes habituelles (permissions appliquées). Le flux se ferme après 15 min et le navigateur se reconnecte, ce qui revérifie la session.
 - Push : `notify()` marque `push_status = pending` selon les préférences ; le worker envoie via Web Push (VAPID) à chaque appareil abonné, respecte la plage calme (sauf priorité 1) et supprime les abonnements expirés (404/410). À la page de connexion, l'appareil se désabonne (appareils partagés).

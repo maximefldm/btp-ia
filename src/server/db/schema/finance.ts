@@ -428,3 +428,37 @@ export const takeoffs = pgTable(
   },
   (t) => [index("takeoffs_company_idx").on(t.companyId, t.createdAt)],
 );
+
+/** Encaissement en ligne d'une entreprise : son propre compte Stripe, son logo sur la page de paiement. Jamais de donnée bancaire du client. */
+export const paymentSettings = pgTable("payment_settings", {
+  id: id(),
+  companyId: companyId().unique(),
+  accountId: text("account_id").unique(),
+  ready: boolean("ready").notNull().default(false), // le prestataire accepte les cartes pour ce compte
+  enabled: boolean("enabled").notNull().default(true), // choix de l'entreprise
+  maxCardCents: integer("max_card_cents"), // au-dessus, virement seulement
+  logo: bytes("logo"), // WebP réduit, montré au client
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Paiements ouverts par les clients. L'argent va directement sur le compte de l'entreprise. */
+export const onlinePayments = pgTable(
+  "online_payments",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
+    accountId: text("account_id").notNull(),
+    checkoutId: text("checkout_id").notNull().unique(),
+    paymentIntent: text("payment_intent"),
+    amountCents: integer("amount_cents").notNull(),
+    status: text("status").notNull().default("open"), // open | processing | paid | failed | expired
+    excessCents: integer("excess_cents").notNull().default(0), // reçu alors que la facture était déjà réglée : à rendre
+    refundedCents: integer("refunded_cents").notNull().default(0),
+    dispute: text("dispute"), // open | won | lost
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("online_payments_invoice_idx").on(t.invoiceId, t.createdAt), index("online_payments_open_idx").on(t.createdAt).where(sql`status in ('open', 'processing')`)],
+);

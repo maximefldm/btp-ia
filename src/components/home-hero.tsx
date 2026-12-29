@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Box, Plus, Sparkles } from "lucide-react";
 import { askAssistant } from "@/lib/assistant";
 

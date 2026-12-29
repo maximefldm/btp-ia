@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { db, withSystem, withTenant } from "../db";
+import { db, withSystem, withTenant, type Tx } from "../db";
 import { aiUsage, companies, documents, invitations, memberships, messages, plans, supportAccessGrants, supportTicketMessages, supportTickets, users } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -123,8 +123,9 @@ const AI_TOKENS_WITHOUT_PLAN = 2_000_000;
  * Vérifie les plafonds de la formule (utilisateurs, stockage, jetons IA du mois).
  * Sans formule : jetons IA limités à ceux de la formule d'entrée. Formule sans plafond : seul le budget de la plateforme s'applique.
  */
-export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0) {
-  const [row] = await db
+/** Dans une transaction, passer `tx` : demander une seconde connexion bloque l'application quand toutes sont prises. */
+export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0, tx?: Tx) {
+  const [row] = await (tx ?? db)
     .select({ planId: companies.planId, maxUsers: plans.maxUsers, maxStorageMb: plans.maxStorageMb, maxAi: plans.maxAiTokensMonthly })
     .from(companies)
     .leftJoin(plans, eq(plans.id, companies.planId))
@@ -132,7 +133,7 @@ export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0
   if (!row) return;
   const maxAi = row.planId ? row.maxAi : AI_TOKENS_WITHOUT_PLAN;
   if (kind === "users" && row.maxUsers != null) {
-    const [{ n }] = await db
+    const [{ n }] = await (tx ?? db)
       .select({
         n: sql<number>`((select count(*) from ${memberships} where ${memberships.companyId} = ${companyId} and ${memberships.status} = 'active' and ${memberships.role} <> 'client')
           + (select count(*) from ${invitations} where ${invitations.companyId} = ${companyId} and ${invitations.acceptedAt} is null and ${invitations.expiresAt} > now() and ${invitations.role} <> 'client'))::int`,
@@ -141,9 +142,8 @@ export async function assertQuota(companyId: string, kind: Quota, extraBytes = 0
     if (n >= row.maxUsers) throw new AppError(`Votre formule est limitée à ${row.maxUsers} utilisateurs. Contactez le support pour l'étendre.`, "limit");
   }
   if (kind === "storage" && row.maxStorageMb != null) {
-    const [{ bytes }] = await withSystem((tx) =>
-      tx.select({ bytes: sql<number>`coalesce(sum(${documents.sizeBytes}), 0)::bigint` }).from(documents).where(and(eq(documents.companyId, companyId), isNull(documents.deletedAt))),
-    );
+    const total = (t: Tx) => t.select({ bytes: sql<number>`coalesce(sum(${documents.sizeBytes}), 0)::bigint` }).from(documents).where(and(eq(documents.companyId, companyId), isNull(documents.deletedAt)));
+    const [{ bytes }] = await (tx ? total(tx) : withSystem(total));
     if (Number(bytes) + extraBytes > row.maxStorageMb * 1024 * 1024) throw new AppError(`Espace de stockage de votre formule atteint (${row.maxStorageMb} Mo).`, "limit");
   }
   if (kind === "ai" && maxAi != null) {
