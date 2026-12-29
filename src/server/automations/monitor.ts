@@ -148,13 +148,13 @@ async function monitorCompany(companyId: string) {
 
     // Livraisons en retard.
     const lateOrders = await tx
-      .select({ id: purchaseOrders.id, number: purchaseOrders.number, expected: purchaseOrders.expectedDate, siteId: purchaseOrders.siteId })
+      .select({ id: purchaseOrders.id, number: purchaseOrders.number, expected: purchaseOrders.expectedDate, siteId: purchaseOrders.siteId, asked: sql<string | null>`(select max(m.created_at) from auto_messages m where m.entity_id = ${purchaseOrders.id} and m.kind = 'supplier' and m.status = 'sent')::text` })
       .from(purchaseOrders)
       .where(and(c(purchaseOrders), sql`${purchaseOrders.status} in ('ordered','partially_delivered') and ${purchaseOrders.expectedDate} < current_date`));
     for (const o of lateOrders) {
       const key = `delivery_late:${o.id}`;
       track(key, "delivery_late");
-      await upsertAlert(tx, companyId, { key, type: "delivery_late", severity: 1, title: `Livraison ${o.number} en retard`, body: `Attendue le ${dateFr(o.expected)}`, siteId: o.siteId, entityType: "purchase_order", entityId: o.id, suggestion: { text: "Évaluer l'impact sur le planning du chantier et relancer le fournisseur." } });
+      await upsertAlert(tx, companyId, { key, type: "delivery_late", severity: 1, title: `Livraison ${o.number} en retard`, body: `Attendue le ${dateFr(o.expected)}${o.asked ? `. Fournisseur relancé le ${dateFr(new Date(o.asked))}` : ""}`, siteId: o.siteId, entityType: "purchase_order", entityId: o.id, suggestion: { text: "Évaluer l'impact sur le planning du chantier et relancer le fournisseur." } });
       await emitOnce(tx, companyId, "delivery.delayed", "purchase_order", o.id, { number: o.number, siteId: o.siteId }, String(o.expected));
     }
 
@@ -295,7 +295,7 @@ async function monitorCompany(companyId: string) {
 
     // Habilitations expirées ou qui expirent dans les 30 jours (personnes actives).
     const certs = await tx
-      .select({ id: workerCertifications.id, name: workerCertifications.name, expiresOn: workerCertifications.expiresOn, workerId: workers.id, firstName: workers.firstName, lastName: workers.lastName, expired: sql<boolean>`${workerCertifications.expiresOn} < current_date` })
+      .select({ id: workerCertifications.id, name: workerCertifications.name, expiresOn: workerCertifications.expiresOn, workerId: workers.id, firstName: workers.firstName, lastName: workers.lastName, kind: workers.kind, company: workers.companyName, busy: sql<string | null>`(select string_agg(s.name, ', ' order by s.name) from site_assignments sa join sites s on s.id = sa.site_id where sa.worker_id = ${workers.id} and s.deleted_at is null and s.status in ('planned','in_progress','delayed'))`, expired: sql<boolean>`${workerCertifications.expiresOn} < current_date` })
       .from(workerCertifications)
       .innerJoin(workers, eq(workers.id, workerCertifications.workerId))
       .where(and(c(workerCertifications), isNull(workers.deletedAt), eq(workers.active, true), sql`${workerCertifications.expiresOn} <= current_date + 30`,
@@ -303,8 +303,16 @@ async function monitorCompany(companyId: string) {
         sql`not exists (select 1 from worker_certifications n where n.worker_id = ${workerCertifications.workerId} and lower(n.name) = lower(${workerCertifications.name}) and (n.expires_on is null or n.expires_on > ${workerCertifications.expiresOn}))`));
     for (const x of certs) {
       const key = `certification:${x.id}`;
-      const who = `${x.firstName} ${x.lastName}`.trim();
+      const sub = x.kind === "subcontractor";
+      const who = (sub && x.company) || `${x.firstName} ${x.lastName}`.trim();
       track(key, "certification");
+      if (sub) {
+        const when = `${x.expired ? "expiré depuis" : "fin"} le ${dateFr(x.expiresOn)}`;
+        const advice = `${x.expired ? "Demandez le document à jour avant de le laisser travailler sur vos chantiers." : "Demandez dès maintenant le document à jour."}${x.busy ? ` Chantiers concernés : ${x.busy}.` : ""}`;
+        await upsertAlert(tx, companyId, { key, type: "certification", severity: x.expired ? 1 : 2, title: `${x.name} de ${who} : ${when}`, body: advice, entityType: "worker", entityId: x.workerId });
+        await emitOnce(tx, companyId, "subcontractor.document_expiring", "worker", x.workerId, { name: x.name, who, when, advice, expiresOn: x.expiresOn }, `${x.id}:${x.expiresOn}:${x.expired ? "expired" : "soon"}`);
+        continue;
+      }
       await upsertAlert(tx, companyId, { key, type: "certification", severity: x.expired ? 1 : 2, title: `${x.name} de ${who} : ${x.expired ? "expirée" : "expire"} le ${dateFr(x.expiresOn)}`, body: x.expired ? "Ne l'affectez pas à un travail qui l'exige tant qu'elle n'est pas renouvelée." : "Réservez la session de recyclage.", entityType: "worker", entityId: x.workerId });
     }
 

@@ -20,6 +20,7 @@ import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
 import { refreshReviews } from "../services/reviews";
 import { sweepPayments } from "../services/invoice-payments";
+import { runAutoSend } from "../services/auto-send";
 import { remindTrials } from "../services/trials";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
@@ -50,6 +51,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "renders", every: 4 * MIN, run: tidyRenders },
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
+  { name: "auto-send", every: 9 * MIN, run: runAutoSend },
   { name: "site-checks", every: 59 * MIN, run: refreshAllSites },
   // Après le contrôle des chantiers : les documents incohérents viennent de lui.
   { name: "risks", every: 59 * MIN, run: refreshAllRisks },

@@ -128,11 +128,13 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
   },
   {
     name: "Stock bas → commande préparée",
-    description: "Prépare la commande chez votre fournisseur habituel. Rien n'est commandé sans votre accord, et rien n'est préparé si une commande est déjà en route.",
+    description: "Prépare la commande chez votre fournisseur habituel, à valider. Si vous avez activé l'envoi automatique et que le montant est sous votre plafond, elle part seule. Rien n'est fait si une commande est déjà en route.",
     trigger: "stock.low",
     steps: [
       { type: "action", tool: "restock_need", input: { stockItemId: "{{event.entityId}}" } },
       { type: "condition", field: "result.needed", op: "eq", value: true, stopIfFalse: true },
+      { type: "action", tool: "auto_order", input: { stockItemId: "{{event.entityId}}" } },
+      { type: "condition", field: "result.ordered", op: "eq", value: false, stopIfFalse: true },
       { type: "action", tool: "prepare_restock", input: { stockItemId: "{{event.entityId}}" }, requiresApproval: true },
     ],
   },
@@ -156,6 +158,12 @@ export const DEFAULT_AUTOMATIONS: z.input<typeof automationInput>[] = [
       { type: "condition", field: "result.isPlan", op: "eq", value: true, stopIfFalse: true },
       { type: "notify", roles: ["owner", "admin", "site_manager"], title: "Plan modifié : {{payload.name}}", body: "{{result.summary}}" },
     ],
+  },
+  {
+    name: "Attestation de sous-traitant → direction",
+    description: "Prévient 30 jours avant la fin d'une assurance ou d'une attestation de sous-traitant, puis le jour où elle est expirée.",
+    trigger: "subcontractor.document_expiring",
+    steps: [{ type: "notify", roles: ["owner", "admin"], title: "{{payload.name}} de {{payload.who}} : {{payload.when}}", body: "{{payload.advice}}" }],
   },
   {
     name: "Dépense inhabituelle → vérification",
@@ -247,6 +255,7 @@ export const BUILT_IN = {
     "Stock sous le seuil",
     "Livraison en retard",
     "Budget de chantier : dès 90 % consommés",
+    "Assurances et attestations des sous-traitants : 30 jours avant leur fin, puis à l'expiration",
     "Pointage oublié : arrêté après 14 h à une heure estimée, à confirmer",
     "Dépense inhabituelle",
   ],

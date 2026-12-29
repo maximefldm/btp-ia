@@ -85,3 +85,11 @@ export async function receivePurchaseOrderAction(_: ActionState, fd: FormData): 
     return po.status === "delivered" ? "Commande entièrement livrée" : "Réception partielle enregistrée";
   });
 }
+
+export async function setExpectedDateAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await stock.setExpectedDate(ctx, str(fd, "id") ?? "", str(fd, "date") ?? "");
+    return "Nouvelle date enregistrée";
+  });
+}

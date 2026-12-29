@@ -25,6 +25,7 @@ export const AUTOMATION_TRIGGERS = [
   { key: "absence.created", label: "Absence enregistrée ou acceptée" },
   { key: "stock.low", label: "Stock insuffisant" },
   { key: "delivery.delayed", label: "Livraison en retard" },
+  { key: "subcontractor.document_expiring", label: "Attestation de sous-traitant bientôt expirée" },
   { key: "expense.unusual", label: "Dépense inhabituelle" },
   { key: "document.added", label: "Nouveau document" },
   { key: "document.version_added", label: "Nouvelle version d'un document ou d'un plan" },

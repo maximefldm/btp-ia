@@ -25,7 +25,7 @@ export type ExecResult =
  */
 export function autonomyFor(ctx: Ctx, toolName: string, mode: ExecMode): 1 | 2 | 3 {
   const t = TOOL_MAP.get(toolName);
-  if (!t || t.kind === "read") return 3;
+  if (!t || t.kind === "read" || t.internal) return 3;
   const cap = ctx.settings.autonomyRoles?.[ctx.role] ?? 3;
   if (t.kind === "sensitive") return Math.min(2, cap) as 1 | 2;
   const a = ctx.settings.autonomy ?? {};
