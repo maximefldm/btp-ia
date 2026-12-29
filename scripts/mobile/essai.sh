@@ -35,6 +35,20 @@ failed=0
 perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
 # En cas d'échec, ce que le téléphone annonce de l'écran (TalkBack lit la même chose).
 [ "$who" = android ] && [ $failed = 1 ] && { adb shell uiautomator dump /sdcard/ecran.xml && adb shell cat /sdcard/ecran.xml | grep -oE '(text|content-desc|class)="[^"]+"' | head -80; }
+# Ce que Maestro voyait au moment de l'échec : textes et étiquettes de l'écran.
+[ $failed = 1 ] && python3 - "$out" <<'PY'
+import json, pathlib, sys
+def texts(n):
+    a = n.get("attributes") or {}
+    t = a.get("text") or a.get("accessibilityText") or a.get("hintText")
+    if t: yield f"{t[:80]} {a.get('bounds', '')}"
+    for c in n.get("children") or []: yield from texts(c)
+for p in pathlib.Path(sys.argv[1]).rglob("commands*.json"):
+    for c in json.loads(p.read_text()):
+        m = c.get("metadata") or {}
+        if m.get("status") == "FAILED" and (m.get("error") or {}).get("hierarchyRoot"):
+            print("Écran vu par Maestro,", p.name, json.dumps(c.get("command"), ensure_ascii=False)[:300]); print("\n".join(list(texts(m["error"]["hierarchyRoot"]))[:60]))
+PY
 [ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
 # Page qui plante : iOS la recharge en silence, seuls le journal et les rapports le disent.
 if [ "$who" != android ]; then
