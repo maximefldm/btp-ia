@@ -1,4 +1,5 @@
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { WebsiteContent } from "@/lib/website";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 
 /**
@@ -91,6 +92,27 @@ export const adCampaigns = pgTable(
 );
 export interface AdExternal { accountId?: string; loginId?: string; pageId?: string; campaign?: string; formId?: string; adSetId?: string; adId?: string }
 export interface AdStats { spendCents?: number; impressions?: number; clicks?: number }
+
+/**
+ * Site web de l'entreprise, option payée en une fois (D-056). Une seule ligne par entreprise : le contenu, l'adresse et le paiement.
+ * Le site n'est visible que payé, publié, et tant que l'entreprise est cliente.
+ */
+export const companyWebsites = pgTable("company_websites", {
+  id: id(),
+  companyId: companyId().unique(),
+  slug: text("slug").notNull().unique(),
+  content: jsonb("content").$type<WebsiteContent>().notNull(),
+  published: boolean("published").notNull().default(false),
+  publishedAt: ts("published_at"),
+  domain: text("domain").unique(), // adresse au nom de l'artisan, posée par l'administration une fois achetée et reliée
+  checkoutId: text("checkout_id"),
+  paidAt: ts("paid_at"),
+  paidHtCents: integer("paid_ht_cents"),
+  paidTtcCents: integer("paid_ttc_cents"),
+  paymentIntent: text("payment_intent"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 /**
  * Annonces de gens qui cherchent une entreprise : appels d'offres publics (BOAMP), alertes et demandes reçues par email
