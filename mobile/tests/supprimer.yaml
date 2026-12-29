@@ -9,12 +9,13 @@ name: supprimer
     when: { visible: "Menu" }
     commands:
       - tapOn: "Menu"
-- scrollUntilVisible: { element: "Paramètres", direction: DOWN }
+# Dernière ligne d'un long menu : vingt secondes ne suffisent pas au simulateur Apple.
+- scrollUntilVisible: { element: "Paramètres", direction: DOWN, timeout: 90000 }
 - tapOn: "Paramètres"
 - waitForAnimationToEnd
 - takeScreenshot: parametres
-- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN }
+- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN, timeout: 60000 }
 - tapOn: ".*Sécurité.*"
 - extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
-- scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN }
+- scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN, timeout: 60000 }
 - takeScreenshot: supprimer-compte

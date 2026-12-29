@@ -147,6 +147,6 @@ Module `@capgo/camera-preview`, réglé par `scripts/mobile/camera.mjs` à chaqu
 ## Jamais essayé
 Un vrai téléphone, les notifications et la sonnerie de l'iPhone (clés absentes, et le simulateur ne reçoit pas ces messages), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
 
-**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive.
+**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive. Fermer puis rouvrir l'application plusieurs fois : la page est restée vide une fois sur le simulateur (29/12), sans cause trouvée.
 
 GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 minutes avec « not acquired » n'est pas une panne, la relancer plus tard.
