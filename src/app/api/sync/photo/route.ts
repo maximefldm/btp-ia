@@ -7,7 +7,7 @@ import { sameOrigin } from "@/server/lib/same-origin";
 
 export const maxDuration = 60;
 
-/** Photo ou fichier de chantier pris hors ligne (multipart : id, siteId, zoneId, captureId, description, file). */
+/** Photo ou fichier de chantier pris hors ligne (multipart : id, siteId, zoneId, captureId, description, file, original). */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });
   const ctx = await getCtx();
@@ -18,10 +18,10 @@ export async function POST(req: NextRequest) {
   const file = fd?.get("file");
   const id = fd?.get("id");
   const siteId = fd?.get("siteId");
-  const description = fd?.get("description"), zoneId = fd?.get("zoneId"), captureId = fd?.get("captureId");
+  const description = fd?.get("description"), zoneId = fd?.get("zoneId"), captureId = fd?.get("captureId"), original = fd?.get("original");
   if (!(file instanceof File) || typeof id !== "string" || typeof siteId !== "string") return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
   try {
-    const r = await applyPhoto(ctx, id, siteId, typeof description === "string" && description.trim() ? description.trim().slice(0, 2000) : null, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, typeof zoneId === "string" && zoneId ? zoneId : null, typeof captureId === "string" && captureId ? captureId : null);
+    const r = await applyPhoto(ctx, id, siteId, typeof description === "string" && description.trim() ? description.trim().slice(0, 2000) : null, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }, typeof zoneId === "string" && zoneId ? zoneId : null, typeof captureId === "string" && captureId ? captureId : null, typeof original === "string" && original ? JSON.parse(original.slice(0, 2000)) : null);
     return NextResponse.json(r);
   } catch (e) {
     if (e instanceof AppError) return NextResponse.json({ id, status: "rejected", message: e.message });

@@ -26,6 +26,7 @@ const KEEP = [
   /^\/capture$/,
   /^\/sites\/[\w-]+\/jumeau$/,
   /^\/passeports\/[\w-]+$/,
+  /^\/sites\/[\w-]+\/photos$/,
 ];
 /** Sans la version exacte demandée, la page sans paramètres convient : elle n'affiche rien de trompeur. */
 const ANY_QUERY = ["/field", "/connect/measure", "/memoire", "/capture"];

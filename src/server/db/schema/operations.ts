@@ -143,11 +143,18 @@ export const documents = pgTable(
     versionGroupId: uuid("version_group_id"),
     versionNo: integer("version_no").notNull().default(1),
     replacedAt: ts("replaced_at"),
-    kind: text("kind").notNull().default("file"), // file | photo | plan | contract | report | quote_pdf | invoice_pdf | render (image créée par IA)
+    kind: text("kind").notNull().default("file"), // file | photo | video | plan | contract | report | quote_pdf | invoice_pdf | render (image créée par IA)
     name: text("name").notNull(),
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     storageKey: text("storage_key").notNull(),
+    // Photo ou vidéo : version légère affichée à l'écran (ou image d'attente d'une vidéo), et miniature des grilles. Vides : tirées de l'original à la demande.
+    previewKey: text("preview_key"),
+    thumbKey: text("thumb_key"),
+    width: integer("width"),
+    height: integer("height"),
+    durationS: integer("duration_s"),
+    originalPending: boolean("original_pending").notNull().default(false), // seule la version légère est arrivée, l'original suit
     // Version annotée d'une photo (l'originale est conservée sauf choix contraire)
     annotatedFromId: uuid("annotated_from_id"),
     annotations: jsonb("annotations").$type<unknown[]>(),

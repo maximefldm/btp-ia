@@ -266,7 +266,7 @@ export async function disputePdf(ctx: Ctx, id: string) {
     const doc = docs.find((x) => x.id === i.entityId);
     if (!doc || !/^image\/(jpeg|png|webp)$/.test(doc.mimeType)) continue;
     try {
-      const jpeg = await sharp(await storage().get(doc.storageKey)).rotate().resize({ width: 1100, height: 1100, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 76 }).toBuffer();
+      const jpeg = await sharp(await storage().get(doc.previewKey ?? doc.storageKey)).rotate().resize({ width: 1100, height: 1100, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 76 }).toBuffer();
       photos.push({ jpeg: new Uint8Array(jpeg), caption: [`Reçue le ${stamp(doc.createdAt)}`, doc.takenAt && `prise le ${stamp(doc.takenAt)}`, doc.name].filter(Boolean).join(" · ") });
     } catch (e) {
       console.error("[litige] photo illisible", e);

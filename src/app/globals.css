@@ -201,3 +201,8 @@ tbody td.tabular-nums { font-weight: 500; }
 /* iPhone et iPad : une date vide garde sa largeur naturelle et déborde de sa colonne. */
 [data-app] input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
 [data-app] :is(button, nav, summary, label, [role="tab"]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Appareil photo dans l'application : la caméra du téléphone est affichée derrière la page, qui devient transparente. */
+html.camera-on, html.camera-on body { background: transparent !important; }
+html.camera-on body > *:not([data-camera]) { visibility: hidden !important; }
+html.camera-on body::before { content: none !important; }

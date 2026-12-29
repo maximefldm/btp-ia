@@ -236,7 +236,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
     // Relu sous verrou : une annulation de dernière minute gagne.
     const [c] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, companyId), sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`)).for("update");
     if (!c) return [];
-    const files = await tx.select({ key: documents.storageKey }).from(documents).where(eq(documents.companyId, companyId));
+    const files: { key: string; preview?: string | null; thumb?: string | null }[] = await tx.select({ key: documents.storageKey, preview: documents.previewKey, thumb: documents.thumbKey }).from(documents).where(eq(documents.companyId, companyId));
     for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });
     for (const c of await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(and(eq(workerCertifications.companyId, companyId), isNotNull(workerCertifications.fileKey)))) files.push({ key: c.key! });
     const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
@@ -260,7 +260,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
       await tx.delete(users).where(orphans);
     }
     await tx.insert(auditLogs).values({ companyId: null, actor: "system", action: "platform.company_erased", entityType: "company", entityId: companyId });
-    return files.map((f) => f.key);
+    return files.flatMap((f) => [f.key, f.preview, f.thumb]).filter((k): k is string => !!k);
   });
   // Un fichier oublié ici est repris par la purge des fichiers orphelins.
   for (const key of keys) await storage().remove(key).catch((e) => console.error("[closure] fichier", e));

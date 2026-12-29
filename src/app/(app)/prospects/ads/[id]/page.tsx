@@ -56,7 +56,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                 <div className="flex gap-2">
                   {a.photoIds.map((p, i) => (
                     // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi avec contrôle d'accès
-                    <img key={p} src={`/api/documents/${p}`} alt={a.photoIds.length > 1 ? (i ? "Après" : "Avant") : "Photo"} className="h-40 w-40 rounded-lg object-cover" />
+                    <img key={p} src={`/api/documents/${p}?size=thumb`} alt={a.photoIds.length > 1 ? (i ? "Après" : "Avant") : "Photo"} className="h-40 w-40 rounded-lg object-cover" />
                   ))}
                 </div>
               )}

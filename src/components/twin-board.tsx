@@ -286,7 +286,7 @@ function ZonePanel({ zone, s, live, view, can, onClose }: { zone: TwinZone; s: Z
       <Part title="Photos" count={s.photos.length} open={s.photos.length > 0}>
         {s.photos.length ? <ul className="grid grid-cols-4 gap-1.5">{s.photos.slice(0, 12).map((p) => (
           // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi par l'API
-          <li key={p.id}><Link href={`/documents/${p.id}`} title={dateTimeFr(p.at)}><img src={`/api/documents/${p.id}`} alt={p.description || p.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" /></Link></li>
+          <li key={p.id}><Link href={`/documents/${p.id}`} title={dateTimeFr(p.at)}><img src={`/api/documents/${p.id}?size=thumb`} alt={p.description || p.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" /></Link></li>
         ))}</ul> : <None>Aucune photo.</None>}
       </Part>
       <Part title="Équipements et matériaux" count={s.equipment.length + s.materials.length}>

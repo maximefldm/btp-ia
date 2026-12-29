@@ -83,9 +83,11 @@ async function run(ctx: Ctx, id: string) {
     const tag = `F${i + 1}`;
     known.set(tag, f.id);
     const label = `${tag} : ${f.name}${f.description ? `, « ${f.description.slice(0, 300)} »` : ""}`;
+    // Le film entier est gardé pour les personnes ; l'IA lit les images qui en sont tirées.
+    if (f.kind === "video") { lines.push(`${label} (vidéo, ses images sont jointes à part)`); continue; }
     if ((PHOTO_MIMES as readonly string[]).includes(f.mimeType)) {
       if (++images > CAPTURE_LIMITS.images) { unread.push(f.name); continue; }
-      files.push({ mediaType: "image/jpeg", base64: Buffer.from(await lightPhoto((await readDocumentFile(ctx, f.id)).bytes, 1400)).toString("base64"), name: `${tag}.jpg` });
+      files.push({ mediaType: "image/jpeg", base64: Buffer.from(await lightPhoto((await readDocumentFile(ctx, f.id, { view: true })).bytes, 1400)).toString("base64"), name: `${tag}.jpg` });
       lines.push(label);
     } else if (f.mimeType === "application/pdf" && f.sizeBytes <= 8_000_000 && ++heavy <= 2) {
       files.push({ mediaType: "application/pdf", base64: Buffer.from((await readDocumentFile(ctx, f.id)).bytes).toString("base64"), name: f.name });

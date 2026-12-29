@@ -103,7 +103,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                     <Link href={`/documents/${f.id}`} className="block" title={f.name}>
                       {IMAGES.includes(f.mimeType) ? (
                         // eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès
-                        <img src={`/api/documents/${f.id}`} alt={f.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
+                        <img src={`/api/documents/${f.id}?size=thumb`} alt={f.name} loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
                       ) : (
                         <span className="flex aspect-square w-full items-center justify-center rounded-lg border border-line bg-soft text-muted"><FileText size={28} aria-hidden /></span>
                       )}

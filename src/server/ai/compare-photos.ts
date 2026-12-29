@@ -52,7 +52,7 @@ const FAILED = "L'IA n'a pas pu comparer ces photos. Réessayez, ou notez vos re
 const OFF = "L'IA n'est pas encore activée : vous pouvez déjà ranger vos photos par endroit et les regarder côte à côte";
 const flat = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
-const picture = async (ctx: Ctx, id: string, name: string): Promise<LLMAttachment> => ({ mediaType: "image/jpeg", base64: Buffer.from(await lightPhoto((await readDocumentFile(ctx, id)).bytes, 1600)).toString("base64"), name });
+const picture = async (ctx: Ctx, id: string, name: string): Promise<LLMAttachment> => ({ mediaType: "image/jpeg", base64: Buffer.from(await lightPhoto((await readDocumentFile(ctx, id, { view: true })).bytes, 1600)).toString("base64"), name });
 
 /** Compare les photos d'un même endroit prises à des dates différentes. Le résultat attend la relecture d'une personne. */
 export async function compareOverTime(ctx: Ctx, input: { siteId: string; zoneId?: string | null; photoIds?: string[] }) {
@@ -79,7 +79,7 @@ export async function compareWithReference(ctx: Ctx, input: { siteId: string; ph
   const files = [await picture(ctx, photos[0].id, "photo.jpg")];
   let source = instruction ?? "", checkable = !!instruction && !input.referenceId, about = "";
   if (input.referenceId) {
-    const { doc, bytes } = await readDocumentFile(ctx, input.referenceId);
+    const { doc, bytes } = await readDocumentFile(ctx, input.referenceId, { view: true });
     if (doc.siteId !== input.siteId) throw new AppError("Ce document n'appartient pas à ce chantier", "invalid");
     about = `Document comparé : ${doc.name}`;
     if (doc.mimeType === "application/pdf") {

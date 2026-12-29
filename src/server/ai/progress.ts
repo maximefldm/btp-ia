@@ -41,7 +41,7 @@ export async function estimateProgress(ctx: Ctx, siteId: string) {
   const photos = docs.filter((d) => (PHOTO_MIMES as readonly string[]).includes(d.mimeType) && d.createdAt.getTime() > since).slice(0, MAX_PHOTOS);
   if (!photos.length) throw new AppError(`Aucune photo de ce chantier depuis ${MAX_AGE_DAYS} jours : ajoutez des photos récentes`, "invalid");
   const files = [];
-  for (const p of photos) files.push({ mediaType: "image/jpeg" as const, name: p.name, base64: (await lightPhoto((await readDocumentFile(ctx, p.id)).bytes, 1400)).toString("base64") });
+  for (const p of photos) files.push({ mediaType: "image/jpeg" as const, name: p.name, base64: (await lightPhoto((await readDocumentFile(ctx, p.id, { view: true })).bytes, 1400)).toString("base64") });
   const list = tasks.filter((t) => t.status !== "cancelled");
   const closed = (s: string) => s === "done" || s === "validated";
   const answer = answerInput.safeParse(

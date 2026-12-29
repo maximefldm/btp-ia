@@ -68,7 +68,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                       ) : ["image/jpeg", "image/png", "image/webp"].includes(a.mimeType) ? (
                         <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block">
                           {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-                          <img src={`/api/documents/${a.documentId}`} alt={a.name} loading="lazy" className="max-h-56 rounded-lg object-cover" />
+                          <img src={`/api/documents/${a.documentId}?size=view`} alt={a.name} loading="lazy" className="max-h-56 rounded-lg object-cover" />
                         </Link>
                       ) : (
                         <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block underline">

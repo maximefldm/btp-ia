@@ -73,7 +73,7 @@ export async function readVideo(file: File, withSound: boolean): Promise<{ frame
       cv.getContext("2d")!.drawImage(video, 0, 0, cv.width, cv.height);
       const jpg = await new Promise<Blob | null>((ok) => cv.toBlob(ok, "image/jpeg", 0.85));
       const time = `${Math.floor(at / 60)}min${String(Math.floor(at % 60)).padStart(2, "0")}`;
-      if (jpg) frames.push(new File([jpg], `video-${time}.jpg`, { type: "image/jpeg" }));
+      if (jpg) frames.push(new File([jpg], `extrait-video-${time}.jpg`, { type: "image/jpeg" }));
     }
     // Lire le son demande de charger tout le fichier en mémoire : au-delà, on garde les images seules.
     const sound = withSound && file.size < 250_000_000 ? await toWavChunks(file, CAPTURE_LIMITS.chunkSeconds, CAPTURE_LIMITS.videoSeconds).catch(() => []) : [];

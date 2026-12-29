@@ -11,7 +11,7 @@ import { listSites } from "./sites";
 import { listTasks, setTaskStatus } from "./tasks";
 import { clockIn, clockOut, currentEntry } from "./time";
 import { ensureSiteChannel, postMessage } from "./messaging";
-import { listDocuments, uploadDocument } from "./documents";
+import { listDocuments, mediaInfo, uploadDocument } from "./documents";
 import { applyForm } from "./offline-ops";
 import { addCaptureText, attachToCapture } from "./captures";
 import { SpeechDown, SpeechSilent, transcribe } from "../ai/speech";
@@ -71,6 +71,8 @@ export interface OpResult {
   id: string;
   status: "applied" | "rejected" | "retry";
   message?: string;
+  /** Fiche créée par une photo : son original suit. */
+  documentId?: string;
 }
 
 /** Plus long que la durée maximale d'une requête. */
@@ -80,7 +82,7 @@ const STUCK_MS = 10 * 60_000;
  * Exécution idempotente : la ligne « processing » est posée d'abord (index unique), de sorte qu'un envoi
  * en double, même simultané, ne passe jamais deux fois. Une erreur technique libère la ligne pour un nouvel essai.
  */
-async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string>): Promise<OpResult> {
+async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string | { message: string; documentId: string }>): Promise<OpResult> {
   const inserted = await withTenant(ctx.companyId, (tx) =>
     tx.insert(syncMutations).values({ companyId: ctx.companyId, userId: ctx.userId, clientMutationId: id, kind, status: "processing" }).onConflictDoNothing().returning({ id: syncMutations.id }),
   );
@@ -89,13 +91,14 @@ async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string
     if (!prev || prev.userId !== ctx.userId) return { id, status: "retry" };
     // Arrêt du serveur en plein travail : on ne sait pas si l'action est passée, donc on ne la refait pas en silence.
     if (prev.status === "processing") return Date.now() - prev.createdAt.getTime() > STUCK_MS ? { id, status: "rejected", message: "Envoi interrompu. Vérifiez si c'est enregistré avant de recommencer" } : { id, status: "retry" };
-    return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined };
+    return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined, documentId: (prev.result.documentId as string) ?? undefined };
   }
   const rowId = inserted[0].id;
   try {
-    const message = await fn();
-    await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "applied", result: { message } }).where(eq(syncMutations.id, rowId)));
-    return { id, status: "applied", message };
+    const r = await fn();
+    const result = typeof r === "string" ? { message: r } : r;
+    await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "applied", result }).where(eq(syncMutations.id, rowId)));
+    return { id, status: "applied", ...result };
   } catch (e) {
     if (e instanceof AppError) {
       await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "rejected", result: { message: e.message } }).where(eq(syncMutations.id, rowId)));
@@ -156,15 +159,18 @@ export async function applyAudio(ctx: Ctx, id: string, captureId: string, audio:
 }
 
 /** Photo prise hors ligne : envoyée à part (multipart), même garantie d'exécution unique. */
-export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }, zoneId: string | null = null, captureId: string | null = null) {
+export async function applyPhoto(ctx: Ctx, id: string, siteId: string, description: string | null, file: { name: string; bytes: Uint8Array }, zoneId: string | null = null, captureId: string | null = null, original: unknown = null) {
   const cmid = parse(z.string().min(8).max(80), id);
+  // Version légère d'une photo ou d'une vidéo : la fiche existe tout de suite, l'original arrive ensuite (media.ts).
+  const o = original ? parse(mediaInfo, original) : null;
   return once(ctx, cmid, "photo", async () => {
     const image = /^(jpe?g|png|webp|heic|heif)$/i.test(file.name.split(".").pop() ?? "") || !captureId;
-    const doc = await uploadDocument(ctx, { siteId, ...(image ? { kind: "photo" } : {}), description }, file);
+    const doc = await uploadDocument(ctx, { siteId, ...(o?.video ? { kind: "video" } : image ? { kind: "photo" } : {}), description }, file, { media: o ? { ...o, pending: true } : undefined });
     // Fichier d'un « Montrer et dire » : si la fiche a disparu entre-temps, il reste dans le chantier.
     if (captureId) await attachToCapture(ctx, captureId, doc.id).catch((e) => { if (!(e instanceof AppError)) throw e; });
-    if (!zoneId || doc.kind !== "photo") return image ? "Photo ajoutée" : "Fichier ajouté";
+    const added = (message: string) => ({ message, documentId: doc.id });
+    if (!zoneId || !["photo", "video"].includes(doc.kind)) return added(o?.video ? "Vidéo ajoutée" : image ? "Photo ajoutée" : "Fichier ajouté");
     // La photo compte plus que son rangement : un endroit supprimé entre-temps ne la fait pas perdre.
-    return setPhotoZone(ctx, { siteId, photoIds: [doc.id], zoneId }).then(() => "Photo ajoutée", () => "Photo ajoutée au chantier, l'endroit n'existe plus");
+    return setPhotoZone(ctx, { siteId, photoIds: [doc.id], zoneId }).then(() => added(o?.video ? "Vidéo ajoutée" : "Photo ajoutée"), () => added("Ajoutée au chantier, l'endroit n'existe plus"));
   });
 }

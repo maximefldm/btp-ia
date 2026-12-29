@@ -88,7 +88,7 @@ export async function saveAd(ctx: Ctx, input: AdInput) {
   const d = parse(adInput, input);
   check(d);
   for (const p of d.photoIds) {
-    const { doc } = await readDocumentFile(ctx, p);
+    const { doc } = await readDocumentFile(ctx, p, { view: true });
     if (!["image/jpeg", "image/png"].includes(doc.mimeType)) throw new AppError("Photo au format JPEG ou PNG attendue", "invalid");
   }
   // Zone de diffusion : la ville est placée sur la carte une fois pour toutes.
@@ -140,7 +140,7 @@ export async function launchAd(ctx: Ctx, id: string) {
   const currency = cfg.accounts.find((a) => a.id === cfg.accountId)?.currency;
   if (currency !== "EUR") throw new AppError(`Le compte publicitaire est en ${currency ?? "devise inconnue"} : un compte en euros est nécessaire`, "invalid");
   const photos = [];
-  if (ad.channel === "meta") for (const p of ad.photoIds) photos.push(await readDocumentFile(ctx, p).then((f) => ({ bytes: f.bytes, mime: f.doc.mimeType })));
+  if (ad.channel === "meta") for (const p of ad.photoIds) photos.push(await readDocumentFile(ctx, p, { view: true }).then((f) => ({ bytes: f.bytes, mime: f.doc.mimeType })));
 
   const now = new Date();
   // Google démarre à minuit (jour entier), Meta tout de suite.

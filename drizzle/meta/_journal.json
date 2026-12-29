@@ -281,6 +281,13 @@
       "when": 1798408676179,
       "tag": "0039_revente_connect",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798544014608,
+      "tag": "0040_originaux_photos",
+      "breakpoints": true
     }
   ]
 }
