@@ -3,6 +3,8 @@ import Capacitor
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Téléphone réveillé par un appel : la sonnerie doit être prête avant tout écran.
+        Ringer.shared.resume()
         return true
     }
 

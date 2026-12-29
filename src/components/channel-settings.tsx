@@ -1,4 +1,4 @@
-import { Settings2 } from "lucide-react";
+import { Settings2, UsersRound } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Check, PickList } from "@/components/check";
 import { Avatar, Field } from "@/components/ui";
@@ -24,7 +24,7 @@ export function ChannelSettings({ channel: c, people, others, manage, me }: { ch
   const id = <input type="hidden" name="channelId" value={c.id} />;
   return (
     <details className="shrink-0">
-      <summary className="press flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm hover:bg-soft"><Settings2 size={16} aria-hidden /> {group ? `${people.length} membre${people.length > 1 ? "s" : ""}` : "Accès"}</summary>
+      <summary aria-label={group ? `${people.length} membre${people.length > 1 ? "s" : ""}` : "Accès à la conversation"} title={group ? "Membres" : "Accès"} className="press flex h-10 min-w-10 cursor-pointer list-none items-center justify-center gap-1.5 rounded-full bg-soft px-2.5 text-sm font-medium tabular-nums [&::-webkit-details-marker]:hidden">{group ? <><UsersRound size={18} aria-hidden /> {people.length}</> : <Settings2 size={18} aria-hidden />}</summary>
       <div className="absolute right-2 top-full z-10 mt-1 max-h-[65vh] w-[min(22rem,calc(100vw-3rem))] space-y-4 overflow-auto rounded-xl border border-line bg-paper p-4 shadow-lg">
         {group && (
           <ul className="space-y-1.5">

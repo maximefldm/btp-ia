@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { getCtx } from "@/server/auth/session";
 import { AppError } from "@/server/lib/errors";
+import { callKey } from "@/server/lib/call-key";
 import { iceServers } from "@/server/lib/ice";
 import { tooMany } from "@/server/lib/limits";
 import { sameOrigin } from "@/server/lib/same-origin";
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       after(() => deliverPendingPush(20));
       return NextResponse.json({ ...call, iceServers: [] });
     }
-    after(() => pushRing(ctx.companyId, userId, { title: `${ctx.userName} vous appelle`, body: "Touchez pour répondre", link: "/messages/appels", tag: "call", ringSeconds: RING_SECONDS }));
+    after(() => pushRing(ctx.companyId, userId, { title: `${ctx.userName} vous appelle`, body: "Touchez pour répondre", link: "/messages/appels", tag: "call", ringSeconds: RING_SECONDS, call: { id: call.id, name: ctx.userName, video: call.video, key: callKey(call.id, userId, ctx.companyId) } }));
     return NextResponse.json({ ...call, iceServers: await iceServers() });
   } catch (e) {
     if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: e.code === "forbidden" ? 403 : e.code === "conflict" ? 409 : 400 });

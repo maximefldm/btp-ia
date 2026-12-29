@@ -1,5 +1,5 @@
 {
-  "id": "856bb9fb-1456-4d9f-96b0-bd5fa4353046",
+  "id": "f4225ec9-17e4-4c2a-9ad0-b2f02b17971d",
   "prevId": "850a699f-d5dd-4f25-93d0-1ebf984e2cfa",
   "version": "7",
   "dialect": "postgresql",
@@ -6340,43 +6340,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "preview_key": {
-          "name": "preview_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "thumb_key": {
-          "name": "thumb_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "width": {
-          "name": "width",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "height": {
-          "name": "height",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "duration_s": {
-          "name": "duration_s",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "original_pending": {
-          "name": "original_pending",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "annotated_from_id": {
           "name": "annotated_from_id",
           "type": "uuid",
@@ -7071,6 +7034,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "reply_to_id": {
+          "name": "reply_to_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reactions": {
+          "name": "reactions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "edited_at": {
           "name": "edited_at",

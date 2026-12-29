@@ -68,3 +68,4 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
 - Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
 - Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.
+- Sonnerie des applications, même fermées : `APNS_*` et `FCM_SERVICE_ACCOUNT` (voir MAGASINS.md). La même clé Apple sert aux notifications et aux appels.

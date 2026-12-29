@@ -3,6 +3,7 @@ import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, u
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites, tasks } from "./core";
 import type { LandResult } from "@/lib/land";
+import type { MessageAttachment, MessagePlace } from "@/lib/messages";
 import type { DrawingData } from "@/lib/drawing";
 import type { RenderKind, RenderStop } from "@/lib/renders";
 
@@ -355,12 +356,15 @@ export const messages = pgTable(
     authorMembershipId: uuid("author_membership_id"),
     authorKind: text("author_kind").notNull().default("user"), // user | ai | system
     body: text("body").notNull().default(""),
-    attachments: jsonb("attachments").$type<{ documentId: string; name: string; mimeType: string }[]>().notNull().default([]),
+    attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
     // Analyse IA (événement détecté, action proposée)
     aiAnalysis: jsonb("ai_analysis").$type<Record<string, unknown>>(),
     // Adresses détectées dans le texte, géocodées à l'envoi (ambiguës = à vérifier, pas de lien direct)
-    places: jsonb("places").$type<{ text: string; label?: string; lat?: number; lon?: number; candidates?: string[] }[]>().notNull().default([]),
+    places: jsonb("places").$type<MessagePlace[]>().notNull().default([]),
     clientMutationId: text("client_mutation_id"), // idempotence envoi hors ligne
+    replyToId: uuid("reply_to_id"), // message cité, toujours dans la même conversation
+    // Une réaction par personne : { identifiant du membre: emoji }
+    reactions: jsonb("reactions").$type<Record<string, string>>().notNull().default({}),
     editedAt: ts("edited_at"),
     createdAt: createdAt(),
     deletedAt: deletedAt(),
