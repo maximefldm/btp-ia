@@ -4,6 +4,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import { Search, X } from "lucide-react";
 import { summary, summaryIcon, whenFr, type MessageAttachment } from "@/lib/messages";
+import { EmojiText } from "./emoji";
 import { ChatAvatar, SummaryMark } from "./chat-parts";
 
 export interface ChannelRow {
@@ -71,7 +72,7 @@ export function ChannelList({ rows, activeId, me, query = "", children }: { rows
                         {r.lastAt && <span suppressHydrationWarning className={clsx("shrink-0 text-xs tabular-nums", r.unread ? "font-semibold text-accent" : "text-muted")}>{whenFr(r.lastAt)}</span>}
                       </span>
                       <span className="mt-0.5 flex items-center gap-2">
-                        <span className={clsx("min-w-0 flex-1 truncate text-sm", r.unread ? "text-ink" : "text-muted")}>{from}{!r.lastBody && <SummaryMark icon={summaryIcon(r.lastAttachments ?? [])} />}{text || "Aucun message"}</span>
+                        <span className={clsx("min-w-0 flex-1 truncate text-sm", r.unread ? "text-ink" : "text-muted")}>{from}{!r.lastBody && <SummaryMark icon={summaryIcon(r.lastAttachments ?? [])} />}<EmojiText>{text || "Aucun message"}</EmojiText></span>
                         {r.unread > 0 && <span className="min-w-5 shrink-0 rounded-full bg-brand px-1.5 text-center text-[11px] font-bold leading-5 text-brand-ink"><span className="sr-only">Non lus : </span>{r.unread > 99 ? "99+" : r.unread}</span>}
                       </span>
                     </span>

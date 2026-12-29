@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, FileText, Mic, Paperclip, Send, X } from "lucide-react";
 import type { MessageView } from "@/lib/messages";
 import { summary } from "@/lib/messages";
+import { EmojiText } from "./emoji";
+import { EmojiButton, insertAt } from "./emoji-picker";
 import { prepareFiles } from "./file-input";
 import { VoiceRecorder, type VoiceClip } from "./voice-note";
 
@@ -57,7 +59,7 @@ export function MessageComposer({ onSend, reply, onCancelReply }: { onSend: (d: 
     <div className="shrink-0 px-2 pb-[calc(0.5rem+var(--safe-bottom))] pt-1.5 md:px-4 md:pb-3">
       {reply && (
         <div className="mb-1.5 flex items-center gap-2 rounded-xl border-l-4 border-accent bg-bubble-in py-1.5 pl-3 pr-1.5">
-          <span className="min-w-0 flex-1 text-[13px]"><span className="block font-semibold text-accent">{reply.mine ? "Vous" : reply.author}</span><span className="block truncate text-ink-2">{summary(reply)}</span></span>
+          <span className="min-w-0 flex-1 text-[13px]"><span className="block font-semibold text-accent">{reply.mine ? "Vous" : reply.author}</span><span className="block truncate text-ink-2"><EmojiText>{summary(reply)}</EmojiText></span></span>
           <button type="button" onClick={onCancelReply} aria-label="Ne plus répondre à ce message" className="press flex h-9 w-9 items-center justify-center rounded-full text-muted"><X size={18} aria-hidden /></button>
         </div>
       )}
@@ -78,8 +80,9 @@ export function MessageComposer({ onSend, reply, onCancelReply }: { onSend: (d: 
       {recording ? (
         <VoiceRecorder onSend={(voice) => onSend({ body: "", files: [], voice })} onClose={(e) => { setRecording(false); if (e) setError(e); }} />
       ) : (
-        <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
-          <div className="flex min-h-12 min-w-0 flex-1 items-end rounded-3xl bg-bubble-in pl-4 pr-1 shadow-sm focus-within:outline-1 focus-within:outline-accent">
+        <form onSubmit={(e) => { e.preventDefault(); send(); }} className="relative flex items-end gap-2">
+          <div className="flex min-h-12 min-w-0 flex-1 items-end rounded-3xl bg-bubble-in pl-1 pr-1 pointer-coarse:pl-4 shadow-sm focus-within:outline-1 focus-within:outline-accent">
+            <EmojiButton onPick={(e) => insertAt(field.current, body, e, setBody)} />
             <textarea
               ref={field}
               value={body}

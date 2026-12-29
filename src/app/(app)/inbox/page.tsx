@@ -11,6 +11,7 @@ import { BrandIcon, CHANNEL_BRAND } from "@/components/brand-icons";
 import { ChatAvatar } from "@/components/chat-parts";
 import { InboxReply, ThreadEnd } from "@/components/inbox-reply";
 import { Empty } from "@/components/ui";
+import { EmojiText } from "@/components/emoji";
 import { dayFr, hourFr, sameDay, splitLinks, whenFr } from "@/lib/messages";
 import { inboxStatusAction, syncInboxAction } from "@/app/_actions/connections";
 
@@ -77,7 +78,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                           <span className={clsx("shrink-0 text-xs tabular-nums", fresh ? "font-semibold text-accent" : "text-muted")}>{whenFr(m.receivedAt)}</span>
                         </span>
                         <span className="mt-0.5 flex items-center gap-2">
-                          <span className={clsx("min-w-0 flex-1 truncate text-sm", fresh ? "text-ink" : "text-muted")}>{m.subject || m.body.slice(0, 140)}</span>
+                          <span className={clsx("min-w-0 flex-1 truncate text-sm", fresh ? "text-ink" : "text-muted")}><EmojiText>{m.subject || m.body.slice(0, 140)}</EmojiText></span>
                           {fresh && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand"><span className="sr-only">Nouveau</span></span>}
                         </span>
                         {clientName && clientName !== name && <span className="mt-0.5 block truncate text-xs text-ok">Client : {clientName}</span>}
@@ -126,7 +127,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                     <li className={clsx("flex", out ? "justify-end" : "justify-start", first ? "mt-2.5" : "mt-0.5")}>
                       <div className={clsx("bubble max-w-[86%] md:max-w-[76%]", out ? "bubble-out" : "bubble-in", first && "bubble-tail")}>
                         {t.subject && t.subject !== prev?.subject && <p className="mb-1 font-semibold">{t.subject}</p>}
-                        <p className="whitespace-pre-wrap">{splitLinks(t.body).map((x, n) => x.href ? <a key={n} href={x.href} {...(x.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", x.href.startsWith("tel:") && "whitespace-nowrap")}>{x.text}</a> : <Fragment key={n}>{x.text}</Fragment>)}</p>
+                        <p className="whitespace-pre-wrap">{splitLinks(t.body).map((x, n) => x.href ? <a key={n} href={x.href} {...(x.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", x.href.startsWith("tel:") && "whitespace-nowrap")}>{x.text}</a> : <Fragment key={n}><EmojiText>{x.text}</EmojiText></Fragment>)}</p>
                         {Array.isArray(turns) && (
                           <details className="mt-2 text-[13px]">
                             <summary className="cursor-pointer font-medium">Conversation avec l&apos;agent vocal</summary>

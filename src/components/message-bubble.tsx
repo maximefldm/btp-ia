@@ -4,6 +4,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Check, CheckCheck, Clock3, Download, FileText, MapPin, Navigation, Sparkles, TriangleAlert } from "lucide-react";
 import { bigEmoji, colorOf, hourFr, isPhoto, isVoice, splitLinks, type MessageAttachment, type MessageQuote, type MessageView } from "@/lib/messages";
+import { EmojiText } from "./emoji";
 import { VoicePlayer } from "./voice-note";
 
 /** Message affiché ; `urls` : fichiers encore sur l'appareil, pas encore envoyés. */
@@ -22,7 +23,7 @@ export function Quote({ q, onClick }: { q: MessageQuote; onClick?: () => void })
   return (
     <button type="button" onClick={onClick} className="mb-1 block w-full min-w-40 rounded-lg border-l-4 bg-ink/8 py-1 pl-2.5 pr-3 text-left text-[13px]" style={{ borderColor: colorOf(q.who) }}>
       <span className="block truncate font-semibold" style={whoStyle(q.who)}>{q.author}</span>
-      <span className="line-clamp-2 [overflow-wrap:anywhere]">{q.text}</span>
+      <span className="line-clamp-2 [overflow-wrap:anywhere]"><EmojiText>{q.text}</EmojiText></span>
     </button>
   );
 }
@@ -75,7 +76,7 @@ export function MessageBubble({ m, first, group, onPhoto, onQuote }: { m: Shown;
         : <FileCard key={i} a={a} href={m.urls ? undefined : `/documents/${a.documentId}`} />)}
       {m.body && (
         <p className={clsx("whitespace-pre-wrap", big && "text-[2.6rem] leading-tight")}>
-          {big ? m.body : splitLinks(m.body).map((p, i) => p.href ? <a key={i} href={p.href} {...(p.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", p.href.startsWith("tel:") && "whitespace-nowrap")}>{p.text}</a> : <Fragment key={i}>{p.text}</Fragment>)}
+          {big ? <EmojiText>{m.body}</EmojiText> : splitLinks(m.body).map((p, i) => p.href ? <a key={i} href={p.href} {...(p.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", p.href.startsWith("tel:") && "whitespace-nowrap")}>{p.text}</a> : <Fragment key={i}><EmojiText>{p.text}</EmojiText></Fragment>)}
           {/* Réserve la place de l'heure au bout de la dernière ligne. */}
           <span aria-hidden className={clsx("inline-block h-1", m.mine ? "w-15" : "w-11")} />
         </p>

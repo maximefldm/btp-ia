@@ -29,7 +29,8 @@ export interface MessageView {
   seenBy: string[];
 }
 
-export const REACTIONS = ["👍", "✅", "❤️", "😂", "😮", "🙏"];
+/** Proposées d'abord ; le « + » ouvre toutes les autres. */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "🙏", "✅"];
 export const VOICE_MAX_SECONDS = 180;
 export const VOICE_BARS = 40;
 export const PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"];
@@ -97,5 +98,18 @@ export function splitLinks(text: string): TextPart[] {
   if (at < text.length) out.push({ text: text.slice(at) });
   return out;
 }
+// Un emoji entier : drapeau, touche, ou image avec sa couleur de peau et ses assemblages (« homme » + « clé » = plombier).
+const ONE = String.raw`(?:\p{Regional_Indicator}{2}|[0-9#*]\ufe0f?\u20e3|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=\ufe0f|\u200d|\p{Emoji_Modifier}))(?:\ufe0f|\p{Emoji_Modifier})?(?:\u200d\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?)*[\u{e0020}-\u{e007f}]*)`;
+const SPLIT = new RegExp(`(${ONE})`, "gu"), ONLY = new RegExp(`^${ONE}$`, "u"), BIG = new RegExp(`^(?:${ONE}\\s*){1,3}$`, "u");
+export const isEmoji = (s: string) => s.length <= 40 && ONLY.test(s);
 /** Un à trois emojis seuls s'affichent en grand. */
-export const bigEmoji = (s: string) => /^(?:\p{Extended_Pictographic}(?:\u200d\p{Extended_Pictographic}|\ufe0f|\p{Emoji_Modifier})*\s*){1,3}$/u.test(s);
+export const bigEmoji = (s: string) => BIG.test(s);
+/** Texte et emojis en alternance : les emojis sont aux rangs impairs. */
+export const splitEmoji = (s: string) => s.split(SPLIT);
+/** Nom du fichier d'un emoji dans public/emojis. */
+export const emojiFile = (e: string) => [...e].map((c) => c.codePointAt(0)!.toString(16)).filter((c) => c !== "fe0f").join("-");
+/** Emoji dans la couleur de peau choisie (0 : jaune). */
+export function withTone(e: string, tone: number) {
+  const [first, ...rest] = [...e];
+  return tone ? first + String.fromCodePoint(0x1f3fa + tone) + rest.join("").replace(/^\ufe0f/, "") : e;
+}
