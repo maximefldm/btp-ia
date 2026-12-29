@@ -282,6 +282,7 @@ export function dataRecipients() {
   return [
     { name: /supabase/.test(e.DATABASE_URL ?? "") ? "Supabase" : "Serveur PostgreSQL", role: "Base de données", data: "Toutes les données de l'entreprise", place: region ? `Union européenne (${region})` : "Voir l'hébergeur", active: true },
     { name: e.VERCEL ? "Vercel" : "Serveur de l'application", role: "Hébergement de l'application", data: "Données affichées ou envoyées, le temps du traitement", place: e.VERCEL ? `Exécution : ${e.VERCEL_REGION ?? "région réglée"} ; société américaine` : "Voir l'hébergeur", active: true },
+    { name: "Annuaire des entreprises (service public)", role: "Inscription", data: "Le nom ou le SIRET tapé pour retrouver l'entreprise", place: "France", active: true },
     { name: "Cloudflare", role: "Appels entre collègues", data: `Adresse internet de l'appareil pendant l'appel${relayConfigured() ? ", et passage de la voix et de l'image chiffrées, qu'il ne peut pas lire" : ""}. Aucun enregistrement`, place: "Réseau mondial, société américaine", active: true },
     { name: "Stockage de fichiers", role: "Photos, plans, PDF", data: "Tous les documents déposés", place: e.STORAGE_DRIVER === "s3" ? e.S3_REGION || "Voir l'hébergeur" : "Serveur de l'application", active: true },
     { name: "Anthropic (Claude)", role: "Assistant, agents, lecture de plans et de photos", data: "La demande et les données utiles pour y répondre", place: "États-Unis et autres pays ; pas d'entraînement sur vos données", active: !!e.ANTHROPIC_API_KEY },

@@ -24,7 +24,7 @@ export const getCtor = () => (noDictation() ? null : ((window as unknown as { Sp
  * Dictée en français : le texte reconnu est ajouté au message. Le navigateur peut faire transcrire
  * la voix par son éditeur (Google pour Chrome, Apple pour Safari) : c'est indiqué dans l'infobulle.
  */
-export function VoiceButton({ onText, disabled }: { onText: (text: string) => void; disabled?: boolean }) {
+export function VoiceButton({ onText, disabled, large }: { onText: (text: string) => void; disabled?: boolean; large?: boolean }) {
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,9 +73,9 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
         aria-pressed={listening}
         aria-label={listening ? "Arrêter la dictée" : "Dicter le message"}
         title={listening ? "Arrêter la dictée" : "Dicter (la transcription peut être faite par l'éditeur du navigateur)"}
-        className={clsx("press rounded-lg p-1.5 disabled:opacity-40", listening ? "bg-danger-fill text-white" : "text-ink-2 hover:bg-soft")}
+        className={clsx("press rounded-lg disabled:opacity-40", large ? "flex size-11 items-center justify-center" : "p-1.5", listening ? "bg-danger-fill text-white" : "text-ink-2 hover:bg-soft")}
       >
-        {listening ? <Square size={16} /> : <Mic size={16} />}
+        {listening ? <Square size={large ? 20 : 16} /> : <Mic size={large ? 22 : 16} />}
       </button>
       {error && <span role="alert" className="sr-only">{error}</span>}
     </>
