@@ -15,6 +15,7 @@ import { DEFAULT_AUTOMATIONS } from "./automations";
 import { mutate, parse, read } from "./_base";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
 import type { Theme } from "@/lib/theme";
+import { readProfile, TEAM_SIZES } from "@/lib/signup";
 
 const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
@@ -22,6 +23,10 @@ export const signupInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password,
   companyName: z.string().trim().min(2).max(200),
+  siret: z.string().regex(/^\d{14}$/).nullish(),
+  address: z.string().trim().max(300).nullish(),
+  trades: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  teamSize: z.enum(TEAM_SIZES).nullish(),
 });
 
 /** Création d'un compte patron + entreprise. Aucune donnée obligatoire au-delà : l'onboarding complète plus tard. */
@@ -32,8 +37,8 @@ export async function signup(input: z.input<typeof signupInput>) {
   const passwordHash = await hashPassword(data.password);
   return db.transaction(async (tx) => {
     const [u] = await tx.insert(users).values({ email: data.email, name: data.name, passwordHash }).returning();
-    const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA" };
-    const [c] = await tx.insert(companies).values({ name: data.companyName, settings }).returning();
+    const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA", onboarding: { answers: data.teamSize ? { teamSize: data.teamSize } : {} } };
+    const [c] = await tx.insert(companies).values({ name: data.companyName, siret: data.siret || null, address: data.address || null, trades: data.trades, settings }).returning();
     await tx.insert(memberships).values({ companyId: c.id, userId: u.id, role: "owner" });
     await tx.update(users).set({ lastCompanyId: c.id }).where(eq(users.id, u.id));
     return { user: u, company: c };
@@ -288,6 +293,12 @@ export async function saveDashboardLayout(ctx: Ctx, hidden: string[]) {
     const [m] = await tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId));
     await tx.update(memberships).set({ preferences: { ...(m?.p ?? {}), dashboardHidden: clean }, updatedAt: new Date() }).where(eq(memberships.id, ctx.membershipId));
   });
+}
+
+/** Réponses données à l'assistant juste après l'inscription. */
+export async function saveProfile(ctx: Ctx, input: unknown) {
+  const o = ctx.settings.onboarding;
+  await updateCompanySettings(ctx, { onboarding: { ...o, answers: { ...o?.answers, ...readProfile(input) } } });
 }
 
 /** Accord ou refus d'envoyer des données à une IA extérieure. Vaut pour la personne, dans toutes ses entreprises. */

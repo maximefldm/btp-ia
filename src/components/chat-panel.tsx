@@ -21,13 +21,13 @@ export type TrustProps = { groups: TrustKey[]; trust?: AssistantTrust };
 const TEAM_STARTERS = ["Quelles sont mes tâches aujourd'hui ?", "Signale un problème sur mon chantier.", "Il me manque du matériel, prépare la demande."];
 const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
 
-export function ChatPanel({ inline = false, intro, team = false, starters, confidence }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[]; confidence?: TrustProps }) {
+export function ChatPanel({ inline = false, intro, team = false, starters, confidence, draft = "" }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[]; confidence?: TrustProps; draft?: string }) {
   const [open, setOpen] = useState(inline);
   const [chosen, setChosen] = useState(false);
   const mustChoose = !!confidence?.groups.length && !confidence.trust && !chosen;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [attached, setAttached] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);

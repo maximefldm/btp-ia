@@ -1,7 +1,7 @@
 "use server";
 import { requireCtx } from "@/server/auth/session";
 import * as ob from "@/server/services/onboarding";
-import { updateCompanySettings } from "@/server/services/accounts";
+import { saveProfile, updateCompanySettings } from "@/server/services/accounts";
 import { str, type ActionState } from "@/lib/forms";
 import { readCsvFile } from "@/server/lib/csv-file";
 import { run } from "./run";
@@ -26,6 +26,13 @@ export async function saveTradesAction(_: ActionState, fd: FormData): Promise<Ac
   return run(async () => {
     const trades = (str(fd, "trades") ?? "").split(/[,;\n]/).map((t) => t.trim()).filter(Boolean);
     await updateCompanySettings(ctx, { trades });
+  });
+}
+
+export async function saveProfileAction(key: string, values: string[]): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await saveProfile(ctx, { [key]: values });
   });
 }
 
