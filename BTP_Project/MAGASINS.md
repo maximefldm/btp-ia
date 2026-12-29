@@ -84,6 +84,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
 >
 > Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
+> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers and messages can be reported with "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
