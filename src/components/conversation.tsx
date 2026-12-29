@@ -321,7 +321,7 @@ function PhotoView({ m, start, onClose }: { m: Shown; start: number; onClose: ()
         </div>
         <div className="relative min-h-0 flex-1" onTouchStart={(e) => { from.current = e.touches.length === 1 ? e.touches[0].clientX : null; }} onTouchEnd={(e) => { const d = from.current === null ? 0 : e.changedTouches[0].clientX - from.current; if (Math.abs(d) > 50) go(d < 0 ? 1 : -1); }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-          <img src={fileUrl(m, photos[n])} alt={a.name} className="h-full w-full object-contain" />
+          <img src={m.urls?.[photos[n]] ?? `${fileUrl(m, photos[n])}?size=view`} alt={a.name} className="h-full w-full object-contain" />
           {n > 0 && <button type="button" onClick={() => go(-1)} aria-label="Photo précédente" className={`${round} absolute left-3 top-1/2 -translate-y-1/2`}><ChevronLeft size={22} aria-hidden /></button>}
           {n < photos.length - 1 && <button type="button" onClick={() => go(1)} aria-label="Photo suivante" className={`${round} absolute right-3 top-1/2 -translate-y-1/2`}><ChevronRight size={22} aria-hidden /></button>}
         </div>

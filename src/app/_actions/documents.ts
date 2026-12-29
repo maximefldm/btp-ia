@@ -37,7 +37,8 @@ export async function startUploadAction(input: { siteId: string | null; size: nu
 export async function finishUploadAction(up: { key: string; until: number; ticket: string; name: string }, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await docs.finishDirectUpload(ctx, uploadFields(fd), up);
+    const preview = fd.get("preview"), media = str(fd, "media");
+    await docs.finishDirectUpload(ctx, uploadFields(fd), up, preview instanceof File && preview.size && preview.size < 4_000_000 && media ? { bytes: new Uint8Array(await preview.arrayBuffer()), info: JSON.parse(media) } : undefined);
   });
 }
 

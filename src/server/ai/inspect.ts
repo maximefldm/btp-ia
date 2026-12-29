@@ -66,7 +66,7 @@ const TOOL = {
 
 /** Contrôle visuel d'une photo de chantier. Les défauts trouvés sont des propositions à confirmer. */
 export async function inspectPhoto(ctx: Ctx, documentId: string) {
-  const { doc, bytes } = await readDocumentFile(ctx, documentId);
+  const { doc, bytes } = await readDocumentFile(ctx, documentId, { view: true });
   if (!doc.siteId) throw new AppError("Rattachez d'abord la photo à un chantier", "invalid");
   const mediaType = PHOTO_MIMES.find((m) => m === doc.mimeType);
   if (!mediaType) throw new AppError("Le contrôle ne fonctionne que sur les photos JPEG, PNG ou WebP", "invalid");

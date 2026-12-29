@@ -1,4 +1,4 @@
-flows: ["parcours.yaml", "devis.yaml", "assistant.yaml", "scanner.yaml", "supprimer.yaml"]
+flows: ["parcours.yaml", "devis.yaml", "assistant.yaml", "scanner.yaml", "camera.yaml", "supprimer.yaml"]
 executionOrder:
   continueOnFailure: true
-  flowsOrder: [parcours, devis, assistant, scanner, supprimer]
+  flowsOrder: [parcours, devis, assistant, scanner, camera, supprimer]

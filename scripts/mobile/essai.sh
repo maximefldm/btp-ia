@@ -39,6 +39,25 @@ if [ "$who" = android ]; then
 fi
 # En cas d'échec, ce que le téléphone annonce de l'écran (TalkBack lit la même chose).
 [ "$who" = android ] && [ $failed = 1 ] && { adb shell uiautomator dump /sdcard/ecran.xml && adb shell cat /sdcard/ecran.xml | grep -oE '(text|content-desc|class)="[^"]+"' | head -80; }
+# Écran que Maestro voyait au moment de l'échec : le premier parcours raté est rejoué, puis l'écran où il s'arrête est relu.
+if [ "$who" = android ] && [ $failed = 1 ]; then
+  bad=$(python3 -c 'import sys,xml.etree.ElementTree as E; print(next((c.get("name") for c in E.parse(sys.argv[1]).iter("testcase") if c.find("failure") is not None), ""))' "$out/resultat.xml")
+  if [ -n "$bad" ] && ! perl -e 'alarm 240; exec @ARGV' maestro test -e PASSWORD="$DEMO_PASSWORD" "mobile/tests/$bad.yaml"; then
+    perl -e 'alarm 90; exec @ARGV' maestro hierarchy > "$out/ecran.txt" 2>&1
+    python3 - "$out/ecran.txt" <<'PY'
+import json, sys
+raw = open(sys.argv[1]).read()
+def show(n, d=0):
+    a = n.get("attributes") or {}
+    t = a.get("text") or a.get("accessibilityText") or ""
+    print("  " * min(d, 12) + f"{a.get('class', '').split('.')[-1]} {t[:70]} {a.get('bounds', '')}")
+    for c in n.get("children") or []: show(c, d + 1)
+try: show(json.loads(raw[raw.index("{"):]))
+except Exception as e: print(e, raw[:3000])
+PY
+    adb shell uiautomator dump /sdcard/ecran2.xml >/dev/null && adb shell cat /sdcard/ecran2.xml | grep -oE '(text|content-desc|class|bounds)="[^"]+"' | paste -sd' ' | cut -c1-6000
+  fi
+fi
 [ "$who" = android ] && adb logcat -d -t 2000 > "$out/logcat.txt"
 # Page qui plante : iOS la recharge en silence, seuls le journal et les rapports le disent.
 if [ "$who" != android ]; then

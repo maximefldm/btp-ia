@@ -84,7 +84,7 @@ export async function siteReportPdf(ctx: Ctx, raw: z.input<typeof input>) {
     photos.map(async (p) => {
       try {
         // Réduites et redressées : un rapport doit pouvoir partir par email.
-        const jpeg = await sharp(await storage().get(p.storageKey)).rotate().resize({ width: 1100, height: 1100, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 74 }).toBuffer();
+        const jpeg = await sharp(await storage().get(p.previewKey ?? p.storageKey)).rotate().resize({ width: 1100, height: 1100, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 74 }).toBuffer();
         return { jpeg: new Uint8Array(jpeg), caption: [dateFr(p.createdAt), p.description || p.name].join(" · ") };
       } catch (e) {
         console.error("[rapport] photo illisible", e);

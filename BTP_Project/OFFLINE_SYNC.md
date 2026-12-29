@@ -6,7 +6,7 @@
 L'espace **Terrain** (`/field`), page de démarrage de l'application installée :
 - pointage début / fin (heure réelle de l'action, GPS facultatif) ;
 - tâches du jour : commencer, terminer ;
-- photos de chantier (appareil photo du téléphone) ;
+- photos et vidéos de chantier, prises dans l'application ou choisies dans le téléphone ;
 - message à l'équipe du chantier.
 
 **Contrôle** (tous chantiers et par chantier), **Mémoire**, **Simuler avant de signer**, **Simulateur financier** : consultation, calculs et saisies (voir « Pages gardées et formulaires »). **Automatisations** : consultation.
@@ -17,6 +17,7 @@ Les autres pages demandent du réseau ; hors ligne, un écran liste les pages di
 - **Instantané** : `GET /api/sync` renvoie la journée de l'utilisateur (chantiers actifs, tâches de J-1 à J+14, pointage en cours), filtrée par ses permissions. Gardé dans IndexedDB.
 - **File locale** : chaque action reçoit un identifiant client (UUID) et part dans IndexedDB, rattachée au compte (`utilisateur:entreprise`). L'écran affiche l'état attendu (affichage optimiste) et le nombre d'envois en attente.
 - **Envoi** : au retour du réseau, au chargement et toutes les 30 s. `POST /api/sync` (lot de 50 opérations, dans l'ordre de saisie) puis `POST /api/sync/photo` (multipart) pour chaque photo.
+- **Photos et vidéos en deux temps** : une version légère (4 Mo au plus) part d'abord, l'équipe la voit tout de suite. L'original suit en arrière-plan, par morceaux de 5 Mo envoyés au stockage (`/api/media`) ; après une coupure, seuls les morceaux manquants repartent. Un original refusé reste sur l'appareil, que la personne peut récupérer.
 - **Exécution unique** : table `sync_mutations` (RLS), index unique `(company_id, client_mutation_id)`. Une ligne « processing » est posée avant l'exécution : un envoi en double, même simultané, ne passe qu'une fois et reçoit le même résultat. Une erreur technique libère la ligne pour un nouvel essai.
 - **Règles serveur** : chaque opération passe par les services métier (permissions, validations, journal). Pointage antidaté : 72 h maximum, jamais dans le futur, sans chevauchement avec une période déjà pointée. Une opération refusée apparaît dans « Saisies refusées » avec le motif.
 - **Service worker** (`public/sw.js`) : ressources statiques Next en cache, pages de la liste `KEEP` gardées pour l'ouverture sans réseau. Aucune réponse d'API ni aucun document n'est mis en cache.

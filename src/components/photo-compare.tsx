@@ -14,7 +14,7 @@ const shot = (p: Photo) => p.takenAt ?? p.createdAt;
 const Thumb = ({ p, size = "h-24 w-32" }: { p: Photo; size?: string }) => (
   <Link href={`/documents/${p.id}`} className="block shrink-0">
     {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-    <img src={`/api/documents/${p.id}`} alt={p.name} loading="lazy" className={`${size} rounded-lg border border-line object-cover`} />
+    <img src={`/api/documents/${p.id}?size=thumb`} alt={p.name} loading="lazy" className={`${size} rounded-lg border border-line object-cover`} />
     <span className="mt-1 block text-center text-xs text-ink-2">{dateFr(shot(p))}{p.takenAt ? "" : " (reçue)"}</span>
   </Link>
 );
@@ -72,7 +72,7 @@ export function ZoneList({ view, siteId, can }: { view: ZonesView; siteId: strin
                       <label key={p.id} className="relative block cursor-pointer">
                         <input type="checkbox" name="photoIds" value={p.id} aria-label={`${p.name}, ${dateFr(shot(p))}`} className="absolute left-1.5 top-1.5 h-5 w-5 accent-[var(--color-brand)]" />
                         {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès */}
-                        <img src={`/api/documents/${p.id}`} alt="" loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
+                        <img src={`/api/documents/${p.id}?size=thumb`} alt="" loading="lazy" className="aspect-square w-full rounded-lg border border-line object-cover" />
                       </label>
                     ))}
                   </div>

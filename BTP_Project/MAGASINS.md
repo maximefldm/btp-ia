@@ -61,7 +61,8 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 >
 > SUR LE CHANTIER
 > • Pointez vos heures, avec ou sans position.
-> • Prenez des photos et rattachez-les au bon chantier.
+> • Prenez vos photos et vos vidéos dans l'application, en qualité d'origine, rangées par jour et par endroit.
+> • Refaites la même vue plus tard avec « Même cadrage », et montrez l'avant et l'après.
 > • Consultez vos tâches et vos plans sans réseau. Vos saisies partent au retour du réseau.
 > • Scannez l'étiquette d'un matériel pour ouvrir sa fiche.
 >
@@ -113,7 +114,7 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 ### À faire faire à chaque testeur (15 minutes)
 1. Installer, se connecter, répondre à la question sur l'assistant.
 2. Dicter une phrase avec « Appuyer et parler ».
-3. Terrain : pointer une arrivée, prendre une photo, passer en mode avion, cocher une tâche, remettre le réseau.
+3. Terrain : pointer une arrivée, prendre une photo et une vidéo avec « Ouvrir l'appareil photo », passer en mode avion, en prendre une autre, cocher une tâche, remettre le réseau.
 4. Ouvrir un devis en PDF et l'envoyer par le bouton de partage.
 5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
 6. Noter le modèle du téléphone et ce qui a bloqué.
@@ -132,6 +133,16 @@ Un appel fait sonner le téléphone comme un appel ordinaire, application fermé
 - `FOREGROUND_SERVICE_MICROPHONE` : appel vocal ou vidéo en cours, avec une courte vidéo qui montre un appel lancé, puis l'écran éteint.
 
 **Ne pas ajouter de bibliothèque d'appel (WebRTC) dans l'application iPhone sans préparer ce point** : elle apporterait son propre chiffrement, et Apple demande alors pour la France une déclaration à l'ANSSI. D'autres éditeurs ont attendu environ un mois. Aujourd'hui l'application n'utilise que le chiffrement d'iOS et n'a rien à fournir. C'est la condition pour parler sur iPhone sans le déverrouiller.
+
+## Appareil photo de l'application (T-119)
+Module `@capgo/camera-preview`, réglé par `scripts/mobile/camera.mjs` à chaque `npm run mobile:sync`. Une nouvelle version du module arrête la construction tant que ces réglages n'ont pas été relus.
+
+**Sur un vrai iPhone et un vrai Android, avant l'envoi** :
+1. Photo, puis « Informations » : au moins 12 Mpx, 24 ou 48 selon le téléphone. Tenir le téléphone droit, couché, puis à l'envers : la photo doit être dans le bon sens.
+2. Vidéo de 20 secondes avec du son, relue dans la page Photos du chantier.
+3. « Même cadrage » : la photo d'avant se superpose à la vue.
+4. Un appel reçu pendant une vidéo ; l'application fermée pendant un envoi, puis rouverte : l'envoi reprend.
+5. Refuser l'accès à la caméra : l'écran explique où l'autoriser et propose les photos du téléphone.
 
 ## Jamais essayé
 Un vrai téléphone, les notifications et la sonnerie de l'iPhone (clés absentes, et le simulateur ne reçoit pas ces messages), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).

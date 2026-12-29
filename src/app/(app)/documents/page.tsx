@@ -16,7 +16,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   if (!can(ctx, "documents.read")) return <PageHeader title="Documents" subtitle="Vous n'avez pas accès aux documents." />;
   const sp = await searchParams;
   const q = sp.q?.slice(0, 100);
-  const kind = sp.kind === "photo" || sp.kind === "plan" || sp.kind === "render" || sp.kind === "model" || sp.kind === "survey" || sp.kind === "contract" || sp.kind === "report" || sp.kind === "quote_pdf" || sp.kind === "invoice_pdf" ? sp.kind : undefined;
+  const kind = sp.kind === "photo" || sp.kind === "video" || sp.kind === "plan" || sp.kind === "render" || sp.kind === "model" || sp.kind === "survey" || sp.kind === "contract" || sp.kind === "report" || sp.kind === "quote_pdf" || sp.kind === "invoice_pdf" ? sp.kind : undefined;
   const id = (v?: string) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : undefined);
   const [clientId, siteId] = [id(sp.client), id(sp.chantier)];
   const [clients, sites] = await Promise.all([can(ctx, "clients.read") ? clientChoices(ctx) : [], can(ctx, "sites.read") ? listSites(ctx, {}) : []]);
@@ -29,6 +29,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     { k: "render", label: "Projections IA" },
     { k: "model", label: "Maquettes BIM" },
     { k: "survey", label: "Relevés de drone" },
+    { k: "video", label: "Vidéos" },
     { k: "plan", label: "Plans" },
     { k: "contract", label: "Contrats" },
     { k: "report", label: "Rapports" },

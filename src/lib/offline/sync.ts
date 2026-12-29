@@ -1,4 +1,6 @@
 import { toWav } from "../wav";
+import { LIGHT_MAX, lighten } from "../photo";
+import { sendOriginals } from "./originals";
 import { kvGet, kvSet, queueAdd, queueAll, queueHas, queueRemove, rejectedAdd, rejectedRemove, type QueuedOp } from "./store";
 
 export interface Snapshot {
@@ -26,6 +28,7 @@ export async function refreshSnapshot(): Promise<Snapshot | null> {
 
 let running: Promise<SyncOutcome> | null = null;
 let runningLater: Promise<void> | null = null;
+let runningOriginals: Promise<void> | null = null;
 /** Réponses du serveur aux envois de cette page, pour les afficher dans le formulaire d'origine. */
 const answers = new Map<string, { status: string; message?: string }>();
 /** Au-delà, le réseau est considéré comme trop faible : la saisie reste dans la file et sera renvoyée. */
@@ -35,7 +38,10 @@ const TIMEOUT = 15_000;
 export function flush(owner: string): Promise<SyncOutcome> {
   running ??= doFlush(owner).finally(() => (running = null));
   return running.then((r) => {
-    if (r.ok) runningLater ??= doLater(owner).finally(() => (runningLater = null));
+    if (r.ok) {
+      runningLater ??= doLater(owner).finally(() => (runningLater = null));
+      runningOriginals ??= sendOriginals(owner).finally(() => (runningOriginals = null));
+    }
     return r;
   });
 }
@@ -80,8 +86,10 @@ export async function submitForm(o: { owner: string; form: string; fields: Recor
   return { state: "sent", message: a.message ?? "Enregistré" };
 }
 
-async function settle(op: QueuedOp, r: { status: string; message?: string }) {
+async function settle(op: QueuedOp, r: { status: string; message?: string; documentId?: string }) {
   if (r.status === "retry") return false;
+  // La version légère est arrivée : l'original prend sa place dans la file, sous un numéro fixe.
+  if (op.kind === "photo" && op.payload.original && r.documentId) await queueAdd({ id: `${op.id}-o`, owner: op.owner, kind: "original", at: op.at, payload: { documentId: r.documentId, siteId: op.payload.siteId, original: op.payload.original }, label: op.label });
   if (op.kind === "form") answers.set(op.id, r);
   if (r.status === "rejected") await rejectedAdd({ id: op.id, owner: op.owner, label: op.label, message: r.message ?? "Refusé", at: op.at });
   await queueRemove(op.id);
@@ -92,8 +100,10 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return { ok: false, reason: "offline" };
   const mine = (await queueAll()).filter((o) => o.owner === owner);
   let sent = 0;
+  // Un envoi que le serveur ne peut pas prendre maintenant ne retient pas les suivants.
+  let failed = false;
   try {
-    const ops = mine.filter((o) => o.kind !== "photo" && o.kind !== "audio" && !(o.kind === "form" && o.later)).slice(0, 50);
+    const ops = mine.filter((o) => o.kind !== "photo" && o.kind !== "audio" && o.kind !== "original" && !(o.kind === "form" && o.later)).slice(0, 50);
     if (ops.length) {
       const res = await post(ops, AbortSignal.timeout(TIMEOUT));
       if (res.status === 401) return { ok: false, reason: "auth" };
@@ -104,7 +114,11 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
         if (op && (await settle(op, r))) sent++;
       }
     }
-    for (const op of mine) {
+    for (let i = 0; ; i++) {
+      // Une photo prise pendant cet envoi part à la suite, sans attendre le prochain essai.
+      if (i === mine.length) mine.push(...(await queueAll()).filter((o) => o.owner === owner && (o.kind === "photo" || o.kind === "audio") && !mine.some((m) => m.id === o.id)));
+      const op = mine[i];
+      if (!op) break;
       if (op.kind !== "photo" && op.kind !== "audio") continue;
       const fd = new FormData();
       fd.set("id", op.id);
@@ -116,21 +130,33 @@ async function doFlush(owner: string): Promise<SyncOutcome> {
         fd.set("file", wav);
         const res = await fetch("/api/sync/audio", { method: "POST", credentials: "same-origin", body: fd });
         if (res.status === 401) return { ok: false, reason: "auth" };
-        if (!res.ok) return { ok: false, reason: "error" };
+        if (!res.ok) { failed = true; continue; }
         if (await settle(op, await res.json())) sent++;
         continue;
+      }
+      let { file, name, original } = op.payload;
+      // Photo gardée par une ancienne version, trop lourde pour l'hébergeur : elle part en deux temps comme les autres.
+      if (!original && file.size > LIGHT_MAX) {
+        const l = await lighten(new File([file], name, { type: file.type })).catch(() => null);
+        if (l?.original) {
+          ({ file, name, original } = l);
+          await queueAdd({ ...op, payload: { ...op.payload, file, name, original } });
+          op.payload = { ...op.payload, file, name, original };
+        }
       }
       if (op.payload.captureId) fd.set("captureId", op.payload.captureId);
       fd.set("siteId", op.payload.siteId);
       if (op.payload.zoneId) fd.set("zoneId", op.payload.zoneId);
       if (op.payload.description) fd.set("description", op.payload.description);
-      fd.set("file", op.payload.file, op.payload.name);
+      if (original) fd.set("original", JSON.stringify({ video: original.video, size: original.size, width: original.width, height: original.height, durationS: original.durationS, takenAt: original.takenAt }));
+      fd.set("file", file, name);
       const res = await fetch("/api/sync/photo", { method: "POST", credentials: "same-origin", body: fd });
       if (res.status === 401) return { ok: false, reason: "auth" };
-      if (!res.ok) return { ok: false, reason: "error" };
+      if (res.status === 413) { await settle(op, { status: "rejected", message: "Fichier trop lourd pour être envoyé (4 Mo). Déposez-le dans Documents." }); continue; }
+      if (!res.ok) { failed = true; continue; }
       if (await settle(op, await res.json())) sent++;
     }
-    return { ok: true, sent };
+    return failed ? { ok: false, reason: "error" } : { ok: true, sent };
   } catch {
     return { ok: false, reason: "offline" };
   }

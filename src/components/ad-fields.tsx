@@ -19,7 +19,7 @@ function PhotoPicker({ photos, name, legend, value, optional }: { photos: Photo[
           <label key={p.id} className="shrink-0" title={[p.name, p.siteName].filter(Boolean).join(" · ")}>
             <input type="radio" name={name} value={p.id} defaultChecked={value === p.id} className="peer sr-only" />
             {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi avec contrôle d'accès */}
-            <img src={`/api/documents/${p.id}`} alt={p.name} loading="lazy" className="h-20 w-20 cursor-pointer rounded-lg border border-line object-cover peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2" />
+            <img src={`/api/documents/${p.id}?size=thumb`} alt={p.name} loading="lazy" className="h-20 w-20 cursor-pointer rounded-lg border border-line object-cover peer-checked:ring-2 peer-checked:ring-accent peer-focus-visible:outline-2" />
           </label>
         ))}
       </div>

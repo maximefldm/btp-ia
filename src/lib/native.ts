@@ -56,3 +56,24 @@ export async function openNativeFile(href: string, wanted: string | null) {
     await Share.share({ files: [uri] }).catch(() => {});
   }
 }
+
+/** Au-delà, le fichier tiendrait mal en mémoire : il se télécharge, il ne se partage pas. */
+const SHARE_MAX = 80 * 1024 * 1024;
+
+/** Feuille de partage du téléphone (WhatsApp, email, enregistrer dans Photos). false : la personne l'a fermée ou elle n'existe pas ici. */
+export async function shareFile(href: string, name: string, size: number): Promise<boolean> {
+  if (size > SHARE_MAX) throw new Error("Vidéo trop lourde pour être partagée d'ici. Montrez-la au client dans son espace, ou téléchargez-la.");
+  const res = await fetch(href, { credentials: "same-origin" });
+  if (!res.ok) throw new Error("Ce fichier n'est pas disponible.");
+  const blob = await res.blob();
+  if (isNative()) {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import("@capacitor/filesystem"), import("@capacitor/share")]);
+    await Filesystem.rmdir({ path: "partages", directory: Directory.Cache, recursive: true }).catch(() => {});
+    const { uri } = await Filesystem.writeFile({ path: `partages/${fileName(name, null, blob.type)}`, data: await base64(blob), directory: Directory.Cache, recursive: true });
+    return Share.share({ files: [uri] }).then(() => true, () => false);
+  }
+  const file = new File([blob], name, { type: blob.type });
+  if (!navigator.canShare?.({ files: [file] })) return false;
+  return navigator.share({ files: [file] }).then(() => true, () => false);
+}
+export const canShareFiles = () => isNative() || (typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] }));

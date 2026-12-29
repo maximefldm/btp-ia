@@ -16,7 +16,7 @@ export default async function AnnotatePage({ params }: { params: Promise<{ id: s
   return (
     <>
       <PageHeader title={`Annoter « ${doc.name} »`} subtitle="Dessinez des flèches, des traits ou ajoutez du texte. L'originale est conservée, sauf si vous choisissez de la remplacer." actions={<Link href={`/documents/${doc.id}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Retour</Link>} />
-      {ok ? <PhotoAnnotator docId={doc.id} src={`/api/documents/${doc.id}`} canReplace={can(ctx, "documents.delete")} /> : <p className="text-sm text-muted">Ce document ne peut pas être annoté.</p>}
+      {ok ? <PhotoAnnotator docId={doc.id} src={`/api/documents/${doc.id}?size=view`} canReplace={can(ctx, "documents.delete")} /> : <p className="text-sm text-muted">Ce document ne peut pas être annoté.</p>}
     </>
   );
 }
