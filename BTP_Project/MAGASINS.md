@@ -123,7 +123,7 @@ Un appel fait sonner le téléphone comme un appel ordinaire, application fermé
 
 - **iPhone** : écran d'appel d'Apple (PushKit et CallKit, `ios/App/App/Calls.swift`). Répondre sur un téléphone verrouillé demande Face ID, puis la conversation s'ouvre dans l'application. L'écran annonce toujours un appel vidéo : c'est ce qui fait ouvrir l'application par iOS. La caméra reste éteinte.
 - **Android** : écran d'appel plein écran (`RingActivity`). On parle sans déverrouiller, et rien de l'entreprise ne se voit. Pendant l'appel, une notification propose de raccrocher.
-- Pour le contrôleur : Menu > Appels. Un second compte est nécessaire pour décrocher.
+- Pour le contrôleur : Menu > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
 
 **À déclarer à Apple** : modes d'arrière-plan `voip` et `audio`, utilisés seulement pour les appels entre membres d'une entreprise. CallKit n'est pas admis en Chine : ne pas y publier.
 
