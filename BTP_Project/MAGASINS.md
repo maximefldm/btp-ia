@@ -40,7 +40,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 | Apple 3.1.3(e) | Appareils Connect | Objets physiques. Catalogue caché dans l'application tant que la vente est fermée |
 | Apple 5.1.1(v), Google | Suppression du compte | Sécurité du compte > Supprimer mon compte, et page publique `/supprimer-compte` |
 | Apple 5.1.2(i) | Données envoyées à une IA | Accord demandé avant le premier usage, avec le nom de chaque société, et retirable |
-| Apple 1.2, Google contenus IA | Messages et réponses de l'IA | Bouton « Signaler » |
+| Apple 1.2, Google contenus IA | Messages et réponses de l'IA | « Signaler » : bouton sous une réponse de l'IA, appui long sur un message |
 | Apple 2.1 | Contrôleur bloqué | Compte rempli, sans code à recevoir, second compte pour la suppression |
 | Apple 2.3.10 | Citer Android | Aucune mention dans la fiche ni dans l'application |
 
@@ -86,7 +86,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 >
 > Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
 > Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
-> AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers and messages can be reported with "Signaler".
+> AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers can be reported with "Signaler". A message is reported with a long press on it, then "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
 ## Confidentialité, Apple (App Privacy)
@@ -108,7 +108,8 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 
 ## Testeurs
 - **Apple** : aucun testeur obligatoire. Conseillé : 2 ou 3 personnes avec leur iPhone, par TestFlight.
-- **Google, compte au nom d'une personne** : 12 testeurs inscrits pendant 14 jours de suite, puis une demande étudiée en 7 jours environ. En prévoir 15.
+- **Google, compte au nom d'une personne** : 12 testeurs inscrits pendant 14 jours de suite, puis une demande étudiée en 7 jours environ. En prévoir 20. Seulement de vraies personnes : jamais de faux comptes Google.
+- **Comptes à leur donner** : `testeur01@btpia.example` à `testeur20@btpia.example`, un par personne, mot de passe `TESTERS_PASSWORD` (Vercel). Chacun ouvre une fausse entreprise d'où rien ne part. Après le test, vider `TESTERS_PASSWORD` : la dispense de code s'arrête.
 - **Google, compte de société** : aucun testeur obligatoire, mais numéro D-U-N-S et vérification.
 
 ### À faire faire à chaque testeur (15 minutes)
@@ -129,7 +130,7 @@ Un appel fait sonner le téléphone comme un appel ordinaire, application fermé
 **À déclarer à Apple** : modes d'arrière-plan `voip` et `audio`, utilisés seulement pour les appels entre membres d'une entreprise. CallKit n'est pas admis en Chine : ne pas y publier.
 
 **À déclarer dans la Play Console** (Contenu de l'application) :
-- `USE_FULL_SCREEN_INTENT` : application d'appel, oui.
+- `USE_FULL_SCREEN_INTENT` : écran d'appel entrant. Google ne l'accorde d'office que si l'appel est une fonction centrale. BTP IA est d'abord un outil de gestion : le dire, et accepter un refus. L'application demande alors l'autorisation à la personne.
 - `FOREGROUND_SERVICE_MICROPHONE` : appel vocal ou vidéo en cours, avec une courte vidéo qui montre un appel lancé, puis l'écran éteint.
 
 **Ne pas ajouter de bibliothèque d'appel (WebRTC) dans l'application iPhone sans préparer ce point** : elle apporterait son propre chiffrement, et Apple demande alors pour la France une déclaration à l'ANSSI. D'autres éditeurs ont attendu environ un mois. Aujourd'hui l'application n'utilise que le chiffrement d'iOS et n'a rien à fournir. C'est la condition pour parler sur iPhone sans le déverrouiller.
