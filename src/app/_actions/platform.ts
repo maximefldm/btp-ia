@@ -38,6 +38,7 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
       modules: list(fd, "modules"),
       maxUsers: num(fd, "maxUsers"),
       maxStorageMb: num(fd, "maxStorageMb"),
+      quote: str(fd, "quote") === "1",
       maxAiTokensMonthly: num(fd, "maxAiTokensMonthly"),
       active: str(fd, "active") === "1",
     });

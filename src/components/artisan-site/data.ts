@@ -17,6 +17,8 @@ export type SiteData = {
   reviewNote?: string;
   /** L'entreprise ouvre l'espace client à ses clients. */
   follow?: boolean;
+  /** Adresse où payer une facture, si l'entreprise encaisse en ligne. */
+  payUrl?: string;
   facts: { label: string; value: string }[];
   legal: string[];
 };

@@ -205,6 +205,7 @@ const planInput = z.object({
   maxStorageMb: z.number().int().min(1).max(10_000_000).nullish(),
   maxAiTokensMonthly: z.number().int().min(0).max(2_000_000_000).nullish(),
   active: z.boolean().default(true),
+  quote: z.boolean().default(false), // sur devis : prix de départ, jamais vendu en ligne
 });
 
 export const listPlans = () => withSystem((tx) => tx.select().from(plans).orderBy(plans.priceMonthlyCents));
@@ -220,6 +221,7 @@ export async function savePlan(admin: PlatformAdmin, input: z.input<typeof planI
     maxStorageMb: d.maxStorageMb ?? null,
     maxAiTokensMonthly: d.maxAiTokensMonthly ?? null,
     active: d.active,
+    features: { quote: d.quote },
   };
   return withSystem(async (tx) => {
     const [dup] = await tx.select({ id: plans.id }).from(plans).where(eq(plans.code, d.code));

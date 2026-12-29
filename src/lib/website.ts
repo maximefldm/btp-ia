@@ -3,7 +3,7 @@ import type { SiteStep } from "@/components/artisan-site/data";
 
 /** Option « site web » : prix payé une seule fois (choix de FLORENCE, 29/12/2026). */
 export const WEBSITE_PRICE_HT = 59_000;
-export const WEBSITE_SALE = "website";
+export const WEBSITE_SALE = "website" as const;
 
 export interface WebsitePhoto { id: string; beforeId?: string | null; title: string; note?: string | null }
 export interface WebsiteContent {

@@ -290,6 +290,6 @@ export function dataRecipients() {
     { name: "Google (Gemini)", role: "Projections du projet fini", data: "La photo choisie, sans position GPS, et la description des travaux", place: "Tous pays où Google est présent", active: !!e.GEMINI_API_KEY },
     { name: "Twilio", role: "Téléphone et SMS", data: "Numéros, paroles des appelants, SMS", place: "Hors Union européenne possible", active: !!e.TWILIO_ACCOUNT_SID },
     { name: "Resend", role: "Envoi des emails", data: "Adresse et contenu des emails", place: "Hors Union européenne possible", active: e.EMAIL_PROVIDER === "resend" },
-    { name: "Stripe", role: "Paiement de l'abonnement", data: "Coordonnées et paiement du patron", place: "Hors Union européenne possible", active: !!e.STRIPE_SECRET_KEY },
+    { name: "Stripe", role: "Paiement de l'abonnement et des factures en ligne", data: "Coordonnées et paiement du patron ; email, montant et numéro de facture du client qui paie par carte", place: "Hors Union européenne possible", active: !!e.STRIPE_SECRET_KEY },
   ];
 }

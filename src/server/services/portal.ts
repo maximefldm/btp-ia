@@ -4,13 +4,14 @@ import { clients, invoices, quotes, sites } from "../db/schema";
 import { requirePerm, type Ctx } from "../permissions";
 import { forbidden } from "../lib/errors";
 import { listDocuments } from "./documents";
+import { payLinkFor } from "./invoice-payments";
 import { read } from "./_base";
 
 /** Vue du portail : uniquement ce qui concerne la ou les fiches client reliées au compte. Aucun coût ni marge. */
 export async function portalOverview(ctx: Ctx) {
   if (ctx.role !== "client") throw forbidden("Espace réservé aux clients");
   if (ctx.disabledModules.has("portal")) throw forbidden("Le portail client n'est pas activé par l'entreprise");
-  return read(ctx, async (tx) => {
+  const o = await read(ctx, async (tx) => {
     const mine = await tx.select({ id: clients.id, name: clients.name }).from(clients).where(and(eq(clients.portalMembershipId, ctx.membershipId), isNull(clients.deletedAt)));
     const ids = mine.map((c) => c.id);
     if (!ids.length) return { clients: mine, sites: [], quotes: [], invoices: [] };
@@ -33,6 +34,7 @@ export async function portalOverview(ctx: Ctx) {
     ]);
     return { clients: mine, sites: siteRows, quotes: quoteRows, invoices: invoiceRows };
   });
+  return { ...o, invoices: await Promise.all(o.invoices.map(async (i) => ({ ...i, payUrl: await payLinkFor(ctx, i) }))) };
 }
 
 export async function portalDocuments(ctx: Ctx) {

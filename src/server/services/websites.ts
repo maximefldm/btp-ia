@@ -3,7 +3,7 @@ import type Stripe from "stripe";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { auditLogs, companies, companyWebsites, connectSettings, documents, googleReviews, memberships, subscriptions, users } from "../db/schema";
+import { auditLogs, companies, companyWebsites, documents, googleReviews, memberships, subscriptions, users } from "../db/schema";
 import { can, requirePerm, type Ctx } from "../permissions";
 import type { PlatformAdmin } from "../auth/session";
 import { record } from "../events/record";
@@ -19,6 +19,8 @@ import type { SiteData } from "@/components/artisan-site/data";
 import { dateFr, euros } from "@/lib/format";
 import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
 import { paymentReady } from "./connect-shop";
+import { cardReady } from "./invoice-payments";
+import { loadSaleSettings, offerOf, saleSettings, saveSaleSettings, type SaleInput } from "./sale-settings";
 import { recordLead } from "./leads";
 import { audit } from "./platform";
 import { appUrl, stripe } from "./subscription-billing";
@@ -132,12 +134,12 @@ export async function publishWebsite(ctx: Ctx, on: boolean) {
 
 type Company = typeof companies.$inferSelect;
 /** Contenu prêt à afficher. `photo` donne l'adresse de chaque image : privée dans l'aperçu, publique en ligne. */
-export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: string) => string, reviews: SiteData["reviews"] = []): SiteData {
+export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: string) => string, reviews: SiteData["reviews"] = [], payUrl?: string): SiteData {
   const k = w.content, l = c.settings.legal ?? {};
   const who = [c.legalName || c.name, l.legalForm, l.capital && `capital de ${l.capital}`].filter(Boolean).join(", ");
   return {
     name: c.name, trade: c.trades.join(", "), city: k.city, area: k.area, phone: k.phone, email: k.email, address: c.address ?? undefined, brand: k.brand,
-    headline: k.headline, intro: k.intro, steps: k.steps, jobs: k.jobs, follow: k.follow,
+    headline: k.headline, intro: k.intro, steps: k.steps, jobs: k.jobs, follow: k.follow, payUrl,
     works: k.photos.map((p) => ({ title: p.title, note: p.note ?? "", image: photo(p.id), before: p.beforeId ? photo(p.beforeId) : undefined })),
     reviews, reviewNote: "Avis publiés sur Google, les plus récents d'abord, bons ou mauvais. Nous ne vérifions pas que leurs auteurs ont été clients.",
     facts: [
@@ -159,7 +161,8 @@ async function show(tx: Tx, c: Company, w: Website, photo: (id: string) => strin
   const kept = new Set(ids.length ? (await tx.select({ id: documents.id }).from(documents).where(and(inArray(documents.id, ids), eq(documents.companyId, c.id), eq(documents.kind, "photo"), isNull(documents.deletedAt)))).map((d) => d.id) : []);
   const photos = w.content.photos.filter((p) => kept.has(p.id)).map((p) => ({ ...p, beforeId: p.beforeId && kept.has(p.beforeId) ? p.beforeId : null }));
   const reviews = w.content.reviews ? await tx.select().from(googleReviews).where(and(eq(googleReviews.companyId, c.id), sql`length(trim(coalesce(${googleReviews.comment}, ''))) > 0`, gte(googleReviews.fetchedAt, new Date(Date.now() - 30 * 86_400_000)))).orderBy(desc(googleReviews.postedAt)).limit(6) : [];
-  return siteData(c, { content: { ...w.content, photos } }, photo, reviews.map((r) => ({ author: r.author ?? "Anonyme", text: r.comment!, stars: Math.min(5, Math.max(1, r.rating)), date: dateFr(r.postedAt) })));
+  const pay = (await cardReady(tx, c.id)) ? `${appUrl()}/payer?e=${w.slug}` : undefined;
+  return siteData(c, { content: { ...w.content, photos } }, photo, reviews.map((r) => ({ author: r.author ?? "Anonyme", text: r.comment!, stars: Math.min(5, Math.max(1, r.rating)), date: dateFr(r.postedAt) })), pay);
 }
 
 export async function previewWebsite(ctx: Ctx) {
@@ -209,11 +212,7 @@ export async function websiteLead(slug: string, input: unknown) {
 
 /* ---------- Paiement, une seule fois ---------- */
 
-const saleSettings = async (tx: Tx) => (await tx.select().from(connectSettings).where(eq(connectSettings.id, WEBSITE_SALE)))[0] ?? null;
-export async function websiteOffer() {
-  const s = await withSystem(saleSettings);
-  return { open: !!s?.salesOpen && !!s.taxRateId && paymentReady(), termsUrl: s?.termsUrl ?? null, seller: s?.sellerName ?? null };
-}
+export const websiteOffer = () => offerOf(WEBSITE_SALE);
 
 export async function buyWebsite(ctx: Ctx, terms: boolean) {
   gate(ctx);
@@ -224,7 +223,7 @@ export async function buyWebsite(ctx: Ctx, terms: boolean) {
     const [w] = await tx.select().from(companyWebsites).where(eq(companyWebsites.companyId, ctx.companyId)).for("update");
     if (!w) throw notFound("Site");
     if (w.paidAt) throw new AppError("Le site est déjà payé", "conflict");
-    const s = await saleSettings(tx);
+    const s = await saleSettings(tx, WEBSITE_SALE);
     if (!s?.salesOpen || !s.taxRateId || !paymentReady()) throw new AppError("Le paiement n'est pas encore ouvert", "conflict");
     if (w.checkoutId) {
       const old = await stripe().checkout.sessions.retrieve(w.checkoutId);
@@ -279,23 +278,8 @@ export async function tellWebsiteSale(text: string) {
 /* ---------- Administration de la plateforme ---------- */
 
 export const adminWebsites = () => withSystem((tx) => tx.select({ w: companyWebsites, name: companies.name, siret: companies.siret, address: companies.address }).from(companyWebsites).innerJoin(companies, eq(companies.id, companyWebsites.companyId)).orderBy(desc(companyWebsites.paidAt), asc(companies.name)).limit(300));
-export const loadWebsiteSettings = () => withSystem(saleSettings);
-
-const settingsInput = z.object({ salesOpen: z.boolean(), sellerName: zOptText(120), sellerSiret: z.string().transform((v) => v.replace(/\s/g, "")).pipe(z.string().regex(/^\d{14}$/, "14 chiffres")).nullish(), termsUrl: z.url({ protocol: /^https$/ }).max(500).nullish() });
-export async function saveWebsiteSettings(admin: PlatformAdmin, input: z.input<typeof settingsInput>) {
-  const d = parse(settingsInput, input);
-  if (d.salesOpen) {
-    const missing = [!d.sellerName && "le nom de la société", !d.sellerSiret && "le SIRET", !d.termsUrl && "le lien des conditions de vente", !paymentReady() && "le compte Stripe (clé et webhook)"].filter(Boolean);
-    if (missing.length) throw new AppError(`Avant d'ouvrir le paiement, il manque : ${missing.join(", ")}`, "invalid");
-  }
-  await withSystem(async (tx) => {
-    const old = await saleSettings(tx);
-    const taxRateId = old?.taxRateId ?? (d.salesOpen ? (await stripe().taxRates.create({ display_name: "TVA", percentage: 20, inclusive: false, country: "FR" })).id : null);
-    const values = { salesOpen: d.salesOpen, sellerName: d.sellerName ?? null, sellerSiret: d.sellerSiret ?? null, termsUrl: d.termsUrl ?? null, taxRateId, updatedAt: new Date() };
-    await tx.insert(connectSettings).values({ id: WEBSITE_SALE, marginBp: 0, ...values }).onConflictDoUpdate({ target: connectSettings.id, set: values });
-    await audit(tx, admin, null, "platform.website_settings", { salesOpen: d.salesOpen });
-  });
-}
+export const loadWebsiteSettings = () => loadSaleSettings(WEBSITE_SALE);
+export const saveWebsiteSettings = (admin: PlatformAdmin, input: SaleInput) => saveSaleSettings(admin, WEBSITE_SALE, input);
 
 const domainInput = z.object({ id: zId, domain: z.string().trim().toLowerCase().max(100).transform((v) => v.replace(/^www\./, "")).pipe(z.string().regex(/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/, "Adresse attendue, par exemple dupont-toiture.fr")).nullish() });
 /** L'adresse a été achetée au nom de l'artisan et reliée à l'hébergement : son site y répond. */

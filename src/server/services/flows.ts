@@ -104,10 +104,10 @@ const signature = (ctx: Ctx) => `Cordialement,\n${ctx.userName}\n${ctx.companyNa
 /** Texte proposé avant l'envoi : la personne le relit et le modifie. */
 export const quoteEmailText = (ctx: Ctx, q: { id: string; number: string; title: string; totalTtcCents: number; validUntil: string | null }, client: Parameters<typeof greeting>[0]) =>
   `${greeting(client)}\n\nVoici notre devis ${q.number} pour « ${q.title} », d'un montant de ${euros(q.totalTtcCents)} TTC${q.validUntil ? `. Il est valable jusqu'au ${dateFr(q.validUntil)}` : ""}.\n\nVous pouvez le lire et le signer en ligne ici :\n${quoteLink(q.id)}\n\nVous préférez le papier ? Renvoyez-le signé avec la mention « Bon pour accord ». Pour toute question, répondez simplement à cet email.\n\n${signature(ctx)}`;
-export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; retentionCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0]) =>
+export const invoiceEmailText = (ctx: Ctx, i: { number: string | null; title: string; kind: string; totalTtcCents: number; retentionCents: number; dueDate: string | null }, client: Parameters<typeof greeting>[0], payUrl?: string | null) =>
   i.kind === "credit_note"
     ? `${greeting(client)}\n\nVoici l'avoir ${i.number}, d'un montant de ${euros(Math.abs(i.totalTtcCents))} TTC.\n\n${signature(ctx)}`
-    : `${greeting(client)}\n\nVoici la facture ${i.number} (${i.title}), d'un montant de ${euros(i.totalTtcCents)} TTC${i.retentionCents ? `, dont ${euros(i.retentionCents)} de retenue de garantie : ${euros(i.totalTtcCents - i.retentionCents)} à payer maintenant` : ""}${i.dueDate ? `, à régler avant le ${dateFr(i.dueDate)}` : ""}.\n\n${signature(ctx)}`;
+    : `${greeting(client)}\n\nVoici la facture ${i.number} (${i.title}), d'un montant de ${euros(i.totalTtcCents)} TTC${i.retentionCents ? `, dont ${euros(i.retentionCents)} de retenue de garantie : ${euros(i.totalTtcCents - i.retentionCents)} à payer maintenant` : ""}${i.dueDate ? `, à régler avant le ${dateFr(i.dueDate)}` : ""}.${payUrl ? `\n\nVous pouvez la payer en ligne ici, par carte ou par virement :\n${payUrl}` : ""}\n\n${signature(ctx)}`;
 
 const sendInput = z.object({ to: z.string().trim().toLowerCase().pipe(z.email()), message: zText(5000) });
 
