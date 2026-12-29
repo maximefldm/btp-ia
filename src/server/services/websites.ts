@@ -77,7 +77,7 @@ export async function createWebsite(ctx: Ctx) {
   for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
   const s = starterFor(company.trades), city = cityOf(company.address);
   const content: WebsiteContent = {
-    brand: s.brand, headline: s.headline, intro: city ? `${s.intro} à ${city} et dans les environs. Dites-nous ce que vous voulez faire, on vous répond.` : `${s.intro}. Dites-nous ce que vous voulez faire, on vous répond.`,
+    brand: s.brand, headline: city ? `${s.headline} à ${city}` : s.headline, intro: city ? `${s.intro} à ${city} et dans les environs. Dites-nous ce que vous voulez faire, on vous répond.` : `${s.intro}. Dites-nous ce que vous voulez faire, on vous répond.`,
     city, area: city ? `${city} et environs` : "", phone: company.phone ?? "", email: company.email ?? email.email,
     steps: s.steps, jobs: s.jobs, photos: [], photosAllowed: false, follow: false, reviews: false, publisher: email.name, mediator: null, wantedDomain: null,
   };
@@ -149,6 +149,7 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
     legal: [
       `Éditeur : ${who}${c.siret ? `, SIRET ${c.siret}` : ""}${l.rcs ? `, ${l.rcs}` : ""}${c.vatNumber ? `, TVA ${c.vatNumber}` : ""}. Responsable de la publication : ${k.publisher}.`,
       "Hébergement : Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, États-Unis. Site créé avec BTP IA.",
+      "La maison en 3D est une illustration, pas un chantier de l'entreprise. Meubles : Amazon Berkeley Objects, Amazon.com, CC BY 4.0, modifiés.",
       ...(k.mediator || l.mediator ? [`Médiateur de la consommation : ${k.mediator || l.mediator}.`] : []),
       `Vos demandes sont lues par ${c.name} seule, pour y répondre, et effacées après 3 ans sans suite. Vous pouvez les consulter, les corriger ou les faire effacer en écrivant à ${k.email}, et saisir la CNIL. Aucun cookie de suivi.`,
     ],

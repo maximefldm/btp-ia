@@ -26,7 +26,7 @@ Devis accepté → chantier (dossier, tâches, échéancier d'acompte, liste du 
 
 Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minutes.
 
-## Envois sans validation (T-128, D-060)
+## Envois sans validation (T-128, D-061)
 
 Réglages : `companies.settings.autoSend` (`lib/auto-send.ts`), écran Automatisations, patron et administrateurs. Tout est éteint au départ, et rien ne part sans boîte mail reliée.
 
