@@ -3,7 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { BadgeCheck, Info } from "lucide-react";
-import { missingDocs } from "@/lib/auto-send";
+import { autoSendOf, missingDocs } from "@/lib/auto-send";
 import { today } from "@/server/services/_base";
 import { agencyChoices } from "@/server/services/agencies";
 import { listCertifications } from "@/server/services/certifications";
@@ -44,6 +44,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={sub ? "Attestations et assurances" : "Habilitations et formations"} count={certs.length} icon={<BadgeCheck size={17} />}>
           {manage && missing.length > 0 && <p className="mb-3 text-sm"><span className="font-semibold text-warn">Il manque :</span> {missing.join(", ")}.</p>}
+          {manage && sub && w.active && !w.email && autoSendOf(ctx.settings).documents.on && <p className="mb-3 text-sm text-warn">Sans adresse email, l&apos;application ne peut pas lui réclamer ses documents.</p>}
           <CertificationList sub={sub} certs={certs} canEdit={manage} canOpen={manage || w.id === ctx.workerId} />
           {manage && (
             <details className="mt-3 border-t border-line pt-3">

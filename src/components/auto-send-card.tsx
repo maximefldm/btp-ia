@@ -37,8 +37,8 @@ export function AutoSendCard({ settings: s, mail, sms, orderReady, messages }: {
         <ul className="divide-y divide-line">
           <Row name="order" icon={<ShoppingCart size={17} />} title="Commander au fournisseur" on={s.order.on} text="Quand un article passe sous son minimum. Au-dessus du plafond, la commande attend votre accord.">
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Plafond par commande (€ HT)" name="orderCap" inputMode="decimal" required defaultValue={s.order.capCents / 100} />
-              <Field label="Plafond par mois (€ HT)" name="orderMonth" inputMode="decimal" required defaultValue={s.order.monthCents / 100} />
+              <Field label="Par commande (€ HT)" name="orderCap" inputMode="decimal" required defaultValue={s.order.capCents / 100} />
+              <Field label="Par mois (€ HT)" name="orderMonth" inputMode="decimal" required defaultValue={s.order.monthCents / 100} />
             </div>
             {s.order.on && !orderReady && <p className="mt-2 text-[13px] text-warn">Votre automatisation « Stock bas » est arrêtée ou a été modifiée : aucune commande ne partira seule.</p>}
           </Row>
