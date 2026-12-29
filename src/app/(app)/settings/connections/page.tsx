@@ -3,10 +3,10 @@ import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { listConnections } from "@/server/services/connections";
-import { nativeApp } from "@/server/lib/native";
-import { providerReady, type Provider } from "@/server/integrations/connections";
+import type { Provider } from "@/server/integrations/connections";
 import { forwardingCodes } from "@/server/integrations/twilio";
 import { ActionForm } from "@/components/action-form";
+import { ConnectLink, Pending } from "@/components/provider-link";
 import { BrandIcon, type Brand } from "@/components/brand-icons";
 import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
 import { dateTimeFr } from "@/lib/format";
@@ -22,29 +22,6 @@ function Status({ c }: { c?: Row }) {
   if (!c || c.status === "disconnected") return <Badge>Non connecté</Badge>;
   if (c.status === "error" || c.lastError) return <Badge tone="red">À reconnecter</Badge>;
   return <Badge tone="green">Connecté</Badge>;
-}
-
-async function Pending({ p }: { p: Provider }) {
-  if (await nativeApp()) return null;
-  const r = providerReady(p);
-  if (r.ok) return null;
-  return <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (identifiants de l&apos;application chez le fournisseur).</p>;
-}
-
-async function ConnectLink({ p, brand, label }: { p: Provider; brand: Brand; label: string }) {
-  const ready = providerReady(p).ok;
-  // Google et Microsoft refusent leur page de connexion dans une application qui affiche le web.
-  if (await nativeApp()) return p === "outlook" ? null : <p className="text-sm">À relier une fois depuis un ordinateur, dans Paramètres puis Connexions. Ensuite, tout arrive aussi ici.</p>;
-  const cls = "press inline-flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm font-medium hover:bg-soft";
-  return ready ? (
-    <a href={`/api/integrations/oauth/${p}/start`} className={cls}>
-      <BrandIcon brand={brand} size={20} /> {label}
-    </a>
-  ) : (
-    <span className={`${cls} cursor-not-allowed opacity-50`} aria-disabled>
-      <BrandIcon brand={brand} size={20} /> {label}
-    </span>
-  );
 }
 
 function Disconnect({ p }: { p: Provider }) {
@@ -66,6 +43,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   const wa = get("whatsapp");
   const tel = get("twilio");
   const einv = get("einvoice");
+  const reviews = get("google_business");
   const telCfg = (tel?.config ?? {}) as { greeting?: string | null; voiceAgent?: boolean };
 
   return (
@@ -156,6 +134,23 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                 <Field label="Numéro réservé (si existant)" name="number" placeholder="+33…" />
               </ActionForm>
               <Pending p="twilio" />
+            </div>
+          )}
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand="google" size={22} /> Avis Google</span>} actions={<Status c={reviews} />}>
+          {reviews ? (
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">{reviews.label}</p>
+              <p className="text-xs text-muted">Dernière relève : {reviews.lastSyncAt ? dateTimeFr(reviews.lastSyncAt) : "pas encore"}{reviews.lastError ? ` · ${reviews.lastError}` : ""}</p>
+              <p><Link href="/avis" className="underline">Voir les avis et les réglages</Link></p>
+              <Disconnect p="google_business" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">Reliez la fiche de l&apos;entreprise sur Google Maps : les avis arrivent dans BTP IA et l&apos;IA prépare vos réponses.</p>
+              <ConnectLink p="google_business" brand="google" label="Relier ma fiche Google" />
+              <Pending p="google_business" />
             </div>
           )}
         </Card>

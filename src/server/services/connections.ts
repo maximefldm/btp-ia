@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withSystem } from "../db";
-import { companyConnections, einvoiceSubmissions, invoices } from "../db/schema";
+import { companyConnections, einvoiceSubmissions, googleReviews, invoices } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { can, loadCtx, requirePerm, type Ctx } from "../permissions";
@@ -10,6 +10,7 @@ import { getConnection, makeOAuthState, patchConnection, providerReady, readOAut
 import { exchangeCode, mailAuthorizeUrl, mailExchangeCode, verifyImap, type ImapConfig, type OAuthMailProvider } from "../integrations/mail";
 import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig } from "../integrations/meta-ads";
 import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
+import { googleBusinessLocations, type GoogleBusinessConfig } from "../integrations/google-business";
 import { whatsappAuthorizeUrl, whatsappOnboard } from "../integrations/whatsapp";
 import { attachNumber, buyNumber, releaseNumber, type TwilioNumber } from "../integrations/twilio";
 import { einvoiceAdapter, type EInvoiceConfig } from "../integrations/einvoice";
@@ -29,10 +30,10 @@ export async function listConnections(ctx: Ctx) {
 
 // ---------- OAuth : Gmail, Outlook, WhatsApp ----------
 
-export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads";
-export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads"];
+export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads" | "google_business";
+export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads", "google_business"];
 /** Écran d'où part la connexion : les canaux publicitaires se relient depuis la prospection. */
-export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : "/settings/connections");
+export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : p === "google_business" ? "/avis" : "/settings/connections");
 
 export function startOAuth(ctx: Ctx, p: OAuthProvider) {
   guard(ctx);
@@ -70,6 +71,20 @@ export async function completeOAuth(p: OAuthProvider, q: { state: string | null;
       await upsertConnection(tx, { companyId: ctx.companyId, provider: p, ...c, createdBy: ctx.userId });
       await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
     });
+    return;
+  }
+  if (p === "google_business") {
+    const secrets = await exchangeCode(p, q.code);
+    const locations = await googleBusinessLocations(secrets.accessToken);
+    // Une seule fiche : rien à choisir. Aucune réponse automatique tant que l'entreprise n'a pas donné son accord.
+    const config: GoogleBusinessConfig = { locations, selected: locations.length === 1 ? [locations[0].name] : [], since: new Date().toISOString(), auto: "off" };
+    await mutate(ctx, async (tx) => {
+      // Compte Google peut-être différent du précédent : on repart d'une liste vide.
+      await tx.delete(googleReviews).where(eq(googleReviews.companyId, ctx.companyId));
+      await upsertConnection(tx, { companyId: ctx.companyId, provider: p, label: locations.length === 1 ? locations[0].title : `${locations.length} fiches Google`, externalId: null, config: { ...config }, secrets: { ...secrets }, createdBy: ctx.userId });
+      await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: p } });
+    });
+    if (config.selected.length) await (await import("./reviews")).firstReviewSync(ctx.companyId).catch((e) => console.warn("[reviews] première relève", (e as Error).message));
     return;
   }
   const { email, secrets } = await mailExchangeCode(p, q.code);
@@ -244,15 +259,17 @@ export async function disconnect(ctx: Ctx, provider: Provider) {
   if (!c) throw notFound("Connexion");
   if (provider === "twilio" && c.status === "connected") await releaseNumber(c.config as unknown as TwilioNumber).catch((e) => console.warn("[twilio] release", (e as Error).message));
   if (provider === "meta_ads" || provider === "google_ads") await (await import("./ads")).pauseAllFor(ctx, provider);
-  if ((provider === "gmail" || provider === "outlook") && c.secrets) {
-    // Révocation côté Google (Microsoft n'offre pas de révocation par jeton : l'accès expire avec le jeton).
-    if (provider === "gmail") {
-      const s = readSecrets<{ refreshToken?: string }>(c);
-      if (s.refreshToken) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(s.refreshToken)}`, { method: "POST", signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
-    }
+  // Révocation côté Google (Microsoft n'offre pas de révocation par jeton : l'accès expire avec le jeton).
+  // Google retire d'un coup tout ce que le compte a accordé à BTP IA : pas de révocation si un autre service Google reste relié.
+  if ((provider === "gmail" || provider === "google_business") && c.secrets) {
+    const other = await Promise.all((["gmail", "google_ads", "google_business"] as const).filter((p) => p !== provider).map((p) => getConnection(ctx.companyId, p)));
+    const s = readSecrets<{ refreshToken?: string }>(c);
+    if (s.refreshToken && !other.some((o) => o?.status === "connected")) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(s.refreshToken)}`, { method: "POST", signal: AbortSignal.timeout(10_000) }).catch(() => undefined);
   }
   await mutate(ctx, async (tx) => {
-    await tx.update(companyConnections).set({ status: "disconnected", secrets: null, externalId: null, syncCursor: null }).where(eq(companyConnections.id, c.id));
+    await tx.update(companyConnections).set({ status: "disconnected", secrets: null, externalId: null, syncCursor: null, ...(provider === "google_business" ? { config: {}, label: null, lastError: null } : {}) }).where(eq(companyConnections.id, c.id));
+    // Fiche Google débranchée : avis copiés, réponses préparées et accord sont effacés aussitôt.
+    if (provider === "google_business") await tx.delete(googleReviews).where(eq(googleReviews.companyId, ctx.companyId));
     await record(tx, ctx, { type: "connection.removed", entityType: "connection", payload: { provider } });
   });
 }

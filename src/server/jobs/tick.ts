@@ -18,6 +18,7 @@ import { closeStaleCalls } from "../services/calls";
 import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
+import { refreshReviews } from "../services/reviews";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
 import { refreshAllSites } from "../services/findings";
@@ -53,6 +54,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "site-reviews", every: 59 * MIN, run: reviewChangedSites },
   { name: "einvoices", every: 29 * MIN, run: refreshEInvoiceStatuses },
   { name: "job-ads", every: 29 * MIN, run: refreshJobAds },
+  { name: "reviews", every: 14 * MIN, run: refreshReviews },
   { name: "ads", every: 29 * MIN, run: refreshAds },
   {
     name: "cleanup",
