@@ -11,6 +11,7 @@ import { getConnection } from "../integrations/connections";
 import { sendSms } from "../integrations/twilio";
 import { eachCompany } from "../jobs/each-company";
 import { takeDaily } from "../lib/limits";
+import { companyOpen } from "../lib/trial";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { AUTO_SEND_LABEL, autoSendOf, type AutoSend, type AutoSendKind } from "@/lib/auto-send";
 import { dateFr, qtyFr } from "@/lib/format";
@@ -264,6 +265,6 @@ export async function autoSendCompany(companyId: string, now = new Date()) {
 
 export async function runAutoSend() {
   const on = (k: Exclude<AutoSendKind, "order">) => sql`${companies.settings}->'autoSend'->${sql.raw(`'${k}'`)}->>'on' = 'true'`;
-  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(and(eq(companies.status, "active"), sql`(${on("weekly")} or ${on("appointment")} or ${on("supplier")} or ${on("documents")})`)));
+  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(and(companyOpen(), sql`(${on("weekly")} or ${on("appointment")} or ${on("supplier")} or ${on("documents")})`)));
   await eachCompany("auto-send", list, (c) => autoSendCompany(c.id));
 }

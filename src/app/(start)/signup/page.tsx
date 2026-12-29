@@ -9,5 +9,5 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   // Magasins : l'abonnement se souscrit hors de l'application, qui ouvre seulement les comptes existants.
   if (await nativeApp()) redirect("/login");
   if (await getSession()) redirect("/");
-  return <SignupGuide fresh={(await searchParams).nouveau === "1"} />;
+  return <SignupGuide fresh={(await searchParams).nouveau === "1"} native={await nativeApp()} />;
 }

@@ -60,11 +60,11 @@ async function need(token: string) {
   return r;
 }
 
-/** Le visiteur du lien n'a pas de compte : le système agit pour l'entreprise, sous l'identité « signature » ou « paiement ». */
+/** Essai de l'entreprise terminé ou non, son client peut encore signer et payer. Le visiteur du lien n'a pas de compte : le système agit pour l'entreprise, sous l'identité « signature » ou « paiement ». */
 export async function linkCtx(companyId: string, agent: "signature" | "paiement" = "signature"): Promise<Ctx> {
   const [owner] = await withSystem((tx) => tx.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active"))).limit(1));
   if (!owner) throw new AppError("Indisponible pour le moment : contactez l'entreprise", "forbidden");
-  return { ...(await loadCtx(owner.userId, companyId)), actor: "system", agent };
+  return { ...(await loadCtx(owner.userId, companyId, { evenLocked: true })), actor: "system", agent };
 }
 
 /** Client connecté à son espace et ayant droit à ce devis, sinon null. */

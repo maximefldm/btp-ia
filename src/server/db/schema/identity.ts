@@ -58,6 +58,10 @@ export const companies = pgTable("companies", {
   status: text("status").notNull().default("active"), // active | suspended
   suspendedAt: ts("suspended_at"),
   suspendedReason: text("suspended_reason"),
+  /** Fin de l'essai gratuit. Vide : jamais bloqué. Voir server/lib/trial.ts. */
+  trialEndsAt: ts("trial_ends_at"),
+  /** Dernier rappel envoyé, en jours avant la fin (7, 3, 1, puis 0). */
+  trialNotice: integer("trial_notice"),
   /** Paramètres : modules activés, niveaux d'autonomie IA, préférences, onboarding. */
   settings: jsonb("settings").$type<CompanySettings>().notNull().default({}),
   createdAt: createdAt(),

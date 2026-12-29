@@ -40,7 +40,7 @@ async function secureDemo() {
   if (DEMO_PASSWORD.length < 12) throw new Error("DEMO_PASSWORD : 12 caractères au moins");
   for (const email of [DEMO_EMAIL, DELETE_EMAIL, COLLEAGUE_EMAIL]) {
     const [u] = await db.select({ id: users.id, hash: users.passwordHash }).from(users).where(eq(users.email, email));
-    if (!u && email === DELETE_EMAIL) await signup({ name: "Compte à supprimer", email, password: DEMO_PASSWORD, companyName: "Entreprise d'essai" });
+    if (!u && email === DELETE_EMAIL) await signup({ name: "Compte à supprimer", email, password: DEMO_PASSWORD, companyName: "Entreprise d'essai" }, { unlimited: true });
     else if (u && !(u.hash && (await verifyPassword(u.hash, DEMO_PASSWORD)))) {
       await db.update(users).set({ passwordHash: await hashPassword(DEMO_PASSWORD) }).where(eq(users.id, u.id));
       await db.delete(sessions).where(eq(sessions.userId, u.id));

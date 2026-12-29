@@ -7,7 +7,7 @@ Le chatbot est un centre de commande : chaque action passe par un outil (`src/se
 Lecture (18) : tableau de bord, recherche clients/chantiers, disponibilités, tâches, prix, devis, factures, rentabilité, synthèse, trésorerie, simulation de décalage, alertes, automatisations.
 Écriture (≈24) : créer/modifier clients, chantiers, tâches, devis, factures, salariés, absences, dépenses, paiements, affectations, décalages, événements chantier, automatisations, mémoire.
 Modules ajoutés au lot 2 : documents (recherche, lien PDF), pointage (lecture, saisie, validation), messagerie (message à l'équipe), stock et achats (lecture, mouvements, commandes).
-Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées. Seule exception : les envois automatiques activés par le patron (D-061), que l'IA ne déclenche jamais.
+Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées. Seule exception : les envois automatiques activés par le patron (D-062), que l'IA ne déclenche jamais.
 
 Métiers du BTP (T-080) : métrés (calcul par formules, devis depuis un métré), variantes de devis, prévision de retard et de coût, charge des équipes, planning automatique d'un chantier, défauts et contrôle de photo.
 

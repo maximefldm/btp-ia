@@ -1,5 +1,5 @@
 "use server";
-import { requireCtx } from "@/server/auth/session";
+import { requireCtx, requireCtxEvenLocked } from "@/server/auth/session";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { cancelClosure, eraseClient, eraseWorker, requestClosure, saveRetention } from "@/server/services/privacy";
 import { RETENTION_KEYS } from "@/lib/privacy";
@@ -33,13 +33,13 @@ export async function eraseWorkerAction(_: ActionState, fd: FormData): Promise<A
 }
 
 export async function requestClosureAction(_: ActionState, fd: FormData): Promise<ActionState> {
-  const ctx = await requireCtx();
+  const ctx = await requireCtxEvenLocked();
   if (!(await rateLimit(`closure:${ctx.userId}`, 5, 60 * 60_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
   return run(async () => `Toutes les données seront effacées le ${dateFr(await requestClosure(ctx, { password: str(fd, "password") ?? "", confirm: str(fd, "confirm") ?? "" }))}. Vous pouvez annuler jusque-là.`);
 }
 
 export async function cancelClosureAction(_: ActionState): Promise<ActionState> {
-  const ctx = await requireCtx();
+  const ctx = await requireCtxEvenLocked();
   return run(async () => {
     await cancelClosure(ctx);
     return "Fermeture annulée";

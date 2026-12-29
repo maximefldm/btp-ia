@@ -21,6 +21,7 @@ import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
 import { refreshReviews } from "../src/server/services/reviews";
+import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
 import { runAutoSend } from "../src/server/services/auto-send";
 import { tidyRenders } from "../src/server/services/renders";
@@ -83,6 +84,7 @@ void loop("reviews", 15 * 60_000, refreshReviews);
 void loop("payments", 10 * 60_000, sweepPayments);
 // Rappels de rendez-vous, points aux clients, relances de fournisseurs et d'attestations (entreprises qui les ont activés).
 void loop("auto-send", 10 * 60_000, runAutoSend);
+void loop("trials", 60 * 60_000, remindTrials);
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);

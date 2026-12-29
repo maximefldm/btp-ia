@@ -8,7 +8,7 @@ export const maxDuration = 60;
 
 /** Journal scellé des paiements reçus : archive à garder et à montrer en cas de contrôle. */
 export async function GET(req: NextRequest) {
-  const ctx = await getCtx();
+  const ctx = await getCtx({ evenLocked: true });
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   const limited = await tooMany(`payments:${ctx.userId}`, 20, 60 * 60_000);
   if (limited) return limited;
