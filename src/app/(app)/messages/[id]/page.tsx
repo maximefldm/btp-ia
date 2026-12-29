@@ -10,6 +10,8 @@ import { MessageComposer } from "@/components/message-composer";
 import { Card } from "@/components/ui";
 import { deleteMessageAction, postMessageAction } from "@/app/_actions/messaging";
 import { reportContentAction } from "@/app/_actions/support";
+import { callableMember } from "@/server/services/calls";
+import { CallButtons } from "@/components/call-center";
 import { nativeApp } from "@/server/lib/native";
 import { can } from "@/server/permissions";
 import { dateTimeFr } from "@/lib/format";
@@ -27,6 +29,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const people = await channelPeople(ctx, id);
   const others = manage && conv.channel.kind === "group" ? (await listColleagues(ctx)).filter((c) => !people.some((p) => p.membershipId === c.membershipId)) : [];
   const native = await nativeApp();
+  const callee = conv.channel.kind === "direct" ? await callableMember(ctx, people.find((p) => p.membershipId !== ctx.membershipId)?.membershipId) : null;
   const canModerate = ctx.role === "owner" || ctx.role === "admin";
 
   return (
@@ -47,6 +50,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                 Fiche chantier
               </Link>
             )}
+            {callee && <CallButtons to={callee.membershipId} name={callee.name} compact />}
             {(people.length > 0 || manage) && conv.channel.kind !== "direct" && (
               <ChannelSettings channel={conv.channel} people={people} others={others} manage={manage} me={ctx.membershipId} />
             )}

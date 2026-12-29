@@ -20,6 +20,7 @@ export default function PrivacyPolicyPage() {
           <li>Votre compte : nom, email, téléphone si vous le donnez, mot de passe chiffré, connexions (date, adresse IP, appareil).</li>
           <li>Le travail de l&apos;entreprise : clients, chantiers, tâches, devis, factures, dépenses, heures, absences, messages, documents.</li>
           <li>Les photos, vidéos et sons que vous choisissez d&apos;envoyer ou d&apos;enregistrer.</li>
+          <li>Vos appels entre collègues : qui a appelé qui, la date et la durée, gardés un an. La conversation, elle, n&apos;est jamais enregistrée.</li>
           <li>Votre position, seulement au moment où vous l&apos;ajoutez à un pointage. Elle n&apos;est jamais suivie en continu.</li>
           <li>L&apos;adresse technique de votre téléphone, si vous activez les notifications.</li>
         </ul>

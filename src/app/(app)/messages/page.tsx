@@ -9,8 +9,9 @@ import { AudiencePicker } from "@/components/channel-settings";
 import { Check, PickList } from "@/components/check";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { activeSiteNames } from "@/server/services/sites";
-import { Card, Field, PageHeader, Select } from "@/components/ui";
+import { Card, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { LiveRefresh } from "@/components/live-refresh";
+import { canCall } from "@/server/services/calls";
 import { createTopicAction, newConversationAction } from "@/app/_actions/messaging";
 
 export const metadata = { title: "Messages" };
@@ -26,7 +27,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <LiveRefresh seconds={10} />
-      <PageHeader title="Messages" subtitle="Conversations de chantier, d'équipe et directes." />
+      <PageHeader title="Messages" subtitle="Conversations de chantier, d'équipe et directes." actions={canCall(ctx) ? <LinkButton href="/messages/appels">Appeler</LinkButton> : undefined} />
       <form role="search" className="mb-4 flex gap-2">
         <input name="q" defaultValue={q} placeholder="Rechercher dans les messages" aria-label="Rechercher dans les messages" className="w-72 rounded-lg border border-line bg-paper px-3 py-2 text-sm" />
         <button className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Rechercher</button>

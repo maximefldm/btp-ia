@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { checkIncoming } from "@/lib/calls";
 
 /**
  * Écoute le flux temps réel et rafraîchit les données serveur de la page (badges, conversation ouverte).
@@ -38,6 +39,7 @@ export function LiveUpdates() {
       };
       es.addEventListener("notification", refresh);
       es.addEventListener("message", onMessage);
+      es.addEventListener("call", checkIncoming);
     };
     const onMessage = (e: Event) => {
       const { channelId } = JSON.parse((e as MessageEvent).data) as { channelId: string };

@@ -12,6 +12,7 @@
 | Emails, SMS, WhatsApp | 3 ans | 90 jours à 5 ans |
 | Conversations avec l'assistant | 1 an après le dernier message | 7 jours à 3 ans |
 | Notifications, briefs, exécutions d'agents et d'automatisations | 1 an | non |
+| Appels entre collègues (qui, quand, durée ; jamais le contenu) | 1 an | non |
 | Adresse IP du journal | 1 an | non |
 | Journal d'activité, événements | 3 ans | non |
 | Dossiers transmis aux bureaux d'études | 3 ans (lien coupé après 30 jours) | non |
@@ -30,6 +31,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 | Prestataire | Contrat de sous-traitance | Point d'attention |
 |---|---|---|
 | Supabase | Proposé, à demander ou consulter sur supabase.com/legal/dpa | Base en eu-west-1 (Irlande). Sauvegardes quotidiennes avec l'offre Pro ; les fichiers n'y sont pas inclus |
+| Cloudflare (appels entre collègues) | À accepter à la création du compte | Relais des appels : voit l'adresse IP et des paquets chiffrés, jamais la conversation. Société américaine, réseau mondial |
 | Vercel | S'applique aux offres Pro et Enterprise ; Hobby n'est pas cité | Société américaine, clauses contractuelles types. L'app est encore sur Hobby |
 | Anthropic (API) | Inclus dans les conditions commerciales | Pas d'entraînement sur les données. API directe : traitement « us » ou « global », pas d'option Europe. Europe possible via AWS Bedrock ou Google Cloud. Un abonnement Claude Max ne peut pas alimenter l'application |
 | Google (Gemini API) | Inclus pour les services payants | Dans l'EEE, services payants obligatoires. Données possibles dans tout pays où Google est présent |

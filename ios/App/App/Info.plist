@@ -55,11 +55,11 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>BTP IA utilise l'appareil photo pour joindre vos photos de chantier, lire le QR code d'un appareil ou d'un article, et montrer une réserve en vidéo.</string>
+	<string>BTP IA utilise l'appareil photo pour joindre vos photos de chantier, lire le QR code d'un appareil ou d'un article, montrer une réserve en vidéo et vous montrer en appel vidéo.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>BTP IA utilise votre position quand vous pointez votre arrivée ou votre départ, pour vérifier que vous êtes sur le bon chantier. Elle n'est jamais suivie en continu.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>BTP IA utilise le micro quand vous appuyez sur le bouton vocal, pour écrire ce que vous dictez ou envoyer une note vocale.</string>
+	<string>BTP IA utilise le micro quand vous appelez un collègue, quand vous dictez avec le bouton vocal et quand vous enregistrez une note vocale.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>BTP IA enregistre dans vos photos les images de chantier que vous choisissez de garder.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

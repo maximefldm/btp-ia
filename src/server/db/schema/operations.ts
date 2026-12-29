@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites, tasks } from "./core";
@@ -400,4 +401,38 @@ export const renderJobs = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("render_jobs_drawing_idx").on(t.companyId, t.drawingId, t.createdAt), index("render_jobs_created_idx").on(t.createdAt), uniqueIndex("render_jobs_token_uq").on(t.tokenHash)],
+);
+
+/**
+ * Appels entre membres d'une entreprise. La voix et l'image ne passent jamais par le serveur : cette table ne sert
+ * qu'à faire sonner, à échanger les descriptions de connexion (effacées à la fin de l'appel) et à tenir l'historique.
+ */
+export const calls = pgTable(
+  "calls",
+  {
+    id: id(),
+    companyId: companyId(),
+    callerMembershipId: uuid("caller_membership_id").notNull(),
+    calleeMembershipId: uuid("callee_membership_id").notNull(),
+    video: boolean("video").notNull().default(false),
+    status: text("status").notNull().default("ringing"), // ringing | active | ended | missed | declined | busy
+    /** Appareil qui appelle et appareil qui a décroché : les autres appareils de la personne s'arrêtent de sonner. */
+    callerDevice: uuid("caller_device").notNull(),
+    calleeDevice: uuid("callee_device"),
+    /** Descriptions de connexion, numérotées : une coupure de réseau en fait échanger de nouvelles. */
+    offerRev: integer("offer_rev").notNull().default(0),
+    offerSdp: text("offer_sdp"),
+    answerRev: integer("answer_rev").notNull().default(0),
+    answerSdp: text("answer_sdp"),
+    callerSeenAt: ts("caller_seen_at").notNull().defaultNow(),
+    calleeSeenAt: ts("callee_seen_at"),
+    createdAt: createdAt(),
+    answeredAt: ts("answered_at"),
+    endedAt: ts("ended_at"),
+  },
+  (t) => [
+    index("calls_caller_idx").on(t.callerMembershipId, t.createdAt),
+    index("calls_callee_idx").on(t.calleeMembershipId, t.createdAt),
+    index("calls_live_idx").on(t.status, t.createdAt).where(sql`status in ('ringing', 'active')`),
+  ],
 );

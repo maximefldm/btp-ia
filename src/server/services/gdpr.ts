@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, or, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, withSystem, withTenant } from "../db";
 import * as schema from "../db/schema";
-import { aiConversations, aiMessages, auditLogs, memberships, messages, notifications, pushSubscriptions, sessions, taskComments, timeEntries, users, workerCertifications, workers } from "../db/schema";
+import { aiConversations, aiMessages, auditLogs, calls, memberships, messages, notifications, pushSubscriptions, sessions, taskComments, timeEntries, users, workerCertifications, workers } from "../db/schema";
 import { record } from "../events/record";
 import { verifyPassword, hashPassword } from "../auth/password";
 import { randomToken } from "../lib/crypto";
@@ -17,7 +17,7 @@ import type { Ctx } from "../permissions";
  */
 
 const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
-const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id", "code_hash", "presented_pdf", "signed_pdf", "drawing"]);
+const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id", "code_hash", "presented_pdf", "signed_pdf", "drawing", "offer_sdp", "answer_sdp"]);
 const MAX_ROWS = 50_000;
 
 function tenantTables() {
@@ -72,6 +72,7 @@ export async function exportMe(userId: string) {
           workerProfile: strip(worker as Record<string, unknown>[]),
           timeEntries: worker.length ? await tx.select().from(timeEntries).where(eq(timeEntries.workerId, worker[0].id)).limit(MAX_ROWS) : [],
           messages: await tx.select({ body: messages.body, createdAt: messages.createdAt, channelId: messages.channelId }).from(messages).where(eq(messages.authorMembershipId, m.membershipId)).limit(MAX_ROWS),
+          calls: await tx.select({ outgoing: sql<boolean>`${calls.callerMembershipId} = ${m.membershipId}`, video: calls.video, status: calls.status, createdAt: calls.createdAt, answeredAt: calls.answeredAt, endedAt: calls.endedAt }).from(calls).where(or(eq(calls.callerMembershipId, m.membershipId), eq(calls.calleeMembershipId, m.membershipId))).limit(MAX_ROWS),
           taskComments: await tx.select({ body: taskComments.body, createdAt: taskComments.createdAt, taskId: taskComments.taskId }).from(taskComments).where(eq(taskComments.userId, userId)).limit(MAX_ROWS),
           certifications: worker.length ? strip((await tx.select().from(workerCertifications).where(eq(workerCertifications.workerId, worker[0].id))) as Record<string, unknown>[]) : [],
           notifications: await tx.select({ title: notifications.title, body: notifications.body, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, userId)).limit(MAX_ROWS),
