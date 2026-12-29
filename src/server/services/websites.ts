@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import type Stripe from "stripe";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -178,7 +179,7 @@ export async function previewWebsite(ctx: Ctx) {
 async function live(by: { slug: string } | { domain: string }) {
   const [r] = await withSystem((tx) => tx.select({ w: companyWebsites, c: companies }).from(companyWebsites).innerJoin(companies, eq(companies.id, companyWebsites.companyId)).leftJoin(subscriptions, eq(subscriptions.companyId, companies.id)).where(and(
     "slug" in by ? eq(companyWebsites.slug, by.slug) : eq(companyWebsites.domain, by.domain),
-    eq(companyWebsites.published, true), isNotNull(companyWebsites.paidAt), eq(companies.status, "active"), sql`coalesce(${subscriptions.status}, 'active') <> 'cancelled'`)));
+    eq(companyWebsites.published, true), isNotNull(companyWebsites.paidAt), companyOpen(), sql`coalesce(${subscriptions.status}, 'active') <> 'cancelled'`)));
   return r ?? null;
 }
 export async function publicWebsite(by: { slug: string } | { domain: string }) {

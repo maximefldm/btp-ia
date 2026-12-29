@@ -232,7 +232,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
   const { disconnect } = await import("./connections");
   const connected = await withSystem((tx) => tx.select({ provider: companyConnections.provider }).from(companyConnections).where(and(eq(companyConnections.companyId, companyId), eq(companyConnections.status, "connected"))));
   if (connected.length) {
-    const ctx = await loadCtx(requestedBy, companyId);
+    const ctx = await loadCtx(requestedBy, companyId, { evenLocked: true });
     for (const c of connected) await disconnect(ctx, c.provider as Parameters<typeof disconnect>[1]);
   }
   const keys = await withErase(async (tx) => {

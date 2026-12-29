@@ -29,7 +29,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <p className="mt-3 text-sm text-muted">Ce code vous sera demandé à chaque connexion. Même avec votre mot de passe, personne d&apos;autre ne pourra entrer.</p>
       </div>
     );
-  const [ctx, onlyOwner] = await Promise.all([getCtx(), onlyOwnerSomewhere(s.u.id)]);
+  const [ctx, onlyOwner] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id)]);
   return (
     <>
       <PageHeader title="Sécurité du compte" subtitle={s.u.email} />
@@ -58,7 +58,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           {onlyOwner ? (
             <>
               <p className="mb-3 text-sm">Vous êtes le seul patron de {onlyOwner} : votre compte est supprimé avec l&apos;entreprise. Une demande suffit, et vous pouvez l&apos;annuler pendant 30 jours.</p>
-              <Link href="/settings/privacy#fermer" className="press inline-block rounded-lg border border-danger-line bg-paper px-3.5 py-2 text-sm font-medium text-danger">Supprimer mon compte et l&apos;entreprise</Link>
+              <Link href={ctx?.locked ? "/essai-termine#fermer" : "/settings/privacy#fermer"} className="press inline-block rounded-lg border border-danger-line bg-paper px-3.5 py-2 text-sm font-medium text-danger">Supprimer mon compte et l&apos;entreprise</Link>
             </>
           ) : (
           <ActionForm action={deleteAccountAction} submit="Supprimer définitivement" variant="danger" className="space-y-2">

@@ -237,7 +237,8 @@ export function SignupGuide({ fresh }: { fresh: boolean }) {
                   </div>
                 )}
                 <button type="submit" disabled={sending} aria-busy={sending} className={clsx(main, "mt-5")}>{sending ? "Création du compte…" : "Créer mon compte"}</button>
-                <p className="mt-4 text-sm text-muted">Vos données restent à vous. <Link href="/confidentialite" target="_blank" className="text-accent">Confidentialité</Link></p>
+                <p className="mt-4 text-sm font-medium">30 jours gratuits, toutes les fonctions, sans carte bancaire.</p>
+                <p className="mt-1 text-sm text-muted">Vos données restent à vous. <Link href="/confidentialite" target="_blank" className="text-accent">Confidentialité</Link></p>
               </form>
             )}
           </div>

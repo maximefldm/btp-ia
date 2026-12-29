@@ -237,6 +237,7 @@ const ACTION_EXACT: Record<string, string> = {
   "ai.action_executed": "Action exécutée par l'IA",
   "ai.action_rejected": "Action de l'IA refusée",
   "billing.subscription_synced": "Abonnement synchronisé",
+  "platform.trial_changed": "Fin de l'essai modifiée par BTP IA",
   "billing.link_sent": "Lien d'abonnement envoyé au patron",
   "billing.payment_opened": "Paiement de l'abonnement ouvert",
   "payments.settings_updated": "Réglages du paiement en ligne modifiés",
