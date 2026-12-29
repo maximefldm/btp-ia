@@ -41,9 +41,10 @@ const relations = db._ as unknown as ConstructorParameters<typeof NodePgSession>
  * Réglage de RLS envoyé avec « begin », en un seul aller-retour (deux auparavant, à chaque lecture de chaque page).
  * Sans paramètre lié : seul un identifiant UUID vérifié entre dans le texte.
  */
-async function inTransaction<T>(setting: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+async function inTransaction<T>(name: "app.company_id" | "app.system", value: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   const client = await pool.connect();
-  const open = `begin; set local ${setting}`;
+  // set_config et non « set local » : les statistiques de la base gardent une seule ligne, pas une par entreprise.
+  const open = `begin; select set_config('${name}', '${value}', true)`;
   // Drizzle ouvre lui-même la transaction : on complète seulement son « begin ».
   const conn = { query: (q: string | { text: string }, ...rest: unknown[]) => (typeof q === "object" && q.text === "begin" ? client.query(open) : (client.query as (...a: unknown[]) => unknown)(q, ...rest)) };
   try {
@@ -61,10 +62,10 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  */
 export async function withTenant<T>(companyId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   if (!UUID.test(companyId)) throw new Error("withTenant : identifiant d'entreprise invalide");
-  return inTransaction(`app.company_id = '${companyId}'`, fn);
+  return inTransaction("app.company_id", companyId, fn);
 }
 
 /** Contexte système (worker, jobs planifiés) : contourne la RLS. À n'utiliser que côté serveur de confiance. */
 export async function withSystem<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return inTransaction("app.system = 'on'", fn);
+  return inTransaction("app.system", "on", fn);
 }
