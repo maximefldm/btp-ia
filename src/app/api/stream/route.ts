@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     channelsAt = Date.now();
     channels = new Set((await listChannels(ctx).catch(() => [])).map((c) => c.channel.id));
   };
-  await refreshChannels();
+  // Lue au premier message reçu dans l'entreprise, pas à la connexion : la plupart des flux n'en voient passer aucun.
 
   const enc = new TextEncoder();
   let gone = false; // client parti avant la fin de l'abonnement

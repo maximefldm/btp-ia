@@ -40,6 +40,7 @@ Particularité Supabase : RLS est activée d'office sur toute nouvelle table. Le
 1. Mot de passe du rôle (éditeur SQL Supabase) : `ALTER ROLE btp_app WITH PASSWORD '<lettres et chiffres uniquement>';`
 2. Vercel, projet importé depuis GitHub, variables :
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
+   - `DATABASE_PREPARE=1` : seulement avec le pooler dédié (offre Pro) ou une connexion directe. Le pooler partagé (`*.pooler.supabase.com:6543`) refuse les requêtes préparées : l'application tomberait en erreur.
    - `APP_SECRET` : 32 caractères ou plus, aléatoires.
    - `BTP_ALLOW_NO_MFA=1` pour la démo uniquement.
    - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
@@ -54,6 +55,7 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 - Meta : redirection `APP_URL/api/integrations/oauth/whatsapp/callback`, webhook `APP_URL/api/webhooks/whatsapp` (champ messages). Statut Tech Provider et vérification d'entreprise Meta requis.
 - Meta Ads : redirection `APP_URL/api/integrations/oauth/meta_ads/callback`, webhook objet Page (champ leadgen) `APP_URL/api/webhooks/meta-leads`, configuration Facebook Login for Business dans META_ADS_CONFIG_ID. Validation de l'application par Meta requise pour servir d'autres entreprises.
 - Google Ads : redirection `APP_URL/api/integrations/oauth/google_ads/callback`, API Google Ads activée dans le projet Google Cloud, accès Basic (vérification de la marque), puis GOOGLE_ADS_ENABLED=1.
+- Avis Google : redirection `APP_URL/api/integrations/oauth/google_business/callback`, portée `business.manage`. Dans le projet Google Cloud, demander l'accès aux API Business Profile (https://support.google.com/business/contact/api_default, « Application for Basic API Access ») avec l'adresse propriétaire ou gestionnaire d'une fiche validée depuis plus de 60 jours et dotée d'un site web. Une fois le quota passé de 0 à 300, activer Google My Business API, My Business Account Management API et My Business Business Information API, puis GOOGLE_BUSINESS_ENABLED=1. L'écran d'autorisation Google doit aussi être vérifié avant d'ouvrir au public.
 - Twilio : les numéros attribués pointent automatiquement vers `APP_URL/api/telephony/voice` et `/api/telephony/sms`. France : dossier réglementaire (TWILIO_ADDRESS_SID / TWILIO_BUNDLE_SID).
 - La relève des boîtes mail et le suivi e-facture tournent dans le worker (`npm run worker`) ; sur la démo Vercel sans worker, bouton « Relever les emails ».
 

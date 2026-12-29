@@ -163,6 +163,9 @@ h1, h2, h3 {
   .stack td:nth-child(7)::before { content: var(--h7); }
   .stack td:nth-child(8)::before { content: var(--h8); }
 }
+/* Page demandée, réponse attendue : barre fine en haut de l'écran (components/link.tsx). */
+html[data-loading]::before { content: ""; position: fixed; z-index: 60; top: var(--safe-top, 0px); left: 0; height: 3px; width: 100%; background: var(--color-accent); transform-origin: left; pointer-events: none; animation: page-wait 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards; }
+@keyframes page-wait { from { transform: scaleX(0.05); } to { transform: scaleX(0.92); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition: none !important;

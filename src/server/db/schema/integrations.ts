@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import { clients } from "./core";
 import { invoices } from "./finance";
@@ -15,7 +15,7 @@ export const companyConnections = pgTable(
   {
     id: id(),
     companyId: companyId(),
-    // gmail | outlook | imap | whatsapp | twilio | einvoice | meta_ads | google_ads | leboncoin | lead_emails
+    // gmail | outlook | imap | whatsapp | twilio | einvoice | meta_ads | google_ads | google_business | leboncoin | lead_emails
     provider: text("provider").notNull(),
     // connected | error | disconnected
     status: text("status").notNull().default("connected"),
@@ -63,6 +63,41 @@ export const inboxMessages = pgTable(
     index("inbox_messages_list_idx").on(t.companyId, t.status, t.receivedAt),
     index("inbox_messages_thread_idx").on(t.companyId, t.threadKey),
   ],
+);
+
+/**
+ * Avis de la fiche Google de l'entreprise. Copie de travail seulement : Google interdit de garder le contenu plus de 30 jours,
+ * donc chaque ligne est relue chez Google (`fetchedAt`) ou effacée. Aucune moyenne calculée ici, on affiche celle de Google.
+ */
+export const googleReviews = pgTable(
+  "google_reviews",
+  {
+    id: id(),
+    companyId: companyId(),
+    location: text("location").notNull(), // accounts/…/locations/…
+    reviewId: text("review_id").notNull(),
+    author: text("author"), // vide : avis anonyme
+    rating: integer("rating").notNull(),
+    comment: text("comment"),
+    url: text("url"),
+    postedAt: ts("posted_at").notNull(),
+    // Réponse visible chez Google
+    reply: text("reply"),
+    replyAt: ts("reply_at"),
+    replyState: text("reply_state"), // pending | approved | rejected
+    edited: boolean("edited").notNull().default(false), // avis modifié après la réponse
+    // Réponse préparée dans BTP IA
+    draft: text("draft"),
+    draftTries: integer("draft_tries").notNull().default(0),
+    attention: text("attention"), // pourquoi une personne doit relire
+    status: text("status").notNull().default("new"), // new | sending | answered | dismissed
+    auto: boolean("auto").notNull().default(false), // réponse partie sans clic
+    lastError: text("last_error"),
+    fetchedAt: ts("fetched_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("google_reviews_ext_uq").on(t.companyId, t.reviewId), index("google_reviews_list_idx").on(t.companyId, t.status, t.postedAt)],
 );
 
 /** Dépôts de factures électroniques auprès de la plateforme agréée de l'entreprise. */

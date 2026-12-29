@@ -8,10 +8,10 @@ import type { LLMAttachment, LLMToolSpec } from "./providers/types";
 
 export const PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"] as const;
 
-/** Une question au modèle le plus fort sur des images ou un PDF, réponse structurée par un outil. undefined = réponse inexploitable. */
-export async function askAboutFiles(ctx: Ctx, o: { system: string; tool: LLMToolSpec; text: string; files: LLMAttachment[]; unavailable: string }): Promise<unknown> {
+/** Une question au modèle (le plus fort par défaut), avec ou sans images ou PDF, réponse structurée par un outil. undefined = réponse inexploitable. */
+export async function askAboutFiles(ctx: Ctx, o: { system: string; tool: LLMToolSpec; text: string; files: LLMAttachment[]; unavailable: string; tier?: "standard" | "deep" }): Promise<unknown> {
   if (!can(ctx, "ai.use")) throw new AppError("Vous n'avez pas accès à l'assistant IA", "forbidden");
-  const provider = aiConfigured() ? getProvider("deep") : null;
+  const provider = aiConfigured() ? getProvider(o.tier ?? "deep") : null;
   if (!provider) throw new AppError(o.unavailable, "invalid");
   await assertAiBudget(ctx.companyId);
   const turn = await provider.start({ system: o.system, tools: [o.tool], history: [] }).send(o.text, o.files);

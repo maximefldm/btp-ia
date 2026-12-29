@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { cache } from "react";
+import { and, eq, inArray, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { db, withTenant, type Tx } from "../db";
+import { withTenant, type Tx } from "../db";
 import {
   agencies,
   clients,
@@ -54,30 +55,35 @@ export const isLeader = (ctx: Pick<Ctx, "role">) => ctx.role === "owner" || ctx.
  * → 6 champ (field.*) → 7 exception individuelle (overrides, prioritaire).
  */
 export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
-  const [row] = await db
-    .select({ m: memberships, c: companies, u: users })
-    .from(memberships)
-    .innerJoin(companies, eq(companies.id, memberships.companyId))
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.userId, userId), eq(memberships.companyId, companyId), eq(memberships.status, "active")))
-    .limit(1);
+  // Appelé à chaque page : tout est lu en une seule requête.
+  const { row, plan, custom, overrides, workerId } = await withTenant(companyId, async (tx) => {
+    const list = (q: SQLWrapper) => sql<{ permission: string; allowed: boolean; scope: string }[]>`(select coalesce(json_agg(x), '[]') from ${q} x)`;
+    const grant = { permission: rolePermissions.permission, allowed: rolePermissions.allowed, scope: rolePermissions.scope };
+    const own = { permission: memberPermissionOverrides.permission, allowed: memberPermissionOverrides.allowed, scope: memberPermissionOverrides.scope };
+    const [r] = await tx
+      .select({
+        m: memberships,
+        c: companies,
+        u: users,
+        plan: plans.modules,
+        custom: list(tx.select(grant).from(rolePermissions).where(sql`${rolePermissions.role} = ${memberships.role}`)),
+        overrides: list(tx.select(own).from(memberPermissionOverrides).where(sql`${memberPermissionOverrides.membershipId} = ${memberships.id}`)),
+        workerId: sql<string | null>`(select ${workers.id} from ${workers} where ${workers.membershipId} = ${memberships.id} and ${workers.deletedAt} is null limit 1)`,
+      })
+      .from(memberships)
+      .innerJoin(companies, eq(companies.id, memberships.companyId))
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .leftJoin(plans, eq(plans.id, companies.planId))
+      .where(and(eq(memberships.userId, userId), eq(memberships.companyId, companyId), eq(memberships.status, "active")))
+      .limit(1);
+    return { row: r, plan: r?.plan, custom: r?.custom ?? [], overrides: r?.overrides ?? [], workerId: r?.workerId ?? null };
+  });
   if (!row) throw new AppError("Accès à cette entreprise refusé", "forbidden");
   if (row.c.status !== "active") throw new AppError("Ce compte entreprise est suspendu", "suspended");
 
   const role = row.m.role as Role;
   const disabled = new Set(row.c.settings.disabledModules ?? []);
-  if (row.c.planId) {
-    const [plan] = await db.select({ modules: plans.modules }).from(plans).where(eq(plans.id, row.c.planId));
-    if (plan && plan.modules.length) {
-      for (const k of Object.values(PERMISSIONS).map((p) => p.module)) if (!plan.modules.includes(k)) disabled.add(k);
-    }
-  }
-
-  const { custom, overrides, workerId } = await withTenant(companyId, async (tx) => ({
-    custom: await tx.select().from(rolePermissions).where(eq(rolePermissions.role, role)),
-    overrides: await tx.select().from(memberPermissionOverrides).where(eq(memberPermissionOverrides.membershipId, row.m.id)),
-    workerId: (await tx.select({ id: workers.id }).from(workers).where(and(eq(workers.membershipId, row.m.id), isNull(workers.deletedAt))).limit(1))[0]?.id ?? null,
-  }));
+  if (plan?.length) for (const k of Object.values(PERMISSIONS).map((p) => p.module)) if (!plan.includes(k)) disabled.add(k);
 
   const grants = new Map<string, Grant>(Object.entries(ROLE_DEFAULTS[role]) as [string, Grant][]);
   for (const c of custom) grants.set(c.permission, { allowed: c.allowed, scope: c.scope as Grant["scope"] });
@@ -120,39 +126,37 @@ export function requirePerm(ctx: Ctx, perm: Permission): Grant {
   return g;
 }
 
+/** Mémoire d'un seul affichage de page. Hors affichage (action, API, tâche de fond), React ne garde rien : la lecture est refaite à chaque fois. */
+const pageMemo = cache((ctx: Ctx): { ctx: Ctx; ids?: Promise<string[]> } => ({ ctx }));
+
 /** Chantiers accessibles (niveau 4 + 5). null = tous les chantiers de l'entreprise. */
 export async function accessibleSiteIds(tx: Tx, ctx: Ctx, perm: Permission): Promise<string[] | null> {
   const g = requirePerm(ctx, perm);
   if (g.scope === "all") return null;
-  const ids = new Set<string>();
+  return [...(await (pageMemo(ctx).ids ??= ownSiteIds(tx, ctx)))];
+}
+
+async function ownSiteIds(tx: Tx, ctx: Ctx): Promise<string[]> {
+  // Une seule requête, une branche par façon d'avoir accès.
+  const by: SQLWrapper[] = [
+    tx.select({ id: resourceShares.resourceId }).from(resourceShares).where(and(eq(resourceShares.membershipId, ctx.membershipId), eq(resourceShares.resourceType, "site"))),
+  ];
   if (ctx.workerId) {
-    const rows = await tx.select({ id: siteAssignments.siteId }).from(siteAssignments).where(eq(siteAssignments.workerId, ctx.workerId));
-    rows.forEach((r) => ids.add(r.id));
-    const managed = await tx.select({ id: sites.id }).from(sites).where(eq(sites.managerEmployeeId, ctx.workerId));
-    managed.forEach((r) => ids.add(r.id));
     // Établissement : son responsable voit tous ses chantiers ; une secrétaire au périmètre limité, ceux du sien.
     const mine = tx.select({ id: workers.agencyId }).from(workers).where(eq(workers.id, ctx.workerId));
-    const branch = await tx
-      .select({ id: sites.id })
-      .from(sites)
-      .innerJoin(agencies, eq(agencies.id, sites.agencyId))
-      .where(and(isNull(agencies.deletedAt), or(eq(agencies.managerWorkerId, ctx.workerId), ctx.role === "office" ? inArray(agencies.id, mine) : undefined)));
-    branch.forEach((r) => ids.add(r.id));
+    by.push(
+      tx.select({ id: siteAssignments.siteId }).from(siteAssignments).where(eq(siteAssignments.workerId, ctx.workerId)),
+      tx.select({ id: sites.id }).from(sites).where(eq(sites.managerEmployeeId, ctx.workerId)),
+      tx
+        .select({ id: sites.id })
+        .from(sites)
+        .innerJoin(agencies, eq(agencies.id, sites.agencyId))
+        .where(and(isNull(agencies.deletedAt), or(eq(agencies.managerWorkerId, ctx.workerId), ctx.role === "office" ? inArray(agencies.id, mine) : undefined))),
+    );
   }
-  if (ctx.role === "client") {
-    const rows = await tx
-      .select({ id: sites.id })
-      .from(sites)
-      .innerJoin(clients, eq(clients.id, sites.clientId))
-      .where(eq(clients.portalMembershipId, ctx.membershipId));
-    rows.forEach((r) => ids.add(r.id));
-  }
-  const shared = await tx
-    .select({ id: resourceShares.resourceId })
-    .from(resourceShares)
-    .where(and(eq(resourceShares.membershipId, ctx.membershipId), eq(resourceShares.resourceType, "site")));
-  shared.forEach((r) => ids.add(r.id));
-  return [...ids];
+  if (ctx.role === "client") by.push(tx.select({ id: sites.id }).from(sites).innerJoin(clients, eq(clients.id, sites.clientId)).where(eq(clients.portalMembershipId, ctx.membershipId)));
+  const { rows } = await tx.execute<{ id: string }>(sql`select x.id from (${sql.join(by.map((q) => sql`${q}`), sql` union `)}) as x(id)`);
+  return rows.map((r) => r.id);
 }
 
 export async function assertSiteAccess(tx: Tx, ctx: Ctx, perm: Permission, siteId: string) {
