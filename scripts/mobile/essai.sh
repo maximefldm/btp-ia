@@ -33,10 +33,11 @@ fi
 failed=0
 # Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
 perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
+# Inscription, avant l'essai d'appel qui laisse le téléphone verrouillé.
 # Appel d'un collègue, application fermée : le compte de démonstration est d'abord reconnecté.
 if [ "$who" = android ]; then
-  maestro test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out/appel" mobile/tests/connexion.yaml && node scripts/mobile/essai-appel.mjs "$out/appel" || failed=1
   maestro test --test-output-dir "$out/inscription" mobile/tests/inscription.yaml || failed=1
+  maestro test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out/appel" mobile/tests/connexion.yaml && node scripts/mobile/essai-appel.mjs "$out/appel" || failed=1
 fi
 # En cas d'échec, ce que le téléphone annonce de l'écran (TalkBack lit la même chose).
 [ "$who" = android ] && [ $failed = 1 ] && { adb shell uiautomator dump /sdcard/ecran.xml && adb shell cat /sdcard/ecran.xml | grep -oE '(text|content-desc|class)="[^"]+"' | head -80; }
