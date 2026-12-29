@@ -4,8 +4,8 @@ import { dateFr } from "@/lib/format";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { expenses, invoices, simulations, sites, tasks, timeEntries, workers } from "../db/schema";
 import { record } from "../events/record";
-import { AppError, notFound } from "../lib/errors";
-import { requirePerm, type Ctx } from "../permissions";
+import { AppError, forbidden, notFound } from "../lib/errors";
+import { grantOf, requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read, zDate, zId, zText } from "./_base";
 import { findConflicts } from "./sites";
 
@@ -30,9 +30,16 @@ export interface SimResult {
   simulation: true;
 }
 
+/** Les simulations partent des chiffres de toute l'entreprise : il faut voir toutes les finances. */
+export const canSimulate = (ctx: Ctx) => grantOf(ctx, "finance.read")?.scope === "all";
+function guard(ctx: Ctx) {
+  requirePerm(ctx, "finance.read");
+  if (!canSimulate(ctx)) throw forbidden("Les simulations sont réservées aux personnes qui voient toutes les finances");
+}
+
 /** Situation actuelle de l'entreprise (90 derniers jours) servant de base aux simulations. */
 export async function baseline(ctx: Ctx) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   return read(ctx, async (tx) => {
     const since = new Date(Date.now() - 90 * 86400000);
     const sinceDay = since.toISOString().slice(0, 10);
@@ -219,7 +226,7 @@ export const equipmentInput = z.object({
 });
 
 export async function simulateEquipment(ctx: Ctx, input: z.input<typeof equipmentInput>): Promise<SimResult> {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const d = parse(equipmentInput, input);
   const r = d.annualRatePercent / 100 / 12;
   const payment = d.financingMonths ? Math.round(r ? (d.priceCents * r) / (1 - Math.pow(1 + r, -d.financingMonths)) : d.priceCents / d.financingMonths) : 0;
@@ -267,7 +274,7 @@ export async function runSimulation(ctx: Ctx, kind: string, inputs: unknown) {
 
 /** Le scénario est recalculé côté serveur au moment de l'enregistrement : le résultat stocké est fiable. */
 export async function saveScenario(ctx: Ctx, input: z.input<typeof saveInput>) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const d = parse(saveInput, input);
   const result = await runSimulation(ctx, d.kind, d.inputs);
   return mutate(ctx, async (tx) => {
@@ -278,19 +285,19 @@ export async function saveScenario(ctx: Ctx, input: z.input<typeof saveInput>) {
 }
 
 export async function listScenarios(ctx: Ctx) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   return read(ctx, (tx) => tx.select().from(simulations).orderBy(desc(simulations.createdAt)).limit(50));
 }
 
 export async function getScenarios(ctx: Ctx, ids: string[]) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const list = parse(z.array(zId).max(4), ids);
   if (!list.length) return [];
   return read(ctx, (tx) => tx.select().from(simulations).where(inArray(simulations.id, list)));
 }
 
 export async function deleteScenario(ctx: Ctx, id: string) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const sid = parse(zId, id);
   return mutate(ctx, async (tx) => {
     const r = await tx.delete(simulations).where(eq(simulations.id, sid)).returning({ id: simulations.id });

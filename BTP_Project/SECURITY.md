@@ -70,3 +70,8 @@
 ## Entrée des appareils (T-104)
 
 `POST /api/connect/ingest` : clé par appareil (empreinte SHA-256 en base, montrée une fois, révocable), jamais dans l'adresse. Limites de débit par adresse et par appareil, 512 Ko de JSON ou 4 Mo d'image. Un appareil relayé inconnu reste « à identifier » et ses données sont jetées. Aucune commande n'est envoyée à un appareil.
+
+## Fiches citées et montants limités (T-113)
+
+- Une clé étrangère ne suffit pas : PostgreSQL la vérifie sans RLS. Toute fiche citée par son identifiant dans une création ou une modification passe par `assertRefs` (`services/_base.ts`) ou un contrôle équivalent.
+- Droit « finances » limité à ses chantiers : bilan, séries mensuelles, impayés et devis en attente ne comptent que ces chantiers. Simulations, banque et alertes d'entreprise demandent la portée « tous ».

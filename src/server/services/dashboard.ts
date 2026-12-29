@@ -43,12 +43,14 @@ export async function overview(ctx: Ctx) {
       : [];
 
     const finance = can(ctx, "invoices.read") && can(ctx, "finance.read");
+    const invoiceSites = finance ? and(siteFilter(invoices.siteId, await accessibleSiteIds(tx, ctx, "invoices.read")), siteFilter(invoices.siteId, await accessibleSiteIds(tx, ctx, "finance.read"))) : undefined;
+    const quoteSites = can(ctx, "quotes.send") ? siteFilter(quotes.siteId, await accessibleSiteIds(tx, ctx, "quotes.send")) : undefined;
     const [unpaid, quotesToFollow, [waiting], siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
             .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, clientId: invoices.clientId })
             .from(invoices)
-            .where(invoiceOverdue)
+            .where(and(invoiceOverdue, invoiceSites))
             .orderBy(asc(invoiceDueSince))
             .limit(20)
         : [],
@@ -56,12 +58,12 @@ export async function overview(ctx: Ctx) {
         ? tx
             .select({ id: quotes.id, number: quotes.number, title: quotes.title, sentAt: quotes.sentAt, totalHtCents: quotes.totalHtCents })
             .from(quotes)
-            .where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt), sql`${quotes.sentAt} < now() - interval '7 days'`))
+            .where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt), sql`${quotes.sentAt} < now() - interval '7 days'`, quoteSites))
             .orderBy(asc(quotes.sentAt))
             .limit(20)
         : [],
       can(ctx, "quotes.send")
-        ? tx.select({ n: count(), clients: sql<number>`count(distinct ${quotes.clientId})::int`, htCents: sql<number>`coalesce(sum(${quotes.totalHtCents}), 0)::float8` }).from(quotes).where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt)))
+        ? tx.select({ n: count(), clients: sql<number>`count(distinct ${quotes.clientId})::int`, htCents: sql<number>`coalesce(sum(${quotes.totalHtCents}), 0)::float8` }).from(quotes).where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt), quoteSites))
         : [],
       openAlerts(tx, ctx, { limit: 30 }),
       tx.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, ctx.userId), eq(aiPendingActions.status, "pending"))).orderBy(desc(aiPendingActions.createdAt)).limit(20),

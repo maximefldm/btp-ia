@@ -2,11 +2,11 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { Tx } from "../db";
-import { sites, timeEntries, workers } from "../db/schema";
+import { sites, tasks, timeEntries, workers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, grantOf, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { mutate, parse, read, zDate, zId, zOptText } from "./_base";
+import { assertRefs, mutate, parse, read, zDate, zId, zOptText } from "./_base";
 
 const TZ = "Europe/Paris";
 
@@ -182,6 +182,7 @@ export async function clockIn(ctx: Ctx, input: unknown) {
   if (!ctx.workerId) throw new AppError("Votre compte n'est pas relié à une fiche salarié : demandez à votre responsable", "invalid");
   return mutate(ctx, async (tx) => {
     await assertCanWriteFor(tx, ctx, ctx.workerId!, d.siteId);
+    await assertRefs(tx, tasks, [d.taskId], "Tâche");
     const [open] = await tx.select().from(timeEntries).where(and(eq(timeEntries.workerId, ctx.workerId!), isNull(timeEntries.endedAt))).for("update");
     if (open && tooLong(open.startedAt, d.at ?? new Date())) {
       const closed = await closeForgotten(tx, open);
@@ -261,6 +262,7 @@ export async function recordTime(ctx: Ctx, input: z.input<typeof timeInput>) {
   if (start.getTime() > Date.now() + 3600_000) throw new AppError("On ne pointe pas des heures futures", "invalid");
   return mutate(ctx, async (tx) => {
     await assertCanWriteFor(tx, ctx, workerId, d.siteId);
+    await assertRefs(tx, tasks, [d.taskId], "Tâche");
     const w = await workerRow(tx, workerId);
     if (await overlaps(tx, workerId, start, end)) throw new AppError("Ces heures chevauchent un autre pointage", "conflict");
     const [e] = await tx

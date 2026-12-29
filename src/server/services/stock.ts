@@ -8,7 +8,7 @@ import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { sendEmail } from "../integrations/email";
-import { mutate, nextNumber, parse, read, today, zDate, zEmail, zId, zOptText, zText } from "./_base";
+import { assertRefs, mutate, nextNumber, parse, read, today, zDate, zEmail, zId, zOptText, zText } from "./_base";
 
 const zQty = z.number().positive().max(1_000_000);
 
@@ -138,6 +138,7 @@ export async function upsertStockItem(ctx: Ctx, input: z.input<typeof stockItemI
   const d = parse(stockItemInput, input);
   const initial = id ? 0 : Math.max(0, input.quantity ?? 0);
   return mutate(ctx, async (tx) => {
+    await assertRefs(tx, suppliers, [d.supplierId], "Fournisseur");
     const qr = d.kind === "equipment" && !id ? `EQ-${crypto.randomUUID().slice(0, 8).toUpperCase()}` : undefined;
     const [s] = id
       ? await tx.update(stockItems).set({ ...d, updatedAt: new Date(), version: sql`${stockItems.version} + 1` }).where(eq(stockItems.id, id)).returning()

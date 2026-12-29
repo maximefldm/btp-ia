@@ -2,7 +2,7 @@ import "server-only";
 import { dateFr, quoteExpired, roundCents } from "@/lib/format";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { clients, companies, domainEvents, invoiceDue, invoiceDueNow, invoiceDueSince, invoiceLines, invoiceOpen, invoiceOverdue, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, type QuoteLineInput } from "../db/schema";
+import { clients, companies, domainEvents, invoiceDue, invoiceDueNow, invoiceDueSince, invoiceLines, invoiceOpen, invoiceOverdue, invoices, payments, priceHistory, priceItems, quoteLines, quotes, sites, suppliers, type QuoteLineInput } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, type Ctx } from "../permissions";
 import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
@@ -10,7 +10,7 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { LINE_KIND_KEYS } from "@/lib/quote-lines";
 import { clientInput, insertClient, type ClientInput } from "./clients";
 import { followQuote } from "./crm";
-import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
+import { assertRefs, mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
 // ---------- Calculs ----------
@@ -83,6 +83,7 @@ export async function upsertPriceItem(ctx: Ctx, input: z.input<typeof priceItemI
   requirePerm(ctx, "prices.write");
   const data = parse(priceItemInput, input);
   return mutate(ctx, async (tx) => {
+    await assertRefs(tx, suppliers, [data.supplierId], "Fournisseur");
     let item;
     if (id) {
       const [before] = await tx.select().from(priceItems).where(eq(priceItems.id, id));
@@ -202,6 +203,9 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLi
     const base = ids.length ? await tx.select({ id: priceItems.id, cost: priceItems.purchasePriceCents }).from(priceItems).where(inArray(priceItems.id, ids)) : [];
     lines = lines.map((l) => ({ ...l, unitCostCents: before.find((b) => b.label === l.label && b.unitCostCents != null)?.unitCostCents ?? base.find((b) => b.id === l.priceItemId)?.cost ?? null }));
   }
+  // Un prix retiré ou inconnu de l'entreprise n'est pas gardé en référence : la ligne reste, sans lien.
+  const refs = [...new Set(lines.flatMap((l) => l.priceItemId ?? []))];
+  const ownPrices = new Set(refs.length ? (await tx.select({ id: priceItems.id }).from(priceItems).where(inArray(priceItems.id, refs))).map((p) => p.id) : []);
   await tx.delete(quoteLines).where(eq(quoteLines.quoteId, quoteId));
   if (lines.length) {
     await tx.insert(quoteLines).values(
@@ -217,7 +221,7 @@ async function writeQuoteLines(tx: Tx, ctx: Ctx, quoteId: string, input: QuoteLi
         vatRate: l.vatRate,
         section: l.section ?? null,
         kind: l.kind ?? null,
-        priceItemId: l.priceItemId ?? null,
+        priceItemId: l.priceItemId && ownPrices.has(l.priceItemId) ? l.priceItemId : null,
         priceStatus: l.priceStatus ?? "confirmed",
       })),
     );
@@ -247,6 +251,7 @@ async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteIn
   const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
   if (!c) throw notFound("Client");
   if (data.siteId) await assertSiteAccess(tx, ctx, "quotes.write", data.siteId);
+  await assertRefs(tx, quotes, [data.parentQuoteId], "Devis d'origine");
   if (data.reverseCharge) await assertReverseCharge(tx, ctx, data.clientId);
   const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
   const issueDate = data.issueDate ?? today();
@@ -270,6 +275,7 @@ export async function updateQuote(ctx: Ctx, id: string, input: Partial<z.input<t
       const [c] = await tx.select({ id: clients.id }).from(clients).where(eq(clients.id, data.clientId));
       if (!c) throw notFound("Client");
     }
+    if (data.parentQuoteId !== before.parentQuoteId) await assertRefs(tx, quotes, [data.parentQuoteId], "Devis d'origine");
     const [q] = await tx.update(quotes).set({ ...data, version: before.version + 1 }).where(eq(quotes.id, id)).returning();
     if (q.reverseCharge) await assertReverseCharge(tx, ctx, q.clientId);
     // Case cochée ou décochée sans renvoyer les lignes : la TVA de chaque ligne suit.
@@ -550,6 +556,7 @@ export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput
     if (!c) throw notFound("Client");
     if (data.reverseCharge) await assertReverseCharge(tx, ctx, data.clientId);
     if (data.siteId) await assertSiteAccess(tx, ctx, "invoices.write", data.siteId);
+    await assertRefs(tx, quotes, [data.quoteId], "Devis");
     const t = computeTotals(lines);
     const [inv] = await tx
       .insert(invoices)

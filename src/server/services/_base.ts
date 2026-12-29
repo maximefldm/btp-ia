@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { withTenant, type Tx } from "../db";
 import { numberSequences } from "../db/schema";
 import type { Ctx } from "../permissions";
-import { AppError } from "../lib/errors";
+import { AppError, notFound } from "../lib/errors";
 
 // Messages de validation en français.
 z.config(z.locales.fr());
@@ -72,6 +73,17 @@ export const zEmail = z
   .nullish()
   .or(z.literal("").transform(() => null));
 export const zCents = z.number().int().min(-1_000_000_000).max(1_000_000_000);
+
+/**
+ * Une fiche citée par son identifiant doit exister dans l'entreprise : la lecture passe par la RLS.
+ * Une clé étrangère seule accepterait la fiche d'une autre entreprise, car PostgreSQL la vérifie sans RLS.
+ */
+export async function assertRefs(tx: Tx, table: PgTable & { id: AnyPgColumn }, ids: (string | null | undefined)[], label: string) {
+  const wanted = [...new Set(ids.filter((i): i is string => !!i))];
+  if (!wanted.length) return;
+  const found = await tx.select({ id: table.id }).from(table as PgTable).where(inArray(table.id, wanted));
+  if (found.length !== wanted.length) throw notFound(label);
+}
 
 /** Numérotation séquentielle sans trou, verrouillée par ligne (FOR UPDATE via upsert). */
 export async function nextNumber(tx: Tx, companyId: string, kind: string, prefix: string) {
