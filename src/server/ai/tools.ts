@@ -32,7 +32,9 @@ import * as prospectsSvc from "../services/prospects";
 import * as adsSvc from "../services/ads";
 import * as jobAdsSvc from "../services/job-ads";
 import * as reviewsSvc from "../services/reviews";
+import * as socialSvc from "../services/social";
 import { REPLY_MAX, REVIEW_VIEWS } from "@/lib/reviews";
+import { NETWORK_LABEL, NETWORKS, PHOTOS_MAX, SOCIAL_VIEWS } from "@/lib/social";
 import * as simSvc from "../services/simulations";
 import * as supplierPricesSvc from "../services/supplier-prices";
 import * as apptSvc from "../services/appointments";
@@ -123,6 +125,12 @@ const lineSchema = z.object({
   priceStatus: z.enum(["confirmed", "estimate", "missing"]).describe("confirmed = issu de la base de prix ; estimate = estimation de l'IA ; missing = à compléter"),
 });
 
+const socialFields = {
+  body: z.string().max(5000).describe("Texte exact, commun aux réseaux"),
+  networks: z.array(z.object({ network: z.enum(NETWORKS), body: z.string().max(5000).nullish().describe("Texte propre à ce réseau, sinon le texte commun") })).min(1).max(NETWORKS.length),
+  siteId: zId.nullish(),
+  photoIds: z.array(zId).max(PHOTOS_MAX).default([]).describe("Photos, dans l'ordre. Instagram en demande au moins une"),
+};
 const takeoffItems = z
   .array(
     z.object({
@@ -1692,6 +1700,49 @@ export const TOOLS: ToolDef[] = [
       return { published: true };
     },
     summarize: (i) => `Publier cette réponse à un avis Google : « ${i.reply.slice(0, 300)} »`,
+  }),
+  tool({
+    name: "list_social_posts",
+    description: "Publications Facebook, Instagram et LinkedIn de l'entreprise : à venir (upcoming), brouillons (draft) ou terminées (done), état sur chaque réseau, et comptes reliés. Un réseau non relié n'est pas publié par BTP IA : la personne reçoit un rappel à l'heure et partage elle-même.",
+    agent: "sales",
+    kind: "read",
+    permission: "prospects.read",
+    input: z.object({ status: z.enum(SOCIAL_VIEWS).optional() }),
+    run: async (ctx, i) => {
+      const [setup, posts] = await Promise.all([socialSvc.socialSetup(ctx), socialSvc.listSocialPosts(ctx, i.status ?? "upcoming")]);
+      return {
+        linked: Object.fromEntries(NETWORKS.map((n) => [n, setup.accounts[n]?.name ?? null])),
+        posts: posts.slice(0, 30).map(({ post: p, siteName, targets }) => ({ id: p.id, text: p.body.slice(0, 1000), photoIds: p.photoIds, site: siteName, at: p.scheduledAt, networks: targets.map((t) => ({ network: t.network, status: t.status, text: t.body?.slice(0, 1000), automatic: t.auto, problem: t.lastError, link: t.url })), url: `/publications/${p.id}` })),
+        url: "/publications",
+      };
+    },
+  }),
+  tool({
+    name: "draft_social_post",
+    description: "Prépare ou corrige un brouillon de publication pour les réseaux de l'entreprise (rien n'est publié ni programmé). Texte simple et concret, sans fait inventé, sans nom ni adresse de client. Photos : identifiants de documents de type photo.",
+    agent: "sales",
+    kind: "write",
+    permission: "prospects.write",
+    input: z.object({ id: zId.optional().describe("Brouillon à corriger"), ...socialFields }),
+    run: async (ctx, i) => {
+      if (i.id && (await socialSvc.getSocialPost(ctx, i.id)).post.status !== "draft") throw new AppError("Cette publication est déjà programmée ou partie : modifiez-la depuis sa page", "conflict");
+      const p = await socialSvc.saveSocialPost(ctx, { ...i, mode: "draft" });
+      return { id: p.id, url: `/publications/${p.id}` };
+    },
+    summarize: (i) => `Préparer un brouillon pour ${i.networks.map((n) => NETWORK_LABEL[n.network]).join(", ")}`,
+  }),
+  tool({
+    name: "schedule_social_post",
+    description: "Programme une publication, visible de tous, sur les réseaux de l'entreprise. Réseau relié : elle part seule à l'heure ; sinon la personne reçoit un rappel. Avec des photos, demande d'abord à la personne si les clients et les gens reconnaissables sont d'accord ; ne le suppose jamais. Confirmation obligatoire.",
+    agent: "sales",
+    kind: "sensitive",
+    permission: "prospects.send",
+    input: z.object({ id: zId.optional().describe("Brouillon à programmer"), ...socialFields, day: zDate.describe("Jour, AAAA-MM-JJ"), time: z.string().describe("Heure de Paris, HH:MM"), photosAllowed: z.boolean().default(false).describe("Vrai seulement si la personne a dit que les clients et les gens visibles sont d'accord") }),
+    run: async (ctx, i) => {
+      const p = await socialSvc.saveSocialPost(ctx, { ...i, mode: "schedule" });
+      return { id: p.id, at: p.scheduledAt, networks: p.targets.map((t) => ({ network: t.network, automatic: t.auto })), url: `/publications/${p.id}` };
+    },
+    summarize: (i) => `Programmer le ${i.day.split("-").reverse().join("/")} à ${i.time} sur ${i.networks.map((n) => NETWORK_LABEL[n.network]).join(", ")}${i.photoIds.length ? `, avec ${i.photoIds.length} photo${i.photoIds.length > 1 ? "s" : ""} dont vous confirmez l'accord des personnes` : ""} : ${i.networks.map((n) => (n.body ? `${NETWORK_LABEL[n.network]} « ${n.body} »` : null)).concat(i.networks.some((n) => !n.body) ? `« ${i.body} »` : null).filter(Boolean).join(" ; ")}`,
   }),
   tool({
     name: "list_ads",
