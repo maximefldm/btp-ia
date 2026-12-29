@@ -103,7 +103,7 @@ async function keep({ owner, urls, maxAge }) {
     if (!res) return; // plus de réseau : on reprendra plus tard
     if (started !== epoch) return;
     if (res.redirected) {
-      if (new URL(res.url).pathname === "/login") return clearPages(); // session fermée ou retirée
+      if (["/login", "/signup"].includes(new URL(res.url).pathname)) return clearPages(); // session fermée ou retirée
       continue;
     }
     if (res.ok) {

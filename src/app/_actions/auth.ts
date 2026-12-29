@@ -5,7 +5,9 @@ import { createSession, destroySession, getSession, rememberTheme, requireUser, 
 import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
-import { str, type ActionState } from "@/lib/forms";
+import { list, str, type ActionState } from "@/lib/forms";
+import { TEAM_SIZES, type FoundCompany } from "@/lib/signup";
+import { searchCompanies } from "@/server/integrations/company-search";
 import { asTheme } from "@/lib/theme";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
@@ -42,14 +44,27 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
   if (!(await rateLimit(`signup:${ip}`, 5, 60 * 60_000))) return { error: "Trop d'inscriptions depuis cette adresse." };
   try {
-    const { user, company } = await signup({ name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "" });
+    const size = str(fd, "teamSize");
+    const { user, company } = await signup({
+      name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "",
+      siret: str(fd, "siret"), address: str(fd, "address"), trades: list(fd, "trades"), teamSize: TEAM_SIZES.find((s) => s === size),
+    });
     await createSession(user.id, company.id, true);
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  // requireCtx impose la 2FA avant la configuration quand elle est obligatoire.
-  redirect("/setup");
+  // requireCtx impose la 2FA avant cette page quand elle est obligatoire.
+  redirect("/signup/pret");
+}
+
+/** Pendant l'inscription, donc sans compte : débit limité par adresse, données publiques de l'État seulement. */
+export async function findCompanyAction(raw: string): Promise<FoundCompany[]> {
+  const q = typeof raw === "string" ? raw.trim().slice(0, 100) : "";
+  if (q.length < 3) return [];
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
+  if (!(await rateLimit(`company-search:${ip}`, 80, 10 * 60_000))) return [];
+  return searchCompanies(q);
 }
 
 export async function logoutAction() {
