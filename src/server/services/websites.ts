@@ -111,7 +111,7 @@ export const hasGoogleReviews = async (ctx: Ctx) => (await read(ctx, (tx) => tx.
 export async function missingFor(ctx: Ctx, w: Website) {
   const [c] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
   const k = w.content;
-  return [!c.siret && "le SIRET", !c.address && "l'adresse de l'entreprise", !k.phone && "le téléphone", !k.city && "la ville", !k.publisher && "le responsable du site", k.photos.length > 0 && !k.photosAllowed && "l'accord de vos clients pour les photos"].filter((x): x is string => !!x);
+  return [!k.mediator && !c.settings.legal?.mediator && "le médiateur de la consommation", !c.siret && "le SIRET", !c.address && "l'adresse de l'entreprise", !k.phone && "le téléphone", !k.city && "la ville", !k.publisher && "le responsable du site", k.photos.length > 0 && !k.photosAllowed && "l'accord de vos clients pour les photos"].filter((x): x is string => !!x);
 }
 
 export async function publishWebsite(ctx: Ctx, on: boolean) {
@@ -149,7 +149,7 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
     legal: [
       `Éditeur : ${who}${c.siret ? `, SIRET ${c.siret}` : ""}${l.rcs ? `, ${l.rcs}` : ""}${c.vatNumber ? `, TVA ${c.vatNumber}` : ""}. Responsable de la publication : ${k.publisher}.`,
       "Hébergement : Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, États-Unis. Site créé avec BTP IA.",
-      ...(k.mediator ? [`Médiateur de la consommation : ${k.mediator}.`] : []),
+      ...(k.mediator || l.mediator ? [`Médiateur de la consommation : ${k.mediator || l.mediator}.`] : []),
       `Vos demandes sont lues par ${c.name} seule, pour y répondre, et effacées après 3 ans sans suite. Vous pouvez les consulter, les corriger ou les faire effacer en écrivant à ${k.email}, et saisir la CNIL. Aucun cookie de suivi.`,
     ],
   };

@@ -7,6 +7,7 @@ import { ActionForm } from "@/components/action-form";
 import { ProspectFields } from "@/components/prospect-fields";
 import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { convertProspectAction, deleteProspectAction, logTouchAction, setProspectStatusAction, updateProspectAction } from "@/app/_actions/prospects";
+import { phoneRule } from "@/lib/prospecting";
 import { dateTimeFr, PROSPECT_SOURCE, PROSPECT_STATUS, TOUCH_CHANNEL } from "@/lib/format";
 
 export const metadata = { title: "Prospect" };
@@ -20,13 +21,15 @@ export default async function ProspectPage({ params }: { params: Promise<{ id: s
     throw e;
   });
   const p = d.prospect;
+  const phone = phoneRule(p);
   const write = can(ctx, "prospects.write") && !p.optedOutAt;
   return (
     <>
       <PageHeader
         title={p.name}
-        subtitle={<><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label}</Badge> · {PROSPECT_SOURCE[p.source] ?? p.source}{p.phone && <> · <a href={`tel:${p.phone}`} className="underline">{p.phone}</a></>}{p.refusalReason ? ` · ${p.refusalReason}` : ""}{p.optedOutAt ? ` · opposition le ${dateTimeFr(p.optedOutAt)}` : ""} · {p.legalBasis === "consent" && p.consentAt ? `accord du ${dateTimeFr(p.consentAt).split(" ")[0]} (${p.consentSource})` : p.legalBasis === "request" ? "vous a contacté : répondez-lui, sans campagne email" : "pas d'accord enregistré : aucune campagne email"}</>}
+        subtitle={<><Badge tone={PROSPECT_STATUS[p.status]?.tone}>{PROSPECT_STATUS[p.status]?.label}</Badge> · {PROSPECT_SOURCE[p.source] ?? p.source}{p.phone && <> · {phone.ok ? <a href={`tel:${p.phone}`} className="underline">{p.phone}</a> : p.phone}</>}{p.refusalReason ? ` · ${p.refusalReason}` : ""}{p.optedOutAt ? ` · opposition le ${dateTimeFr(p.optedOutAt)}` : ""} · {p.legalBasis === "consent" && p.consentAt ? `accord du ${dateTimeFr(p.consentAt).split(" ")[0]} (${p.consentSource})` : p.legalBasis === "request" ? "vous a contacté : répondez-lui, sans campagne email" : "pas d'accord enregistré : aucune campagne email"}</>}
       />
+      {p.phone && phone.note && <p className={`mb-4 rounded-lg border px-3 py-2 text-sm ${phone.ok ? "border-line bg-soft" : "border-danger-line bg-danger-soft"}`}>{phone.note}</p>}
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <div className="space-y-4">
           {write && (

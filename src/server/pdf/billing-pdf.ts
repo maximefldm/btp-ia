@@ -4,7 +4,8 @@ import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { buildFacturXml, facturxSupported, makeFacturX } from "./facturx";
-import type { CompanyLegal } from "../db/schema";
+import type { CompanyLegal, DocLegal } from "../db/schema";
+import { exemptText, mentions, reverseText } from "@/lib/legal-mentions";
 import { dateFr, euros, roundCents } from "@/lib/format";
 
 export interface BillingPdfInput {
@@ -20,17 +21,23 @@ export interface BillingPdfInput {
   company: { name: string; address: string | null; phone: string | null; email: string | null; siret: string | null; vatNumber: string | null; legal: CompanyLegal };
   client: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null };
   siteName?: string | null;
+  /** Adresse des travaux. */
+  place?: string | null;
+  /** Mentions propres au document. */
+  doc?: DocLegal | null;
   lines: { section?: string | null; label: string; unit: string; quantity: number; unitPriceCents: number; vatRate: number }[];
   totals: { totalHtCents: number; totalVatCents: number; totalTtcCents: number; vatBreakdown: { rate: number; baseCents: number }[] };
   paidCents?: number;
-  /** Sous-traitance : TVA due par le client (art. 283-2 nonies du CGI). */
+  /** Sous-traitance : TVA due par le client. */
   reverseCharge?: boolean;
   retentionCents?: number;
   progress?: { number: number; marketHtCents: number; doneHtCents: number } | null;
   paymentTermsDays: number;
   draft: boolean;
-  /** Exemplaire à signer en ligne. Pour un particulier, l'information sur la rétractation fait partie du document signé. */
+  /** Exemplaire à signer en ligne. */
   online?: { consumer: boolean };
+  /** Avec l'information et le formulaire de rétractation : devis d'un particulier. */
+  withdrawal?: boolean;
 }
 export interface SignBox { page: number; x: number; y: number; w: number; h: number }
 
@@ -82,8 +89,8 @@ export function wrap(text: string, font: PDFFont, size: number, width: number): 
 function withdrawalNotice(d: BillingPdfInput): [string, string][] {
   const who = [d.company.name, d.company.address?.replace(/\s*\n\s*/g, ", "), d.company.phone, d.company.email].filter(Boolean).join(", ");
   return [
-    ["Droit de rétractation du client particulier", "Vous avez le droit de vous rétracter du présent contrat sans donner de motif dans un délai de quatorze jours. Le délai expire quatorze jours après le jour de la conclusion du contrat ou, si le contrat porte principalement sur la livraison de biens, quatorze jours après leur réception."],
-    ["", `Pour exercer ce droit, vous devez notifier votre décision au moyen d'une déclaration dénuée d'ambiguïté, par lettre ou par courriel, à : ${who}. Vous pouvez aussi le faire en ligne avec le bouton « Renoncer au contrat ici », sur la page où vous signez ce devis. Vous pouvez utiliser le formulaire ci-dessous, mais ce n'est pas obligatoire. Il suffit d'envoyer votre décision avant la fin du délai.`],
+    ["Droit de rétractation du client particulier", "Ce droit vaut si vous signez à distance ou hors des locaux de l'entreprise, par exemple chez vous. Vous avez le droit de vous rétracter du présent contrat sans donner de motif dans un délai de quatorze jours. Le délai expire quatorze jours après le jour de la conclusion du contrat ou, si le contrat porte principalement sur la livraison de biens, quatorze jours après leur réception."],
+    ["", `Pour exercer ce droit, vous devez notifier votre décision au moyen d'une déclaration dénuée d'ambiguïté, par lettre ou par courriel, à : ${who}. ${d.online ? "Vous pouvez aussi le faire en ligne avec le bouton « Renoncer au contrat ici », sur la page où vous signez ce devis. " : ""}Vous pouvez utiliser le formulaire ci-dessous, mais ce n'est pas obligatoire. Il suffit d'envoyer votre décision avant la fin du délai.`],
     ["Effets de la rétractation", "En cas de rétractation, tous les paiements reçus de vous vous sont remboursés sans retard excessif et au plus tard quatorze jours après le jour où l'entreprise est informée de votre décision, avec le même moyen de paiement que celui utilisé, sauf accord de votre part, et sans frais pour vous."],
     ["", "Si vous avez demandé que les travaux commencent pendant le délai de rétractation, vous devrez payer un montant proportionnel à ce qui a été fait jusqu'à votre décision. Une fois les travaux entièrement exécutés à votre demande expresse, vous perdez ce droit."],
     ["", "Ce droit ne s'applique pas aux travaux d'entretien ou de réparation à réaliser en urgence à votre domicile et que vous avez expressément demandés, dans la limite des pièces et travaux strictement nécessaires à l'urgence, ni aux biens fabriqués sur mesure."],
@@ -152,7 +159,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
 
   // ---------- Client ----------
   const boxX = A4.w / 2 + 10;
-  const clientLines = [d.client.name, d.client.contactName && d.client.kind === "company" ? `À l'attention de ${d.client.contactName}` : null, d.client.address, [d.client.postalCode, d.client.city].filter(Boolean).join(" ") || null].filter(Boolean) as string[];
+  const clientLines = [d.client.name, d.client.contactName && d.client.kind === "company" ? `À l'attention de ${d.client.contactName}` : null, d.client.address, [d.client.postalCode, d.client.city].filter(Boolean).join(" ") || null, d.client.siret ? `SIREN ${d.client.siret.replace(/\s/g, "").slice(0, 9)}` : null, d.client.vatNumber ? `TVA ${d.client.vatNumber}` : null].filter(Boolean) as string[];
   const boxH = 18 + clientLines.length * 12;
   page.drawRectangle({ x: boxX, y: y - boxH, width: A4.w - M - boxX, height: boxH, borderColor: LINE, borderWidth: 1 });
   text("CLIENT", boxX + 10, y - 13, { size: 7, f: bold, color: MUTED });
@@ -165,6 +172,10 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
   }
   if (d.siteName) {
     text(`Chantier : ${d.siteName}`, M, oy, { color: MUTED });
+    oy -= 12;
+  }
+  if (d.place) for (const w of wrap(`Lieu des travaux : ${d.place}`, font, 9, boxX - M - 20)) {
+    text(w, M, oy, { color: MUTED });
     oy -= 12;
   }
   y = Math.min(y - boxH, oy) - 30;
@@ -236,14 +247,14 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
     y -= 15;
   }
   if (exempt) {
-    text("TVA non applicable, art. 293 B du CGI", cols.total - 4, y, { size: 8, color: MUTED, right: true });
+    text(exemptText(d.issueDate), cols.total - 4, y, { size: 8, color: MUTED, right: true });
     y -= 13;
   }
 
   // ---------- Conditions ----------
   const L = d.company.legal;
   const cond: string[] = [];
-  if (d.reverseCharge) cond.push("Autoliquidation : TVA due par le preneur, art. 283-2 nonies du CGI (travaux de sous-traitance).");
+  if (d.reverseCharge) cond.push(reverseText(d.issueDate));
   if (d.progress) cond.push(`Marché : ${money(d.progress.marketHtCents)} HT. Travaux faits à ce jour : ${money(d.progress.doneHtCents)} HT, soit ${clean((d.progress.marketHtCents ? (d.progress.doneHtCents / d.progress.marketHtCents) * 100 : 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 }))} %. Cette situation facture la part qui ne l'était pas encore.`);
   if (d.retentionCents) cond.push(`Retenue de garantie de ${money(d.retentionCents)}, comprise dans le total TTC : à verser un an après la réception des travaux, sauf opposition motivée du client (loi n° 71-584 du 16 juillet 1971).`);
   if (d.notes) cond.push(d.notes);
@@ -254,6 +265,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
     cond.push(`En cas de retard : pénalités au taux de ${L.latePenaltyRate || "trois fois le taux d'intérêt légal"}, et pour les clients professionnels une indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce).`);
     if (L.iban) cond.push(`Règlement par virement : IBAN ${L.iban}`);
   }
+  cond.push(...mentions({ type: d.type, company: d.company, client: d.client, place: d.place ?? null, doc: d.doc ?? {}, lines: d.lines, totalHtCents: d.totals.totalHtCents, reverseCharge: !!d.reverseCharge }));
   if (L.insurer) cond.push(`Assurance décennale : ${L.insurer}${L.insurancePolicy ? `, contrat n° ${L.insurancePolicy}` : ""}${L.insuranceCoverage ? `, couverture : ${L.insuranceCoverage}` : ""}.`);
   y -= 6;
   for (const c of cond) {
@@ -276,7 +288,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
     text("Bon pour accord", bx + 10, y - 14, { f: bold });
     text("Date, nom et signature du client", bx + 10, y - 27, { size: 8, color: MUTED });
   }
-  if (d.online?.consumer) {
+  if (d.withdrawal || d.online?.consumer) {
     blankPage();
     for (const [title, body] of withdrawalNotice(d)) {
       if (title) { text(title, M, y, { size: 11, f: bold }); y -= 17; }

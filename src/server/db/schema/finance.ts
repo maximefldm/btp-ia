@@ -54,6 +54,19 @@ export const numberSequences = pgTable(
   (t) => [uniqueIndex("number_sequences_uq").on(t.companyId, t.kind, t.year)],
 );
 
+/** Mentions légales propres à un devis ou à une facture (lib/legal-mentions). */
+export interface DocLegal {
+  vatCase?: "housing" | "other"; // TVA à 10 ou 5,5 % : logement de plus de deux ans, ou autre cas
+  vatReason?: string | null; // l'autre cas, écrit sur le document
+  energy?: boolean; // travaux de rénovation énergétique
+  subcontractors?: string | null; // nom, travaux, RGE
+  schedule?: string | null; // début et durée des travaux
+  wasteQuantity?: string | null;
+  wasteCost?: string | null;
+  category?: "services" | "goods" | "mixed"; // catégorie de l'opération
+  serviceDate?: string | null; // jour de fin des travaux facturés
+}
+
 export const quotes = pgTable(
   "quotes",
   {
@@ -80,6 +93,7 @@ export const quotes = pgTable(
     refusedAt: ts("refused_at"),
     refusalReason: text("refusal_reason"),
     // Acceptation en ligne par le client (portail) : nom saisi, horodatage, contexte technique
+    legal: jsonb("legal").$type<DocLegal>(),
     signedByName: text("signed_by_name"),
     signatureMeta: jsonb("signature_meta").$type<{ ip?: string | null; userAgent?: string | null; membershipId?: string; pdfSha256?: string; signatureId?: string }>(),
     createdBy: uuid("created_by"),
@@ -231,6 +245,8 @@ export const invoices = pgTable(
     // Retenue de garantie : comprise dans le TTC, mais pas exigible avant retention_due_date (vide = réception pas encore prononcée).
     retentionCents: integer("retention_cents").notNull().default(0),
     retentionDueDate: date("retention_due_date"),
+    // Mentions propres à la facture ; vide = celles du devis. Figées à l'émission.
+    legal: jsonb("legal").$type<DocLegal>(),
     issuedAt: ts("issued_at"),
     remindersSent: integer("reminders_sent").notNull().default(0),
     // Relances suspendues : le client a répondu (email, WhatsApp, SMS, appel) ; reprise manuelle.
@@ -287,9 +303,12 @@ export const payments = pgTable(
     method: text("method"), // virement, chèque, CB, espèces
     reference: text("reference"),
     createdBy: uuid("created_by"),
+    // Rang et empreinte chaînée, calculés par la base (0048) : un paiement ne se modifie ni ne s'efface.
+    seq: integer("seq").notNull().default(0),
+    seal: text("seal").notNull().default(""),
     createdAt: createdAt(),
   },
-  (t) => [index("payments_invoice_idx").on(t.invoiceId)],
+  (t) => [index("payments_invoice_idx").on(t.invoiceId), uniqueIndex("payments_seq_uq").on(t.companyId, t.seq)],
 );
 
 /** Lettre telle qu'elle est partie : elle doit pouvoir être réimprimée à l'identique. */

@@ -8,7 +8,7 @@ import { addDays } from "./workdays";
  */
 
 /** Taux de l'intérêt légal, créancier professionnel, par semestre (arrêtés du ministre de l'Économie). À compléter en janvier et en juillet. */
-export const LEGAL_RATES: Record<string, number> = { "2026-1": 2.62, "2026-2": 2.75 };
+export const LEGAL_RATES: Record<string, number> = { "2026-1": 2.62, "2026-2": 2.75, "2027-1": 3.33 };
 const semester = (day: string) => `${day.slice(0, 4)}-${Number(day.slice(5, 7)) <= 6 ? 1 : 2}`;
 export function legalRate(day: string) {
   const known = Object.keys(LEGAL_RATES).sort();

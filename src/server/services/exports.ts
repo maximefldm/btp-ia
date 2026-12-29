@@ -1,6 +1,6 @@
 import "server-only";
 import { parisDay } from "./time";
-import { and, asc, eq, gte, inArray, isNotNull, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { companies, clients, expenses, invoiceLines, invoices, payments, suppliers, timeEntries, workers } from "../db/schema";
 import { withSystem } from "../db";
 import { AppError, forbidden } from "../lib/errors";
@@ -146,6 +146,40 @@ export async function buildFec(ctx: Ctx, fromInput: string, toInput: string) {
     content: [COLS.join("\t"), ...rows].join("\r\n") + "\r\n",
     summary: { invoices: data.inv.length, payments: data.pay.length, expenses: data.exp.length, lines: out.length },
   };
+}
+
+/**
+ * Journal des paiements reçus, chaque ligne avec son empreinte, recalculée par la base au moment de l'export.
+ * Sert de contrôle et d'archive (CGI, art. 286, I, 3° bis) : total de la période et total depuis le début.
+ */
+export async function buildPaymentJournal(ctx: Ctx, fromInput: string, toInput: string) {
+  if (requirePerm(ctx, "finance.read").scope !== "all") throw forbidden("Export réservé aux personnes qui voient toute la comptabilité");
+  const { from, to } = period(fromInput, toInput);
+  const { rows } = await read(ctx, (tx) => tx.execute<{ seq: number; recorded: string; paid_on: string; number: string | null; client: string; amount: number; method: string | null; reference: string | null; seal: string; total: string; ok: boolean; broken: string }>(sql`
+    with chain as (
+      select p.*, sum(amount_cents) over (order by seq) as total,
+        seq = row_number() over (order by seq) and seal = payment_seal(coalesce(lag(seal) over (order by seq), ''), seq, id, invoice_id, amount_cents, paid_on, method, reference, created_at) as ok
+      from payments p where p.company_id = ${ctx.companyId}
+    )
+    select c.seq, to_char(c.created_at at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI:SS') as recorded, c.paid_on::text as paid_on, i.number, k.name as client, c.amount_cents as amount, c.method, c.reference, c.seal, c.total::text as total, c.ok,
+      (select count(*) from chain where not chain.ok)::text as broken
+    from chain c join invoices i on i.id = c.invoice_id join clients k on k.id = i.client_id
+    where (c.created_at at time zone 'Europe/Paris')::date between ${from}::date and ${to}::date order by c.seq`));
+  const [company] = await withSystem((tx) => tx.select({ name: companies.name, siret: companies.siret }).from(companies).where(eq(companies.id, ctx.companyId)));
+  const eur = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+  const sum = rows.reduce((n, r) => n + r.amount, 0), broken = Number(rows[0]?.broken ?? 0);
+  const lines: (string | number)[][] = [
+    ["Journal des paiements reçus", company.name, company.siret ?? ""],
+    ["Enregistrés du", from, "au", to, "Exporté le", new Date().toISOString()],
+    ["Notice", "Chaque empreinte (SHA-256) est calculée avec celle du paiement précédent. Un paiement changé, retiré ou ajouté après coup casse la suite. Un paiement ne se modifie pas : une somme rendue est une ligne négative."],
+    ["Contrôle de la suite complète", broken ? `${broken} ligne(s) altérée(s)` : "aucune altération"],
+    [],
+    ["Rang", "Enregistré le", "Payé le", "Facture", "Client", "Montant", "Moyen", "Référence", "Total depuis le début", "Empreinte", "Contrôle"],
+    ...rows.map((r) => [r.seq, r.recorded, r.paid_on, r.number ?? "", r.client, eur(r.amount), r.method ?? "", r.reference ?? "", eur(Number(r.total)), r.seal, r.ok ? "conforme" : "ALTÉRÉ"]),
+    [],
+    ["Total de la période", eur(sum)],
+  ];
+  return { filename: `Journal des paiements ${from} ${to}.csv`.replace(/ /g, "-"), content: `\ufeff${lines.map((l) => l.map((v) => (/^-?\d+(,\d+)?$/.test(String(v)) ? v : csvCell(String(v)))).join(";")).join("\r\n")}\r\n`, broken };
 }
 
 /** Lundi (UTC) de la semaine d'une date. */

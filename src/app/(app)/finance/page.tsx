@@ -66,6 +66,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             Export comptable (FEC)
           </a>
         )}
+        {grantOf(ctx, "finance.read")?.scope === "all" && (
+          <a href={`/api/export/payments?from=${from}&to=${to}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" title="Paiements enregistrés, avec leur empreinte. À télécharger chaque année et à garder 6 ans.">
+            Journal des paiements
+          </a>
+        )}
         {grantOf(ctx, "finance.read")?.scope === "all" && can(ctx, "payments.write") && (
           <Link href="/finance/bank" className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">
             Rapprochement bancaire

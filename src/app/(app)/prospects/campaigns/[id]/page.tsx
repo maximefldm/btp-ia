@@ -40,6 +40,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           )}
         </Card>
         <div className="space-y-4">
+          {draft && d.banned && <p className="rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">Ce message parle d&apos;énergie ou d&apos;adaptation du logement. La loi interdit de démarcher un particulier sur ces travaux, même avec son accord : seuls les professionnels sont gardés.</p>}
           {draft && (
             <Card title={`Destinataires éligibles (${d.recipients.length})`}>
               {d.recipients.length === 0 ? (

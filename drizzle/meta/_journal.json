@@ -337,6 +337,13 @@
       "when": 1798567429780,
       "tag": "0047_paiements",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798569557192,
+      "tag": "0048_conformite_legale",
+      "breakpoints": true
     }
   ]
 }

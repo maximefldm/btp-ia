@@ -11,6 +11,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 import { clientInput, insertClient } from "./clients";
 import { stopContact, withoutStopped } from "./contacts";
+import { bannedTopic } from "@/lib/prospecting";
 import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
 
 /**
@@ -19,6 +20,7 @@ import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
  * - campagne email : uniquement vers les prospects dont l'accord préalable est enregistré (date et source), professionnels compris ;
  * - identité réelle de l'entreprise et lien d'opposition dans chaque email ; opposition définitive ;
  * - envoi seulement après validation humaine, plafonné par campagne, sans recontacter avant 30 jours ;
+ * - travaux d'énergie ou d'adaptation du logement : jamais de campagne vers un particulier, même avec son accord (loi n° 2025-594) ;
  * - purge des prospects inactifs depuis 3 ans.
  */
 
@@ -303,6 +305,7 @@ export async function campaignRecipients(ctx: Ctx, campaignId: string) {
     const [c] = await tx.select().from(prospectCampaigns).where(eq(prospectCampaigns.id, id));
     if (!c) throw notFound("Campagne");
     const s = c.segment;
+    const banned = bannedTopic(`${c.name} ${c.subject} ${c.body}`);
     const cutoff = new Date(Date.now() - COOLDOWN_DAYS * 86400000);
     const rows = await tx
       .select()
@@ -316,6 +319,7 @@ export async function campaignRecipients(ctx: Ctx, campaignId: string) {
           s.segment ? eq(prospects.segment, s.segment) : undefined,
           s.city ? ilike(prospects.city, s.city) : undefined,
           or(isNull(prospects.lastContactAt), lt(prospects.lastContactAt, cutoff)),
+          banned ? eq(prospects.kind, "company") : undefined,
           // Accord préalable enregistré pour chaque contact, professionnels compris.
           eq(prospects.legalBasis, "consent"),
           isNotNull(prospects.consentAt),
@@ -324,7 +328,7 @@ export async function campaignRecipients(ctx: Ctx, campaignId: string) {
       )
       .orderBy(asc(prospects.createdAt))
       .limit(MAX_PER_CAMPAIGN);
-    return { campaign: c, recipients: rows };
+    return { campaign: c, recipients: rows, banned };
   }).then(async (r) => ({ ...r, recipients: await withoutStopped(ctx.companyId, r.recipients) }));
 }
 
