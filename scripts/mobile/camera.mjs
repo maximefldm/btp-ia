@@ -1,6 +1,6 @@
 /**
  * Règle le module d'appareil photo (@capgo/camera-preview 9.0.2) sur la meilleure qualité, avant la construction.
- * Le module recompresse les photos de l'iPhone et préfère la vitesse sur Android : six endroits de son code sont changés.
+ * Le module recompresse les photos de l'iPhone et préfère la vitesse sur Android : sept endroits de son code sont changés.
  * Un passage introuvable arrête tout : une nouvelle version du module doit être relue avant d'être livrée.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -28,6 +28,10 @@ const changes = [
   [`${android}CameraPreview.java`,
     "        if (isWebViewOffset && y > 0) {\n            y += webViewTopInset;\n        } else if (!isWebViewOffset && lastInclude",
     "        // BTP IA : CameraXView ajoute déjà la hauteur de la barre d'état.\n        if (!isWebViewOffset && lastInclude"],
+  // Android : la place se compte dans le cadre commun à la page et à la caméra, déjà placé sous la barre d'état.
+  [`${android}CameraXView.java`,
+    "                int webViewTopInset = getWebViewTopInset();\n                int webViewLeftInset = getWebViewLeftInset();\n\n                // Handle positioning",
+    "                View frame = (View) webView.getParent();\n                int webViewTopInset = webView.getTop() - frame.getPaddingTop();\n                int webViewLeftInset = webView.getLeft() - frame.getPaddingLeft();\n\n                // Handle positioning"],
   [`${android}CaptureResolutionSupport.java`, "DEFAULT_IMAGE_CAPTURE_JPEG_QUALITY = 85;", "DEFAULT_IMAGE_CAPTURE_JPEG_QUALITY = 97;"],
 ];
 
