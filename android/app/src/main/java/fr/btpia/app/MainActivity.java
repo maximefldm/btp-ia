@@ -21,6 +21,8 @@ public class MainActivity extends BridgeActivity {
     private View cover;
     /** Décroché téléphone verrouillé, la page n'a pas encore pris l'appel. */
     private boolean awaiting;
+    /** Affichée par-dessus le verrouillage. */
+    private boolean over;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,7 +62,7 @@ public class MainActivity extends BridgeActivity {
             // On parle sans déverrouiller, mais rien de l'entreprise ne se voit : la page est masquée jusqu'à l'écran d'appel.
             RingActivity.overLock(this, true);
             cover(i.getStringExtra(Ring.NAME));
-            awaiting = true;
+            awaiting = over = true;
             clock.removeCallbacksAndMessages(null);
             clock.postDelayed(() -> {
                 awaiting = false;
@@ -82,6 +84,9 @@ public class MainActivity extends BridgeActivity {
         } else {
             // D'abord le verrouillage, ensuite la page.
             RingActivity.overLock(this, false);
+            // Sans cela, Android laisse l'application affichée par-dessus le verrouillage après l'appel.
+            if (over && getSystemService(KeyguardManager.class).isKeyguardLocked()) moveTaskToBack(true);
+            over = false;
             clock.postDelayed(this::uncover, 400);
         }
     }

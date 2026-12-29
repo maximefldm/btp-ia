@@ -102,7 +102,7 @@ try {
     await page.getByRole("button", { name: /^Appeler Marc/ }).first().click();
     await page.getByText("Ça sonne").waitFor({ timeout: 20_000 });
     const id = sql(`select id from calls where caller_membership_id='${member}' order by created_at desc limit 1`);
-    sh(`am broadcast -n ${APP}/.RingTest --es id ${id} --es name 'Karim\\ Benali' --es key ${key(id)} --ez video false`);
+    sh(`am broadcast -n ${APP}/.RingTest --es id ${id} --es name 'Karim Benali' --es key ${key(id)} --ez video false`);
     await until("écran d'appel sur le téléphone verrouillé", () => front().includes("RingActivity"));
     return id;
   };
