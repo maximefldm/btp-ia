@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { canCapacity } from "@/server/services/capacity";
-import { getScenarios, listScenarios, type SimResult } from "@/server/services/simulations";
+import { canSimulate, getScenarios, listScenarios, type SimResult } from "@/server/services/simulations";
 import { ActionForm } from "@/components/action-form";
 import { Simulator } from "@/components/simulator";
 import { Card, Field, PageHeader, Table, Td } from "@/components/ui";
@@ -23,7 +23,7 @@ const inTwoWeeks = () => new Date(Date.now() + 14 * 86400000).toISOString().slic
 export default async function SimulationsPage({ searchParams }: { searchParams: Promise<{ kind?: string; compare?: string | string[] }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  if (!can(ctx, "finance.read")) return <PageHeader title="Simulations" subtitle="Réservé aux personnes qui voient la rentabilité." />;
+  if (!canSimulate(ctx)) return <PageHeader title="Simulations" subtitle="Réservé aux personnes qui voient toutes les finances." />;
   const sp = await searchParams;
   const kind = KINDS.some(([k]) => k === sp.kind) ? sp.kind! : "new_site";
   const compareIds = (Array.isArray(sp.compare) ? sp.compare : sp.compare ? [sp.compare] : []).slice(0, 4);

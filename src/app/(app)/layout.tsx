@@ -1,7 +1,7 @@
 import { and, count, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { canControl } from "@/server/services/findings";
-import { can } from "@/server/permissions";
+import { can, grantOf } from "@/server/permissions";
 import { canDispute } from "@/server/services/disputes";
 import { canRisks, highRiskCount } from "@/server/services/risks";
 import { canCapture } from "@/server/services/captures";
@@ -76,7 +76,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
-    can(ctx, "finance.read") && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
+    grantOf(ctx, "finance.read")?.scope === "all" && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
     can(ctx, "automations.read") && { group: "Gestion", href: "/automations", label: "Automatisations", icon: "bolt" },
     canDispute(ctx) && { group: "Gestion", href: "/litiges", label: "Litiges et preuves", icon: "dispute" },
     canWatch(ctx) && { group: "Gestion", href: "/vigie", label: "Vigie réglementaire", icon: "law" },

@@ -43,7 +43,7 @@ export async function openAlerts(tx: Tx, ctx: Ctx, opts: { id?: string; siteId?:
     .where(
       and(
         eq(alerts.status, "open"),
-        ids === null ? undefined : or(can(ctx, "finance.read") ? isNull(alerts.siteId) : sql`false`, siteFilter(alerts.siteId, ids)),
+        ids === null ? undefined : or(canSeeCash(ctx) ? isNull(alerts.siteId) : sql`false`, siteFilter(alerts.siteId, ids)),
         hidden.length ? notInArray(alerts.type, hidden) : undefined,
         opts.id ? eq(alerts.id, opts.id) : undefined,
         opts.siteId ? eq(alerts.siteId, opts.siteId) : undefined,

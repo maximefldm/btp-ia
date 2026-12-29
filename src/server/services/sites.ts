@@ -39,7 +39,7 @@ import { expiredCertifications } from "./certifications";
 import { seesPurchasePrices } from "./stock";
 import { AppError, notFound } from "../lib/errors";
 import { geocode, unambiguous } from "../lib/geocode";
-import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
+import { assertRefs, mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText, parsePartial, pageWindow } from "./_base";
 import type { Tx } from "../db";
 
 export const DEFAULT_SITE_FOLDERS = ["Plans", "Photos", "Devis", "Factures", "Contrats", "Comptes rendus", "Documents administratifs"];
@@ -220,6 +220,7 @@ export async function createSite(ctx: Ctx, input: SiteInput) {
       if (!c) throw notFound("Client");
     }
     await assertAgency(tx, data.agencyId);
+    await assertRefs(tx, quotes, [data.quoteId], "Devis");
     if (data.managerEmployeeId) await assertManager(tx, data.managerEmployeeId);
     const reference = await nextNumber(tx, ctx.companyId, "site", "CH");
     const [s] = await tx.insert(sites).values({ ...data, companyId: ctx.companyId, reference, createdBy: ctx.userId }).returning();
@@ -246,6 +247,7 @@ export async function updateSite(ctx: Ctx, id: string, input: Partial<SiteInput>
       throw new AppError("Le chantier a été modifié entre-temps. Rechargez avant d'enregistrer.", "conflict");
     }
     await assertAgency(tx, data.agencyId);
+    if (data.quoteId !== before.quoteId) await assertRefs(tx, quotes, [data.quoteId], "Devis");
     if (data.managerEmployeeId && data.managerEmployeeId !== before.managerEmployeeId) await assertManager(tx, data.managerEmployeeId);
     // Dates réelles : posées quand le chantier démarre et se termine, sauf si la personne les a saisies.
     if (data.status && data.status !== before.status) {
