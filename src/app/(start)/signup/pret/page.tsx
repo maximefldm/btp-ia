@@ -1,43 +1,34 @@
 import { redirect } from "next/navigation";
-import { ArrowRight, FileText, HardHat, House, Upload, UsersRound } from "lucide-react";
-import Link from "@/components/link";
-import { SignupBrand, SignupDone } from "@/components/signup-guide";
-import { requireCtx, requireUser } from "@/server/auth/session";
+import { SignupWelcome } from "@/components/signup-welcome";
+import { getProvider } from "@/server/ai/providers";
+import { trustGroups } from "@/server/ai/executor";
+import { requireCtx } from "@/server/auth/session";
+import { vapidPublicKey } from "@/server/services/push";
 import { can } from "@/server/permissions";
+import { aiRecipients } from "@/server/services/privacy";
+import { onboardingStatus } from "@/server/services/onboarding";
+import { readProfile } from "@/lib/signup";
 
-export const metadata = { title: "C'est prêt" };
+export const metadata = { title: "Votre assistant" };
 
+/** Suite de l'inscription : l'assistant cerne l'entreprise, demande ses autorisations, puis part de ce que la personne veut faire. */
 export default async function ReadyPage() {
   const ctx = await requireCtx();
   if (!can(ctx, "admin.settings")) redirect("/");
-  const { u } = await requireUser();
-  const alone = ctx.settings.onboarding?.answers?.teamSize === "Juste moi";
-  const choices = [
-    { href: "/quotes/new", icon: FileText, label: "Faire un devis" },
-    { href: "/sites/new", icon: HardHat, label: "Ajouter un chantier" },
-    ...(alone ? [] : [{ href: "/team", icon: UsersRound, label: "Ajouter mon équipe" }]),
-    { href: "/setup#import", icon: Upload, label: "Reprendre ma liste de clients" },
-    { href: "/", icon: House, label: "Regarder l'application" },
-  ];
+  const answers = ctx.settings.onboarding?.answers;
+  if (!answers) redirect("/setup");
+  const ai = can(ctx, "ai.use");
   return (
-    <>
-      <SignupDone />
-      <SignupBrand />
-      <div className="mt-8 w-full max-w-xl sm:mt-16">
-        <h1 className="text-[1.75rem] font-semibold leading-tight [overflow-wrap:anywhere] sm:text-4xl">C&apos;est prêt, {u.name.split(" ")[0]}.</h1>
-        <p className="mt-2 text-lg text-ink-2">Votre compte est créé. Par quoi voulez-vous commencer ?</p>
-        <ul className="mt-6 space-y-2.5">
-          {choices.map(({ href, icon: Icon, label }) => (
-            <li key={href}>
-              <Link href={href} className="press card flex min-h-15 items-center gap-3 px-4 text-base font-medium hover:border-accent">
-                <span className="tile flex size-9 shrink-0 items-center justify-center rounded-lg"><Icon size={18} aria-hidden /></span>
-                <span className="min-w-0 flex-1">{label}</span>
-                <ArrowRight size={18} className="shrink-0 text-muted" aria-hidden />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </>
+    <SignupWelcome
+      name={ctx.userName.split(" ")[0]}
+      company={ctx.companyName}
+      trades={(await onboardingStatus(ctx)).trades}
+      size={typeof answers.teamSize === "string" ? answers.teamSize : ""}
+      saved={readProfile(answers)}
+      trust={ai && !ctx.trust ? trustGroups(ctx) : []}
+      providers={ai && !ctx.aiConsent ? aiRecipients() : []}
+      ready={ai && !!getProvider()}
+      pushKey={vapidPublicKey()}
+    />
   );
 }

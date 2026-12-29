@@ -30,14 +30,10 @@ function writeDraft(step: Step, answers: Answers) {
     localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), step, answers }));
   } catch {}
 }
-function clearDraft() {
+export function clearDraft() {
   try {
     localStorage.removeItem(DRAFT);
   } catch {}
-}
-export function SignupDone() {
-  useEffect(clearDraft, []);
-  return null;
 }
 
 export function SignupBrand({ onBack }: { onBack?: () => void }) {
@@ -54,9 +50,9 @@ export function SignupBrand({ onBack }: { onBack?: () => void }) {
   );
 }
 
-const field = "min-h-14! w-full rounded-[14px] border border-line-2 bg-paper px-4 text-lg placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent-soft";
-const main = "press flex min-h-14! w-full items-center justify-center gap-2 rounded-[14px] px-5 text-lg font-semibold brand-fill disabled:opacity-50 sm:w-auto sm:min-w-52";
-const choice = "press min-h-14! rounded-[14px] border px-4 text-left text-base font-medium";
+export const field = "min-h-14! w-full rounded-[14px] border border-line-2 bg-paper px-4 text-lg placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent-soft";
+export const main = "press flex min-h-14! w-full items-center justify-center gap-2 rounded-[14px] px-5 text-lg font-semibold brand-fill disabled:opacity-50 sm:w-auto sm:min-w-52";
+export const choice = "press min-h-14! rounded-[14px] border px-4 text-left text-base font-medium";
 
 export function SignupGuide({ fresh }: { fresh: boolean }) {
   const [step, setStep] = useState<Step>(fresh ? "nom" : "compte");
@@ -157,7 +153,7 @@ export function SignupGuide({ fresh }: { fresh: boolean }) {
       ["nom", "Votre nom", a.name],
       ["entreprise", "Entreprise", a.company],
       ["metiers", "Métiers", a.trades.join(", ")],
-      ["equipe", "Équipe", a.size],
+      ["equipe", "Taille", a.size],
       ["email", "Email", a.email],
     ] as [Step, string, string][]
   ).filter(([k, , v]) => v && k !== step);
@@ -180,9 +176,9 @@ export function SignupGuide({ fresh }: { fresh: boolean }) {
             {step === "nom" && "Comment vous appelez-vous\u00a0?"}
             {step === "entreprise" && `Merci ${first}. Quel est le nom de votre entreprise\u00a0?`}
             {step === "metiers" && "Quels travaux faites-vous\u00a0?"}
-            {step === "equipe" && "Vous êtes combien dans l'équipe\u00a0?"}
+            {step === "equipe" && "Quelle est la taille de votre entreprise\u00a0?"}
             {step === "email" && "Quelle est votre adresse email\u00a0?"}
-            {step === "motdepasse" && `Dernière question, ${first}. Quel mot de passe voulez-vous\u00a0?`}
+            {step === "motdepasse" && `Presque fini, ${first}. Quel mot de passe voulez-vous\u00a0?`}
           </h1>
 
           <div className="mt-6">

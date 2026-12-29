@@ -11,6 +11,7 @@ import { mutate, read } from "../services/_base";
 import { executeTool, type ExecResult } from "./executor";
 import { canUndo } from "./undo";
 import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
+import { profileLines, readProfile, TEAM_SIZES } from "@/lib/signup";
 import { fastRouteProvider, getProvider, type Tier } from "./providers";
 import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec, LLMTurn } from "./providers/types";
 
@@ -81,6 +82,9 @@ La demande a été dictée à la voix sur un chantier, puis transcrite :
 
 async function buildSystem(ctx: Ctx, page?: OpenPage, voice?: boolean) {
   const memories = await memoriesFor(ctx);
+  const answers = ctx.settings.onboarding?.answers;
+  const size = TEAM_SIZES.find((s) => s === answers?.teamSize);
+  const profile = [...(size ? [`taille : ${size.toLowerCase()}`] : []), ...profileLines(readProfile(answers))];
   const today = new Date();
   const dateFr = today.toLocaleDateString("fr-FR", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "Europe/Paris" });
   return `Tu es l'assistant de BTP IA, le logiciel de gestion de l'entreprise « ${ctx.companyName} ». Tu travailles pour ${ctx.userName} (rôle : ${ROLE_LABELS[ctx.role]}).
@@ -116,6 +120,7 @@ ${WRITING_RULES}
 ${ROLE_GUIDANCE[ctx.role] ?? ""}
 ${voice ? VOICE_RULES : ""}
 ${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /setup)." : ""}
+${profile.length ? `Ce que le patron a dit de son entreprise à l'inscription (sers-t'en pour adapter tes propositions, ne le redemande pas) : ${profile.join(" ; ")}.` : ""}
 
 ${page?.path ? `Page ouverte par l'utilisateur : ${page.path}${page.siteId ? ` (chantier ${page.siteId})` : ""}.` : ""}
 ${memories.length ? `Mémoire de l'entreprise :\n${memories.map((m) => `- [${m.scope}] ${m.key} : ${m.content}`).join("\n")}` : ""}`;

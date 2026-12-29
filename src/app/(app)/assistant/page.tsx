@@ -12,16 +12,18 @@ import { deleteMemoryAction } from "@/app/_actions/admin";
 export const metadata = { title: "Assistant" };
 const SCOPE: Record<string, string> = { site: "Chantier", owner_preference: "Préférence", company_rule: "Règle", observed_habit: "Habitude", one_off: "Ponctuel" };
 
-export default async function AssistantPage() {
+export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ demande?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   requirePerm(ctx, "ai.use");
+  // Demande écrite à la fin de l'inscription : posée dans le champ, jamais envoyée toute seule.
+  const { demande } = await searchParams;
   const memories = await listMemories(ctx);
   return (
     <>
       <PageHeader title="Assistant" subtitle="Le centre de commande de l'application : chaque action passe par les mêmes règles et permissions que l'interface." />
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2"><ChatPanel inline team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} /></div>
+        <div className="lg:col-span-2"><ChatPanel inline draft={typeof demande === "string" ? demande.slice(0, 500) : ""} team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} /></div>
         <Card title="Mémoire de l'assistant">
           {memories.length ? (
             <ul className="divide-y divide-line">

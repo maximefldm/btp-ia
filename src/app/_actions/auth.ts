@@ -101,7 +101,7 @@ export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<A
   const s = await requireUser();
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? "", true))) return { error: "Code invalide, réessayez" };
   await updateSession({ mfaPassed: true });
-  redirect(str(fd, "next") === "/setup" ? "/setup" : "/");
+  redirect(str(fd, "next") === "/signup/pret" ? "/signup/pret" : "/");
 }
 
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
