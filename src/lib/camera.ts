@@ -1,6 +1,6 @@
 import { CameraPreview } from "@capgo/camera-preview";
 import { Directory, Filesystem } from "@capacitor/filesystem";
-import type { PluginListenerHandle } from "@capacitor/core";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { isIosApp, isNative } from "./native";
 import { blank, lighten, type Prepared } from "./photo";
 
@@ -51,6 +51,7 @@ class NativeEngine implements Engine {
   private poster: Blob | null = null;
   private since = 0;
   private size = { width: 0, height: 0 };
+  private side = 1080;
   private cut: { videoFilePath: string } | null = null;
   private subs: PluginListenerHandle[] = [];
 
@@ -59,6 +60,7 @@ class NativeEngine implements Engine {
     const ask = await CameraPreview.requestPermissions({ disableAudio: !sound, showSettingsAlert: false });
     if (ask.camera !== "granted") throw new CameraRefused();
     this.front = o.front;
+    this.side = o.video4k ? 2160 : 1080;
     const { width, height } = o.rect;
     try {
       await CameraPreview.start({
@@ -124,11 +126,13 @@ class NativeEngine implements Engine {
     await Filesystem.mkdir({ path: "envois", directory: Directory.Data, recursive: true }).catch(() => {});
     await Filesystem.rename({ from, to: path, toDirectory: Directory.Data });
     const { size } = await Filesystem.stat({ path, directory: Directory.Data });
-        const upright = this.size.height >= this.size.width;
+    // Mesures lues dans le film ; à défaut, celles qui ont été demandées.
+    const upright = this.size.height >= this.size.width, long = (this.side * 16) / 9, uri = await Filesystem.getUri({ path, directory: Directory.Data }).catch(() => null);
+    const real = (uri && (await measure(Capacitor.convertFileSrc(uri.uri)))) || { width: upright ? this.side : long, height: upright ? long : this.side, durationS: seconds };
     return {
       file: this.poster ?? (await blank()),
       name: name.replace(".mp4", ".jpg"),
-      original: { source: { path }, name, mime: "video/mp4", size, video: true, width: upright ? 2160 : 3840, height: upright ? 3840 : 2160, durationS: seconds, takenAt: at.toISOString() },
+      original: { source: { path }, name, mime: "video/mp4", size, video: true, ...real, takenAt: at.toISOString() },
     };
   }
   recorded() { return null; }
@@ -137,6 +141,18 @@ class NativeEngine implements Engine {
     for (const s of this.subs.splice(0)) void s.remove();
     await CameraPreview.stop({ force: true }).catch(() => {});
   }
+}
+
+/** Taille et durée d'un film gardé sur l'appareil, sans le charger en entier. */
+function measure(url: string) {
+  return new Promise<{ width: number; height: number; durationS: number } | null>((done) => {
+    const v = document.createElement("video"), end = (r: { width: number; height: number; durationS: number } | null) => { clearTimeout(t); v.removeAttribute("src"); done(r); };
+    const t = setTimeout(() => end(null), 3000);
+    v.preload = "metadata";
+    v.onloadedmetadata = () => end(v.videoWidth && Number.isFinite(v.duration) ? { width: v.videoWidth, height: v.videoHeight, durationS: v.duration } : null);
+    v.onerror = () => end(null);
+    v.src = url;
+  });
 }
 
 function bytes(base64: string) {

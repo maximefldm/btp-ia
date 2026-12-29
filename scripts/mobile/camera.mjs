@@ -1,6 +1,6 @@
 /**
  * Règle le module d'appareil photo (@capgo/camera-preview 9.0.2) sur la meilleure qualité, avant la construction.
- * Le module recompresse les photos de l'iPhone et préfère la vitesse sur Android : cinq endroits de son code sont changés.
+ * Le module recompresse les photos de l'iPhone et préfère la vitesse sur Android : six endroits de son code sont changés.
  * Un passage introuvable arrête tout : une nouvelle version du module doit être relue avant d'être livrée.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -24,6 +24,10 @@ const changes = [
     "                let untouched = width == nil && height == nil && !embedTimestamp && !effectiveEmbedLocation && locationForExif == nil\n                    && !(mirrorFrontCamera && capturedFromFrontCamera) && self.cameraController.requestedAspectRatio == \"4:3\"\n                guard let imageDataWithExif = (untouched ? originalPhotoData : nil) ?? CaptureImageExifEncoder.createImageData(\n"],
   // Android : la qualité avant la vitesse, et un JPEG enregistré à 97 au lieu de 85.
   [`${android}CameraXView.java`, "ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY", "ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY"],
+  // Android : la hauteur de la barre d'état était comptée deux fois, l'image de la caméra glissait vers le bas.
+  [`${android}CameraPreview.java`,
+    "        if (isWebViewOffset && y > 0) {\n            y += webViewTopInset;\n        } else if (!isWebViewOffset && lastInclude",
+    "        // BTP IA : CameraXView ajoute déjà la hauteur de la barre d'état.\n        if (!isWebViewOffset && lastInclude"],
   [`${android}CaptureResolutionSupport.java`, "DEFAULT_IMAGE_CAPTURE_JPEG_QUALITY = 85;", "DEFAULT_IMAGE_CAPTURE_JPEG_QUALITY = 97;"],
 ];
 

@@ -277,7 +277,7 @@ export function CameraScreen({ sites, place, fixed, onClose, onShot }: Props) {
 
   return createPortal(
     <div data-camera role="dialog" aria-modal="true" aria-label="Appareil photo" className={clsx("fixed inset-0 z-[60] flex select-none flex-col text-white landscape:flex-row", native ? "bg-transparent" : "bg-black")}>
-      <div className="flex items-center justify-between gap-2 bg-black px-3 pb-2 pt-[calc(0.5rem+var(--safe-top))] landscape:flex-col landscape:py-3">
+      <div className="relative z-10 flex items-center justify-between gap-2 bg-black px-3 pb-2 pt-[calc(0.5rem+var(--safe-top))] landscape:flex-col landscape:py-3">
         <button type="button" onClick={close} disabled={recording || busy} aria-label="Fermer l'appareil photo" className={round}><X size={22} /></button>
         {recording ? (
           <span role="timer" className="rounded-full bg-danger-fill px-4 py-2 text-[17px] font-semibold tabular-nums">{clock(seconds)}</span>
@@ -302,7 +302,7 @@ export function CameraScreen({ sites, place, fixed, onClose, onShot }: Props) {
             <img src={`/api/documents/${ghost}?size=view`} alt="" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-cover" style={{ opacity: veil / 100 }} />
           )}
           {blink && <span aria-hidden className="absolute inset-0 bg-black" />}
-          {recording && <p className="absolute inset-x-0 top-3 text-center"><span className="rounded-full bg-black/55 px-3 py-1.5 text-[13px] font-medium">Son enregistré · {video4k ? "4K" : "HD"}{left < 120 ? ` · encore ${Math.max(0, Math.round(left))} s` : ""}</span></p>}
+          {recording && <p className="absolute inset-x-0 top-3 text-center"><span className="rounded-full bg-black/55 px-3 py-1.5 text-[13px] font-medium">Son enregistré · {video4k ? "4K" : "HD"}{left < 120 && left >= 1 ? ` · encore ${Math.round(left)} s` : ""}</span></p>}
           {state === "ready" && lens && lens.zooms.length > 1 && (
             <div role="group" aria-label="Zoom" className="absolute inset-x-0 bottom-4 flex justify-center gap-2">
               {lens.zooms.map((z, i) => {
@@ -323,7 +323,8 @@ export function CameraScreen({ sites, place, fixed, onClose, onShot }: Props) {
         )}
       </div>
 
-      <div className="bg-black px-5 pb-[calc(1rem+var(--safe-bottom))] pt-3 landscape:flex landscape:w-64 landscape:flex-col landscape:justify-center landscape:py-3">
+      {/* Au-dessus du cadre noir, dessiné par une ombre qui déborde. */}
+      <div className="relative z-10 bg-black px-5 pb-[calc(1rem+var(--safe-bottom))] pt-3 landscape:flex landscape:w-64 landscape:flex-col landscape:justify-center landscape:py-3">
         {note && <p role="alert" className="mb-2 text-center text-sm font-medium">{note}</p>}
         {tab === "ghost" && (models.length ? (
           <div className="mb-3 space-y-2.5">
