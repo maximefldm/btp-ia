@@ -56,9 +56,10 @@ export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opt
   const parsed = t.input.safeParse(rawInput ?? {});
   if (!parsed.success) return { status: "error", tool: name, error: "Paramètres invalides : " + parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join(" ; ") };
   const input = parsed.data as Record<string, unknown>;
-  const aiCtx: Ctx = { ...ctx, actor: ctx.actor === "system" ? "system" : "ai", agent: t.agent };
+  const requireApproval = opts.requireApproval || ctx.requireApproval;
+  const aiCtx: Ctx = { ...ctx, actor: ctx.actor === "system" ? "system" : "ai", agent: t.agent, requireApproval };
 
-  const level = opts.force ? 3 : opts.requireApproval && t.kind !== "read" ? Math.min(2, autonomyFor(ctx, name, opts.mode)) : autonomyFor(ctx, name, opts.mode);
+  const level = opts.force ? 3 : requireApproval && t.kind !== "read" ? Math.min(2, autonomyFor(ctx, name, opts.mode)) : autonomyFor(ctx, name, opts.mode);
   const summary = t.summarize ? t.summarize(input as never) : name;
   if (level === 1) return { status: "proposed", tool: name, summary };
   if (level === 2) {

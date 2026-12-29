@@ -1,10 +1,10 @@
 import "server-only";
 import { assertQuota } from "./support";
 import { z } from "zod";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
 import { db, withTenant } from "../db";
-import { automations, clients, companies, invitations, memberships, resourceShares, users, workers, type CompanySettings } from "../db/schema";
+import { automations, clients, companies, invitations, memberships, resourceShares, sessions, users, workers, type CompanySettings } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
@@ -112,10 +112,15 @@ export async function verifyTotp(userId: string, token: string, enable = false) 
   return res.valid;
 }
 
-export async function changePassword(userId: string, current: string, next: string) {
+/** Les autres appareils sont déconnectés : un téléphone perdu ne garde pas l'accès. */
+export async function changePassword(userId: string, current: string, next: string, keepSessionId: string) {
   const [u] = await db.select().from(users).where(eq(users.id, userId));
   if (!u || !(await verifyPassword(u.passwordHash, current))) throw new AppError("Mot de passe actuel incorrect", "forbidden");
-  await db.update(users).set({ passwordHash: await hashPassword(parse(password, next)) }).where(eq(users.id, userId));
+  const passwordHash = await hashPassword(parse(password, next));
+  await db.transaction(async (tx) => {
+    await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
+  });
 }
 
 // ---------- Invitations (multi-entreprises) ----------
@@ -164,6 +169,8 @@ export async function acceptInvitation(token: string, userId: string) {
   const { inv } = found;
   const [u] = await db.select().from(users).where(eq(users.id, userId));
   if (!u || u.email !== inv.email) throw new AppError("Cette invitation est destinée à une autre adresse email", "forbidden");
+  const [owner] = await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, inv.companyId), eq(memberships.userId, userId), eq(memberships.role, "owner"), eq(memberships.status, "active")));
+  if (owner) throw new AppError("Vous êtes déjà le patron de cette entreprise", "conflict");
   const [m] = await db
     .insert(memberships)
     .values({ companyId: inv.companyId, userId, role: inv.role })
@@ -172,7 +179,9 @@ export async function acceptInvitation(token: string, userId: string) {
   await db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
   await withTenant(inv.companyId, async (tx) => {
     if (["worker", "subcontractor", "site_manager", "office"].includes(inv.role)) {
-      const [w] = await tx.select().from(workers).where(and(eq(workers.email, u.email), isNull(workers.membershipId))).limit(1);
+      // Personne qui revient : sa fiche d'avant est reprise, au lieu d'en créer une seconde.
+      const [back] = await tx.update(workers).set({ active: true, email: u.email }).where(and(eq(workers.membershipId, m.id), isNull(workers.deletedAt))).returning({ id: workers.id });
+      const [w] = back ? [back] : await tx.select().from(workers).where(and(eq(workers.email, u.email), isNull(workers.membershipId))).limit(1);
       if (w) await tx.update(workers).set({ membershipId: m.id }).where(eq(workers.id, w.id));
       else await tx.insert(workers).values({ companyId: inv.companyId, membershipId: m.id, kind: inv.role === "subcontractor" ? "subcontractor" : "employee", firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), email: u.email });
     }

@@ -79,6 +79,8 @@ async function backTo(page: string) {
  */
 const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase());
 
+const mfaMissing = (ctx: Ctx, u: { email: string; totpEnabled: boolean }) => MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !u.totpEnabled && !mfaExempt(u.email);
+
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
 export const requireCtx = cache(async (): Promise<Ctx> => {
   const s = await getSession();
@@ -96,7 +98,7 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
     throw e;
   });
   // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
-  if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && !mfaExempt(s.u.email)) {
+  if (mfaMissing(ctx, s.u)) {
     redirect("/settings/security?setup2fa=1");
   }
   return ctx;
@@ -115,7 +117,8 @@ export async function getCtx(): Promise<Ctx | null> {
   const s = await getSession();
   if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || !s.s.companyId) return null;
   try {
-    return await loadCtx(s.u.id, s.s.companyId);
+    const ctx = await loadCtx(s.u.id, s.s.companyId);
+    return mfaMissing(ctx, s.u) ? null : ctx;
   } catch {
     return null;
   }

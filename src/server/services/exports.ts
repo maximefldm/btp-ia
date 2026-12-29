@@ -237,9 +237,12 @@ export async function payrollHours(ctx: Ctx, month: string) {
   return { month, lines, totals: [...totals.values()].map((t) => ({ ...t, total: h(t.total * 60), night: h(t.night * 60), normal: h(t.normal * 60), overtime25: h(t.overtime25 * 60), overtime50: h(t.overtime50 * 60) })) };
 }
 
+/** Texte d'une case : un nom qui commence par = + - @ serait exécuté comme une formule par le tableur. */
+export const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+
 export function payrollCsv(p: Awaited<ReturnType<typeof payrollHours>>) {
   const n = (x: number) => String(x).replace(".", ",");
-  const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+  const q = csvCell;
   const head = ["Salarié", "Semaine du", "Jours travaillés", "Heures totales", "Heures normales", "Heures sup. 25 %", "Heures sup. 50 %", "Dont heures de nuit (21 h à 6 h)", "Plus de 48 h"].join(";");
   const body = p.lines.map((l) => [q(l.name), l.week, l.days, n(l.total), n(l.normal), n(l.overtime25), n(l.overtime50), n(l.night), l.over48 ? "oui" : ""].join(";"));
   // BOM : Excel ouvre directement le fichier en UTF-8.
