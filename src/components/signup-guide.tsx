@@ -238,7 +238,8 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
                 )}
                 <button type="submit" disabled={sending} aria-busy={sending} className={clsx(main, "mt-5")}>{sending ? "Création du compte…" : "Créer mon compte"}</button>
                 {!native && <p className="mt-4 text-sm font-medium">30 jours gratuits, toutes les fonctions, sans carte bancaire.</p>}
-                <p className="mt-1 text-sm text-muted">Vos données restent à vous. <Link href="/confidentialite" target="_blank" className="text-accent">Confidentialité</Link></p>
+                {/* Règle 3.1.3(c) d'Apple : l'application ne s'adresse qu'à des entreprises. */}
+                <p className={clsx("text-sm text-muted", native ? "mt-4" : "mt-1")}>{native && "BTP IA est réservé aux professionnels : ce compte est créé au nom de votre entreprise. "}Vos données restent à vous. <Link href="/confidentialite" target="_blank" className="text-accent">Confidentialité</Link></p>
               </form>
             )}
           </div>

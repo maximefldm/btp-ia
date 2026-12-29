@@ -265,7 +265,7 @@ export async function applyWebsitePayment(tx: Tx, cs: Stripe.Checkout.Session): 
   await tx.update(companyWebsites).set({ paidAt: new Date(), paidHtCents: cs.amount_subtotal ?? WEBSITE_PRICE_HT, paidTtcCents: cs.amount_total ?? null, paymentIntent: typeof cs.payment_intent === "string" ? cs.payment_intent : (cs.payment_intent?.id ?? null) }).where(eq(companyWebsites.id, w.id));
   await tx.insert(auditLogs).values({ companyId: w.companyId, actor: "system", action: "website.paid", entityType: "website", entityId: w.id, data: { ttcCents: cs.amount_total } });
   const chiefs = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, w.companyId), eq(memberships.role, "owner"), eq(memberships.status, "active")));
-  await notify(tx, w.companyId, chiefs.map((c) => c.u), { type: "website.paid", title: "Votre site web est payé", body: "Relisez-le une dernière fois, puis mettez-le en ligne.", link: "/site-web", priority: 1 });
+  await notify(tx, w.companyId, chiefs.map((c) => c.u), { type: "website.paid", title: "Votre site web est prêt", body: "Relisez-le une dernière fois, puis mettez-le en ligne.", link: "/site-web", priority: 1 });
   const [c] = await tx.select({ name: companies.name }).from(companies).where(eq(companies.id, w.companyId));
   return { companyId: w.companyId, tell: `${c?.name ?? "Une entreprise"} a payé son site web (${euros(cs.amount_total ?? 0)} TTC).${w.content.wantedDomain ? ` Adresse à acheter à son nom : ${w.content.wantedDomain}.` : ""}` };
 }

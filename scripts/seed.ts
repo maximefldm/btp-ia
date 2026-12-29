@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db, withTenant } from "../src/server/db";
 import { companies, memberships, plans, sessions, users, workers } from "../src/server/db/schema";
 import { hashPassword, verifyPassword } from "../src/server/auth/password";
-import { completeDemo, createDemo, fillDemoLegal } from "../src/server/demo/seed";
+import { completeDemo, createDemo, fillDemoLegal, seedDemoMessages } from "../src/server/demo/seed";
 import { signup } from "../src/server/services/accounts";
 
 /** Formules de base et compte d'administration plateforme de développement (idempotent). */
@@ -86,11 +86,13 @@ async function main() {
     console.log("Démo déjà présente.");
     await completeDemo(exists.id);
     await addColleague(exists.id).catch((e) => console.error("Collègue de démonstration non créé :", e));
+    await seedDemoMessages(exists.id).catch((e) => console.error("Messages de démonstration incomplets :", e));
     process.exit(0);
   }
   const ownerId = await createDemo({ email, password: DEMO_PASSWORD, plan: "pro" });
   await completeDemo(ownerId);
   await addColleague(ownerId).catch((e) => console.error("Collègue de démonstration non créé :", e));
+  await seedDemoMessages(ownerId).catch((e) => console.error("Messages de démonstration incomplets :", e));
   console.log(`Démo créée : ${DEMO_EMAIL}`);
   setTimeout(() => process.exit(0), 1500);
 }
