@@ -11,6 +11,7 @@ import android.webkit.CookieManager;
 import android.widget.TextView;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
+import java.util.Objects;
 
 public class MainActivity extends BridgeActivity {
 
@@ -21,8 +22,8 @@ public class MainActivity extends BridgeActivity {
     private View cover;
     /** Décroché téléphone verrouillé, la page n'a pas encore pris l'appel. */
     private boolean awaiting;
-    /** Affichée par-dessus le verrouillage. */
-    private boolean over;
+    /** Nom du collègue tant que l'application s'affiche par-dessus le verrouillage. */
+    private String over;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,6 +45,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         visible = true;
+        reveal();
     }
 
     @Override
@@ -61,8 +63,9 @@ public class MainActivity extends BridgeActivity {
         if (locked) {
             // On parle sans déverrouiller, mais rien de l'entreprise ne se voit : la page est masquée jusqu'à l'écran d'appel.
             RingActivity.overLock(this, true);
-            cover(i.getStringExtra(Ring.NAME));
-            awaiting = over = true;
+            cover(i.getStringExtra(Ring.NAME), R.string.ring_linking);
+            awaiting = true;
+            over = Objects.toString(i.getStringExtra(Ring.NAME), "");
             clock.removeCallbacksAndMessages(null);
             clock.postDelayed(() -> {
                 awaiting = false;
@@ -82,23 +85,29 @@ public class MainActivity extends BridgeActivity {
         if (on) {
             clock.postDelayed(this::uncover, 400);
         } else {
-            // D'abord le verrouillage, ensuite la page.
+            // Le verrouillage met parfois plusieurs secondes à revenir : la page reste masquée jusqu'au déverrouillage.
+            if (over != null && getSystemService(KeyguardManager.class).isKeyguardLocked()) cover(over, R.string.ring_ended);
+            else uncover();
+            over = null;
             RingActivity.overLock(this, false);
-            // Sans cela, Android laisse l'application affichée par-dessus le verrouillage après l'appel.
-            if (over && getSystemService(KeyguardManager.class).isKeyguardLocked()) moveTaskToBack(true);
-            over = false;
-            clock.postDelayed(this::uncover, 400);
         }
     }
 
-    private void cover(String name) {
+    private void cover(String name, int state) {
         uncover();
         cover = getLayoutInflater().inflate(R.layout.ring, null);
         ((TextView) cover.findViewById(R.id.ring_name)).setText(name);
-        ((TextView) cover.findViewById(R.id.ring_kind)).setText(R.string.ring_linking);
+        ((TextView) cover.findViewById(R.id.ring_kind)).setText(state);
         cover.findViewById(R.id.ring_buttons).setVisibility(View.INVISIBLE);
         cover.setClickable(true);
         addContentView(cover, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Après un appel pris téléphone verrouillé : la page revient une fois le téléphone déverrouillé. */
+    private void reveal() {
+        if (cover == null || over != null || !visible) return;
+        if (getSystemService(KeyguardManager.class).isKeyguardLocked()) clock.postDelayed(this::reveal, 300);
+        else uncover();
     }
 
     private void uncover() {
