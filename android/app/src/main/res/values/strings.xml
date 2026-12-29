@@ -4,4 +4,12 @@
     <string name="title_activity_main">BTP IA</string>
     <string name="package_name">fr.btpia.app</string>
     <string name="custom_url_scheme">fr.btpia.app</string>
+    <string name="ring_voice">Appel BTP IA</string>
+    <string name="ring_video">Appel vidéo BTP IA</string>
+    <string name="ring_linking">Mise en relation</string>
+    <string name="ring_ended">Appel terminé</string>
+    <string name="ring_answer">Répondre</string>
+    <string name="ring_refuse">Refuser</string>
+    <string name="ring_channel">Appels des collègues</string>
+    <string name="call_channel">Appel en cours</string>
 </resources>

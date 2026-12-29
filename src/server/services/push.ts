@@ -2,14 +2,15 @@ import "server-only";
 import { createECDH, hkdfSync } from "node:crypto";
 import { z } from "zod";
 import webpush from "web-push";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { withSystem } from "../db";
-import { notificationPreferences, notifications, pushSubscriptions } from "../db/schema";
+import { calls, memberships, notificationPreferences, notifications, pushSubscriptions } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { mutate, parse } from "./_base";
 import { apnsConfigured, fcmConfigured, sendApns, sendFcm, type PushNote } from "../lib/device-push";
 import { inQuiet, QUIET } from "./notification-prefs";
 import { categoryOf } from "../../lib/notification-types";
+import { RING_SECONDS } from "../../lib/calls";
 
 /**
  * Notifications Web Push (application installée sur Android, iOS 16.4+ et navigateurs de bureau).
@@ -48,7 +49,7 @@ function setup() {
 }
 
 /** Téléphone avec l'application installée : l'adresse donnée par Apple ou Google, sans clé de chiffrement propre. */
-const DEVICE = /^(apns:[0-9a-f]{64,200}|fcm:[\w:-]{50,900})$/i;
+const DEVICE = /^((?:apns|voip):[0-9a-f]{64,200}|fcm:[\w:-]{50,900})$/i;
 const deviceInput = z.object({ endpoint: z.string().regex(DEVICE, "Appareil invalide") }).transform((d) => ({ endpoint: d.endpoint, keys: { p256dh: "", auth: "" } }));
 const webInput = z.object({
   endpoint: z.url().max(1000).refine((u) => u.startsWith("https://"), "Point d'accès invalide"),
@@ -73,14 +74,17 @@ async function sendAll(targets: (typeof pushSubscriptions.$inferSelect)[], n: Pu
   const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, tag: n.tag, call: !!n.ringSeconds });
   const results = await Promise.all(
     targets.map(async (s) => {
-      const device = s.endpoint.match(/^(apns|fcm):(.+)$/);
+      const device = s.endpoint.match(/^(apns|voip|fcm):(.+)$/);
       if (device) {
-        if (!(device[1] === "apns" ? apnsConfigured() : fcmConfigured())) return false;
-        const r = await (device[1] === "apns" ? sendApns : sendFcm)(device[2], n);
+        const [, kind, token] = device;
+        // Chaque notification du canal des appels doit afficher un appel, sinon Apple le coupe : rien d'autre n'y passe.
+        if (kind === "voip" ? !n.call : n.callEnd && kind !== "fcm") return false;
+        if (!(kind === "fcm" ? fcmConfigured() : apnsConfigured())) return false;
+        const r = await (kind === "fcm" ? sendFcm(token, n) : sendApns(token, n, kind === "voip"));
         if (r === "gone") gone.add(s.id);
         return r === "sent";
       }
-      if (!webConfigured()) return false;
+      if (!webConfigured() || n.callEnd) return false;
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: n.ringSeconds ?? 24 * 3600, urgency: n.urgent ? "high" : "normal" });
         return true;
@@ -106,9 +110,21 @@ export async function pushRing(companyId: string, userId: string, n: Omit<PushNo
   const quiet = prefs.find((p) => p.type === QUIET);
   if (prefs.some((p) => p.type !== QUIET && !p.push) || (quiet && inQuiet(parisHour(), quiet.quietFrom, quiet.quietTo))) return false;
   const gone = new Set<string>();
-  const ok = await sendAll(subs, { ...n, urgent: true }, gone);
+  // iPhone : l'écran d'appel remplace la simple notification.
+  const voip = subs.some((s) => s.endpoint.startsWith("voip:"));
+  const ok = await sendAll(voip ? subs.filter((s) => !s.endpoint.startsWith("apns:")) : subs, { ...n, urgent: true }, gone);
   if (gone.size) await withSystem((tx) => tx.delete(pushSubscriptions).where(inArray(pushSubscriptions.id, [...gone])));
   return ok;
+}
+
+/** Appel décroché, refusé ou abandonné : les téléphones Android cessent de sonner. L'iPhone le vérifie lui-même. */
+export async function pushRingStop(ctx: Ctx, callId: string) {
+  if (!fcmConfigured()) return;
+  const subs = await withSystem(async (tx) => {
+    const [to] = await tx.select({ userId: memberships.userId }).from(calls).innerJoin(memberships, eq(memberships.id, calls.calleeMembershipId)).where(and(eq(calls.id, callId), eq(calls.companyId, ctx.companyId)));
+    return to ? tx.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.companyId, ctx.companyId), eq(pushSubscriptions.userId, to.userId), like(pushSubscriptions.endpoint, "fcm:%"))) : [];
+  });
+  await sendAll(subs, { title: "", body: "", link: "", tag: "call", urgent: true, ringSeconds: RING_SECONDS, callEnd: callId }, new Set());
 }
 
 const parisHour = () => Number(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false }).format(new Date()));

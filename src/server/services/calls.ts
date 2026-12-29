@@ -118,7 +118,7 @@ export async function startCall(ctx: Ctx, input: unknown) {
       .values({ companyId: ctx.companyId, callerMembershipId: ctx.membershipId, calleeMembershipId: to.membershipId, video: d.video, callerDevice: d.device, ...(busy ? { status: "busy", endedAt: new Date() } : {}) })
       .returning();
     if (busy) await missed(tx, c);
-    return { id: c.id, busy, name: to.name, userId: to.userId };
+    return { id: c.id, busy, name: to.name, userId: to.userId, video: c.video };
   });
 }
 
@@ -173,7 +173,7 @@ export async function updateCall(ctx: Ctx, id: string, input: unknown) {
     if (d.action === "accept") {
       if (caller || !ringing(c)) throw new AppError(c.status === "active" ? "Appel pris sur un autre appareil" : "L'appel est terminé", "conflict");
       await set({ status: "active", calleeDevice: d.device, answeredAt: now, calleeSeenAt: now });
-      return { ok: true };
+      return { ok: true, rang: true };
     }
     // Un autre appareil peut refuser l'appel tant qu'il sonne, jamais toucher à une conversation prise ailleurs.
     const owner = caller ? c.callerDevice : c.calleeDevice;
@@ -189,7 +189,7 @@ export async function updateCall(ctx: Ctx, id: string, input: unknown) {
       await set({ status: caller ? "missed" : "declined", endedAt: now, ...wipe });
       if (caller) await missed(tx, c);
     }
-    return { ok: true, missed: c.status === "ringing" && caller };
+    return { ok: true, missed: c.status === "ringing" && caller, rang: c.status === "ringing" };
   });
 }
 
