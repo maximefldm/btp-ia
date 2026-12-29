@@ -7,3 +7,8 @@ appId: fr.btpia.app
 - extendedWaitUntil:
     visible: "Bon(jour|soir).*Marc.*"
     timeout: 90000
+# iPad : la maison en 3D occupe tout l'appareil simulé quelques secondes, et un appui peut alors se perdre.
+- runFlow:
+    when: { notVisible: "Menu" }
+    commands:
+      - extendedWaitUntil: { visible: "Visiter à pied", timeout: 60000, optional: true }

@@ -4,8 +4,12 @@ androidWebViewHierarchy: devtools
 name: parcours
 ---
 - runFlow: connexion.yaml
-# Sur iPad, la maison en 3D met quelques secondes à se dessiner.
-- waitForAnimationToEnd: { timeout: 15000 }
+# iPad : la maison en 3D occupe tout l'appareil simulé quelques secondes, et un appui peut alors se perdre.
+- runFlow:
+    when: { notVisible: "Menu" }
+    commands:
+      - extendedWaitUntil: { visible: "Visiter à pied", timeout: 60000, optional: true }
+- waitForAnimationToEnd
 - takeScreenshot: 1-accueil
 - runFlow:
     when: { visible: "Menu" }
