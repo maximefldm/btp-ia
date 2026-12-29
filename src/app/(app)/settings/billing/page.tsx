@@ -52,7 +52,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                   <li>{p.maxStorageMb ? `${Math.round(p.maxStorageMb / 1000)} Go de documents` : "Stockage illimité"}</li>
                   <li>{p.modules.length ? `${p.modules.length} modules` : "Tous les modules, IA comprise"}</li>
                 </ul>
-                {b.plan?.id === p.id && onlineActive ? <Badge tone="green">Votre formule</Badge>
+                {b.plan?.id === p.id && onlineActive ? <div><Badge tone="green">Votre formule</Badge></div>
                   : p.features.quote ? <LinkButton href="/settings/support">Demander un devis</LinkButton>
                     : !sellable(p) || !b.offer.open ? null
                       : canChange ? (

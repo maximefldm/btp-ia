@@ -8,7 +8,7 @@ import { InvoiceCheck, PayButton } from "@/components/pay-parts";
 import { Card } from "@/components/ui";
 import { dateFr, euros } from "@/lib/format";
 
-export const metadata = { title: { absolute: "Payer ma facture" }, robots: { index: false }, referrer: "no-referrer" as const, manifest: null };
+export const metadata = { title: { absolute: "Payer ma facture" }, robots: { index: false }, referrer: "same-origin" as const, manifest: null };
 
 /** Paiement d'une facture par le lien reçu. Publique, sans compte, au nom de l'entreprise. */
 export default async function PayPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ retour?: string }> }) {

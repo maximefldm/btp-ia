@@ -20,7 +20,7 @@ import { dueNow } from "@/lib/progress-billing";
 import { euros } from "@/lib/format";
 
 /**
- * Factures payées en ligne par les clients (D-057). Chaque entreprise a son propre compte Stripe : le client la paie directement,
+ * Factures payées en ligne par les clients (D-058). Chaque entreprise a son propre compte Stripe : le client la paie directement,
  * l'argent ne passe jamais par BTP IA, qui ne prend aucune commission. Seuls restent les frais de Stripe, à la charge de l'entreprise.
  * Variables : STRIPE_SECRET_KEY et STRIPE_CONNECT_WEBHOOK_SECRET (webhook des comptes reliés, autre secret que celui de l'abonnement).
  */

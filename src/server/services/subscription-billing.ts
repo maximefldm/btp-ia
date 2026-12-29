@@ -203,7 +203,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     let companyId: string | null = null;
     switch (event.type) {
       case "checkout.session.completed":
-      // Moyens de paiement confirmés plus tard (prélèvement) : ventes d'appareils seulement.
+      // Moyens de paiement confirmés plus tard (prélèvement) : ventes d'appareils et sites web.
       case "checkout.session.async_payment_succeeded": {
         const cs = event.data.object;
         const subId = typeof cs.subscription === "string" ? cs.subscription : cs.subscription?.id;

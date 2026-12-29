@@ -23,9 +23,13 @@ import {
 } from "../db/schema";
 import type { PlatformAdmin } from "../auth/session";
 import { notify } from "../events/processor";
+import { sendEmail } from "../integrations/email";
 import { AppError, notFound } from "../lib/errors";
+import { rateLimit } from "../lib/rate-limit";
 import { MODULES } from "../permissions/catalog";
 import { parse, zId, zOptText, zText } from "./_base";
+import { offerOf } from "./sale-settings";
+import { appUrl } from "./subscription-billing";
 
 /**
  * Administration SaaS (équipe BTP IA). Hors périmètre entreprise : passe par le contexte système,
@@ -144,6 +148,29 @@ export async function companyDetail(companyId: string) {
       trail,
     };
   });
+}
+
+/** Lien d'abonnement envoyé aux patrons par email : dans l'application mobile, ni prix ni lien d'achat. */
+export async function sendSubscriptionLink(admin: PlatformAdmin, companyId: string) {
+  const id = parse(zId, companyId);
+  if (!(await offerOf("subscription")).open) throw new AppError("Ouvrez d'abord le paiement de l'abonnement, page Formules", "conflict");
+  if (!(await rateLimit(`sublink:${id}`, 3, 86400_000))) throw new AppError("Lien déjà envoyé trois fois aujourd'hui", "limit");
+  const { company, owners } = await companyDetail(id);
+  if (!owners.length) throw new AppError("Aucun patron actif", "conflict");
+  let sent = 0, reason = "";
+  for (const o of owners) {
+    const r = await sendEmail({
+      to: o.email,
+      onBehalfOf: id,
+      subject: "Votre abonnement BTP IA",
+      text: `Bonjour ${o.name},\n\nVous pouvez choisir la formule de ${company.name} sur notre site, par carte ou par prélèvement sur votre IBAN :\n${appUrl()}/settings/billing\n\nConnectez-vous avec votre compte habituel. Le paiement se fait sur la page sécurisée de Stripe, et vous pouvez arrêter quand vous voulez depuis cette même page.\n\nL'équipe BTP IA`,
+    });
+    if (r.sent) sent++;
+    else reason = r.reason;
+  }
+  if (!sent) throw new AppError(`Email non envoyé : ${reason}`, "conflict");
+  await withSystem((tx) => audit(tx, admin, id, "billing.link_sent", { sent }));
+  return sent;
 }
 
 const statusInput = z.object({ companyId: zId, status: z.enum(["active", "suspended"]), reason: zOptText(500) });

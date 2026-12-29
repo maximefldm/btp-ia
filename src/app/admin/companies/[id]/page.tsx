@@ -5,7 +5,7 @@ import { AppError } from "@/server/lib/errors";
 import { ROLE_LABELS, type Role } from "@/server/permissions/catalog";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat } from "@/components/ui";
-import { requestAccessAction, setCompanyStatusAction, setSubscriptionAction } from "@/app/_actions/platform";
+import { requestAccessAction, sendSubscriptionLinkAction, setCompanyStatusAction, setSubscriptionAction } from "@/app/_actions/platform";
 import { bytesFr, dateFr, dateTimeFr, grantState, intFr, SUB_STATUS, TICKET_STATUS } from "@/lib/format";
 
 export const metadata = { title: "Entreprise" };
@@ -45,6 +45,10 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
             <Select label="Statut" name="status" defaultValue={d.subscription?.status ?? "trialing"} options={Object.entries(SUB_STATUS).map(([value, s]) => ({ value, label: s.label }))} />
             <Field label="Fin de période" name="currentPeriodEnd" type="date" defaultValue={d.subscription?.currentPeriodEnd?.toISOString().slice(0, 10)} />
           </ActionForm>
+          <div className="mt-4 border-t border-line pt-4">
+            <p className="text-sm">Le patron s&apos;abonne sur le site. Le lien lui est envoyé par email, avec son nom d&apos;entreprise.</p>
+            <ActionForm action={sendSubscriptionLinkAction} submit="Envoyer le lien d'abonnement" variant="secondary"><input type="hidden" name="companyId" value={c.id} /></ActionForm>
+          </div>
         </Card>
         <Card title="Contacts patron">
           {d.owners.length === 0 ? (
