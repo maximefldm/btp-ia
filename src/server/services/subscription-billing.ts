@@ -129,7 +129,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   } catch {
     throw new AppError("Signature invalide", "forbidden");
   }
-  let sold: string | null = null;
+  let sold: string | null = null, website: string | null = null;
   const handled = await withSystem(async (tx) => {
     const inserted = await tx.insert(billingEvents).values({ providerEventId: event.id, type: event.type }).onConflictDoNothing().returning({ id: billingEvents.id });
     if (!inserted.length) return "duplicate";
@@ -146,6 +146,10 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         } else if (cs.mode === "payment" && cs.metadata?.kind === "connect") {
           companyId = await (await import("./connect-sales")).applyOrderPayment(tx, cs);
           sold = cs.id;
+        } else if (cs.mode === "payment" && cs.metadata?.kind === "website") {
+          const r = await (await import("./websites")).applyWebsitePayment(tx, cs);
+          companyId = r?.companyId ?? null;
+          website = r?.tell ?? null;
         }
         break;
       }
@@ -179,6 +183,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     if (companyId) await tx.update(billingEvents).set({ companyId }).where(eq(billingEvents.providerEventId, event.id));
     return event.type;
   });
+  if (website) await (await import("./websites")).tellWebsiteSale(website);
   if (sold) {
     await (await import("./connect-sales")).tellAdmins(sold);
     void import("../events/processor").then((m) => m.kickEventProcessor());
