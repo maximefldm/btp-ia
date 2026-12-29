@@ -15,7 +15,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const rows = await listChannels(ctx);
   return (
     <div className="chat-shell">
-      <LiveRefresh seconds={10} />
+      <LiveRefresh seconds={60} />
       <ChatPane ctx={ctx} rows={rows} q={q} />
       <div className="chat-wall hidden flex-1 flex-col items-center justify-center gap-3 p-8 text-center lg:flex">
         <span aria-hidden className="tile flex h-16 w-16 items-center justify-center rounded-full"><MessagesSquare size={28} strokeWidth={1.7} /></span>

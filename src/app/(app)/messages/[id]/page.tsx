@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft, HardHat } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
@@ -37,7 +37,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
 
   return (
     <div className="chat-shell" data-open="">
-      <LiveRefresh seconds={5} />
+      <LiveRefresh seconds={30} />
       <ChatPane ctx={ctx} rows={rows} activeId={id} className="hidden lg:flex" />
       <section aria-label={title} className="flex min-h-0 flex-1 flex-col">
         <header className="relative z-20 flex shrink-0 items-center gap-2.5 border-b border-line bg-card-low px-2 pb-2 pt-[calc(0.5rem+var(--safe-top))] md:px-4 md:py-2.5">

@@ -1,4 +1,5 @@
 import "server-only";
+import { eachCompany } from "../jobs/each-company";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { withSystem, withTenant, type Tx } from "../db";
@@ -179,7 +180,7 @@ export async function refreshRisks(tx: Tx, companyId: string) {
 
 export async function refreshAllRisks() {
   const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(and(eq(companies.status, "active"), sql`not exists (select 1 from ${scheduledJobs} j where j.company_id = ${companies.id} and j.kind = 'monitor' and not j.enabled)`)));
-  for (const c of list) await withTenant(c.id, (tx) => refreshRisks(tx, c.id)).catch((e) => console.error("[risks]", c.id, e));
+  await eachCompany("risks", list, (c) => withTenant(c.id, (tx) => refreshRisks(tx, c.id)));
 }
 
 // ---------- Lecture et décisions ----------

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Hammer, Truck } from "lucide-react";
 import { Badge, Card } from "@/components/ui";
 import { PO_STATUS_LABEL, dateFr, euros, qtyFr } from "@/lib/format";

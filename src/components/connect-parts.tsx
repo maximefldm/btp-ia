@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import clsx from "clsx";
 import { Camera, Ear, Glasses, Headphones, MapPin, Mic, Router, Ruler, ScanEye, ScanLine, Siren, Thermometer, Volume2, Wind, type LucideIcon } from "lucide-react";
 import type { DeviceCategory } from "@/lib/connect";

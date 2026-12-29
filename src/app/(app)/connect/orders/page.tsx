@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { connectPage } from "@/server/lib/connect-page";
 import { listOrders } from "@/server/services/connect";
 import { ConnectTabs } from "@/components/connect-parts";

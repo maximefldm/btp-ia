@@ -1,6 +1,6 @@
 import { dueNow } from "@/lib/progress-billing";
 import { Progress, siteColor } from "@/components/charts";
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { portalDocuments, portalOverview } from "@/server/services/portal";

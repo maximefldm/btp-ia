@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import clsx from "clsx";
 import { Search, X } from "lucide-react";

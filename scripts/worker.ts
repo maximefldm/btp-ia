@@ -11,6 +11,7 @@ import { inspectNewPhotos } from "../src/server/ai/inspect";
 import { lt } from "drizzle-orm";
 import { db } from "../src/server/db";
 import { sessions } from "../src/server/db/schema";
+import { purgeLiveEvents } from "../src/server/lib/realtime";
 import { purgeRateLimits } from "../src/server/lib/rate-limit";
 import { purgeStaleProspects } from "../src/server/services/prospects";
 import { purgeDocuments } from "../src/server/services/documents";
@@ -79,6 +80,7 @@ void loop("job-ads", 30 * 60_000, refreshJobAds);
 // Ménage : compteurs de débit et sessions expirés, prospects inactifs depuis 3 ans (RGPD).
 void loop("cleanup", EVERY.cleanup, async () => {
   await purgeRateLimits();
+  await purgeLiveEvents();
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await purgeStaleProspects();
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import clsx from "clsx";
 import { CloudRain, Snowflake, Sun, Thermometer, Wind, X } from "lucide-react";
 import { placeTaskAction, savePlanTaskAction, undoPlaceAction, type PlaceState } from "@/app/_actions/planning";

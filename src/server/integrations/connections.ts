@@ -81,12 +81,12 @@ export interface SaveConnection {
   createdBy?: string | null;
 }
 /** Un compte de testeur ne relie ni boîte mail, ni numéro, ni publicité : ses données restent fausses et rien ne part. */
-export async function refuseTestCompany(companyId: string) {
-  if (await isTestCompany(companyId)) throw new AppError("Compte de test : les connexions extérieures sont désactivées", "invalid");
+export async function refuseTestCompany(companyId: string, tx?: Tx) {
+  if (await isTestCompany(companyId, tx)) throw new AppError("Compte de test : les connexions extérieures sont désactivées", "invalid");
 }
 
 export async function upsertConnection(tx: Tx, s: SaveConnection) {
-  await refuseTestCompany(s.companyId);
+  await refuseTestCompany(s.companyId, tx);
   const values = {
     companyId: s.companyId,
     provider: s.provider,

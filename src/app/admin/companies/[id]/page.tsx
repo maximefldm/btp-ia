@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { companyDetail, listPlans } from "@/server/services/platform";
 import { AppError } from "@/server/lib/errors";

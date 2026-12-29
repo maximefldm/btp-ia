@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { listCompanies, platformOverview } from "@/server/services/platform";
 import { Badge, Card, Empty, PageHeader, Stat, Table, Td } from "@/components/ui";
 import { bytesFr, dateFr, intFr, SUB_STATUS } from "@/lib/format";

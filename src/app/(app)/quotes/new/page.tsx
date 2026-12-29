@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { listOpportunities, seesOpportunities } from "@/server/services/crm";
 import { listTemplates } from "@/server/services/quote-templates";
 import { requireCtx } from "@/server/auth/session";

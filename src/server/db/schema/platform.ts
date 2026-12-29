@@ -1,4 +1,5 @@
 import { boolean, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import type { LiveEvent } from "../../lib/realtime";
 import { createdAt, id, ts, updatedAt } from "./_common";
 
 /** Formules commerciales (administration SaaS). Tables hors RLS, accès plateforme uniquement. */
@@ -99,3 +100,10 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   resetAt: ts("reset_at").notNull(),
 });
+
+/** Événements du temps réel (identifiants seulement), relus par chaque instance puis effacés après quelques minutes. */
+export const liveEvents = pgTable("live_events", {
+  id: id(),
+  payload: jsonb("payload").$type<LiveEvent>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("live_events_created_idx").on(t.createdAt)]);

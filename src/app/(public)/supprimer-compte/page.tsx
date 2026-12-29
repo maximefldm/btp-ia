@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { PublicPage, PublisherContact } from "@/components/public-page";
 import { CLOSURE_DAYS } from "@/lib/privacy";
 

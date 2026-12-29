@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { Camera, FileText, History, Info, ListTree, MessageSquare } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";

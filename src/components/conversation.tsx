@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { ChevronDown, ChevronLeft, ChevronRight, Info, Reply, RotateCw, Trash2, X } from "lucide-react";

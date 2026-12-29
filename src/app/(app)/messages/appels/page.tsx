@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { BellRing, History, PhoneIncoming, PhoneMissed, PhoneOutgoing, UsersRound } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { callHistory, canCall, listCallable } from "@/server/services/calls";

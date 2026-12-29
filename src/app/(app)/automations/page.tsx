@@ -5,7 +5,7 @@ import { Stat } from "@/components/ui";
 import { Bell, Bot, CheckCircle2, History, Radar, ShieldCheck, Zap } from "lucide-react";
 import { PALETTE } from "@/components/charts";
 import { ActionForm } from "@/components/action-form";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Badge, Card, Empty, Lead, LinkButton, PageHeader } from "@/components/ui";
 import { AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
 import { dateTimeFr } from "@/lib/format";

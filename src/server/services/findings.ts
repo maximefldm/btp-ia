@@ -1,4 +1,5 @@
 import "server-only";
+import { eachCompany } from "../jobs/each-company";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
@@ -85,12 +86,11 @@ export async function snapshotSites(tx: Tx, companyId: string) {
 export async function refreshAllSites() {
   const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
   const off = new Set((await withSystem((tx) => tx.select({ c: scheduledJobs.companyId }).from(scheduledJobs).where(and(eq(scheduledJobs.kind, "monitor"), eq(scheduledJobs.enabled, false))))).map((r) => r.c));
-  for (const c of list) {
-    if (off.has(c.id)) continue;
+  await eachCompany("findings", list.filter((c) => !off.has(c.id)), async (c) => {
     const active = await withSystem((tx) => tx.select({ id: sites.id }).from(sites).where(and(eq(sites.companyId, c.id), isNull(sites.deletedAt), sql`(${sites.status} in ('planned','in_progress','delayed','paused') or (${sites.status} = 'completed' and ${sites.updatedAt} > now() - interval '60 days'))`)).limit(300));
     for (const s of active) await withSystem((tx) => refreshSite(tx, c.id, s.id)).catch((e) => console.error("[findings]", s.id, e));
     await withSystem((tx) => snapshotSites(tx, c.id)).catch((e) => console.error("[snapshots]", c.id, e));
-  }
+  });
 }
 
 // ---------- Lecture et décisions ----------

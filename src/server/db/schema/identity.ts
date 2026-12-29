@@ -145,7 +145,7 @@ export const memberships = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("memberships_company_user_uq").on(t.companyId, t.userId)],
+  (t) => [uniqueIndex("memberships_company_user_uq").on(t.companyId, t.userId), index("memberships_user_idx").on(t.userId)],
 );
 
 export const invitations = pgTable(

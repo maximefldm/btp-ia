@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Clock } from "lucide-react";
 import { addDays, format, parseISO, startOfWeek } from "date-fns";
 import { requireCtx } from "@/server/auth/session";

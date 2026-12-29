@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Box, FileText, Image as ImageIcon, Map as MapIcon, Ruler } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Empty, Field } from "@/components/ui";

@@ -7,6 +7,7 @@ import { runMonitor } from "../automations/monitor";
 import { runDueBriefs } from "../services/brief";
 import { analyzeMessages, orchestrateAlerts } from "../ai/orchestrator";
 import { inspectNewPhotos } from "../ai/inspect";
+import { purgeLiveEvents } from "../lib/realtime";
 import { purgeRateLimits, rateLimit } from "../lib/rate-limit";
 import { purgeStaleProspects } from "../services/prospects";
 import { purgeDocuments } from "../services/documents";
@@ -35,7 +36,7 @@ import { prepareNextTester } from "../demo/testers";
 
 const MIN = 60_000;
 const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
-  { name: "events", every: 0, run: () => processPendingEvents(200) },
+  { name: "events", every: 0, run: () => drainEvents(40_000) },
   { name: "calls", every: 0, run: closeStaleCalls },
   { name: "push", every: 0, run: () => deliverPendingPush() },
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
@@ -58,6 +59,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
     every: 59 * MIN,
     run: async () => {
       await purgeRateLimits();
+      await purgeLiveEvents();
       await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
       await purgeStaleProspects();
     },
@@ -70,6 +72,12 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   // En dernier : un compte de testeur par passage, une fois TESTERS_PASSWORD saisi, puis plus rien à faire.
   { name: "testers", every: 4 * MIN, run: prepareNextTester },
 ];
+
+/** Traite les événements en attente par lots, tant qu'il en reste et qu'il y a du temps. */
+async function drainEvents(ms: number) {
+  const end = Date.now() + ms;
+  while ((await processPendingEvents(200)) === 200 && Date.now() < end);
+}
 
 export async function runTick() {
   // Un seul passage à la fois : un appel en double ou en boucle ne relance rien.
@@ -86,15 +94,16 @@ export async function runTick() {
       report[job.name] = "pas encore";
       continue;
     }
+    const at = Date.now();
     try {
       await job.run();
-      report[job.name] = "ok";
+      report[job.name] = `ok ${Date.now() - at} ms`;
     } catch (e) {
       console.error(`[tick:${job.name}]`, e);
       report[job.name] = "erreur";
     }
   }
   // Les événements créés par les tâches ci-dessus (alertes, relances) sont traités dans la foulée.
-  await processPendingEvents(200).catch((e) => console.error("[tick:events]", e));
+  await drainEvents(60_000).catch((e) => console.error("[tick:events]", e));
   return { ms: Date.now() - started, report };
 }

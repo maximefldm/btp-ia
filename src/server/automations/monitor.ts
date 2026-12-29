@@ -1,7 +1,8 @@
 import "server-only";
+import { eachCompany } from "../jobs/each-company";
 import { dateFr, euros, periodFr } from "@/lib/format";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { withSystem } from "../db";
+import { withSystem, type Tx } from "../db";
 import { absences, alerts, companies, connectDevices, domainEvents, expenses, scheduledJobs, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, purchaseOrders, quotes, siteAssignments, siteDefects, sites, stockItems, tasks, timeEntries, workerCertifications, workers, clients, opportunities, buildings, buildingEvents, installedEquipment } from "../db/schema";
 import { cashPlanTx } from "../services/cash";
 import { REMINDER_DEFAULTS, timeLimit } from "@/lib/recovery";
@@ -26,26 +27,19 @@ export async function runMonitor() {
   const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
   // Surveillance suspendue par l'entreprise (Agents → Tâches programmées).
   const off = new Set((await withSystem((tx) => tx.select({ c: scheduledJobs.companyId }).from(scheduledJobs).where(and(eq(scheduledJobs.kind, "monitor"), eq(scheduledJobs.enabled, false))))).map((r) => r.c));
-  for (const c of list) {
-    if (off.has(c.id)) continue;
-    try {
-      await monitorCompany(c.id);
-      await withSystem((tx) => tx.insert(scheduledJobs).values({ companyId: c.id, kind: "monitor", lastRunAt: new Date() }).onConflictDoUpdate({ target: [scheduledJobs.companyId, scheduledJobs.kind], set: { lastRunAt: new Date() } }));
-    } catch (e) {
-      console.error("[monitor]", c.id, e);
-    }
-  }
+  await eachCompany("monitor", list.filter((c) => !off.has(c.id)), async (c) => {
+    await monitorCompany(c.id);
+    await withSystem((tx) => tx.insert(scheduledJobs).values({ companyId: c.id, kind: "monitor", lastRunAt: new Date() }).onConflictDoUpdate({ target: [scheduledJobs.companyId, scheduledJobs.kind], set: { lastRunAt: new Date() } }));
+  });
 }
 
-async function emitOnce(companyId: string, type: string, entityType: string, entityId: string, payload: Record<string, unknown>, dedupeKey: string) {
-  await withSystem(async (tx) => {
-    const exists = await tx
-      .select({ id: domainEvents.id })
-      .from(domainEvents)
-      .where(and(eq(domainEvents.companyId, companyId), eq(domainEvents.type, type), eq(domainEvents.entityId, entityId), sql`${domainEvents.payload}->>'dedupeKey' = ${dedupeKey}`))
-      .limit(1);
-    if (!exists.length) await tx.insert(domainEvents).values({ companyId, type, entityType, entityId, payload: { ...payload, dedupeKey }, actorKind: "system" });
-  });
+async function emitOnce(tx: Tx, companyId: string, type: string, entityType: string, entityId: string, payload: Record<string, unknown>, dedupeKey: string) {
+  const exists = await tx
+    .select({ id: domainEvents.id })
+    .from(domainEvents)
+    .where(and(eq(domainEvents.companyId, companyId), eq(domainEvents.type, type), eq(domainEvents.entityId, entityId), sql`${domainEvents.payload}->>'dedupeKey' = ${dedupeKey}`))
+    .limit(1);
+  if (!exists.length) await tx.insert(domainEvents).values({ companyId, type, entityType, entityId, payload: { ...payload, dedupeKey }, actorKind: "system" });
 }
 
 async function monitorCompany(companyId: string) {
@@ -87,7 +81,7 @@ async function monitorCompany(companyId: string) {
     const delay = { ...REMINDER_DEFAULTS, ...co?.settings.reminders };
     for (const i of overdue.filter((x) => x.days >= delay.first)) {
       const stage = i.days >= delay.notice ? 3 : i.days >= delay.second ? 2 : 1;
-      await emitOnce(companyId, "invoice.overdue", "invoice", i.id, { number: i.number, days: i.days, stage }, `stage${stage}`);
+      await emitOnce(tx, companyId, "invoice.overdue", "invoice", i.id, { number: i.number, days: i.days, stage }, `stage${stage}`);
     }
 
     // Devis envoyés sans réponse depuis 7 jours.
@@ -110,7 +104,7 @@ async function monitorCompany(companyId: string) {
       const key = `site_late:${s.id}`;
       track(key, "site_late");
       await upsertAlert(tx, companyId, { key, type: "site_late", severity: 1, title: `Chantier « ${s.name} » en retard`, body: `Fin prévue le ${dateFr(s.endDate)}, avancement ${s.progress} %`, siteId: s.id, entityType: "site", entityId: s.id, suggestion: { text: `Analyse le retard du chantier « ${s.name} » et propose un nouveau planning.` } });
-      await emitOnce(companyId, "site.late", "site", s.id, { name: s.name, endDate: s.endDate, progress: s.progress }, String(s.endDate));
+      await emitOnce(tx, companyId, "site.late", "site", s.id, { name: s.name, endDate: s.endDate, progress: s.progress }, String(s.endDate));
     }
     const noTeam = await tx
       .select({ id: sites.id, name: sites.name, startDate: sites.startDate })
@@ -148,7 +142,7 @@ async function monitorCompany(companyId: string) {
       const key = `stock_low:${s.id}`;
       track(key, "stock_low");
       await upsertAlert(tx, companyId, { key, type: "stock_low", severity: 2, title: `Stock bas : ${s.name}`, body: `${s.quantity} ${s.unit} (seuil ${s.min})`, entityType: "stock_item", entityId: s.id, suggestion: { text: `Prépare une commande de réapprovisionnement pour ${s.name}.` } });
-      await emitOnce(companyId, "stock.low", "stock_item", s.id, { name: s.name, quantity: s.quantity }, new Date().toISOString().slice(0, 10));
+      await emitOnce(tx, companyId, "stock.low", "stock_item", s.id, { name: s.name, quantity: s.quantity }, new Date().toISOString().slice(0, 10));
     }
 
     // Livraisons en retard.
@@ -160,7 +154,7 @@ async function monitorCompany(companyId: string) {
       const key = `delivery_late:${o.id}`;
       track(key, "delivery_late");
       await upsertAlert(tx, companyId, { key, type: "delivery_late", severity: 1, title: `Livraison ${o.number} en retard`, body: `Attendue le ${dateFr(o.expected)}`, siteId: o.siteId, entityType: "purchase_order", entityId: o.id, suggestion: { text: "Évaluer l'impact sur le planning du chantier et relancer le fournisseur." } });
-      await emitOnce(companyId, "delivery.delayed", "purchase_order", o.id, { number: o.number, siteId: o.siteId }, String(o.expected));
+      await emitOnce(tx, companyId, "delivery.delayed", "purchase_order", o.id, { number: o.number, siteId: o.siteId }, String(o.expected));
     }
 
     // Chantiers qui dépassent leur budget (dépenses + main-d'œuvre).
@@ -184,7 +178,7 @@ async function monitorCompany(companyId: string) {
         const key = `late_risk:${f.siteId}`;
         track(key, "late_risk");
         await upsertAlert(tx, companyId, { key, type: "late_risk", severity: 2, title: `« ${f.name} » risque de finir en retard`, body: `Avancement ${f.progress} % pour ${f.expectedProgress} % attendus. Au rythme actuel : fin vers le ${day(f.projectedEnd!)} au lieu du ${day(f.endDate)}.`, siteId: f.siteId, entityType: "site", entityId: f.siteId, suggestion: { text: `Le chantier « ${f.name} » prend du retard : propose une réorganisation pour tenir la date.` } });
-        await emitOnce(companyId, "site.late_risk", "site", f.siteId, { name: f.name, progress: f.progress, endDate: f.endDate, projectedEnd: f.projectedEnd, lateDays: f.lateDays }, f.endDate);
+        await emitOnce(tx, companyId, "site.late_risk", "site", f.siteId, { name: f.name, progress: f.progress, endDate: f.endDate, projectedEnd: f.projectedEnd, lateDays: f.lateDays }, f.endDate);
       }
       // Budget déjà presque consommé : l'alerte « budget » ci-dessus suffit.
       if ((f.risk === "cost" || f.risk === "both") && !seen.has(`budget:${f.siteId}`)) {
@@ -295,7 +289,7 @@ async function monitorCompany(companyId: string) {
         .values({ companyId, key: `expense_unusual:${e.id}`, type: "expense_unusual", severity: 2, title: `Dépense inhabituelle : ${e.label}`, body: `${(e.amount_ht_cents / 100).toFixed(2)} € HT, soit plus de 3 fois la dépense habituelle de cette catégorie (${(Number(e.median) / 100).toFixed(2)} €). Vérifiez le montant et le chantier.`, siteId: e.site_id, entityType: "expense", entityId: e.id })
         .onConflictDoNothing()
         .returning({ id: alerts.id });
-      if (fresh) await emitOnce(companyId, "expense.unusual", "expense", e.id, { label: e.label, siteId: e.site_id, amountEuros: `${Math.round(e.amount_ht_cents / 100).toLocaleString("fr-FR")} €`, usualEuros: `${Math.round(Number(e.median) / 100).toLocaleString("fr-FR")} €` }, "once");
+      if (fresh) await emitOnce(tx, companyId, "expense.unusual", "expense", e.id, { label: e.label, siteId: e.site_id, amountEuros: `${Math.round(e.amount_ht_cents / 100).toLocaleString("fr-FR")} €`, usualEuros: `${Math.round(Number(e.median) / 100).toLocaleString("fr-FR")} €` }, "once");
     }
 
     // Habilitations expirées ou qui expirent dans les 30 jours (personnes actives).
@@ -360,7 +354,7 @@ async function monitorCompany(companyId: string) {
         const key = `device_silent:${d.id}`;
         track(key, "device_silent");
         await upsertAlert(tx, companyId, { key, type: "device_silent", severity: d.category === "safety" ? 1 : 2, title: `${d.name} ne répond plus`, body: `Aucun message depuis ${hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} jours`}. Vérifiez sa batterie et son réseau.${d.category === "safety" ? " Tant qu'il est muet, il ne protège personne." : ""}`, ...at });
-        await emitOnce(companyId, "device.silent", "connect_device", d.id, { name: d.name, siteId: d.siteId, hours }, d.lastSeenAt!.toISOString());
+        await emitOnce(tx, companyId, "device.silent", "connect_device", d.id, { name: d.name, siteId: d.siteId, hours }, d.lastSeenAt!.toISOString());
       }
       if (d.battery != null && d.battery < 15) {
         const key = `device_battery:${d.id}`;

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { FindingRow } from "@/server/services/findings";
 import { decideFindingAction, planFindingAction, quoteFindingAction } from "@/app/_actions/insights";
 import { CERTAINTY, FINDING_STATUS, SEVERITY, estimateTotals } from "@/lib/findings";

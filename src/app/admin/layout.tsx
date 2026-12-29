@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { logoutAction } from "@/app/_actions/auth";
 

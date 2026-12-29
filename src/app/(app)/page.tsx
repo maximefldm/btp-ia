@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { overview, recentNotifications } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";

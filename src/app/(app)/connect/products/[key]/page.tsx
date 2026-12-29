@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { Check as Tick, Info } from "lucide-react";
 import { connectPage } from "@/server/lib/connect-page";
