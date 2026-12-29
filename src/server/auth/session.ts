@@ -1,6 +1,5 @@
 import "server-only";
 import { isTesterEmail } from "../lib/testers";
-import { nativeApp } from "../lib/native";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
@@ -87,10 +86,10 @@ const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (pr
 
 const mfaMissing = (ctx: Ctx, u: { email: string; totpEnabled: boolean }) => MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !u.totpEnabled && !mfaExempt(u.email);
 
-/** Première arrivée sur l'accueil : l'inscription guidée. Un lien précis, un appareil connu ou l'application des magasins (sans inscription, D-046) : la connexion. */
+/** Première arrivée sur l'accueil : l'inscription guidée. Un lien précis ou un appareil connu : la connexion. */
 async function entry() {
   const to = await backTo("/login");
-  return to === "/login" && (await headers()).get("x-path") === "/" && !(await cookies()).has(KNOWN) && !(await nativeApp()) ? "/signup" : to;
+  return to === "/login" && (await headers()).get("x-path") === "/" && !(await cookies()).has(KNOWN) ? "/signup" : to;
 }
 
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */

@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
       </ActionForm>
       {(await nativeApp()) ? (
-        <p className="mt-5 text-sm text-muted">Cette application s&apos;utilise avec le compte que votre entreprise vous a donné. <Link href="/assistance" className="text-accent">Assistance</Link> · <Link href="/confidentialite" className="text-accent">Confidentialité</Link></p>
+        <p className="mt-5 text-sm text-muted">Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link> · <Link href="/assistance" className="text-accent">Assistance</Link> · <Link href="/confidentialite" className="text-accent">Confidentialité</Link></p>
       ) : (
         <p className="mt-5 text-sm text-muted">
           Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link>

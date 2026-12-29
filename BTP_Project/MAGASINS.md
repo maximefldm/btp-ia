@@ -36,13 +36,20 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 | Règle | Risque ici | Réponse |
 |---|---|---|
 | Apple 4.2 | Site emballé | Lecteur de QR code, ouverture des fichiers, réalité augmentée, partage et mode hors ligne du téléphone |
-| Apple 3.1.1 et 3.1.3(c) | Abonnement payé hors d'Apple | Vendu aux entreprises seulement. Aucun prix, aucune inscription, aucun lien d'achat dans l'application |
+| Apple 3.1.1 et 3.1.3(c) | Abonnement payé hors d'Apple | Vendu aux entreprises seulement. Inscription gratuite dans l'application, au nom d'une entreprise (D-059). Aucun prix, aucune mention d'essai ni d'abonnement, aucun lien d'achat |
 | Apple 3.1.3(e) | Appareils Connect | Objets physiques. Catalogue caché dans l'application tant que la vente est fermée |
 | Apple 5.1.1(v), Google | Suppression du compte | Sécurité du compte > Supprimer mon compte, et page publique `/supprimer-compte` |
 | Apple 5.1.2(i) | Données envoyées à une IA | Accord demandé avant le premier usage, avec le nom de chaque société, et retirable |
 | Apple 1.2, Google contenus IA | Messages et réponses de l'IA | « Signaler » : bouton sous une réponse de l'IA, appui long sur un message |
 | Apple 2.1 | Contrôleur bloqué | Compte rempli, sans code à recevoir, second compte pour la suppression |
 | Apple 2.3.10 | Citer Android | Aucune mention dans la fiche ni dans l'application |
+
+### Inscription dans l'application : ce que disent les règles (relues le 2026-12-29)
+- Rien n'interdit de créer un compte gratuit. Apple demande alors la suppression du compte dans l'application (5.1.1(v)), en place.
+- Google accepte une application où rien ne s'achète, même si elle fait partie d'un service payant (page 10281818 de l'aide Play Console).
+- Risque qui reste chez Apple : la règle 3.1.3(c) couvre la vente directe à des organisations, mais « Consumer, single user, or family sales must use in-app purchase ». Un artisan seul peut être vu comme une personne. D'où la mention « réservé aux professionnels » et le nom d'entreprise obligatoire.
+- Si Apple refuse pour ce motif : répondre avec les notes ci-dessous. En dernier recours, retirer l'inscription de l'application iPhone (`src/app/(start)/signup/page.tsx`, `login/page.tsx`, `entry()` dans `session.ts`), ce qui ne demande pas de nouvelle version, ou proposer l'achat intégré.
+- Fin d'essai : l'écran de blocage vu dans l'application ne dit jamais d'aller payer ailleurs.
 
 ## Fiche App Store (français)
 - **Nom** : BTP IA
@@ -76,10 +83,12 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > • Il demande avant d'envoyer un devis ou d'écrire à un client.
 > • Vous choisissez de l'activer ou non.
 >
-> BTP IA s'utilise avec le compte créé par votre entreprise.
+> BTP IA est réservé aux professionnels du bâtiment. Créez le compte de votre entreprise, ou connectez-vous avec celui qu'elle vous a donné.
 
 ### Notes pour le contrôleur (en anglais, à coller dans App Review Information)
-> BTP IA is a B2B tool for construction companies. Accounts are created by the employer; the app has no sign-up and no purchase. The service is sold directly to companies under contract, for use by their employees (guideline 3.1.3(c)).
+> BTP IA is a B2B tool for construction companies. A construction company can create its account in the app, free of charge, or an employee joins with the account given by the employer. Nothing is sold in the app and it contains no price, no purchase link and no call to purchase. The service is sold directly by us to companies, for use by their employees (guideline 3.1.3(c)). It is not offered to consumers.
+>
+> Creating an account: first screen > "Non, on le crée". The owner of a new company must then turn on two-factor authentication with any authenticator app. The demo accounts below skip this step.
 >
 > Demo account (filled with sample data): demo@btp-pro.fr. Password: see the sign-in fields. No code is needed.
 > Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.

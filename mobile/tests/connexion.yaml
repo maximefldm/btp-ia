@@ -6,8 +6,12 @@ appId: fr.btpia.app
     # Les autorisations sont demandées par le téléphone, comme pour un vrai utilisateur.
     permissions: { all: unset }
 - extendedWaitUntil:
-    visible: "Se connecter"
+    visible: "Oui, je me connecte"
     timeout: 90000
+- tapOn: "Oui, je me connecte"
+- extendedWaitUntil:
+    visible: "Se connecter"
+    timeout: 30000
 - tapOn: "Email"
 - waitForAnimationToEnd
 - inputText: "demo@btp-pro.fr"
