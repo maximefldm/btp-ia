@@ -1,8 +1,8 @@
 /** Données de démonstration : npm run db:seed (compte patron demo@btp-pro.fr, mot de passe DEMO_PASSWORD, sinon demo-btp-pro). */
 import "dotenv/config";
-import { eq } from "drizzle-orm";
-import { db } from "../src/server/db";
-import { plans, sessions, users } from "../src/server/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { db, withTenant } from "../src/server/db";
+import { memberships, plans, sessions, users, workers } from "../src/server/db/schema";
 import { hashPassword, verifyPassword } from "../src/server/auth/password";
 import { completeDemo, createDemo } from "../src/server/demo/seed";
 import { signup } from "../src/server/services/accounts";
@@ -30,13 +30,15 @@ async function seedPlatform() {
 const DEMO_EMAIL = "demo@btp-pro.fr";
 /** Second compte de démonstration, vide, pour que le contrôleur d'Apple ou de Google essaie la suppression sans toucher au premier. */
 const DELETE_EMAIL = "demo-suppression@btp-pro.fr";
+/** Ouvrier de la même entreprise : le contrôleur décroche avec lui les appels entre collègues. */
+const COLLEAGUE_EMAIL = "demo-ouvrier@btp-pro.fr";
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "demo-btp-pro";
 
 /** DEMO_PASSWORD remplace le mot de passe public du dépôt, y compris sur une démo déjà créée. */
 async function secureDemo() {
   if (!process.env.DEMO_PASSWORD) return;
   if (DEMO_PASSWORD.length < 12) throw new Error("DEMO_PASSWORD : 12 caractères au moins");
-  for (const email of [DEMO_EMAIL, DELETE_EMAIL]) {
+  for (const email of [DEMO_EMAIL, DELETE_EMAIL, COLLEAGUE_EMAIL]) {
     const [u] = await db.select({ id: users.id, hash: users.passwordHash }).from(users).where(eq(users.email, email));
     if (!u && email === DELETE_EMAIL) await signup({ name: "Compte à supprimer", email, password: DEMO_PASSWORD, companyName: "Entreprise d'essai" });
     else if (u && !(u.hash && (await verifyPassword(u.hash, DEMO_PASSWORD)))) {
@@ -44,6 +46,27 @@ async function secureDemo() {
       await db.delete(sessions).where(eq(sessions.userId, u.id));
     }
   }
+}
+
+/** Compte de Paul Martin, déjà ouvrier de la démo, relié à sa fiche. Jamais avec le mot de passe public du dépôt. */
+async function addColleague(ownerId: string) {
+  if (!process.env.DEMO_PASSWORD) return;
+  const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, COLLEAGUE_EMAIL));
+  const [owner] = await db.select({ companyId: memberships.companyId }).from(memberships).where(and(eq(memberships.userId, ownerId), eq(memberships.role, "owner")));
+  if (exists || !owner) return;
+  const { companyId } = owner;
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const membershipId = await db.transaction(async (tx) => {
+    const [u] = await tx.insert(users).values({ email: COLLEAGUE_EMAIL, name: "Paul Martin", passwordHash, lastCompanyId: companyId }).returning();
+    const [m] = await tx.insert(memberships).values({ companyId, userId: u.id, role: "worker" }).returning();
+    return m.id;
+  });
+  await withTenant(companyId, async (tx) => {
+    const free = and(eq(workers.firstName, "Paul"), eq(workers.lastName, "Martin"), isNull(workers.membershipId), isNull(workers.deletedAt));
+    const [w] = await tx.update(workers).set({ membershipId, email: COLLEAGUE_EMAIL }).where(free).returning({ id: workers.id });
+    if (!w) await tx.insert(workers).values({ companyId, membershipId, firstName: "Paul", lastName: "Martin", jobTitle: "Carreleur", email: COLLEAGUE_EMAIL });
+  });
+  console.log(`Collègue de démonstration créé : ${COLLEAGUE_EMAIL}`);
 }
 
 async function main() {
@@ -60,9 +83,12 @@ async function main() {
   if (exists) {
     console.log("Démo déjà présente.");
     await completeDemo(exists.id);
+    await addColleague(exists.id).catch((e) => console.error("Collègue de démonstration non créé :", e));
     process.exit(0);
   }
-  await completeDemo(await createDemo({ email, password: DEMO_PASSWORD, plan: "pro" }));
+  const ownerId = await createDemo({ email, password: DEMO_PASSWORD, plan: "pro" });
+  await completeDemo(ownerId);
+  await addColleague(ownerId).catch((e) => console.error("Collègue de démonstration non créé :", e));
   console.log(`Démo créée : ${DEMO_EMAIL}`);
   setTimeout(() => process.exit(0), 1500);
 }
