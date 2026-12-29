@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { connectPage } from "@/server/lib/connect-page";
 import { listProducts } from "@/server/services/connect";
 import { storefront } from "@/server/services/connect-shop";

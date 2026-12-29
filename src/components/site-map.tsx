@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Minus, Plus } from "lucide-react";
 import clsx from "clsx";
 

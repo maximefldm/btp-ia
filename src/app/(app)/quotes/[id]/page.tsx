@@ -1,6 +1,6 @@
 import { addDays, format } from "date-fns";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";

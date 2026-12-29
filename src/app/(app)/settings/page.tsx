@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { desc, eq } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";

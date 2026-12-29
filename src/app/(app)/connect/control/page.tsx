@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { BatteryLow, Bot, Boxes, Cable, Radio, ShieldCheck, Siren, Zap } from "lucide-react";
 import { connectPage } from "@/server/lib/connect-page";
 import { can } from "@/server/permissions";

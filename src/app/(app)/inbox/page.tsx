@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ChevronLeft, Inbox as InboxIcon, Settings2 } from "lucide-react";
 import clsx from "clsx";
 import { requireCtx } from "@/server/auth/session";

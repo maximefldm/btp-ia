@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { Clock, Euro, PackageCheck, Recycle } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";

@@ -155,6 +155,9 @@ export async function getConversation(ctx: Ctx, channelId: string, opts: { befor
       .insert(channelMembers)
       .values({ companyId: ctx.companyId, channelId, membershipId: ctx.membershipId, lastReadAt: new Date() })
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
+    // Première lecture de messages reçus : l'auteur voit « vu » sans attendre. Rien si tout était déjà lu, sinon les écrans se relanceraient entre eux.
+    const seenAt = me?.lastReadAt;
+    if (rows.some((r) => r.message.authorMembershipId !== ctx.membershipId && (!seenAt || r.message.createdAt > seenAt))) await publish(tx, { c: ctx.companyId, k: "message", ch: channelId });
     const siteName = channel.siteId ? (await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, channel.siteId)))[0]?.name : null;
     return { channel, siteName, messages: rows.reverse(), readBefore: me?.lastReadAt ?? null };
   });

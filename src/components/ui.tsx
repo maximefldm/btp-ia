@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
 import { PageIcon } from "./nav";

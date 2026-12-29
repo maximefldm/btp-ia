@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { getCtx, requireUser } from "@/server/auth/session";
 import { onlyOwnerSomewhere } from "@/server/services/gdpr";
 import { aiRecipients } from "@/server/services/privacy";

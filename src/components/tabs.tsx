@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 /** Onglets d'une page, chacun avec son adresse. */
 export function Tabs({ items, current, label }: { items: { key: string; href: string; label: string; count?: number }[]; current: string; label: string }) {

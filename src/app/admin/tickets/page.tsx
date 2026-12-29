@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { listTickets } from "@/server/services/platform";
 import { Badge, Card, Empty, PageHeader, Table, Td } from "@/components/ui";
 import { dateTimeFr, TICKET_STATUS } from "@/lib/format";

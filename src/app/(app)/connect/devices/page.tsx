@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { connectPage } from "@/server/lib/connect-page";
 import { can } from "@/server/permissions";
 import { listConnected, type DeviceView } from "@/server/services/connect";

@@ -255,7 +255,7 @@ export async function storeDocument(
   if (!file.bytes.length) throw new AppError("Fichier vide", "invalid");
   const max = extra.storedKey ? MAX_DIRECT_BYTES : MAX_UPLOAD_BYTES;
   if (file.bytes.length > max) throw new AppError(`Fichier trop volumineux (${max / 1024 / 1024} Mo maximum)`, "limit");
-  await assertQuota(ctx.companyId, "storage", file.bytes.length);
+  await assertQuota(ctx.companyId, "storage", file.bytes.length, tx);
   const type = sniff(file.bytes) ?? textFile(file);
   if (!type) throw new AppError("Type de fichier non accepté (PDF, images, plans DWG ou DXF, maquettes IFC ou GLB, relevés TIFF, LAS ou LAZ, documents Office, CSV, audio, vidéo)", "invalid");
 

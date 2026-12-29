@@ -68,5 +68,7 @@ if [ "$who" != android ]; then
   done
 fi
 [ "$who" = android ] || xcrun simctl shutdown "$id"
+# Erreurs du serveur d'essai : une page « couldn't load » ne dit que leur numéro.
+[ $failed = 1 ] && [ -f serveur.log ] && { echo "::group::serveur"; grep -v "^ *$" serveur.log | tail -120 | cut -c1-400; echo "::endgroup::"; }
 echo "::group::images"; node scripts/mobile/images.mjs "$out"; echo "::endgroup::"
 exit $failed

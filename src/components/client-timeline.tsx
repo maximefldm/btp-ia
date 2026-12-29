@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { Banknote, CalendarDays, FileText, Mail, MapPin, NotebookPen, Phone, Receipt } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Field, Select, TextArea } from "@/components/ui";

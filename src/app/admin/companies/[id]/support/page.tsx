@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { supportView } from "@/server/services/platform";
 import { AppError } from "@/server/lib/errors";

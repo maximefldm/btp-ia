@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useMemo, useState } from "react";
 import { savePresignAction } from "@/app/_actions/insights";
 import type { PresignSetup } from "@/server/services/presign";

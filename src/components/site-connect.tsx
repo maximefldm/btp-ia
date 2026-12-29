@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { RadioTower, X } from "lucide-react";
 import { deleteMeasureAction } from "@/app/_actions/connect";
 import { HEALTH, metricLabel, metricText } from "@/lib/connect";

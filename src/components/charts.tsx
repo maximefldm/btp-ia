@@ -1,5 +1,5 @@
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 /**
  * Graphiques statiques, rendus côté serveur, sans animation. Chacun porte une description textuelle.
