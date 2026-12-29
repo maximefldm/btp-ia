@@ -14,9 +14,9 @@ const ssl = supabase
     ? { ca: process.env.DATABASE_CA_CERT.replace(/\\n/g, "\n") }
     : { rejectUnauthorized: false }
   : undefined;
-// Attente bornée : si toutes les connexions sont prises, la demande échoue au lieu de bloquer l'instance pour toujours.
+// Attente bornée (30 s : plus court, une machine un instant figée renvoie des erreurs pour rien) : si toutes les connexions sont prises, la demande échoue au lieu de bloquer l'instance pour toujours.
 // Serverless (Vercel) : peu de connexions par instance, le pooler mutualise.
-const pool = globalForDb.pool ?? new Pool({ connectionString: url, max: process.env.VERCEL ? 5 : 10, connectionTimeoutMillis: 10_000, ssl });
+const pool = globalForDb.pool ?? new Pool({ connectionString: url, max: process.env.VERCEL ? 5 : 10, connectionTimeoutMillis: 30_000, ssl });
 // Une seule réserve par instance : Next.js charge ce fichier plusieurs fois, y compris en production.
 globalForDb.pool = pool;
 
