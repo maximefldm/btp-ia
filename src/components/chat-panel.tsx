@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
 import { onAskAssistant, onOpenAssistant, openAssistant, pageStarters, readPage } from "@/lib/assistant";
+import { isNative } from "@/lib/native";
+import { reportContentAction } from "@/app/_actions/support";
+import { ActionForm } from "./action-form";
 import { VoiceButton } from "./voice-button";
 import { AssistantActions, type AssistantAction } from "./assistant-actions";
 import { AssistantTrustForm } from "./assistant-trust";
@@ -39,7 +42,8 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   // Seule la liste des messages défile : l'assistant intégré à une page ne doit pas déplacer la page à l'ouverture.
   useEffect(() => {
     const list = end.current?.parentElement;
-    list?.scrollTo({ top: list.scrollHeight });
+    // Rien à suivre avant le premier message : le réglage de départ se lit depuis le haut.
+    if (msgs.length) list?.scrollTo({ top: list.scrollHeight });
   }, [msgs, busy]);
 
   // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.
@@ -112,7 +116,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   }
 
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-10rem)] overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
+    <div className={clsx("flex flex-col bg-paper", inline ? "card h-[calc(100dvh-16.5rem-var(--safe-top,0px)-var(--safe-bottom,0px))] min-h-80 overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Sparkles size={16} className="text-accent" aria-hidden /> Assistant BTP IA
@@ -154,6 +158,13 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
             {m.actions?.length ? (
               <AssistantActions actions={m.actions} conversationId={conversationId!} />
             ) : null}
+            {m.role === "assistant" && isNative() && (
+              <ActionForm action={reportContentAction} hideSubmit>
+                <input type="hidden" name="kind" value="ai" />
+                <input type="hidden" name="text" value={m.content.slice(0, 4000)} />
+                <button className="text-xs text-muted hover:underline">Signaler cette réponse</button>
+              </ActionForm>
+            )}
           </div>
         ))}
         {busy && <div className="text-sm text-muted">L&apos;assistant travaille…</div>}
@@ -199,7 +210,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 
   if (inline) return panel;
   if (hasOwnAssistant(path) || !open) return null;
-  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>;
+  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full bg-paper pb-[var(--safe-bottom)] pt-[var(--safe-top)] border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>;
 }
 
 /** Ces pages affichent déjà l'assistant : pas de second bouton. */

@@ -1,3 +1,4 @@
+import { isIosApp, isNative } from "@/lib/native";
 import type * as T from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -99,6 +100,8 @@ export async function arFile(d: DrawingData, roomId: string | null): Promise<Blo
 type Xr = { isSessionSupported: (m: string) => Promise<boolean>; requestSession: (m: string, o: object) => Promise<XRSession> };
 const xr = () => (navigator as unknown as { xr?: Xr }).xr;
 export async function arSupport(): Promise<"file" | "live" | null> {
+  // Application iPhone : Quick Look ouvert par native-shell. Application Android : pas de réalité augmentée dans une page.
+  if (isNative()) return isIosApp() ? "file" : null;
   if (document.createElement("a").relList.supports("ar")) return "file";
   return (await xr()?.isSessionSupported("immersive-ar").catch(() => false)) ? "live" : null;
 }

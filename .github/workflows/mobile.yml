@@ -1,0 +1,208 @@
+name: Applications iPhone et Android
+
+# À chaque changement des applications : construction et essai sur téléphones simulés.
+# À la main (Run workflow) : versions signées pour App Store Connect et Google Play. Mode d'emploi : BTP_Project/MAGASINS.md.
+on:
+  workflow_dispatch:
+    inputs:
+      envoyer:
+        description: "Construire les versions signées pour les magasins"
+        type: boolean
+        default: true
+  push:
+    branches: [claude/**]
+    paths:
+      - android/**
+      - ios/**
+      - mobile/**
+      - scripts/mobile/**
+      - capacitor.config.ts
+      - src/lib/native.ts
+      - src/components/native-shell.tsx
+      - .github/workflows/mobile.yml
+
+permissions:
+  contents: read
+
+env:
+  DEMO_PASSWORD: essai-simulateur-2026
+  NEXT_TELEMETRY_DISABLED: "1"
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
+
+jobs:
+  android:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    concurrency: { group: "essai-android-${{ github.ref }}", cancel-in-progress: true }
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: admin, POSTGRES_PASSWORD: admin, POSTGRES_DB: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      CAP_SERVER_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - name: Serveur et application
+        run: |
+          npm run mobile:sync -- android
+          scripts/mobile/serveur-essai.sh & s=$!
+          (cd android && ./gradlew --no-daemon assembleDebug) || { kill $s; exit 1; }
+          wait $s
+      - name: Installer Maestro
+        run: curl -fsSL https://get.maestro.mobile.dev | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Accélération de l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Essai sur téléphone simulé
+        timeout-minutes: 35
+        run: |
+          SDK="$ANDROID_HOME"; TOOLS=$(dirname "$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -1)")
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$TOOLS:$SDK/platform-tools:$SDK/emulator:$PATH"
+          IMAGE="system-images;android-36;google_apis;x86_64"
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager --install platform-tools emulator "$IMAGE" > /dev/null
+          echo no | avdmanager create avd -n essai -k "$IMAGE" -d pixel_7
+          printf 'hw.keyboard=no\nhw.ramSize=4096\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/essai.avd/config.ini"
+          emulator -avd essai -change-locale fr-FR -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated > emulateur.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emulateur.log; exit 1; }
+          for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
+          scripts/mobile/essai.sh android
+      - name: Contrôle du code Android
+        if: success() || failure()
+        run: |
+          cd android && ./gradlew --no-daemon lintDebug --stacktrace && exit 0
+          python3 -c "import re,html;print(html.unescape(re.sub(r'\s*\n\s*','\n',re.sub(r'<[^>]+>','',re.sub(r'(?s)<(style|script).*?</\1>','',open('app/build/reports/lint-results-debug.html').read()))))[:12000])"
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: essai-android, path: "essais/", if-no-files-found: ignore }
+
+  iphone:
+    if: github.event_name == 'push'
+    runs-on: xcode-27
+    # iPhone puis iPad sur la même machine : GitHub prête peu de Mac à la fois.
+    timeout-minutes: 90
+    concurrency: { group: "essai-apple-${{ github.ref }}", cancel-in-progress: false }
+    env:
+      CAP_SERVER_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Base de données
+        run: |
+          brew install postgresql@17
+          P="$(brew --prefix postgresql@17)/bin"
+          "$P/initdb" -D "$RUNNER_TEMP/pg" -U admin --auth=trust >/dev/null
+          "$P/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 5432" -w start
+          echo "$P" >> "$GITHUB_PATH"
+      - name: Serveur et application
+        run: |
+          npm run mobile:sync -- ios
+          # Le serveur d'essai est en http sur cette machine, ce que l'application des magasins refuse.
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/App/App/Info.plist
+          scripts/mobile/serveur-essai.sh & s=$!
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet build || { kill $s; exit 1; }
+          wait $s
+      - name: Construire aussi la version des magasins, sans signature
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Installer Maestro
+        run: curl -fsSL https://get.maestro.mobile.dev | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Essai sur iPhone simulé
+        id: iphone
+        timeout-minutes: 35
+        run: scripts/mobile/essai.sh "iPhone.*Pro Max"
+      - name: Essai sur iPad simulé
+        if: always() && steps.iphone.outcome != 'skipped'
+        timeout-minutes: 35
+        run: scripts/mobile/essai.sh "iPad Pro 13-inch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: essai-apple, path: "essais/", if-no-files-found: ignore }
+
+  magasin-android:
+    if: github.event_name == 'workflow_dispatch' && inputs.envoyer
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Vérifier les clés
+        run: |
+          for v in CAP_SERVER_URL KEYSTORE ANDROID_KEYSTORE_PASSWORD; do [ -n "${!v}" ] || { echo "::error::Il manque $v dans les réglages du dépôt"; exit 1; }; done
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/envoi.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/envoi.jks" >> "$GITHUB_ENV"
+          if [ -n "$GOOGLE_SERVICES" ]; then echo "$GOOGLE_SERVICES" > android/app/google-services.json; echo "CAP_PUSH=1" >> "$GITHUB_ENV"; fi
+      - run: npm ci
+      - run: npm run mobile:sync -- android
+      - run: cd android && ./gradlew --no-daemon bundleRelease
+      - uses: actions/upload-artifact@v4
+        with: { name: btp-ia-google-play, path: android/app/build/outputs/bundle/release/*.aab, if-no-files-found: error }
+
+  magasin-iphone:
+    if: github.event_name == 'workflow_dispatch' && inputs.envoyer
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL }}
+      CAP_PUSH: ${{ vars.IOS_PUSH }}
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+      KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Vérifier les clés
+        run: |
+          for v in CAP_SERVER_URL TEAM KEY_ID ISSUER KEY; do [ -n "${!v}" ] || { echo "::error::Il manque $v dans les réglages du dépôt"; exit 1; }; done
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/apple.p8"
+      - run: npm ci
+      - run: npm run mobile:sync -- ios
+      - name: Construire
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/BTPIA.xcarchive" CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO archive
+          APP="$RUNNER_TEMP/BTPIA.xcarchive/Products/Applications/App.app"
+          # Le droit aux notifications doit être dans l'archive pour qu'Apple le garde à la signature.
+          if [ "$CAP_PUSH" = "1" ]; then codesign -f -s - --entitlements ios/App/App/Push.entitlements "$APP"; fi
+      - name: Signer et envoyer à App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/BTPIA.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/envoi" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/apple.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"

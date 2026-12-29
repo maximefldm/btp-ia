@@ -1,11 +1,11 @@
-/** Données de démonstration : npm run db:seed (compte patron demo@btp-pro.fr / demo-btp-pro). */
+/** Données de démonstration : npm run db:seed (compte patron demo@btp-pro.fr, mot de passe DEMO_PASSWORD, sinon demo-btp-pro). */
 import "dotenv/config";
 import { eq, isNull } from "drizzle-orm";
 import { db } from "../src/server/db";
-import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, workers, connectDevices, connectReadings, stockItems, siteDrawings } from "../src/server/db/schema";
+import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, users, sessions, workers, connectDevices, connectReadings, stockItems, siteDrawings } from "../src/server/db/schema";
 import { withTenant } from "../src/server/db";
 import { and } from "drizzle-orm";
-import { hashPassword } from "../src/server/auth/password";
+import { hashPassword, verifyPassword } from "../src/server/auth/password";
 import { signup } from "../src/server/services/accounts";
 import { loadCtx } from "../src/server/permissions";
 import { createClient } from "../src/server/services/clients";
@@ -54,8 +54,28 @@ async function seedPlatform() {
   }
 }
 
+const DEMO_EMAIL = "demo@btp-pro.fr";
+/** Second compte de démonstration, vide, pour que le contrôleur d'Apple ou de Google essaie la suppression sans toucher au premier. */
+const DELETE_EMAIL = "demo-suppression@btp-pro.fr";
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "demo-btp-pro";
+
+/** DEMO_PASSWORD remplace le mot de passe public du dépôt, y compris sur une démo déjà créée. */
+async function secureDemo() {
+  if (!process.env.DEMO_PASSWORD) return;
+  if (DEMO_PASSWORD.length < 12) throw new Error("DEMO_PASSWORD : 12 caractères au moins");
+  for (const email of [DEMO_EMAIL, DELETE_EMAIL]) {
+    const [u] = await db.select({ id: users.id, hash: users.passwordHash }).from(users).where(eq(users.email, email));
+    if (!u && email === DELETE_EMAIL) await signup({ name: "Compte à supprimer", email, password: DEMO_PASSWORD, companyName: "Entreprise d'essai" });
+    else if (u && !(u.hash && (await verifyPassword(u.hash, DEMO_PASSWORD)))) {
+      await db.update(users).set({ passwordHash: await hashPassword(DEMO_PASSWORD) }).where(eq(users.id, u.id));
+      await db.delete(sessions).where(eq(sessions.userId, u.id));
+    }
+  }
+}
+
 async function main() {
   await seedPlatform();
+  await secureDemo();
   // Nouvelles automatisations fournies, sans toucher à celles qu'une entreprise a modifiées ou supprimées.
   const { upgradeDefaultAutomations } = await import("../src/server/services/automations");
   const { withSystem } = await import("../src/server/db");
@@ -63,7 +83,7 @@ async function main() {
   // Vigie réglementaire : textes officiels fournis, communs à toutes les entreprises.
   const { syncCurated } = await import("../src/server/services/watch");
   await syncCurated().catch((e) => console.error("Vigie : textes non mis à jour", e));
-  const email = "demo@btp-pro.fr";
+  const email = DEMO_EMAIL;
   const [exists] = await db.select().from(users).where(eq(users.email, email));
   if (exists) {
     console.log("Démo déjà présente.");
@@ -74,7 +94,7 @@ async function main() {
     await seedDemoTwin(exists.id).catch((e) => console.error("Jumeau de démonstration incomplet :", e));
     process.exit(0);
   }
-  const { user, company } = await signup({ name: "Marc Durand", email, password: "demo-btp-pro", companyName: "Durand Rénovation" });
+  const { user, company } = await signup({ name: "Marc Durand", email, password: DEMO_PASSWORD, companyName: "Durand Rénovation" });
   const ctx = await loadCtx(user.id, company.id);
   const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, "pro"));
   if (pro) {
@@ -137,7 +157,7 @@ async function main() {
   await seedDemoConnect(user.id);
   await seedDemoFollowup(user.id);
   await seedDemoTwin(user.id);
-  console.log("Démo créée : demo@btp-pro.fr / demo-btp-pro");
+  console.log(`Démo créée : ${DEMO_EMAIL}`);
   setTimeout(() => process.exit(0), 1500);
 }
 main().catch((e) => {

@@ -74,7 +74,7 @@ export function Nav({ items, mobile, footer }: { items: NavItem[]; mobile?: bool
   // <dialog> natif : Échap, piège de focus et retour du focus sur le bouton gérés par le navigateur.
   return (
     <>
-      <nav aria-label="Onglets" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-side pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Onglets" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-side pb-[var(--safe-bottom)] md:hidden">
         {tabs.map((t) => {
           const Icon = ICONS[t.icon];
           return (
@@ -96,7 +96,7 @@ export function Nav({ items, mobile, footer }: { items: NavItem[]; mobile?: bool
         onClick={(e) => e.target === e.currentTarget && menu.current?.close()}
         className="m-0 ml-auto h-dvh max-h-none w-64 max-w-none overflow-y-auto overscroll-contain bg-side text-ink backdrop:bg-black/60"
       >
-        <div className="min-h-full p-4">
+        <div className="min-h-full p-4 pb-[calc(1rem+var(--safe-bottom))] pt-[calc(1rem+var(--safe-top))]">
           <button onClick={() => menu.current?.close()} aria-label="Fermer" className="mb-3 rounded-md p-1.5">
             <X size={20} aria-hidden />
           </button>

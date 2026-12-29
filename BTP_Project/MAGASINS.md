@@ -1,0 +1,125 @@
+# App Store et Google Play
+
+État au 2026-12-28 : applications construites et essayées sur appareils simulés par GitHub Actions. Aucun envoi : les comptes développeur manquent.
+
+## Identité
+- Nom : **BTP IA**. Identifiant : `fr.btpia.app`, **définitif dès le premier envoi**.
+- L'adresse du serveur est écrite dans l'application (`CAP_SERVER_URL`). Changer de domaine demande une nouvelle version. Choisir le vrai domaine avant le premier envoi.
+- Marque du navigateur : `BTPIA-App/1.0`, avec ` push` si les notifications sont construites. Le serveur la lit (`src/server/lib/native.ts`).
+
+## Construire
+| Besoin | Commande |
+|---|---|
+| Préparer les projets | `CAP_SERVER_URL=https://… npm run mobile:sync` (Node 24) |
+| Refaire les icônes | `node scripts/mobile/icons.mjs` |
+| Images des fiches | `node scripts/mobile/fiches.mjs <dossier des essais> <iphone\|ipad\|android> <sortie>` (Playwright) |
+| Essais simulés | automatiques à chaque changement, `.github/workflows/mobile.yml` |
+| Versions signées | GitHub, onglet Actions, « Applications iPhone et Android », Run workflow |
+
+La version iPhone part seule vers App Store Connect. La version Android est un fichier `.aab` à déposer dans la Play Console. Le numéro de construction suit celui de l'exécution. Le numéro public (1.0) se change dans `project.pbxproj` et `build.gradle`.
+
+### Réglages du dépôt (Settings > Secrets and variables > Actions)
+- Variable `CAP_SERVER_URL`. Variable `IOS_PUSH` = 1 quand la clé APNs existe.
+- Apple : secrets `APPLE_TEAM_ID`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_KEY_P8` (clé App Store Connect, rôle Admin, nécessaire pour signer sans Mac).
+- Google : secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (alias `btpia`), et `GOOGLE_SERVICES_JSON` pour les notifications.
+
+Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de passe du contrôleur.
+
+### Réglages du serveur (Vercel)
+- `LEGAL_NAME`, `LEGAL_ADDRESS`, `LEGAL_SIRET`, `LEGAL_EMAIL` : éditeur, affiché sur les pages publiques. **Obligatoires avant l'envoi.**
+- `DEMO_PASSWORD` : mot de passe du contrôleur, 12 caractères au moins. Le build remplace le mot de passe public et ferme les sessions ouvertes.
+- `BTP_NO_MFA_EMAILS=demo@btp-pro.fr demo-suppression@btp-pro.fr` : le contrôleur ne peut pas recevoir de code. Jamais un compte réel.
+- `ANTHROPIC_API_KEY` : à activer avant l'envoi. Une fonction annoncée qui ne répond pas est un motif de refus (Apple 2.1).
+- Notifications, facultatif : `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `FCM_SERVICE_ACCOUNT`.
+
+## Ce qui peut faire refuser l'application, et la réponse
+| Règle | Risque ici | Réponse |
+|---|---|---|
+| Apple 4.2 | Site emballé | Lecteur de QR code, ouverture des fichiers, réalité augmentée, partage et mode hors ligne du téléphone |
+| Apple 3.1.1 et 3.1.3(c) | Abonnement payé hors d'Apple | Vendu aux entreprises seulement. Aucun prix, aucune inscription, aucun lien d'achat dans l'application |
+| Apple 3.1.3(e) | Appareils Connect | Objets physiques. Catalogue caché dans l'application tant que la vente est fermée |
+| Apple 5.1.1(v), Google | Suppression du compte | Sécurité du compte > Supprimer mon compte, et page publique `/supprimer-compte` |
+| Apple 5.1.2(i) | Données envoyées à une IA | Accord demandé avant le premier usage, avec le nom de chaque société, et retirable |
+| Apple 1.2, Google contenus IA | Messages et réponses de l'IA | Bouton « Signaler » |
+| Apple 2.1 | Contrôleur bloqué | Compte rempli, sans code à recevoir, second compte pour la suppression |
+| Apple 2.3.10 | Citer Android | Aucune mention dans la fiche ni dans l'application |
+
+## Fiche App Store (français)
+- **Nom** : BTP IA
+- **Sous-titre** (30 au plus) : Chantiers, devis et équipes
+- **Mots-clés** (100 au plus) : `bâtiment,artisan,planning,pointage,facture,travaux,plombier,maçon,électricien,métré,rénovation`
+- **Texte promotionnel** : Préparez vos devis, suivez vos chantiers et vos équipes, et dictez vos notes sur place.
+- **Catégorie** : Économie et entreprise. Secondaire : Productivité.
+- **Prix** : gratuite, aucun achat intégré. **Pays** : France pour commencer.
+- **Classification d'âge** : aucune violence ni contenu sensible. Répondre oui à « messagerie entre utilisateurs » et à « assistant IA ». Pas de position partagée entre utilisateurs, sauf le lieu de pointage vu par l'employeur.
+- **Adresses** : confidentialité `/confidentialite`, assistance `/assistance`.
+- **Commerçant (loi européenne DSA)** : oui. Apple affichera l'adresse, le téléphone et l'email de l'éditeur.
+- **Chiffrement** : seulement https, déjà déclaré dans l'application.
+
+### Description
+> BTP IA rassemble le travail d'une entreprise du bâtiment au même endroit : chantiers, équipes, planning, devis, factures, documents et messages.
+>
+> SUR LE CHANTIER
+> • Pointez vos heures, avec ou sans position.
+> • Prenez des photos et rattachez-les au bon chantier.
+> • Consultez vos tâches et vos plans sans réseau. Vos saisies partent au retour du réseau.
+> • Scannez l'étiquette d'un matériel pour ouvrir sa fiche.
+>
+> AU BUREAU
+> • Rédigez vos devis et vos factures, et ouvrez-les en PDF.
+> • Suivez le planning, les absences et les retards.
+> • Voyez ce qui est facturé, ce qui est payé et ce qui attend.
+>
+> UN ASSISTANT QUI AGIT
+> • Demandez à voix haute ou par écrit : créer une tâche, retrouver un document, préparer un devis.
+> • Il demande avant d'envoyer un devis ou d'écrire à un client.
+> • Vous choisissez de l'activer ou non.
+>
+> BTP IA s'utilise avec le compte créé par votre entreprise.
+
+### Notes pour le contrôleur (en anglais, à coller dans App Review Information)
+> BTP IA is a B2B tool for construction companies. Accounts are created by the employer; the app has no sign-up and no purchase. The service is sold directly to companies under contract, for use by their employees (guideline 3.1.3(c)).
+>
+> Demo account (filled with sample data): demo@btp-pro.fr. Password: see the sign-in fields. No code is needed.
+> Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
+>
+> Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
+> AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers and messages can be reported with "Signaler".
+> Location is optional and read only when the user clocks in or out. There is no tracking.
+
+## Confidentialité, Apple (App Privacy)
+Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonctionnement de l'application** : nom, email, téléphone, adresse, position précise, photos et vidéos, son, messages d'assistance, autres contenus, autres informations financières, identifiant d'utilisateur, identifiant d'appareil, interactions. Même liste que `ios/App/App/PrivacyInfo.xcprivacy` : changer les deux ensemble.
+
+## Sécurité des données, Google
+- Données collectées : oui. Chiffrées en transit : oui. Suppression possible : oui, `/supprimer-compte`.
+- Partagées : non. Les prestataires (hébergeur, IA) traitent pour notre compte.
+- Position précise (facultative), nom, email, téléphone, adresse, identifiants, autres infos financières, messages, photos, vidéos, sons, fichiers, interactions, identifiant d'appareil.
+- But : fonctionnement de l'application et gestion du compte. Publicité : aucune.
+- Accès à l'application : « tout ou partie est limité », avec le compte de démonstration.
+- Public visé : 18 ans et plus. Contenu généré par IA : oui, avec signalement dans l'application.
+
+### Fiche Google Play
+- **Titre** : BTP IA
+- **Description courte** (80 au plus) : Chantiers, équipes, devis et factures des entreprises du bâtiment.
+- **Description longue** : la même que ci-dessus.
+- **Icône** : `mobile/store/icone-google-play-512.png`. Bannière : `mobile/store/banniere-google-play.png`.
+
+## Testeurs
+- **Apple** : aucun testeur obligatoire. Conseillé : 2 ou 3 personnes avec leur iPhone, par TestFlight.
+- **Google, compte au nom d'une personne** : 12 testeurs inscrits pendant 14 jours de suite, puis une demande étudiée en 7 jours environ. En prévoir 15.
+- **Google, compte de société** : aucun testeur obligatoire, mais numéro D-U-N-S et vérification.
+
+### À faire faire à chaque testeur (15 minutes)
+1. Installer, se connecter, répondre à la question sur l'assistant.
+2. Dicter une phrase avec « Appuyer et parler ».
+3. Terrain : pointer une arrivée, prendre une photo, passer en mode avion, cocher une tâche, remettre le réseau.
+4. Ouvrir un devis en PDF et l'envoyer par le bouton de partage.
+5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
+6. Noter le modèle du téléphone et ce qui a bloqué.
+
+## Jamais essayé
+Un vrai téléphone, les notifications (clés absentes), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
+
+**À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive.
+
+GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 minutes avec « not acquired » n'est pas une panne, la relancer plus tard.

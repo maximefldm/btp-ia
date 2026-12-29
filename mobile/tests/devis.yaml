@@ -1,0 +1,25 @@
+# Un PDF s'ouvre dans le lecteur du téléphone, puis l'application est toujours là.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: devis
+---
+- runFlow: ouvrir.yaml
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
+- scrollUntilVisible: { element: "Devis", direction: DOWN }
+- tapOn: "Devis"
+- extendedWaitUntil: { visible: "Montants HT.*", timeout: 30000 }
+- takeScreenshot: 6-devis
+- tapOn: "DEV-.*"
+- extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 30000 }
+- takeScreenshot: 7-devis-detail
+- tapOn: "PDF.*|.*PDF"
+- extendedWaitUntil:
+    visible: ".*(TVA|Total).*HT.*|.*DEV-.*pdf.*"
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd: { timeout: 15000 }
+- takeScreenshot: pdf-ouvert

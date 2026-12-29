@@ -9,6 +9,8 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { MessageComposer } from "@/components/message-composer";
 import { Card } from "@/components/ui";
 import { deleteMessageAction, postMessageAction } from "@/app/_actions/messaging";
+import { reportContentAction } from "@/app/_actions/support";
+import { nativeApp } from "@/server/lib/native";
 import { can } from "@/server/permissions";
 import { dateTimeFr } from "@/lib/format";
 
@@ -24,12 +26,13 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const manage = canManageChannel(ctx, conv.channel);
   const people = await channelPeople(ctx, id);
   const others = manage && conv.channel.kind === "group" ? (await listColleagues(ctx)).filter((c) => !people.some((p) => p.membershipId === c.membershipId)) : [];
+  const native = await nativeApp();
   const canModerate = ctx.role === "owner" || ctx.role === "admin";
 
   return (
     <>
       <LiveRefresh seconds={5} />
-      <div className="grid h-[calc(100vh-7rem)] gap-4 lg:grid-cols-[300px_1fr]">
+      <div className="grid h-[calc(100dvh-7rem-var(--safe-top)-var(--safe-bottom))] gap-4 lg:grid-cols-[300px_1fr]">
         <Card className="hidden overflow-auto p-0! lg:block">
           <ChannelList rows={rows} activeId={id} />
         </Card>
@@ -91,6 +94,13 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
                     <ActionForm action={deleteMessageAction} hideSubmit className="mt-0.5">
                       <input type="hidden" name="id" value={m.id} />
                       <button className="text-xs text-muted hover:underline">Retirer</button>
+                    </ActionForm>
+                  )}
+                  {native && !mine && m.authorKind !== "system" && (
+                    <ActionForm action={reportContentAction} hideSubmit className="mt-0.5">
+                      <input type="hidden" name="kind" value="message" />
+                      <input type="hidden" name="id" value={m.id} />
+                      <button className="text-xs text-muted hover:underline">Signaler</button>
                     </ActionForm>
                   )}
                 </li>

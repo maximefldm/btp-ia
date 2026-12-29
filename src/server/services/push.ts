@@ -6,6 +6,7 @@ import { withSystem } from "../db";
 import { notificationPreferences, notifications, pushSubscriptions } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { mutate, parse } from "./_base";
+import { apnsConfigured, fcmConfigured, sendApns, sendFcm } from "../lib/device-push";
 import { inQuiet, QUIET } from "./notification-prefs";
 
 /**
@@ -13,8 +14,11 @@ import { inQuiet, QUIET } from "./notification-prefs";
  * Clés VAPID : `npx web-push generate-vapid-keys`, puis VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:...).
  * Le contenu est chiffré de bout en bout par le protocole Web Push ; on n'y met que le titre, un extrait et le lien.
  */
-export const pushConfigured = () => !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
-export const vapidPublicKey = () => (pushConfigured() ? process.env.VAPID_PUBLIC_KEY! : null);
+const webConfigured = () => !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
+/** Au moins un canal prêt : navigateur, application iPhone ou application Android. */
+export const pushConfigured = () => webConfigured() || apnsConfigured() || fcmConfigured();
+export const nativePushReady = () => ({ ios: apnsConfigured(), android: fcmConfigured() });
+export const vapidPublicKey = () => (webConfigured() ? process.env.VAPID_PUBLIC_KEY! : null);
 
 let ready = false;
 function setup() {
@@ -24,13 +28,16 @@ function setup() {
   }
 }
 
-const subscriptionInput = z.object({
+/** Téléphone avec l'application installée : l'adresse donnée par Apple ou Google, sans clé de chiffrement propre. */
+const DEVICE = /^(apns:[0-9a-f]{64,200}|fcm:[\w:-]{50,900})$/i;
+const deviceInput = z.object({ endpoint: z.string().regex(DEVICE, "Appareil invalide") }).transform((d) => ({ endpoint: d.endpoint, keys: { p256dh: "", auth: "" } }));
+const webInput = z.object({
   endpoint: z.url().max(1000).refine((u) => u.startsWith("https://"), "Point d'accès invalide"),
   keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
 });
 
 export async function savePushSubscription(ctx: Ctx, input: unknown, userAgent: string | null) {
-  const s = parse(subscriptionInput, input);
+  const s = parse(z.union([deviceInput, webInput]), input);
   // Un appareil = un abonnement : s'il servait à un autre compte, il change de propriétaire.
   await withSystem((tx) => tx.delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, s.endpoint)));
   return mutate(ctx, (tx) =>
@@ -51,7 +58,7 @@ export async function deliverPendingPush(limit = 100) {
     await mark(pending.map((n) => n.id), "skipped");
     return 0;
   }
-  setup();
+  if (webConfigured()) setup();
   const userIds = [...new Set(pending.map((n) => n.userId))];
   const [subs, quiet] = await Promise.all([
     withSystem((tx) => tx.select().from(pushSubscriptions).where(inArray(pushSubscriptions.userId, userIds))),
@@ -77,6 +84,15 @@ export async function deliverPendingPush(limit = 100) {
     const payload = JSON.stringify({ title: n.title, body: n.body?.slice(0, 180) ?? "", link: n.link ?? "/notifications", tag: n.type });
     let ok = false;
     for (const s of targets) {
+      const device = s.endpoint.match(/^(apns|fcm):(.+)$/);
+      if (device) {
+        if (!(device[1] === "apns" ? apnsConfigured() : fcmConfigured())) continue;
+        const r = await (device[1] === "apns" ? sendApns : sendFcm)(device[2], { title: n.title, body: n.body?.slice(0, 180) ?? "", link: n.link ?? "/notifications", tag: n.type, urgent: n.priority === 1 });
+        if (r === "sent") ok = true;
+        else if (r === "gone") gone.add(s.id);
+        continue;
+      }
+      if (!webConfigured()) continue;
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 24 * 3600, urgency: n.priority === 1 ? "high" : "normal" });
         ok = true;

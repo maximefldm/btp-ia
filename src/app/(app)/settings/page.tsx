@@ -10,6 +10,7 @@ import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
 import { saveReminderDelaysAction } from "@/app/_actions/billing";
 import { saveSignSmsAction } from "@/app/_actions/signing";
+import { nativeApp } from "@/server/lib/native";
 import { delaysOf } from "@/server/services/reminders";
 import { inviteAction, saveAutonomyAction, saveLegalAction, saveModulesAction, saveSettingsAction } from "@/app/_actions/admin";
 
@@ -31,7 +32,7 @@ const AUTONOMY_KEYS: [string, string][] = [
 
 export default async function SettingsPage() {
   const ctx = await requireCtx();
-  const delays = delaysOf(ctx);
+  const delays = delaysOf(ctx), native = await nativeApp();
   const [company] = await db.select().from(companies).where(eq(companies.id, ctx.companyId));
   const members = can(ctx, "admin.users")
     ? await db.select({ id: memberships.id, role: memberships.role, status: memberships.status, name: users.name, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.companyId, ctx.companyId)).orderBy(desc(memberships.createdAt))
@@ -48,7 +49,7 @@ export default async function SettingsPage() {
             {can(ctx, "admin.settings") && <Link href="/settings/connections" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Connexions</Link>}
             {can(ctx, "admin.settings") && <Link href="/settings/privacy" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Données personnelles</Link>}
             {can(ctx, "admin.settings") && <Link href="/settings/support" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Support</Link>}
-            {ctx.role === "owner" && <Link href="/settings/billing" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Abonnement</Link>}
+            {ctx.role === "owner" && !native && <Link href="/settings/billing" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Abonnement</Link>}
             {ctx.role === "owner" && <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Exporter les données</a>}
             {can(ctx, "ai.use") && <Link href="/settings/assistant" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Assistant</Link>}
             <Link href="/settings/notifications" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Notifications</Link>

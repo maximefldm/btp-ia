@@ -26,6 +26,9 @@ import { canConnect } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
 import { LiveUpdates } from "@/components/live-updates";
 import { OfflineBar } from "@/components/offline-bar";
+import { AiConsent } from "@/components/ai-consent";
+import { nativeApp } from "@/server/lib/native";
+import { aiRecipients } from "@/server/services/privacy";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -113,7 +116,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen">
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-on-ink">Aller au contenu</a>
-      <aside className="border-r border-line bg-side sticky top-0 hidden h-screen w-59 shrink-0 self-start flex-col px-3 py-4 md:flex">
+      <aside className="border-r border-line bg-side sticky top-0 hidden h-screen w-59 shrink-0 self-start flex-col px-3 pb-4 pt-[calc(1rem+var(--safe-top))] md:flex">
         <div className="mb-4 flex items-center gap-2.5 px-1.5">
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] brand-fill text-base font-bold">{initial}</span>
           <div className="min-w-0">
@@ -138,7 +141,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-2.5 border-b border-line bg-canvas/85 px-4 py-2 backdrop-blur-md md:hidden">
+        <header className="sticky top-0 z-20 flex items-center gap-2.5 border-b border-line bg-canvas/85 px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] backdrop-blur-md md:hidden">
           <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] brand-fill text-sm font-bold">{initial}</span>
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ctx.companyName}</span>
           {can(ctx, "ai.use") && <AssistantButton notOnHome />}
@@ -146,12 +149,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </header>
         {ctx.role !== "client" && <TopBar ai={can(ctx, "ai.use")} unread={unread.n} sites={sites} />}
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
-        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-24 pt-5 md:px-8 md:pt-6">
+        <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-5 md:px-8 md:pt-6">
           {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
           {children}
         </main>
       </div>
       <LiveUpdates />
+      {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
     </div>
   );

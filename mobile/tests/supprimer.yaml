@@ -1,0 +1,20 @@
+# Le contrôleur d'Apple cherche la suppression du compte dans l'application.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: supprimer
+---
+- runFlow: ouvrir.yaml
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
+- scrollUntilVisible: { element: "Paramètres", direction: DOWN }
+- tapOn: "Paramètres"
+- waitForAnimationToEnd
+- takeScreenshot: parametres
+- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN }
+- tapOn: ".*Sécurité.*"
+- extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
+- scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN }
+- takeScreenshot: supprimer-compte

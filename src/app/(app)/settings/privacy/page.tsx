@@ -88,7 +88,8 @@ export default async function PrivacyPage() {
 
         {isOwner && !s.closure && (
           <Card title="Fermer l'entreprise" className="lg:col-span-2">
-            <p className="mb-3 text-sm">Toutes les données sont effacées {CLOSURE_DAYS} jours après votre demande, que vous pouvez annuler d&apos;ici là. Avant cela, <a href="/api/export/company" className="underline">exportez vos données</a> et téléchargez vos factures et documents : vous devez garder vos factures 10 ans.</p>
+            <span id="fermer" className="block scroll-mt-20" />
+            <p className="mb-3 text-sm">Toutes les données sont effacées {CLOSURE_DAYS} jours après votre demande, que vous pouvez annuler d&apos;ici là. Avant cela, <a href="/api/export/company" className="underline">exportez vos données</a> et téléchargez vos factures et documents : vous devez garder vos factures 10 ans. Votre compte et ceux de vos équipes sont supprimés en même temps.</p>
             <ActionForm action={requestClosureAction} submit="Demander la fermeture" variant="danger" className="grid gap-3 sm:grid-cols-2">
               <Field label={`Recopiez « ${ctx.companyName} »`} name="confirm" required autoComplete="off" />
               <Field label="Votre mot de passe" name="password" type="password" required autoComplete="current-password" />

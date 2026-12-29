@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isNative } from "@/lib/native";
 import { Keyboard, Mic, Square, X } from "lucide-react";
 import clsx from "clsx";
 import { toWav } from "@/lib/wav";
@@ -128,7 +129,7 @@ export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) 
 
   const busy = step === "transcribing" || step === "working";
   return (
-    <div className="sticky top-14 z-10 -mx-4 mb-3 px-4 py-2 backdrop-blur-md md:hidden">
+    <div className="sticky top-[calc(3.5rem+var(--safe-top))] z-10 -mx-4 mb-3 px-4 py-2 backdrop-blur-md md:hidden">
       <div className="flex gap-2">
         <button type="button" onClick={open} className="press flex h-15 flex-1 items-center justify-center gap-3 rounded-[18px] brand-fill text-lg font-semibold">
           <Mic size={26} aria-hidden /> Appuyer et parler
@@ -139,7 +140,7 @@ export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) 
       </div>
 
       <dialog ref={dialog} onCancel={(e) => { e.preventDefault(); close(); }} aria-label="Parler à l'assistant" className="m-0 h-dvh max-h-none w-full max-w-none bg-canvas p-0 text-ink">
-        <div className="flex h-full flex-col px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="flex h-full flex-col px-5 pb-[max(1.25rem,var(--safe-bottom))] pt-[max(0.75rem,var(--safe-top))]">
           <div className="flex items-center justify-between">
             <span className="text-base font-semibold">Assistant</span>
             <button type="button" onClick={close} aria-label="Fermer" className="press -mr-2 flex h-12 w-12 items-center justify-center rounded-full"><X size={26} /></button>
@@ -237,7 +238,7 @@ async function recordAudio(onDone: (blob: Blob) => void): Promise<Recorder> {
 
 function dictate({ onText, onEnd }: { onText: (text: string) => void; onEnd: (text: string, error?: string) => void }): Recorder {
   const Ctor = getCtor();
-  if (!Ctor) throw new Error("Ce navigateur ne sait pas dicter. Ouvrez l'application avec Chrome ou Safari.");
+  if (!Ctor) throw new Error(isNative() ? "La dictée n'est pas encore activée. Écrivez votre demande." : "Ce navigateur ne sait pas dicter. Ouvrez l'application avec Chrome ou Safari.");
   const r: Recognition = new Ctor();
   let text = "";
   let error: string | undefined;

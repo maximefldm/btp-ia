@@ -1,0 +1,29 @@
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: assistant
+---
+- runFlow: ouvrir.yaml
+# Sur iPad, le menu est toujours affiché.
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Menu"
+- tapOn: "Assistant"
+- extendedWaitUntil: { visible: "Le centre de commande.*", timeout: 30000 }
+- takeScreenshot: assistant-ouvert
+# Le bouton est en bas du réglage, qui défile dans son cadre.
+- swipe: { start: "50%, 60%", end: "50%, 25%" }
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - swipe: { start: "50%, 60%", end: "50%, 25%" }
+- waitForAnimationToEnd
+- tapOn:
+    text: "C.est parti"
+    optional: true
+- waitForAnimationToEnd
+# Le geste peut aussi avoir fait descendre la page : retour en haut pour l'image.
+- swipe: { start: "50%, 35%", end: "50%, 75%" }
+- waitForAnimationToEnd
+- assertVisible: "Le centre de commande.*"
+- takeScreenshot: 9-assistant

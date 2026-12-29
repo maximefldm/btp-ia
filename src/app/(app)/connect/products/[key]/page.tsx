@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Check as Tick, Info } from "lucide-react";
 import { connectPage } from "@/server/lib/connect-page";
 import { orNotFound } from "@/server/lib/page";
@@ -15,7 +16,8 @@ import { euros } from "@/lib/format";
 export const metadata = { title: "Produit" };
 
 export default async function ProductPage({ params }: { params: Promise<{ key: string }> }) {
-  const { ctx, see } = await connectPage();
+  const { ctx, see, shop } = await connectPage();
+  if (!shop) redirect("/connect");
   const p = await orNotFound(getProduct((await params).key));
   const all = await listProducts();
   const cheaper = cheaperThan(p, all), original = all.find((x) => x.key === p.insteadOf);

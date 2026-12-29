@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isNative } from "@/lib/native";
 
 interface Detector { detect(src: HTMLVideoElement): Promise<{ rawValue: string }[]> }
 declare global { interface Window { BarcodeDetector?: new (o: { formats: string[] }) => Detector } }
@@ -52,7 +53,21 @@ export function QrScanner() {
     };
   }, [state, router]);
 
+  /** Dans l'application : le lecteur du téléphone. */
+  async function scanNative() {
+    try {
+      const { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } = await import("@capacitor/barcode-scanner");
+      const { ScanResult } = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE, scanInstructions: "Visez le QR code de l'équipement", cancelButtonAccessibilityLabel: "Annuler" });
+      if (ScanResult) router.push(`/q/${encodeURIComponent(codeFrom(ScanResult))}`);
+    } catch (e) {
+      // Fermer le lecteur sans rien lire n'est pas une erreur ; tout le reste se dit, sinon le bouton paraît mort.
+      if (!/cancel/i.test(e instanceof Error ? e.message : "")) setState("denied");
+    }
+  }
+
   function startCamera() {
+    setState("idle");
+    if (isNative()) return void scanNative();
     setState(typeof window !== "undefined" && window.BarcodeDetector && "mediaDevices" in navigator ? "on" : "unsupported");
   }
 
@@ -68,7 +83,7 @@ export function QrScanner() {
         </button>
       )}
       {state === "unsupported" && <p role="status" className="text-sm text-muted">Ce navigateur ne lit pas les QR codes. Utilisez l&apos;appareil photo du téléphone (le lien s&apos;ouvre directement) ou saisissez le code.</p>}
-      {state === "denied" && <p role="alert" className="text-sm text-danger">Caméra indisponible ou refusée. Autorisez-la dans les réglages du navigateur, ou saisissez le code.</p>}
+      {state === "denied" && <p role="alert" className="text-sm text-danger">Caméra indisponible ou refusée. Autorisez-la dans les réglages, ou saisissez le code.</p>}
       <form
         className="flex gap-2"
         onSubmit={(e) => {

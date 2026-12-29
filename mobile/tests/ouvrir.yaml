@@ -1,0 +1,9 @@
+# Application fermée puis rouverte : la personne doit toujours être connectée.
+appId: fr.btpia.app
+---
+- pressKey: home
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Bon(jour|soir).*Marc.*"
+    timeout: 90000

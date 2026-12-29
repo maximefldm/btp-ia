@@ -88,7 +88,7 @@ export function RenderPanel({ data, eye, drawingId, name, evening }: { evening: 
         </ul>
       )}
       {open && (
-        <div role="dialog" aria-modal="true" aria-label={RENDERS[open.kind].label} className="fixed inset-0 z-50 overflow-y-auto bg-paper p-4" onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
+        <div role="dialog" aria-modal="true" aria-label={RENDERS[open.kind].label} className="fixed inset-0 z-50 overflow-y-auto bg-paper p-4 pt-[calc(1rem+var(--safe-top))]" onKeyDown={(e) => e.key === "Escape" && setOpen(null)}>
           <div className="mx-auto max-w-6xl space-y-3">
             <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{RENDERS[open.kind].label}</h2><button type="button" autoFocus className={button} onClick={() => setOpen(null)}>Fermer</button></div>
             <RenderPlayer kind={open.kind} files={open.files} stops={open.stops} base={`/api/renders/${open.id}`} />

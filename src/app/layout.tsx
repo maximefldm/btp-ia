@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 import { THEME_COLOR, THEME_COOKIE, asTheme } from "@/lib/theme";
+import { nativeApp } from "@/server/lib/native";
+import { NativeShell } from "@/components/native-shell";
 import { OfflineBoot } from "@/components/offline-boot";
 
 // Police servie par l'application : aucun appel à un service extérieur.
@@ -15,14 +17,15 @@ export const metadata: Metadata = {
   icons: { icon: "/icon.svg", apple: "/icon.svg" },
 };
 const theme = async () => asTheme((await cookies()).get(THEME_COOKIE)?.value);
-export const generateViewport = async (): Promise<Viewport> => ({ themeColor: THEME_COLOR[await theme()], width: "device-width", initialScale: 1 });
+export const generateViewport = async (): Promise<Viewport> => ({ themeColor: THEME_COLOR[await theme()], width: "device-width", initialScale: 1, ...((await nativeApp()) ? { viewportFit: "cover" as const, maximumScale: 1 } : {}) });
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr" data-theme={/* Lecture du cookie : rendu dynamique, indispensable aussi pour que Next applique le nonce CSP à ses scripts. */ await theme()} className={`h-full antialiased ${geist.variable}`}>
+    <html lang="fr" data-app={(await nativeApp()) ? "" : undefined} data-theme={/* Lecture du cookie : rendu dynamique, indispensable aussi pour que Next applique le nonce CSP à ses scripts. */ await theme()} className={`h-full antialiased ${geist.variable}`}>
       <body className="min-h-full">
         {children}
         <OfflineBoot />
+        <NativeShell />
       </body>
     </html>
   );

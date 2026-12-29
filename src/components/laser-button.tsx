@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bluetooth, BluetoothConnected } from "lucide-react";
 import { connectLaser, laserSupported, type Laser } from "@/lib/laser";
+import { isNative } from "@/lib/native";
 
 const noop = () => () => {};
 
@@ -18,7 +19,7 @@ export function LaserButton({ onMeters, idle = "Relier un télémètre" }: { onM
   });
   useEffect(() => () => live.current?.stop(), []);
 
-  if (!ok) return <p className="text-xs text-muted">La liaison Bluetooth demande Chrome, sur Android ou sur ordinateur. Ici, tapez la cote.</p>;
+  if (!ok) return <p className="text-xs text-muted">{isNative() ? "Tapez la cote lue sur le mètre laser." : "La liaison Bluetooth demande Chrome, sur Android ou sur ordinateur. Ici, tapez la cote."}</p>;
   const toggle = async () => {
     setError(null);
     if (live.current) {

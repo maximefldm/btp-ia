@@ -45,3 +45,15 @@ uploads/
 # Sauvegardes locales
 /backups
 __pycache__/
+
+# Applications mobiles : page de secours générée par npm run mobile:sync
+/mobile/dist/
+/android/app/google-services.json
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+/essais/
+/serveur.log
+/emulateur.log

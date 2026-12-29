@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
+import { nativeApp } from "@/server/lib/native";
 import { getConnection, getEmailConnection, providerReady } from "@/server/integrations/connections";
 import type { GoogleAdsConfig } from "@/server/integrations/google-ads";
 import type { MetaAdsConfig } from "@/server/integrations/meta-ads";
@@ -34,7 +35,7 @@ function Disconnect({ p }: { p: string }) {
   );
 }
 
-function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ads"; admin: boolean; label: string }) {
+async function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ads"; admin: boolean; label: string }) {
   if (c && on(c)) {
     const cfg = c.config as unknown as (MetaAdsConfig | GoogleAdsConfig) & { pages?: MetaAdsConfig["pages"]; pageId?: string };
     const several = cfg.accounts.length > 1 || (cfg.pages?.length ?? 0) > 1;
@@ -55,6 +56,7 @@ function AdAccount({ c, p, admin, label }: { c: Conn; p: "meta_ads" | "google_ad
       </div>
     );
   }
+  if (admin && (await nativeApp())) return <p className="mt-3 text-sm">À relier une fois depuis un ordinateur, dans Prospects puis Canaux.</p>;
   if (!admin) return <p className="mt-3 text-sm text-muted">Demandez au patron de relier le compte.</p>;
   if (!providerReady(p).ok) return <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">Branchement prêt, en attente d&apos;activation par BTP IA (validation de l&apos;application chez {p === "meta_ads" ? "Meta" : "Google"}). Vous pouvez déjà préparer vos publicités.</p>;
   return (

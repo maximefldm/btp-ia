@@ -1,0 +1,31 @@
+# Écrans principaux, et images des fiches des magasins.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: parcours
+---
+- runFlow: connexion.yaml
+# Sur iPad, la maison en 3D met quelques secondes à se dessiner.
+- waitForAnimationToEnd: { timeout: 15000 }
+- takeScreenshot: 1-accueil
+- runFlow:
+    when: { visible: "Menu" }
+    commands:
+      - tapOn: "Chantiers"
+# Sur iPad, « Chantiers » est d'abord un titre du menu, puis la page.
+- runFlow:
+    when: { notVisible: "Menu" }
+    commands:
+      - tapOn: { text: "Chantiers", index: 1 }
+- extendedWaitUntil: { visible: "Tous les statuts actifs|Filtrer", timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 2-chantiers
+- tapOn: "Rénovation maison Lambert.*"
+- extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 30000 }
+- waitForAnimationToEnd
+- takeScreenshot: 3-chantier
+- tapOn: "Planning"
+- extendedWaitUntil: { visible: "Cette semaine", timeout: 30000 }
+- takeScreenshot: 4-planning
+- tapOn: "Messages"
+- waitForAnimationToEnd
+- takeScreenshot: 5-messages
