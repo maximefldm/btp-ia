@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { and, eq, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { auditLogs, billingEvents, companies, memberships, plans, subscriptions, users } from "../db/schema";
-import { notify } from "../events/processor";
+import { sendEmail } from "../integrations/email";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { inDays } from "../lib/trial";
 import type { Ctx } from "../permissions";
@@ -150,8 +150,10 @@ function periodEnd(s: Stripe.Subscription): Date | null {
   return t ? new Date(t * 1000) : null;
 }
 
-async function ownerIds(tx: Tx, companyId: string) {
-  return (await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active")))).map((r) => r.u);
+/** Essai et abonnement : le patron est prévenu par email seulement. Les notifications s'affichent aussi dans l'application des magasins, où rien ne doit en parler (D-046). */
+export async function mailOwners(companyId: string, subject: string, text: string) {
+  const owners = await withSystem((tx) => tx.select({ name: users.name, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active"))));
+  for (const o of owners) await sendEmail({ to: o.email, onBehalfOf: companyId, subject, text: `Bonjour ${o.name},\n\n${text}\n\nL'équipe BTP IA` }).catch((e) => console.error("[abonnement]", companyId, e));
 }
 
 async function applySubscription(tx: Tx, s: Stripe.Subscription, companyHint?: string | null) {
@@ -202,7 +204,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   if (!event) throw new AppError("Signature invalide", "forbidden");
   // Compte d'une entreprise : elle peut y écrire ce qu'elle veut, donc jamais traité comme un événement de BTP IA.
   if (event.account) return (await import("./invoice-payments")).handleConnectEvent(event);
-  let sold: string | null = null, website: string | null = null;
+  let sold: string | null = null, website: string | null = null, mail: Parameters<typeof mailOwners> | null = null;
   const handled = await withSystem(async (tx) => {
     const inserted = await tx.insert(billingEvents).values({ providerEventId: event.id, type: event.type }).onConflictDoNothing().returning({ id: billingEvents.id });
     if (!inserted.length) return "duplicate";
@@ -232,7 +234,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         const r = await applySubscription(tx, event.data.object);
         companyId = r?.companyId ?? null;
         if (r && r.status === "cancelled" && r.previous !== "cancelled") {
-          await notify(tx, r.companyId, await ownerIds(tx, r.companyId), { type: "billing.cancelled", title: "Abonnement BTP IA résilié", body: "Rien n'est effacé : vos chantiers, devis et factures restent enregistrés.", link: "/", priority: 1 });
+          mail = [r.companyId, "Votre abonnement BTP IA est résilié", `L'accès est arrêté pour toute l'équipe. Rien n'est effacé : vos chantiers, devis et factures restent enregistrés.\n\nReprendre, télécharger vos données ou les faire effacer :\n${appUrl()}/settings/billing`];
         }
         break;
       }
@@ -245,7 +247,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
           if (row) {
             companyId = row.companyId;
             await tx.update(subscriptions).set({ status: "past_due", updatedAt: new Date() }).where(eq(subscriptions.id, row.id));
-            await notify(tx, row.companyId, await ownerIds(tx, row.companyId), { type: "billing.payment_failed", title: "Échec du paiement de l'abonnement", body: "Mettez à jour votre moyen de paiement pour éviter la suspension.", link: "/settings/billing", priority: 1 });
+            mail = [row.companyId, "Le paiement de votre abonnement BTP IA n'est pas passé", `Changez de carte ou d'IBAN pour garder l'accès :\n${appUrl()}/settings/billing`];
           }
         }
         break;
@@ -256,6 +258,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     if (companyId) await tx.update(billingEvents).set({ companyId }).where(eq(billingEvents.providerEventId, event.id));
     return event.type;
   });
+  if (mail) await mailOwners(...(mail as Parameters<typeof mailOwners>));
   if (website) await (await import("./websites")).tellWebsiteSale(website);
   if (sold) {
     await (await import("./connect-sales")).tellAdmins(sold);

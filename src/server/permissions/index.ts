@@ -90,7 +90,7 @@ export async function loadCtx(userId: string, companyId: string, opts: { evenLoc
   const trialEndsAt = subscribed(row.sub) ? undefined : (row.c.trialEndsAt ?? undefined);
   // Relu seulement une fois l'essai fini : aucune requête de plus pour les autres.
   const locked = !!trialEndsAt && trialEndsAt <= new Date() && (await (await import("../services/sale-settings")).offerOf("subscription")).open;
-  if (locked && !opts.evenLocked) throw new AppError("L'essai gratuit de cette entreprise est terminé", "trial_ended");
+  if (locked && !opts.evenLocked) throw new AppError("L'accès de cette entreprise est en pause", "trial_ended");
 
   const role = row.m.role as Role;
   const disabled = new Set(row.c.settings.disabledModules ?? []);

@@ -14,7 +14,7 @@ import { CloseCompany } from "@/components/close-company";
 import { Card } from "@/components/ui";
 import { dateFr, euros } from "@/lib/format";
 
-export const metadata = { title: "Essai terminé", robots: { index: false } };
+export const metadata = { title: "Accès arrêté", robots: { index: false } };
 const PAGE = 100;
 
 /** Accès arrêté à la fin de l'essai : s'abonner, reprendre ses données ou les effacer. Rien n'est supprimé par le blocage. */
@@ -35,16 +35,16 @@ export default async function TrialEndedPage({ searchParams }: { searchParams: P
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12 pt-[calc(2rem+var(--safe-top))]">
       <header className="mb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">{ctx.locked ? "Votre essai est terminé" : "Merci, votre accès est rouvert"}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">{ctx.locked ? (native ? "Accès en pause" : "Votre essai est terminé") : "Merci, votre accès est rouvert"}</h1>
         <p className="mt-2 max-w-2xl text-base">
           {!ctx.locked ? "Vous retrouvez tout comme avant." : !owner ? `L'accès de ${ctx.companyName} est arrêté pour le moment. Rien n'est effacé. ${ctx.role === "client" ? "Pour vos documents, contactez directement l'entreprise." : "Parlez-en au patron de l'entreprise."}`
-            : native ? `L'accès de ${ctx.companyName} est arrêté pour le moment. Vos chantiers, devis, factures et photos sont conservés.`
+            : native ? `L'accès de ${ctx.companyName} est en pause. Vos chantiers, devis, factures et photos sont conservés. Contactez l'assistance BTP IA.`
               : `Pour continuer avec ${ctx.companyName}, choisissez une formule. Vos chantiers, devis, factures et photos sont conservés : vous les retrouvez aussitôt.`}
         </p>
         {!ctx.locked && <Link href="/" className="press mt-4 inline-block rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white">Ouvrir BTP IA</Link>}
       </header>
       <div className="grid gap-4">
-        {/* Dans l'application des magasins : ni prix, ni achat, ni lien vers le site (D-046). */}
+        {/* Dans l'application des magasins : ni essai, ni prix, ni achat, ni lien vers le site (D-046). */}
         {owner && !native && <BillingPanel ctx={ctx} paiement={paiement} />}
         {mine && (
           <>
@@ -78,6 +78,7 @@ export default async function TrialEndedPage({ searchParams }: { searchParams: P
               <button className="press rounded-lg border border-line bg-paper px-3">Ouvrir</button>
             </form>
           )}
+          <Link href="/assistance" className="underline">Assistance</Link>
           <Link href="/settings/security" className="underline">Mon compte et mes données personnelles</Link>
           <form action={logoutAction}><button className="underline">Se déconnecter</button></form>
         </div>

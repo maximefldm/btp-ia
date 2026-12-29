@@ -54,7 +54,7 @@ export const field = "min-h-14! w-full rounded-[14px] border border-line-2 bg-pa
 export const main = "press flex min-h-14! w-full items-center justify-center gap-2 rounded-[14px] px-5 text-lg font-semibold brand-fill disabled:opacity-50 sm:w-auto sm:min-w-52";
 export const choice = "press min-h-14! rounded-[14px] border px-4 text-left text-base font-medium";
 
-export function SignupGuide({ fresh }: { fresh: boolean }) {
+export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean }) {
   const [step, setStep] = useState<Step>(fresh ? "nom" : "compte");
   const [a, setA] = useState<Answers>(EMPTY);
   const [resume, setResume] = useState<Step | null>(null);
@@ -237,7 +237,7 @@ export function SignupGuide({ fresh }: { fresh: boolean }) {
                   </div>
                 )}
                 <button type="submit" disabled={sending} aria-busy={sending} className={clsx(main, "mt-5")}>{sending ? "Création du compte…" : "Créer mon compte"}</button>
-                <p className="mt-4 text-sm font-medium">30 jours gratuits, toutes les fonctions, sans carte bancaire.</p>
+                {!native && <p className="mt-4 text-sm font-medium">30 jours gratuits, toutes les fonctions, sans carte bancaire.</p>}
                 <p className="mt-1 text-sm text-muted">Vos données restent à vous. <Link href="/confidentialite" target="_blank" className="text-accent">Confidentialité</Link></p>
               </form>
             )}
