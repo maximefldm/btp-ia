@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, deletedAt, id, ts, updatedAt, version } from "./_common";
 import { clients, sites, tasks } from "./core";
+import type { AutoSendKind } from "@/lib/auto-send";
 import type { LandResult } from "@/lib/land";
 import type { MessageAttachment, MessagePlace } from "@/lib/messages";
 import type { DrawingData } from "@/lib/drawing";
@@ -97,6 +98,8 @@ export const purchaseOrders = pgTable(
     notes: text("notes"),
     requestedBy: uuid("requested_by"),
     approvedBy: uuid("approved_by"),
+    /** Partie seule sous le plafond fixé par le patron (lib/auto-send). */
+    automatic: boolean("automatic").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -446,4 +449,28 @@ export const calls = pgTable(
     index("calls_callee_idx").on(t.calleeMembershipId, t.createdAt),
     index("calls_live_idx").on(t.status, t.createdAt).where(sql`status in ('ringing', 'active')`),
   ],
+);
+
+/**
+ * Messages partis sans qu'une personne appuie sur un bouton (lib/auto-send). La ligne est posée AVANT l'envoi, sous une clé unique :
+ * un message coupé en route reste « sending » et n'est jamais envoyé deux fois.
+ */
+export const autoMessages = pgTable(
+  "auto_messages",
+  {
+    id: id(),
+    companyId: companyId(),
+    kind: text("kind").$type<AutoSendKind>().notNull(),
+    key: text("key").notNull(),
+    channel: text("channel").$type<"email" | "sms">().notNull().default("email"),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    status: text("status").$type<"sending" | "sent" | "failed">().notNull().default("sending"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("auto_messages_key_uq").on(t.companyId, t.key), index("auto_messages_list_idx").on(t.companyId, t.createdAt), index("auto_messages_entity_idx").on(t.entityId, t.createdAt)],
 );

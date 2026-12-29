@@ -1,6 +1,7 @@
 import { ActionForm } from "@/components/action-form";
 import { FileInput } from "@/components/file-input";
 import { Badge, Field } from "@/components/ui";
+import { SUBCONTRACTOR_DOCS } from "@/lib/auto-send";
 import { dateFr, type Tone } from "@/lib/format";
 import { deleteCertificationAction, saveCertificationAction } from "@/app/_actions/team";
 
@@ -14,16 +15,17 @@ const COMMON = ["Carte BTP", "CACES R482 (engins de chantier)", "CACES R486 (nac
 
 type Cert = { id: string; workerId: string; name: string; number: string | null; issuer: string | null; obtainedOn: string | null; expiresOn: string | null; hasFile: boolean; state: "expired" | "soon" | "valid" };
 
-export function CertificationFields({ workerId, c }: { workerId: string; c?: Cert }) {
+export function CertificationFields({ workerId, c, sub }: { workerId: string; c?: Cert; sub?: boolean }) {
   return (
     <>
       <input type="hidden" name="workerId" value={workerId} />
       {c && <input type="hidden" name="id" value={c.id} />}
-      <Field label="Habilitation, CACES, formation" name="name" required maxLength={160} list="titres" defaultValue={c?.name} />
-      <datalist id="titres">{COMMON.map((n) => <option key={n} value={n} />)}</datalist>
+      <Field label={sub ? "Document" : "Habilitation, CACES, formation"} name="name" required maxLength={160} list="titres" defaultValue={c?.name} />
+      <datalist id="titres">{(sub ? SUBCONTRACTOR_DOCS.map((d) => d.name) : COMMON).map((n) => <option key={n} value={n} />)}</datalist>
+      {sub && <p className="text-xs text-muted">Sans date de fin, aucune alerte. L&apos;attestation de vigilance se redemande tous les six mois.</p>}
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Obtenue le" name="obtainedOn" type="date" defaultValue={c?.obtainedOn ?? ""} />
-        <Field label="Expire le" name="expiresOn" type="date" defaultValue={c?.expiresOn ?? ""} />
+        <Field label={sub ? "Délivré le" : "Obtenue le"} name="obtainedOn" type="date" defaultValue={c?.obtainedOn ?? ""} />
+        <Field label={sub ? "Valable jusqu'au" : "Expire le"} name="expiresOn" type="date" defaultValue={c?.expiresOn ?? ""} />
         <Field label="Numéro" name="number" maxLength={80} defaultValue={c?.number ?? ""} />
         <Field label="Organisme" name="issuer" maxLength={160} defaultValue={c?.issuer ?? ""} />
       </div>
@@ -32,8 +34,8 @@ export function CertificationFields({ workerId, c }: { workerId: string; c?: Cer
   );
 }
 
-export function CertificationList({ certs, canEdit, canOpen }: { certs: Cert[]; canEdit: boolean; canOpen: boolean }) {
-  if (!certs.length) return <p className="text-sm text-ink-2">Aucune habilitation enregistrée.</p>;
+export function CertificationList({ certs, canEdit, canOpen, sub }: { sub?: boolean; certs: Cert[]; canEdit: boolean; canOpen: boolean }) {
+  if (!certs.length) return <p className="text-sm text-ink-2">{sub ? "Aucun document enregistré." : "Aucune habilitation enregistrée."}</p>;
   return (
     <ul className="divide-y divide-line">
       {certs.map((c) => (
@@ -50,7 +52,7 @@ export function CertificationList({ certs, canEdit, canOpen }: { certs: Cert[]; 
           {canEdit && (
             <details className="mt-1">
               <summary className="cursor-pointer text-[13px] text-accent">Modifier</summary>
-              <ActionForm action={saveCertificationAction} className="mt-2 space-y-2"><CertificationFields workerId={c.workerId} c={c} /></ActionForm>
+              <ActionForm action={saveCertificationAction} className="mt-2 space-y-2"><CertificationFields sub={sub} workerId={c.workerId} c={c} /></ActionForm>
               <ActionForm action={deleteCertificationAction} submit="Retirer" variant="danger"><input type="hidden" name="id" value={c.id} /></ActionForm>
             </details>
           )}

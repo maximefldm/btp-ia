@@ -61,7 +61,7 @@ export async function siteReportPdf(ctx: Ctx, raw: z.input<typeof input>) {
     return { text: t.title, note: [period(t.startDate, t.dueDate), team ? t.blockedReason : null].filter(Boolean).join(" · "), tag: late && team ? "En retard" : TASK_STATUS[t.status]?.label, tone: isDone(t) ? ("green" as const) : (late || t.status === "blocked") && team ? ("red" as const) : ("gray" as const) };
   };
   const facts: [string, string | null | undefined][] = [
-    ["Statut", SITE_STATUS[s.status]?.label],
+    ["Statut", SITE_STATUS[d.forClient && s.status === "delayed" ? "in_progress" : s.status]?.label],
     ["Référence", s.reference],
     ["Client", s360.client?.name],
     ["Adresse", [s.address, [s.postalCode, s.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")],

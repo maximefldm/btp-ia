@@ -26,6 +26,15 @@ Devis accepté → chantier (dossier, tâches, échéancier d'acompte, liste du 
 
 Voir DEPLOYMENT.md, section Arrière-plan : `/api/cron/tick` toutes les 5 minutes.
 
+## Envois sans validation (T-128, D-060)
+
+Réglages : `companies.settings.autoSend` (`lib/auto-send.ts`), écran Automatisations, patron et administrateurs. Tout est éteint au départ, et rien ne part sans boîte mail reliée.
+
+- **Commande** : étape `auto_order` de « Stock bas » (`services/event-tools.ts`). Outil interne, invisible pour l'assistant. Si elle ne peut pas partir, l'étape suivante prépare la commande à valider.
+- **Point au client, rappel de rendez-vous, relance du fournisseur, demande d'attestation** : `services/auto-send.ts`, tournée toutes les 10 minutes, de 8 h à 20 h (jours ouvrés jusqu'à 18 h pour les deux derniers).
+- `auto_messages` garde chaque message et sert d'anti-doublon : la clé unique est prise avant l'envoi. Une ligne restée « sending » est à vérifier par une personne, jamais renvoyée seule. Durée : un an.
+- STOP, plafond d'emails du jour et comptes de test : gérés par `sendEmail`, donc aussi ici.
+
 ## Déclencheurs des appareils (T-104)
 
 `device.threshold`, `device.back_to_normal`, `device.alarm`, `device.located`, `device.silent`. `payload.siteId`, `payload.name` et, pour une mesure, `payload.text` et `payload.limit` sont utilisables dans les règles.

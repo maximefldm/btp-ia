@@ -3,6 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { BadgeCheck, Info } from "lucide-react";
+import { missingDocs } from "@/lib/auto-send";
 import { today } from "@/server/services/_base";
 import { agencyChoices } from "@/server/services/agencies";
 import { listCertifications } from "@/server/services/certifications";
@@ -25,6 +26,8 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
   const { worker: w, assignments, tasks, absences, timeEntries } = await orNotFound(getWorker(ctx, id));
   const manage = can(ctx, "team.write");
   const [certs, agencies, callee] = await Promise.all([listCertifications(ctx, id), agencyChoices(ctx), callableMember(ctx, w.membershipId)]);
+  const sub = w.kind === "subcontractor";
+  const missing = sub && w.active ? missingDocs(certs.map((c) => c.name)) : [];
   const day = today();
   const away = absences.find((a) => a.status === "approved" && a.startDate <= day && a.endDate >= day);
   const on = assignments.filter((a) => ["in_progress", "planned", "delayed"].includes(a.site.status) && (a.a.startDate ?? a.site.startDate ?? "0") <= day && (a.a.endDate ?? a.site.endDate ?? "9") >= day);
@@ -39,12 +42,13 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
         {w.skills.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Habilitations et formations" count={certs.length} icon={<BadgeCheck size={17} />}>
-          <CertificationList certs={certs} canEdit={manage} canOpen={manage || w.id === ctx.workerId} />
+        <Card title={sub ? "Attestations et assurances" : "Habilitations et formations"} count={certs.length} icon={<BadgeCheck size={17} />}>
+          {manage && missing.length > 0 && <p className="mb-3 text-sm"><span className="font-semibold text-warn">Il manque :</span> {missing.join(", ")}.</p>}
+          <CertificationList sub={sub} certs={certs} canEdit={manage} canOpen={manage || w.id === ctx.workerId} />
           {manage && (
             <details className="mt-3 border-t border-line pt-3">
-              <summary className="cursor-pointer text-sm font-medium text-accent">Ajouter une habilitation</summary>
-              <ActionForm action={saveCertificationAction} submit="Ajouter" className="mt-3 space-y-3"><CertificationFields workerId={w.id} /></ActionForm>
+              <summary className="cursor-pointer text-sm font-medium text-accent">{sub ? "Ajouter un document" : "Ajouter une habilitation"}</summary>
+              <ActionForm action={saveCertificationAction} submit="Ajouter" className="mt-3 space-y-3"><CertificationFields sub={sub} workerId={w.id} /></ActionForm>
             </details>
           )}
         </Card>
