@@ -43,7 +43,6 @@ fi
 if [ "$who" = android ] && [ $failed = 1 ]; then
   bad=$(python3 -c 'import sys,xml.etree.ElementTree as E; print(next((c.get("name") for c in E.parse(sys.argv[1]).iter("testcase") if c.find("failure") is not None), ""))' "$out/resultat.xml")
   if [ -n "$bad" ] && ! perl -e 'alarm 240; exec @ARGV' maestro test -e PASSWORD="$DEMO_PASSWORD" "mobile/tests/$bad.yaml"; then
-    node scripts/mobile/diag.mjs # TEMPORAIRE
     perl -e 'alarm 90; exec @ARGV' maestro hierarchy > "$out/ecran.txt" 2>&1
     python3 - "$out/ecran.txt" <<'PY'
 import json, sys
