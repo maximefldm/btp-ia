@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { companies } from "../db/schema";
 
 /**
- * Essai gratuit de 30 jours, sans carte (D-059, choix de FLORENCE). Ensuite l'accès s'arrête jusqu'à l'abonnement, pris sur le site.
+ * Essai gratuit de 30 jours, sans carte (D-060, choix de FLORENCE). Ensuite l'accès s'arrête jusqu'à l'abonnement, pris sur le site.
  * companies.trial_ends_at vide : jamais bloqué (démo, contrôleurs des magasins, testeurs, comptes offerts).
  * Tant que la vente n'est pas ouverte (/admin/plans), personne n'est bloqué : il n'y aurait aucun moyen de payer.
  */
