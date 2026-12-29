@@ -24,6 +24,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { BellLink, TopBar } from "@/components/topbar";
 import { canConnect } from "@/server/services/connect";
 import { activeSiteNames } from "@/server/services/sites";
+import { canCall } from "@/server/services/calls";
+import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
 import { OfflineBar } from "@/components/offline-bar";
 import { AiConsent } from "@/components/ai-consent";
@@ -55,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "ai.use") && { href: "/assistant", label: "Assistant", icon: "sparkles" },
     can(ctx, "inbox.read") && { href: "/inbox", label: "Boîte de réception", icon: "inbox", badge: unreadInbox || undefined },
     can(ctx, "messaging.read") && { href: "/messages", label: "Messages", icon: "message", badge: unreadMessages || undefined },
+    canCall(ctx) && { href: "/messages/appels", label: "Appels", icon: "phone" },
     can(ctx, "sites.read") && { group: "Chantiers", href: "/sites", label: "Chantiers", icon: "hardhat" },
     canCapture(ctx) && { group: "Chantiers", href: "/capture", label: "Montrer et dire", icon: "capture" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { group: "Chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
@@ -155,6 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </main>
       </div>
       <LiveUpdates />
+      {canCall(ctx) && <CallCenter />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
     </div>

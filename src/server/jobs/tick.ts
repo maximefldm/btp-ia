@@ -13,6 +13,7 @@ import { purgeDocuments } from "../services/documents";
 import { applyRetention, eraseClosedCompanies } from "../services/privacy";
 import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
+import { closeStaleCalls } from "../services/calls";
 import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
@@ -35,6 +36,7 @@ import { prepareNextTester } from "../demo/testers";
 const MIN = 60_000;
 const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "events", every: 0, run: () => processPendingEvents(200) },
+  { name: "calls", every: 0, run: closeStaleCalls },
   { name: "push", every: 0, run: () => deliverPendingPush() },
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
   { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },

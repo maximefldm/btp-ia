@@ -117,6 +117,9 @@ Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonct
 5. Scanner l'étiquette d'un matériel. Ouvrir un plan 3D, puis la réalité augmentée.
 6. Noter le modèle du téléphone et ce qui a bloqué.
 
+## Appels entre collègues (T-115)
+Dans l'application, un appel sonne quand elle est ouverte. Fermée, le téléphone reçoit une notification ordinaire (clés APNs et FCM nécessaires), pas une sonnerie plein écran. Ne pas promettre davantage dans la fiche. Pour le contrôleur : Menu > Appels ; un second compte est nécessaire pour décrocher.
+
 ## Jamais essayé
 Un vrai téléphone, les notifications (clés absentes), la signature et l'envoi aux magasins (comptes absents), la réalité augmentée. La caméra a été ouverte sur Android simulé, pas sur iPhone (le simulateur n'en a pas).
 
