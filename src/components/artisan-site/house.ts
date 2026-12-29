@@ -1,25 +1,28 @@
 /**
  * Maquette 3D des sites d'artisans : une maison montée pièce par pièce (parpaings, chevrons, ardoises, tuyaux, câbles).
- * Tout est dessiné par le code : aucun modèle ni image de tiers, rien à télécharger, même maison pour tous les métiers.
+ * Les pièces sont dessinées par le code, les matières et la vallée sont des photos libres de droits (world.ts).
  */
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Part, Pose } from "./steps";
+import { downpour, halo, lawn, leaves, loadShots, loadWide, real, splashes, valley } from "./world";
 
 type V3 = [number, number, number];
+/** Quelle partie de la vallée se trouve derrière la maison. */
+const TURN = 4.4;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const out = (t: number) => 1 - (1 - t) ** 3;
 /** Tirage stable : la maison est la même à chaque visite. */
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
-type Item = { pos: V3; size: V3; rot?: V3; at: number; from?: V3; tint?: number };
+type Item = { pos: V3; size: V3; rot?: V3; at: number; from?: V3; tint?: number; /** Pièce manquante quand le toit est usé. */ worn?: boolean };
 
 /** Pièces identiques posées l'une après l'autre : `at` (0 à 1) dit quand chacune arrive. */
 class Stack {
   mesh: THREE.InstancedMesh;
   private last = -1;
+  private gone = false;
   private q: THREE.Quaternion[];
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, private items: Item[], private span = 0.16) {
     this.mesh = new THREE.InstancedMesh(geo, mat, items.length);
@@ -30,14 +33,14 @@ class Stack {
     items.forEach((i, n) => this.mesh.setColorAt(n, c.setScalar(1 + (i.tint ?? 0))));
     this.set(1);
   }
-  set(p: number) {
-    if (Math.abs(p - this.last) < 0.0004) return false;
-    this.last = p;
+  set(p: number, gone = false) {
+    if (Math.abs(p - this.last) < 0.0004 && gone === this.gone) return false;
+    this.last = p; this.gone = gone;
     const m = new THREE.Matrix4(), v = new THREE.Vector3(), s = new THREE.Vector3(), q = new THREE.Quaternion(), spin = new THREE.Quaternion(), e = new THREE.Euler();
     this.items.forEach((it, n) => {
       const t = out(clamp((p * (1 + this.span) - it.at) / this.span)), k = 1 - t, f = it.from ?? [0, 1.6, 0];
       v.set(it.pos[0] + f[0] * k, it.pos[1] + f[1] * k, it.pos[2] + f[2] * k);
-      s.set(it.size[0], it.size[1], it.size[2]).multiplyScalar(t < 0.001 ? 0 : 0.35 + 0.65 * t);
+      s.set(it.size[0], it.size[1], it.size[2]).multiplyScalar(t < 0.001 || (gone && it.worn) ? 0 : 0.35 + 0.65 * t);
       q.copy(this.q[n]);
       if (k > 0.001) q.multiply(spin.setFromEuler(e.set(k * 1.1 * ((n % 5) - 2) * 0.4, k * 0.9 * ((n % 3) - 1), k * 0.7 * ((n % 4) - 1.5))));
       this.mesh.setMatrixAt(n, m.compose(v, q, s));
@@ -136,34 +139,46 @@ export type House = {
   yaw(v: number): void;
   resize(w: number, h: number, dpr: number): void;
   render(): void;
+  /** Place à l'écran d'un point de la maison, en pixels. */
+  /** Remplace les volumes par de vrais meubles, une fois la page affichée. */
+  furnish(dir: string): void;
+  project(at: V3): { x: number; y: number; front: boolean };
   moving(): boolean;
   dispose(): void;
 };
 
-export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: boolean): House {
+export async function buildHouse(canvas: HTMLCanvasElement, brand: string, light: boolean, base: string, redraw: () => void): Promise<House> {
+  const shots = await loadShots(base);
   seed = 7;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.92;
+  renderer.toneMappingExposure = 1;
   renderer.localClippingEnabled = true;
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+  const time = { value: 0 };
+  const land = valley(shots, TURN);
+  scene.add(land.box);
+  // La vallée éclaire la maison : ses reflets et ses ombres viennent de la photo.
+  const pmrem = new THREE.PMREMGenerator(renderer), dome = new THREE.Scene();
+  dome.add(land.box); land.uniforms.gain.value = 1.5;
+  const env = pmrem.fromScene(dome, 0.02, 0.1, 400).texture;
+  land.uniforms.gain.value = 1;
+  scene.add(land.box);
   scene.environment = env;
   pmrem.dispose();
-  const camera = new THREE.PerspectiveCamera(24, 1, 1, 200);
+  const camera = new THREE.PerspectiveCamera(33, 1, 0.5, 400);
 
-  const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
-  sun.position.set(9, 17, 13);
+  const sun = new THREE.DirectionalLight(0xffe6c2, 4);
+  sun.position.set(13, 14, 12);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(light ? 1024 : 2048);
-  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 15, bottom: -12, near: 1, far: 50 });
-  sun.shadow.normalBias = 0.03;
-  sun.shadow.radius = 5;
-  sun.shadow.intensity = 0.85;
-  const sky = new THREE.HemisphereLight(0xffffff, 0x9fb0a0, 0.5);
+  sun.shadow.mapSize.setScalar(light ? 1024 : 3072);
+  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 13, bottom: -12, near: 1, far: 50 });
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.radius = 3;
+  renderer.shadowMap.autoUpdate = false;
+  const sky = new THREE.HemisphereLight(0xcfe2ff, 0x6c7450, 0.35);
   scene.add(sun, sky);
 
   /* Matières, une série par partie pour pouvoir l'éclairer seule. */
@@ -175,18 +190,18 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   };
   const rise = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99), cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99);
   const block = std("murs", "#a9a8a2", { roughness: 0.95, clippingPlanes: [cut], clipShadows: true });
-  const plaster = std("murs", "#ece8de", { roughness: 0.96, clippingPlanes: [cut, rise], clipShadows: true, side: THREE.DoubleSide });
-  const cladding = std("murs", "#a56a3c", { roughness: 0.75, clippingPlanes: [cut], clipShadows: true, side: THREE.DoubleSide });
+  const plaster = std("murs", "#f1ede3", { roughness: 0.96, clippingPlanes: [cut, rise], clipShadows: true, side: THREE.DoubleSide });
+  const cladding = std("murs", "#b98552", { roughness: 0.75, clippingPlanes: [cut], clipShadows: true, side: THREE.DoubleSide });
   const inner = std("murs", "#dfdcd4", { roughness: 0.95 });
   const concrete = std("murs", "#a9a9a5", { roughness: 0.95 });
-  const oak = std("charpente", "#c98a48", { roughness: 0.7 });
-  const batten = std("toit", "#c99a64", { roughness: 0.8 });
-  const slate = std("toit", "#343a45", { roughness: 0.5, metalness: 0.1 });
+  const oak = std("charpente", "#d9a868", { roughness: 0.7 });
+  const batten = std("toit", "#d8b68a", { roughness: 0.8 });
+  const slate = std("toit", "#555556", { roughness: 0.5, metalness: 0.1 });
   const zinc = std("toit", "#9ba3a8", { roughness: 0.35, metalness: 0.75 });
   const brick = std("toit", "#a9573c", { roughness: 0.9 });
   const frame = std("fenetres", "#23272c", { roughness: 0.45 });
   const paint = std("fenetres", brand, { roughness: 0.55 });
-  const glass = std("fenetres", "#a9c4cf", { roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.42, depthWrite: false });
+  const glass = std("fenetres", "#24323a", { roughness: 0.04, metalness: 0.25, transparent: true, opacity: 0.6, depthWrite: false, envMapIntensity: 1.6 });
   const copper = std("eau", "#d07a4a", { roughness: 0.22, metalness: 0.95 });
   const cold = std("eau", "#2f7de0", { roughness: 0.4, emissive: "#2f7de0", emissiveIntensity: 0.25 });
   const warm = std("eau", "#e2472f", { roughness: 0.4, emissive: "#e2472f", emissiveIntensity: 0.25 });
@@ -195,15 +210,19 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   const bulb = std("electricite", "#fff4d6", { emissive: "#ffcf7a", emissiveIntensity: 0.4 });
   const spark = new THREE.MeshBasicMaterial({ color: "#fff6d8" });
   const drop = new THREE.MeshBasicMaterial({ color: "#ffffff" });
-  const grass = std("jardin", "#5d7f3c", { roughness: 1 });
-  const soil = std("jardin", "#6d5442", { roughness: 1 });
-  const leaf = std("jardin", "#3f6e33", { roughness: 0.9, flatShading: true });
-  const trunk = std("jardin", "#7a5a3f", { roughness: 1 });
-  const deck = std("jardin", "#9a6b40", { roughness: 0.75 });
+  const trunk = std("jardin", "#6b5846", { roughness: 1 });
+  const gravel = std("jardin", "#a39c8f", { roughness: 1 });
+  const deck = std("jardin", "#a98260", { roughness: 0.75 });
   const stone = std("jardin", "#b5b1a7", { roughness: 0.95 });
   const soft = std("murs", "#dcd8ce", { roughness: 1 });
   const accent = std("murs", brand, { roughness: 0.9 });
   const plank = std("murs", "#b98650", { roughness: 0.7 });
+
+  const steel = std("jardin", "#a7adb2", { roughness: 0.35, metalness: 0.85 });
+  real(block, shots.enduit, shots.enduitN, 0.9, false, 1.6); real(plaster, shots.enduit, shots.enduitN, 2.4, false, 0.5); plaster.map = null; real(inner, shots.enduit, shots.enduitN, 2.4, false, 0.4); inner.map = null; real(concrete, shots.enduit, shots.enduitN, 1.6);
+  real(brick, shots.enduit, shots.enduitN, 0.5, false, 1.5);
+  for (const m of [cladding, oak, batten, deck, plank]) real(m, shots.bois, shots.boisN, m === plank ? 1.4 : 0.9, true);
+  real(slate, shots.ardoise, shots.ardoiseN, 0.7, false, 1.3); real(gravel, shots.gravier, shots.gravierN, 1.3, false, 1.4); real(stone, shots.ardoise, shots.ardoiseN, 1.1); real(trunk, shots.ardoise, shots.ardoiseN, 0.8, false, 2);
 
   const box = new THREE.BoxGeometry(1, 1, 1);
   const parts: Record<Part, THREE.Group> = { murs: new THREE.Group(), charpente: new THREE.Group(), toit: new THREE.Group(), fenetres: new THREE.Group(), eau: new THREE.Group(), electricite: new THREE.Group(), jardin: new THREE.Group() };
@@ -218,27 +237,32 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   };
 
   /* ---------------------------------------------------------------- Terrain */
-  const base = new THREE.Mesh(new RoundedBoxGeometry(21, 1.1, 14.6, 5, 0.32), soil);
-  base.position.set(1.2, -0.75, 0.4); base.receiveShadow = true; base.castShadow = true;
-  const lawn = new THREE.Mesh(new RoundedBoxGeometry(21, 0.3, 14.6, 5, 0.15), grass);
-  lawn.position.set(1.2, -0.17, 0.4); lawn.receiveShadow = true;
-  parts.jardin.add(base, lawn);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.ShadowMaterial({ opacity: 0.3 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -1.31; ground.receiveShadow = true;
-  scene.add(ground);
-  const garden: Item[] = [], stones: Item[] = [], hedge: Item[] = [];
-  for (let i = 0; i < 24; i++) garden.push({ pos: [0.95 + i * 0.36, 0.02, 4.45], size: [0.33, 0.09, 2.5], at: i / 24, from: [0, 1.2, 1], tint: rnd() * 0.16 - 0.08 });
-  for (let i = 0; i < 6; i++) stones.push({ pos: [-1 + Math.sin(i) * 0.1, 0.01, 3.75 + i * 0.62], size: [1, 0.07, 0.5], at: i / 6, from: [0, 0.9, 0], tint: rnd() * 0.1 - 0.05 });
-  for (let i = 0; i < 26; i++) hedge.push({ pos: [-8.6 + i * 0.78, 0.42, -6.3], size: [0.84, 0.9 + rnd() * 0.14, 0.72], at: i / 26, from: [0, -0.9, 0], tint: rnd() * 0.24 - 0.12 });
-  const crown: Item[] = [], wood: Item[] = [];
-  for (const [tx, tz, s] of [[-7.4, 3.9, 1.15], [-7.6, -2.2, 0.95], [10.6, -3.4, 1.25], [-4.6, 5.9, 0.6], [10.9, 5.6, 0.7]]) {
-    wood.push({ pos: [tx, 0.75 * s, tz], size: [0.17 * s, 1.6 * s, 0.17 * s], at: 0.2, from: [0, -1, 0] });
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4, r = i ? 0.62 * s : 0;
-      crown.push({ pos: [tx + Math.cos(a) * r, (1.75 + (i % 3) * 0.48) * s, tz + Math.sin(a) * r], size: [s * (0.62 + rnd() * 0.25), s * (0.58 + rnd() * 0.2), s * (0.62 + rnd() * 0.25)], rot: [rnd() * 3, rnd() * 3, 0], at: 0.3 + i * 0.07, from: [0, -0.8, 0], tint: rnd() * 0.3 - 0.15 });
-    }
+  const turf = new THREE.Mesh(new THREE.CircleGeometry(24, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: shots.herbe, color: "#8f9440", roughness: 1, transparent: true, depthWrite: false }));
+  shots.herbe.repeat.set(16, 16);
+  // Le bord de la pelouse se fond dans la photo.
+  (turf.material as THREE.MeshStandardMaterial).onBeforeCompile = (sh) => {
+    sh.vertexShader = `varying vec2 ici;\n${sh.vertexShader}`.replace("#include <begin_vertex>", "#include <begin_vertex>\n ici = position.xz;");
+    sh.fragmentShader = `varying vec2 ici;\n${sh.fragmentShader}`.replace("#include <opaque_fragment>", "diffuseColor.a = smoothstep(24., 12., length(ici));\n#include <opaque_fragment>");
+  };
+  turf.position.set(1.5, 0.005, 2.5); turf.receiveShadow = true; turf.renderOrder = -5; scene.add(turf);
+  for (const [x, z, l, d] of [[0, 0, 11.4, 7.8], [7.3, 0.1, 5.2, 6]] as const) { const g = new THREE.Mesh(box, gravel); g.position.set(x, 0, z); g.scale.set(l, 0.05, d); g.receiveShadow = true; parts.jardin.add(g); }
+  const garden: Item[] = [], stones: Item[] = [], wood: Item[] = [];
+  for (let i = 0; i < 24; i++) garden.push({ pos: [0.95 + i * 0.36, 0.06, 4.95], size: [0.335, 0.09, 2.7], at: i / 24, from: [0, 1.2, 1], tint: rnd() * 0.2 - 0.1 });
+  for (let i = 0; i < 9; i++) stones.push({ pos: [-1 + Math.sin(i) * 0.12, 0.03, 4.3 + i * 0.72], size: [1.15, 0.07, 0.56], at: i / 9, from: [0, 0.9, 0], tint: rnd() * 0.16 - 0.08 });
+  const crowns: Parameters<typeof leaves>[0] = [], few = light ? 0.4 : 1;
+  for (const [tx, tz, s] of [[-9.4, 1.4, 1.5], [-8.6, -5.4, 1.25], [12.6, -5.2, 1.7], [-15, -9, 1.9], [14.5, 3.4, 1.05]]) {
+    wood.push({ pos: [tx, 1.1 * s, tz], size: [0.17 * s, 2.3 * s, 0.17 * s], at: 0 });
+    for (let i = 0; i < 4; i++) { const a = i * 1.7 + tx; wood.push({ pos: [tx + Math.cos(a) * 0.42 * s, 2.35 * s, tz + Math.sin(a) * 0.42 * s], size: [0.07 * s, 1.5 * s, 0.07 * s], rot: [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6], at: 0 }); }
+    for (let i = 0; i < 9; i++) { const a = i * 2.4, d = i ? 0.95 * s : 0; crowns.push({ at: [tx + Math.cos(a) * d, (2.75 + (i % 3) * 0.72) * s, tz + Math.sin(a) * d], r: [s * (0.85 + rnd() * 0.35), s * (0.7 + rnd() * 0.3), s * (0.85 + rnd() * 0.35)], n: Math.round(210 * few) }); }
   }
-  const gardens = [new Stack(box, deck, garden), new Stack(box, stone, stones), new Stack(new RoundedBoxGeometry(1, 1, 1, 2, 0.16), leaf, hedge), new Stack(new THREE.CylinderGeometry(0.7, 1, 1, 8), trunk, wood), new Stack(new THREE.IcosahedronGeometry(1, 2), leaf, crown)];
+  for (const [x, z, s] of [[-5.9, 4.4, 0.55], [-4.6, 4.35, 0.42], [-3.4, 4.45, 0.5], [10.3, 3.3, 0.6], [10.5, 1.6, 0.48], [10.4, -0.6, 0.55]]) crowns.push({ at: [x, s * 0.75, z], r: [s, s * 0.8, s], n: Math.round(130 * few) });
+  crowns.push({ at: [1, 0.75, -8.6], r: [11, 0.8, 0.55], n: Math.round(1900 * few), square: true });
+  const foliage = leaves(crowns, light ? 0.62 : 0.44, time);
+  parts.jardin.add(foliage);
+  const free = (x: number, z: number) => !((Math.abs(x) < 5.75 && Math.abs(z) < 3.95) || (x > 4.6 && x < 9.95 && z > -2.95 && z < 3.15) || (x > 0.7 && x < 9.5 && z > 3 && z < 6.35) || (Math.abs(x + 1) < 0.62 && z > 3 && z < 10.4));
+  const blades = lawn(light ? 9000 : 42000, free, time);
+  parts.jardin.add(blades);
+  const gardens = [new Stack(box, deck, garden), new Stack(box, stone, stones), new Stack(new THREE.CylinderGeometry(0.62, 1, 1, 9), trunk, wood)];
   gardens.forEach((g) => parts.jardin.add(g.mesh));
 
   /* ---------------------------------------------------------------- Dalle, intérieur */
@@ -246,22 +270,30 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   add(parts.murs, concrete, [(X + EX) / 2 + 0.1, 0, (EZ0 + EZ1) / 2], [EX - X + 0.2, 0.22, EZ1 - EZ0 + 0.3]);
   const planks: Item[] = [];
   for (let i = 0; i < 40; i++) planks.push({ pos: [-4.7 + (i % 20) * 0.494, 0.125, i < 20 ? -1.5 : 1.5], size: [0.47, 0.04, 2.95], at: (i % 20) / 20, from: [0, 0.8, 0], tint: rnd() * 0.16 - 0.08 });
+  for (let i = 0; i < 9; i++) planks.push({ pos: [5.42 + i * 0.44, 0.125, 0.1], size: [0.425, 0.04, EZ1 - EZ0 - 0.4], at: 0.5 + i / 20, from: [0, 0.8, 0], tint: rnd() * 0.16 - 0.08 });
   const floor = new Stack(box, plank, planks);
   parts.murs.add(floor.mesh);
   const room = new THREE.Group();
   parts.murs.add(room);
   // Cloisons
-  for (const [x, z, l, d] of [[-1.9, -1.55, 0.1, 2.9], [-3.45, -0.1, 3, 0.1], [2.2, -1.55, 0.1, 2.9], [0.75, -0.1, 0.9, 0.1], [2.9, -0.1, 1.4, 0.1]] as const) add(room, inner, [x, 1.25, z], [l, 2.3, d]);
+  for (const [x, z, l, d] of [[-1.9, -1.55, 0.1, 2.9], [-3.45, -0.1, 3, 0.1], [2.2, -1.55, 0.1, 2.9], [2.9, -0.1, 1.4, 0.1]] as const) add(room, inner, [x, 1.25, z], [l, 2.3, d]);
   // Séjour, cuisine, chambre, salle de bains : volumes simples, comme sur une maquette d'architecte.
   const rb = new RoundedBoxGeometry(1, 1, 1, 3, 0.12);
   const round = (mat: THREE.Material, pos: V3, size: V3) => { const m = new THREE.Mesh(rb, mat); m.position.set(...pos); m.scale.set(...size); m.castShadow = m.receiveShadow = true; room.add(m); };
-  round(accent, [2.4, 0.38, 0.55], [2.1, 0.45, 0.9]); round(accent, [2.4, 0.72, 0.2], [2.1, 0.6, 0.25]);
-  round(soft, [2.4, 0.3, 1.75], [1.1, 0.25, 0.6]); add(room, soft, [2.4, 0.15, 1.5], [3, 0.03, 2.3]);
+  const rough = new THREE.Group(); room.add(rough);
+  const keep0 = room.children.length;
+  round(accent, [2.4, 0.38, 0.75], [2.1, 0.45, 0.9]); round(accent, [2.4, 0.72, 0.4], [2.1, 0.6, 0.25]);
+  round(soft, [2.4, 0.3, 1.95], [1.1, 0.25, 0.6]);
   round(plank, [-3.4, 0.82, 1.5], [1.9, 0.07, 0.95]);
   for (const dx of [-0.6, 0, 0.6]) for (const dz of [-0.75, 0.75]) round(soft, [-3.4 + dx, 0.45, 1.5 + dz], [0.42, 0.5, 0.42]);
   round(soft, [-3.4, 0.38, -1.8], [1.6, 0.4, 2]); round(accent, [-3.4, 0.55, -1.4], [1.66, 0.16, 1.2]); round(inner, [-3.4, 0.66, -2.55], [1.3, 0.18, 0.4]);
-  round(soft, [0.2, 0.55, -2.75], [3.4, 0.88, 0.6]); round(inner, [0.2, 1.0, -2.75], [3.5, 0.06, 0.66]);
   round(plank, [7.4, 0.55, -1.4], [1.8, 0.08, 0.7]); round(accent, [6.6, 0.4, 0.9], [0.85, 0.55, 0.85]);
+  room.children.slice(keep0).forEach((m) => rough.add(m));
+  // Restent : tapis, cuisine, carrelage de la salle de bains.
+  const rug = std("murs", "#cfc8ba", { roughness: 1 }), tile = std("murs", "#e3e4e0", { roughness: 0.25 });
+  add(room, rug, [2.4, 0.165, 1.6], [3, 0.03, 2.1]); add(room, tile, [3.55, 0.15, -1.55], [2.6, 0.03, 2.8]);
+  add(room, soft, [0.2, 0.55, -2.75], [3.4, 0.86, 0.6]); add(room, slate, [0.2, 1.0, -2.75], [3.46, 0.05, 0.66]);
+  for (let i = 0; i < 5; i++) add(room, frame, [-1.15 + i * 0.68, 0.9, -2.44], [0.4, 0.02, 0.02]);
 
   /* ---------------------------------------------------------------- Murs, parpaing par parpaing */
   const blocks: Item[] = [], clad: Item[] = [], shell: THREE.Mesh[] = [];
@@ -363,13 +395,15 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   const sky2 = [{ x: -2.4, s: 1, d: 1.9 }, { x: 0.6, s: 1, d: 1.9 }];
   for (const s of [-1, 1]) for (let r = 0; r < rows; r++) {
     const d = slope - (r + 0.5) * th, [by, bz] = onRoof(s, d, 0);
-    battens.push({ pos: [0, by, bz], size: [W, 0.035, 0.05], rot: [s * PITCH, 0, 0], at: (r / rows) * 0.25, from: [0, 1.2, s * 0.6] });
+    const holes = sky2.filter((k) => k.s === s && Math.abs(k.d - d) < 0.66).map((k) => k.x).sort((a, b) => a - b);
+    let left = -W / 2 + 0.07;
+    for (const hx of [...holes, W / 2 + 0.38]) { const l = hx - 0.45 - left; if (l > 0.1) battens.push({ pos: [left + l / 2, by, bz], size: [l, 0.035, 0.05], rot: [s * PITCH, 0, 0], at: (r / rows) * 0.25, from: [0, 1.2, s * 0.6] }); left = hx + 0.45; }
     for (let c = 0; c < cols; c++) {
       const x = -W / 2 - 0.05 + (c + 0.5 + (r % 2 ? 0.25 : -0.25)) * tw;
       if (Math.abs(x) > W / 2 + 0.06) continue;
       if (sky2.some((k) => k.s === s && Math.abs(k.x - x) < 0.5 && Math.abs(k.d - d) < 0.72)) continue;
       const [y, z] = onRoof(s, d, 0.05);
-      tiles.push({ pos: [x, y, z], size: [tw - 0.014, 0.028, th * 1.55], rot: [s * PITCH - s * 0.045, 0, 0], at: 0.2 + (r / rows) * 0.62 + (c / cols) * 0.1, from: [0, 1.5, s * 1.1], tint: rnd() * 0.5 - 0.2 });
+      tiles.push({ pos: [x, y, z], size: [tw - 0.014, 0.028, th * 1.55], rot: [s * PITCH - s * 0.045, 0, 0], at: 0.2 + (r / rows) * 0.62 + (c / cols) * 0.1, from: [0, 1.5, s * 1.1], tint: rnd() * 0.5 - 0.2, worn: (s > 0 && ((x - 2.9) / 0.95) ** 2 + ((d - 2.55) / 0.75) ** 2 < 0.75 + rnd() * 0.6) || rnd() < 0.035 });
     }
   }
   for (const k of sky2) {
@@ -385,9 +419,13 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   for (let r = 0; r < 13; r++) for (let c = 0; c < 4; c++) bricks.push({ pos: [-3.5 + (c % 2 ? 0.17 : -0.17), H + 1.5 + r * 0.15 + 0.6, -0.95 + (c < 2 ? 0.15 : -0.15)], size: [0.33, 0.135, 0.29], at: 0.55 + (r / 13) * 0.35, from: [0, 1.5, 0], tint: rnd() * 0.36 - 0.18 });
   bricks.push({ pos: [-3.5, H + 4.12, -0.95], size: [0.86, 0.09, 0.78], at: 0.95, tint: -0.3 });
   const skyGlass = new Stack(box, glass, sky2.map((k) => { const [y, z] = onRoof(k.s, k.d, 0.1); return { pos: [k.x, y, z] as V3, size: [0.78, 0.04, 1.18] as V3, rot: [k.s * PITCH, 0, 0] as V3, at: 0.85, from: [0, 1.6, 1] as V3 }; }));
+  // Planches de rive : elles ferment les côtés du toit.
+  const trims: Item[] = [];
+  for (const x of [-W / 2 - 0.09, W / 2 + 0.09]) for (const s of [-1, 1]) { const [y, z] = onRoof(s, slope / 2, -0.07); trims.push({ pos: [x, y, z], size: [0.035, 0.27, slope + 0.05], rot: [s * PITCH, 0, 0], at: 0.72, from: [Math.sign(x) * 1.6, 0.4, 0] }); }
+  for (const s of [-1, 1]) { const [y, z] = onRoof(s, slope - 0.02, -0.17); trims.push({ pos: [0, y, z], size: [W + 0.1, 0.2, 0.03], at: 0.7, from: [0, 0, s * 1.6] }); }
   // Toit plat de l'extension
   metal.push({ pos: [(X + EX) / 2 + 0.13, EH + 0.2, (EZ0 + EZ1) / 2], size: [EX - X + 0.3, 0.2, EZ1 - EZ0 + 0.4], at: 0.6, from: [0, 2.6, 0] });
-  const roof = [new Stack(box, batten, battens), new Stack(box, slate, tiles, 0.1), new Stack(box, zinc, metal), new Stack(box, brick, bricks), skyGlass];
+  const roof = [new Stack(box, batten, battens), new Stack(box, slate, tiles, 0.1), new Stack(box, zinc, metal), new Stack(box, brick, bricks), skyGlass, new Stack(box, frame, trims)];
   roof.forEach((s) => parts.toit.add(s.mesh));
 
   /* ---------------------------------------------------------------- Eau et chauffage */
@@ -434,53 +472,98 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
   const sunPanels = new Stack(box, pv, solar, 0.4);
   parts.electricite.add(sunPanels.mesh);
 
+  /* ---------------------------------------------------------------- Chantier : échafaudage, échelle, matériaux */
+  const tubes: Item[] = [], boards: Item[] = [], pallet: Item[] = [];
+  const pole = (a: V3, b: V3, at: number) => {
+    const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a)), e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+    tubes.push({ pos: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], size: [0.052, d.length(), 0.052], rot: [e.x, e.y, e.z], at, from: [0, 0.8, 1.6] });
+  };
+  const z0 = Z + 0.62, z1 = Z + 1.5, xs = [-5.4, -2.7, 0, 2.7, 5.4];
+  xs.forEach((x, i) => { for (const z of [z0, z1]) pole([x, 0, z], [x, z === z1 ? 3.95 : 2.9, z], i * 0.05); for (const y of [0.35, 2.55]) pole([x, y, z0], [x, y, z1], 0.25 + i * 0.03); });
+  for (const y of [0.35, 2.55, 3.2, 3.85]) pole([xs[0], y, z1], [xs[4], y, z1], 0.4);
+  pole([xs[0], 0.35, z1], [xs[1], 2.55, z1], 0.5); pole([xs[4], 0.35, z1], [xs[3], 2.55, z1], 0.5);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) boards.push({ pos: [xs[i] + 1.35, 2.62, z0 + 0.15 + k * 0.29], size: [2.68, 0.045, 0.27], at: 0.55 + i * 0.05, from: [0, 0.6, 1.5], tint: rnd() * 0.2 });
+  for (const dx of [-0.2, 0.2]) pole([4.1 + dx, 0, z1 + 1.1], [4.1 + dx, 4, z1 - 0.02], 0.7);
+  for (let i = 1; i < 12; i++) pole([3.9, i / 3, z1 + 1.1 * (1 - i / 12)], [4.3, i / 3, z1 + 1.1 * (1 - i / 12)], 0.75);
+  // Palette d'ardoises
+  for (let i = 0; i < 5; i++) boards.push({ pos: [-3.4 + 0, 0.13, 6.2 + i * 0.22], size: [1.2, 0.03, 0.16], at: 0.3 });
+  for (const dx of [-0.5, 0, 0.5]) boards.push({ pos: [-3.4 + dx, 0.07, 6.64], size: [0.1, 0.1, 1.05], at: 0.3 });
+  for (let i = 0; i < 22; i++) for (const dz of [0, 0.5]) pallet.push({ pos: [-3.9 + i * 0.047, 0.31, 6.38 + dz], size: [0.03, 0.34, 0.44], rot: [0, 0, 0.12], at: 0.4 + i * 0.02, tint: rnd() * 0.4 - 0.2 });
+  const works = [new Stack(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), steel, tubes), new Stack(box, batten, boards), new Stack(box, slate, pallet)];
+  works.forEach((g) => scene.add(g.mesh));
+
+  /* ---------------------------------------------------------------- Pluie, fuite d'eau, halos */
+  const rain = downpour(light ? 1400 : 4200, time);
+  const hits: V3[] = [];
+  for (let i = 0; i < (light ? 160 : 420); i++) { const s = rnd() < 0.75 ? 1 : -1, d = rnd() * slope, [y, z] = onRoof(s, d, 0.1); hits.push(rnd() < 0.72 ? [rnd() * W - W / 2, y, z] : [1 + rnd() * 8.4, 0.12, 3.7 + rnd() * 2.5]); }
+  const splash = splashes(hits, time);
+  scene.add(rain.mesh, splash.mesh);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#2c7fa8", roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.72 }));
+  { const q = pool.geometry.attributes.position; for (let i = 1; i < q.count; i++) { const a = (i / 40) * 6.283, k = 1 + 0.16 * Math.sin(a * 3) + 0.1 * Math.sin(a * 5 + 1); q.setX(i, q.getX(i) * k); q.setZ(i, q.getZ(i) * k); } }
+  pool.position.set(3.3, 0.176, -1.15);
+  const drips = splashes(Array.from({ length: 26 }, (): V3 => [3.3 + (rnd() - 0.5) * 1.6, 0.2, -1.15 + (rnd() - 0.5) * 1.2]), time);
+  scene.add(pool, drips.mesh);
+  const haloMat = halo(), halos = [...lampsAt.slice(0, 5), [-1, 2.45, 3.6] as V3].map(([x, y, z]) => { const h = new THREE.Sprite(haloMat); h.position.set(x, y - 0.1, z); h.scale.setScalar(3.1); scene.add(h); return h; });
+
   /* ---------------------------------------------------------------- Mise en scène */
-  const sunDay = new THREE.Color(0xfff1dc), sunNight = new THREE.Color(0x7f9dff);
+  const sunDay = new THREE.Color(0xffe6c2), sunNight = new THREE.Color(0x7f9dff), sunRain = new THREE.Color(0xb9c8d8), fresh = slate.color.clone(), old = new THREE.Color("#57574a");
+  const raw = block.color.clone(), painted = new THREE.Color("#fffdf6");
+  const shine = [slate, deck, gravel, stone, zinc].map((m) => ({ m, r: m.roughness }));
   const glow = new THREE.Color("#ffb457");
   const marked = new Set<Part>();
   const level: Record<Part, number> = { murs: 0, charpente: 0, toit: 0, fenetres: 0, eau: 0, electricite: 0, jardin: 0 };
   const keep = new Map<THREE.MeshStandardMaterial, { c: THREE.Color; i: number }>();
   Object.values(mats).flat().forEach((m) => keep.set(m, { c: m.emissive.clone(), i: m.emissiveIntensity }));
   const lit = new THREE.Color(brand).lerp(new THREE.Color("#ffffff"), 0.25);
-  let turn = 0, size = { w: 1, h: 1 }, busy = false, night = 0;
+  let shape = "";
+  let turn = 0, size = { w: 1, h: 1, dpr: 1 }, busy = false, night = 0;
 
   const view = (pose: Pose) => {
     const tall = size.w / size.h < 0.85, wide = Math.max(0, 1.5 - size.w / size.h);
     const az = ((pose.az + turn) * Math.PI) / 180, el = (pose.el * Math.PI) / 180;
-    const d = pose.dist * (tall ? 2.25 : 1.1 + wide * 0.45);
+    const d = pose.dist * (tall ? 1.95 : 1.08 + wide * 0.45);
     const t = new THREE.Vector3(pose.at[0], pose.at[1], pose.at[2]);
     camera.position.set(t.x + Math.sin(az) * Math.cos(el) * d, t.y + Math.sin(el) * d, t.z + Math.cos(az) * Math.cos(el) * d);
+    camera.position.y = Math.max(0.9, camera.position.y);
     camera.lookAt(t);
     // Laisse la place du texte : à côté sur ordinateur, en dessous sur téléphone.
     camera.setViewOffset(size.w, size.h, tall ? 0 : -pose.side * size.w * 0.2, tall ? size.h * pose.down : 0, size.w, size.h);
   };
 
+  let gone = false;
+  if (!light) void loadWide(base).then((t) => { if (gone) return t.dispose(); land.uniforms.day.value = t; redraw(); }).catch(() => {});
   return {
-    set(pose, time) {
-      const p = pose.p;
-      masonry.set(p.murs); wooden.set(p.bardage);
+    set(pose, now) {
+      const p = pose.p, worn = p.usure > 0.6;
+      time.value = now;
+      let moved = [masonry.set(p.murs), wooden.set(p.bardage), ...windows.map((s) => s.set(p.fenetres)), timber.set(p.charpente), ...roof.map((s) => s.set(p.toit, worn)), floor.set(p.sol), radiators.set(p.eau), sunPanels.set(p.solaire), ...gardens.map((g, i) => g.set(i < 2 ? p.jardin : p.arbres)), ...works.map((g) => g.set(p.echafaudage))].some(Boolean);
       rise.constant = p.enduit >= 0.999 ? 99 : p.enduit * (top + 0.2);
       // Coupe au niveau d'un joint : on voit le dessus des parpaings, jamais l'intérieur d'un bloc.
       cut.constant = p.coupe <= 0.001 ? 99 : top + 0.2 - p.coupe * (top + 0.2 - 1.121);
       shell.forEach((m) => (m.visible = p.enduit > 0.01));
-      windows.forEach((s) => s.set(p.fenetres));
-      timber.set(p.charpente);
-      roof.forEach((s) => s.set(p.toit));
-      floor.set(p.sol);
       room.visible = p.pieces > 0.01; room.scale.set(1, Math.max(0.01, p.pieces), 1); room.position.y = 0.13 * (1 - p.pieces);
-      pipes.forEach((r) => r.set(p.eau)); radiators.set(p.eau); fit.visible = p.eau > 0.02; fit.scale.setScalar(1); fit.position.y = (1 - out(clamp(p.eau * 2))) * 2;
-      cables.set(p.electricite); board.visible = p.electricite > 0.05; shades.forEach((m) => (m.visible = p.electricite > 0.9 || pose.night > 0.05));
-      sunPanels.set(p.solaire);
-      gardens.forEach((g, i) => g.set(i < 2 ? p.jardin : p.arbres));
+      for (const r of pipes) moved = r.set(p.coupe > 0.01 || p.fenetres < 0.5 ? p.eau : 0) || moved; fit.visible = p.pieces > 0.3 && p.coupe > 0.01;
+      block.color.lerpColors(raw, painted, p.coupe);
+      moved = cables.set(p.electricite) || moved; board.visible = p.electricite > 0.05; shades.forEach((m) => (m.visible = p.electricite > 0.9 || pose.night > 0.05));
       parts.charpente.position.y = pose.lift * 2.6; parts.toit.position.y = pose.lift * 4.6; sunPanels.mesh.position.y = pose.lift * 5.4;
-      pipes.forEach((r) => r.flow(time)); cables.flow(time);
+      pipes.forEach((r) => r.flow(now)); cables.flow(now);
 
       night = pose.night;
-      sun.color.lerpColors(sunDay, sunNight, night);
-      sun.intensity = 3.4 - night * 2.75;
-      sky.intensity = 0.5 - night * 0.38;
-      scene.environmentIntensity = 0.4 - night * 0.3;
-      lamps.forEach((l) => (l.intensity = night * 17)); porch.intensity = night * 9;
+      const wet = pose.rain, sig = `${p.enduit.toFixed(3)}|${p.coupe.toFixed(3)}|${p.pieces.toFixed(3)}|${pose.lift.toFixed(3)}|${p.eau.toFixed(3)}`;
+      if (moved || sig !== shape) { renderer.shadowMap.needsUpdate = true; shape = sig; }
+      sun.color.lerpColors(sunDay, sunRain, wet).lerp(sunNight, night);
+      sun.intensity = (4 - wet * 3.1) * (1 - night) + night * 0.95;
+      sky.intensity = 0.35 + wet * 0.25 - night * 0.22;
+      scene.environmentIntensity = (0.95 - wet * 0.42) * (1 - night) + night * 0.13;
+      land.uniforms.rain.value = wet; land.uniforms.night.value = night;
+      rain.set(wet * (p.coupe > 0.3 ? 0 : 1)); splash.set(wet * p.toit * (p.coupe > 0.3 ? 0 : 1), size.dpr * (size.h / 900));
+      slate.color.lerpColors(fresh, old, clamp((p.usure - 0.4) / 0.3)).multiplyScalar(1 - wet * 0.3);
+      for (const { m, r } of shine) m.roughness = r * (1 - wet * 0.55);
+      pool.visible = drips.mesh.visible = p.fuite > 0.02; pool.scale.setScalar(0.1 + p.fuite * 0.92); drips.set(p.fuite, size.dpr * (size.h / 900));
+      warm.emissiveIntensity = 0.25 + p.chaud * 0.9; white.emissive.set("#ff5a1f"); white.emissiveIntensity = p.chaud * 0.55;
+      const lampOn = Math.max(night, wet * 0.75) * (pose.dark ? p.electricite : 1);
+      lamps.forEach((l, i) => (l.intensity = 15 * (pose.dark ? clamp(p.electricite * 6 - i) : lampOn))); porch.intensity = lampOn * 7;
+      haloMat.opacity = night * lampOn * 0.75; halos.forEach((h) => (h.visible = haloMat.opacity > 0.02));
 
       busy = false;
       for (const k of Object.keys(level) as Part[]) {
@@ -489,33 +572,47 @@ export function buildHouse(canvas: HTMLCanvasElement, brand: string, light: bool
         level[k] += (want - level[k]) * 0.14;
         for (const m of mats[k]) {
           const o = keep.get(m)!;
-          m.emissive.copy(o.c); m.emissiveIntensity = o.i;
+          if (level[k] <= 0.01) { if (m !== warm && m !== white) { m.emissive.copy(o.c); m.emissiveIntensity = o.i; } continue; }
           if (level[k] > 0.01) { m.emissive.copy(o.c).multiplyScalar(o.i).lerp(lit, level[k] * 0.55); m.emissiveIntensity = 1; }
         }
       }
-      if (level.fenetres < 0.01) { glass.emissive.copy(glow); glass.emissiveIntensity = night * 0.95; }
-      glass.opacity = 0.42 + night * 0.3;
-      if (level.electricite < 0.01) bulb.emissiveIntensity = 0.5 + night * 3;
+      if (level.fenetres < 0.01) { glass.emissive.copy(glow); glass.emissiveIntensity = lampOn * 0.6; }
+      glass.opacity = 0.62 - p.coupe * 0.3;
+      if (level.electricite < 0.01) bulb.emissiveIntensity = 0.3 + lampOn * 4;
       view(pose);
     },
     pick(x, y) {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(x, y), camera);
       for (const m of [masonry, wooden, timber, floor, ...windows, ...roof, ...gardens, sunPanels, radiators]) m.mesh.boundingSphere = null;
-      const hit = ray.intersectObjects(Object.values(parts), true).find((h) => h.object.visible);
+      const hit = ray.intersectObjects(Object.values(parts), true).find((h) => h.object.visible && h.object !== foliage && h.object !== blades);
       let o: THREE.Object3D | null = hit?.object ?? null;
       while (o && !o.userData.part) o = o.parent;
       return (o?.userData.part as Part) ?? null;
     },
     mark(list) { marked.clear(); list.forEach((k) => marked.add(k)); busy = true; },
     yaw(v) { turn = v; },
-    resize(w, h, dpr) { size = { w, h }; camera.aspect = w / h; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.updateProjectionMatrix(); },
+    resize(w, h, dpr) { size = { w, h, dpr }; camera.aspect = w / h; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.updateProjectionMatrix(); },
     render() { renderer.render(scene, camera); },
+    furnish(dir) {
+      const put: [string, V3, number][] = [["canape-3", [2.4, 0.18, 0.75], 0], ["table-basse", [2.4, 0.18, 1.95], 0], ["table-repas", [-3.4, 0.145, 1.5], 0], ["lit-160", [-3.4, 0.145, -1.75], 0], ["linge-160", [-3.4, 0.145, -1.75], 0], ["lounge", [6.7, 0.145, 0.9], 0.6], ["commode", [7.4, 0.145, -2.3], 0], ...[-0.45, 0.45].flatMap((dx): [string, V3, number][] => [["chaise", [-3.4 + dx, 0.145, 0.85], 0], ["chaise", [-3.4 + dx, 0.145, 2.15], Math.PI]])];
+      void import("three/examples/jsm/loaders/GLTFLoader.js").then(async ({ GLTFLoader }) => {
+        const l = new GLTFLoader(), names = [...new Set(put.map((x) => x[0]))];
+        const got = new Map(await Promise.all(names.map(async (n) => [n, (await l.loadAsync(`${dir}${n}.glb`)).scene] as const)));
+        if (gone) return;
+        for (const [n, at, turn] of put) { const m = got.get(n)!.clone(); m.position.set(...at); m.rotation.y = turn; m.traverse((o) => { o.castShadow = o.receiveShadow = true; }); room.add(m); }
+        rough.visible = false; shape = ""; redraw();
+      }).catch(() => { /* Les volumes simples restent. */ });
+    },
+    project(at) {
+      const v = new THREE.Vector3(...at).project(camera);
+      return { x: ((v.x + 1) / 2) * size.w, y: ((1 - v.y) / 2) * size.h, front: v.z < 1 };
+    },
     moving: () => busy,
     dispose() {
       scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
       Object.values(mats).flat().forEach((m) => m.dispose());
-      env.dispose(); renderer.dispose();
+      Object.values(shots).forEach((t) => t.dispose()); env.dispose(); renderer.dispose(); gone = true;
     },
   };
 }

@@ -93,7 +93,11 @@ async function entry() {
 }
 
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
-export const requireCtx = cache(async (): Promise<Ctx> => {
+export const requireCtx = cache(() => resolveCtx(false));
+/** Même contexte, essai terminé compris : payer, exporter ou effacer ses données, rien d'autre. */
+export const requireCtxEvenLocked = cache(() => resolveCtx(true));
+
+async function resolveCtx(evenLocked: boolean): Promise<Ctx> {
   const s = await getSession();
   if (!s) redirect(await entry());
   if (!s.s.mfaPassed && s.u.totpEnabled) redirect(await backTo("/login/2fa"));
@@ -104,8 +108,9 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
     companyId = m.companyId;
     await updateSession({ companyId });
   }
-  const ctx = await loadCtx(s.u.id, companyId).catch((e) => {
+  const ctx = await loadCtx(s.u.id, companyId, { evenLocked }).catch((e) => {
     if (e instanceof AppError && e.code === "suspended") redirect("/suspended");
+    if (e instanceof AppError && e.code === "trial_ended") redirect("/essai-termine");
     throw e;
   });
   // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
@@ -113,7 +118,7 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
     redirect("/settings/security?setup2fa=1");
   }
   return ctx;
-});
+}
 
 /** Variante sans exigence de 2FA (page de configuration 2FA elle-même). */
 export async function requireUser() {
@@ -124,11 +129,11 @@ export async function requireUser() {
 }
 
 /** Pour les Route Handlers : contexte ou null, sans redirection. */
-export async function getCtx(): Promise<Ctx | null> {
+export async function getCtx(opts: { evenLocked?: boolean } = {}): Promise<Ctx | null> {
   const s = await getSession();
   if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || !s.s.companyId) return null;
   try {
-    const ctx = await loadCtx(s.u.id, s.s.companyId);
+    const ctx = await loadCtx(s.u.id, s.s.companyId, opts);
     return mfaMissing(ctx, s.u) ? null : ctx;
   } catch {
     return null;

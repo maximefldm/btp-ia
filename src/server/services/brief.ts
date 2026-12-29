@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { auditLogs, companies, dailyBriefs, memberships, purchaseOrders, scheduledJobs } from "../db/schema";
@@ -85,7 +86,7 @@ export async function generateBrief(companyId: string, day: string) {
 export async function runDueBriefs(now = new Date()) {
   const parisHour = Number(now.toLocaleString("fr-FR", { hour: "2-digit", hour12: false, timeZone: "Europe/Paris" }));
   const day = now.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
-  const list = await withSystem((tx) => tx.select({ id: companies.id, settings: companies.settings }).from(companies).where(eq(companies.status, "active")));
+  const list = await withSystem((tx) => tx.select({ id: companies.id, settings: companies.settings }).from(companies).where(companyOpen()));
   for (const c of list) {
     if ((c.settings.dailyBriefHour ?? 7) !== parisHour) continue;
     const [lock] = await withSystem((tx) =>

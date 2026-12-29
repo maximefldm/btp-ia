@@ -36,7 +36,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 | Règle | Risque ici | Réponse |
 |---|---|---|
 | Apple 4.2 | Site emballé | Lecteur de QR code, ouverture des fichiers, réalité augmentée, partage et mode hors ligne du téléphone |
-| Apple 3.1.1 et 3.1.3(c) | Abonnement payé hors d'Apple | Vendu aux entreprises seulement. Inscription gratuite dans l'application, au nom d'une entreprise (D-059). Aucun prix, aucune mention d'essai ni d'abonnement, aucun lien d'achat |
+| Apple 3.1.1 et 3.1.3(c) | Abonnement payé hors d'Apple | Vendu aux entreprises seulement. Inscription gratuite dans l'application, au nom d'une entreprise (D-062). Aucun prix, aucune mention d'essai ni d'abonnement, aucun lien d'achat |
 | Apple 3.1.3(e) | Appareils Connect | Objets physiques. Catalogue caché dans l'application tant que la vente est fermée |
 | Apple 5.1.1(v), Google | Suppression du compte | Sécurité du compte > Supprimer mon compte, et page publique `/supprimer-compte` |
 | Apple 5.1.2(i) | Données envoyées à une IA | Accord demandé avant le premier usage, avec le nom de chaque société, et retirable |

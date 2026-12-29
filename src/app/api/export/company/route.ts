@@ -8,7 +8,7 @@ export const maxDuration = 60;
 
 /** Export JSON de toutes les données de l'entreprise (patron, 2FA validée). */
 export async function GET() {
-  const ctx = await getCtx();
+  const ctx = await getCtx({ evenLocked: true });
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   if (!(await rateLimit(`export-company:${ctx.companyId}`, 3, 60 * 60_000))) return NextResponse.json({ error: "3 exports par heure au maximum" }, { status: 429 });
   try {

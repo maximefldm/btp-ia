@@ -68,7 +68,7 @@ export default async function SettingsPage() {
               <Field label="Téléphone" name="phone" defaultValue={company.phone ?? ""} />
               <Field label="Email" name="email" defaultValue={company.email ?? ""} />
               <Field label="TVA par défaut (%)" name="defaultVatRate" defaultValue={String(ctx.settings.defaultVatRate ?? 20)} />
-              <Field label="Délai de paiement (jours)" name="paymentTermsDays" defaultValue={String(ctx.settings.paymentTermsDays ?? 30)} />
+              <Field label="Délai de paiement (jours, 60 au plus)" name="paymentTermsDays" defaultValue={String(ctx.settings.paymentTermsDays ?? 30)} />
               <Field label="Heure du brief quotidien" name="dailyBriefHour" type="number" min={0} max={23} defaultValue={String(ctx.settings.dailyBriefHour ?? 7)} />
             </ActionForm>
           </Card>
@@ -97,6 +97,7 @@ export default async function SettingsPage() {
         )}
         {can(ctx, "admin.settings") && (
           <Card title="Mentions légales des devis et factures">
+            <span id="mentions" className="block scroll-mt-20" />
             <p className="mb-3 text-xs text-muted">Imprimées sur chaque PDF. L&apos;assurance décennale est obligatoire sur les devis et factures de travaux.</p>
             <ActionForm action={saveLegalAction} className="grid gap-3 sm:grid-cols-2">
               <Field label="Forme juridique" name="legalForm" placeholder="SARL, SAS, EI…" defaultValue={legal.legalForm ?? ""} maxLength={40} />
@@ -108,8 +109,16 @@ export default async function SettingsPage() {
               <Field label="IBAN" name="iban" defaultValue={legal.iban ?? ""} maxLength={40} className="sm:col-span-2" />
               <Field label="Pénalités de retard" name="latePenaltyRate" placeholder="3 fois le taux d'intérêt légal" defaultValue={legal.latePenaltyRate ?? ""} maxLength={200} className="sm:col-span-2" />
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
-                <input type="checkbox" name="vatExempt" value="1" defaultChecked={!!legal.vatExempt} /> TVA non applicable (franchise en base, art. 293 B du CGI)
+                <input type="checkbox" name="vatExempt" value="1" defaultChecked={!!legal.vatExempt} /> TVA non applicable (franchise en base)
               </label>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" name="vatOnDebits" value="1" defaultChecked={!!legal.vatOnDebits} /> J&apos;ai choisi de payer la TVA d&apos;après les débits
+              </label>
+              <Field label="Médiateur de la consommation" name="mediator" placeholder="Nom, adresse, site internet" hint="Obligatoire si vous travaillez pour des particuliers. Jusqu'à 15 000 € d'amende." defaultValue={legal.mediator ?? ""} maxLength={300} className="sm:col-span-2" />
+              <Field label="Prix d'un devis" name="quoteFee" placeholder="Vide = gratuit" defaultValue={legal.quoteFee ?? ""} maxLength={200} />
+              <Field label="Label RGE" name="rge" placeholder="Qualibat n° 12345, jusqu'au 30/06/2028" defaultValue={legal.rge ?? ""} maxLength={200} />
+              <Field label="Où vont vos déchets" name="wasteSite" placeholder="Déchetterie pro de Vénissieux, 12 rue…" defaultValue={legal.wasteSite ?? ""} maxLength={300} />
+              <Field label="Tri et enlèvement" name="wasteMethod" placeholder="Triés sur place, emportés par nos soins" defaultValue={legal.wasteMethod ?? ""} maxLength={300} />
             </ActionForm>
           </Card>
         )}

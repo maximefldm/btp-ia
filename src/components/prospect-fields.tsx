@@ -24,7 +24,7 @@ export function ProspectFields({ p = {} }: { p?: P }) {
         ]}
       />
       <Field label="Accord donné le" name="consentAt" type="date" defaultValue={p.consentAt ? p.consentAt.toISOString().slice(0, 10) : ""} />
-      <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} placeholder="Ex. formulaire du site, salon du 12/03" hint="Date et source obligatoires pour recevoir une campagne email." defaultValue={p.consentSource ?? ""} />
+      <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} placeholder="Ex. formulaire du site, salon du 12/03" hint="Obligatoires pour une campagne email ou pour appeler un particulier. Pour un appel, l'accord vaut un an." defaultValue={p.consentSource ?? ""} />
       <Field label="Prochaine action le" name="nextActionAt" type="date" defaultValue={p.nextActionAt ? p.nextActionAt.toISOString().slice(0, 10) : ""} />
       <TextArea label="Notes" name="notes" rows={2} maxLength={4000} defaultValue={p.notes ?? ""} className="sm:col-span-2" />
     </div>

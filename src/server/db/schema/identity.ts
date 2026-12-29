@@ -57,6 +57,10 @@ export const companies = pgTable("companies", {
   status: text("status").notNull().default("active"), // active | suspended
   suspendedAt: ts("suspended_at"),
   suspendedReason: text("suspended_reason"),
+  /** Fin de l'essai gratuit. Vide : jamais bloqué. Voir server/lib/trial.ts. */
+  trialEndsAt: ts("trial_ends_at"),
+  /** Dernier rappel envoyé, en jours avant la fin (7, 3, 1, puis 0). */
+  trialNotice: integer("trial_notice"),
   /** Paramètres : modules activés, niveaux d'autonomie IA, préférences, onboarding. */
   settings: jsonb("settings").$type<CompanySettings>().notNull().default({}),
   createdAt: createdAt(),
@@ -128,7 +132,13 @@ export interface CompanyLegal {
   insuranceCoverage?: string | null; // couverture géographique
   iban?: string | null;
   latePenaltyRate?: string | null; // ex. « 3 fois le taux d'intérêt légal »
-  vatExempt?: boolean; // franchise en base (art. 293 B du CGI)
+  vatExempt?: boolean; // franchise en base (art. 293 B du CGI, L. 233-3 du CIBS dès 2027)
+  vatOnDebits?: boolean; // TVA payée d'après les débits
+  mediator?: string | null; // médiateur de la consommation : nom, adresse, site
+  quoteFee?: string | null; // vide = devis gratuit
+  rge?: string | null; // qualification RGE : organisme, numéro, date de fin
+  wasteSite?: string | null; // point de collecte des déchets : nom, adresse, type
+  wasteMethod?: string | null; // tri et enlèvement
 }
 
 /** Adhésion d'un utilisateur à une entreprise, avec un rôle. */

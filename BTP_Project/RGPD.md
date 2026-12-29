@@ -51,3 +51,7 @@ Information des personnes à confirmer avant toute caméra, balise ou appareil p
 ## Vente d'appareils (T-109)
 
 Adresse de livraison et téléphone demandés au paiement, donnés au fournisseur et au transporteur pour livrer. Effacés avec l'entreprise. La vente (nom de l'entreprise, produit, montants) reste gardée comme pièce comptable. Carte bancaire : chez Stripe seulement.
+
+## Paiements (T-126)
+
+Un paiement enregistré ne se modifie ni ne s'efface tant que l'entreprise est cliente : obligation fiscale (six ans, LPF art. L102 B). Il part avec la fermeture complète de l'entreprise, prévenue de télécharger son Journal des paiements avant.

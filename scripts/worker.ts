@@ -21,6 +21,7 @@ import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
 import { refreshReviews } from "../src/server/services/reviews";
+import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
 import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
@@ -80,6 +81,7 @@ void loop("ads", 30 * 60_000, refreshAds);
 void loop("reviews", 15 * 60_000, refreshReviews);
 // Factures payées en ligne : paiements dont le message de Stripe ne serait pas arrivé.
 void loop("payments", 10 * 60_000, sweepPayments);
+void loop("trials", 60 * 60_000, remindTrials);
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);

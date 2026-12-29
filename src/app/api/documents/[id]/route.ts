@@ -19,7 +19,7 @@ const CHUNK = 4_000_000;
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) return NextResponse.json({ error: "Identifiant invalide" }, { status: 400 });
-  const ctx = await getCtx();
+  const ctx = await getCtx({ evenLocked: true });
   if (!ctx) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
   const size = z.enum(["thumb", "view"]).safeParse(req.nextUrl.searchParams.get("size")).data;
   // Une grille ouvre des centaines de miniatures d'un coup, une vidéo se lit par petits morceaux.

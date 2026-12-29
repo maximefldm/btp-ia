@@ -8,6 +8,7 @@ import { automations, clients, companies, invitations, memberships, pushSubscrip
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
+import { inDays, onTrial, TRIAL_DAYS } from "../lib/trial";
 import { requirePerm, type Ctx } from "../permissions";
 import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
@@ -30,7 +31,7 @@ export const signupInput = z.object({
 });
 
 /** Création d'un compte patron + entreprise. Aucune donnée obligatoire au-delà : l'onboarding complète plus tard. */
-export async function signup(input: z.input<typeof signupInput>) {
+export async function signup(input: z.input<typeof signupInput>, opts: { unlimited?: boolean } = {}) {
   const data = parse(signupInput, input);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, data.email));
   if (existing) throw new AppError("Un compte existe déjà avec cet email", "conflict");
@@ -38,7 +39,7 @@ export async function signup(input: z.input<typeof signupInput>) {
   return db.transaction(async (tx) => {
     const [u] = await tx.insert(users).values({ email: data.email, name: data.name, passwordHash }).returning();
     const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA", onboarding: { answers: data.teamSize ? { teamSize: data.teamSize } : {} } };
-    const [c] = await tx.insert(companies).values({ name: data.companyName, siret: data.siret || null, address: data.address || null, trades: data.trades, settings }).returning();
+    const [c] = await tx.insert(companies).values({ name: data.companyName, siret: data.siret || null, address: data.address || null, trades: data.trades, settings, trialEndsAt: opts.unlimited ? null : inDays(TRIAL_DAYS) }).returning();
     await tx.insert(memberships).values({ companyId: c.id, userId: u.id, role: "owner" });
     await tx.update(users).set({ lastCompanyId: c.id }).where(eq(users.id, u.id));
     return { user: u, company: c };
@@ -59,7 +60,10 @@ export async function createCompanyForUser(userId: string, companyName: string) 
   const [u] = await db.select().from(users).where(eq(users.id, userId));
   if (!u) throw new AppError("Compte introuvable", "not_found");
   const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA" };
-  const [c] = await db.insert(companies).values({ name, settings }).returning();
+  // Un seul essai par patron : une seconde entreprise finit l'essai de la première, sauf si celle-ci est abonnée.
+  const own = await withSystem((tx) => tx.select({ end: companies.trialEndsAt }).from(companies).innerJoin(memberships, eq(memberships.companyId, companies.id)).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner"), onTrial)));
+  const trialEndsAt = own.reduce((a, r) => (r.end! < a ? r.end! : a), inDays(TRIAL_DAYS));
+  const [c] = await db.insert(companies).values({ name, settings, trialEndsAt }).returning();
   const [m] = await db.insert(memberships).values({ companyId: c.id, userId, role: "owner" }).returning();
   await withTenant(c.id, async (tx) => {
     await tx.insert(automations).values(DEFAULT_AUTOMATIONS.map((a) => ({ ...a, conditions: a.conditions ?? [], companyId: c.id, system: true, createdBy: userId })) as (typeof automations.$inferInsert)[]);
@@ -208,7 +212,7 @@ export const companySettingsInput = z.object({
   phone: opt(40),
   email: opt(200),
   defaultVatRate: z.number().min(0).max(100).optional(),
-  paymentTermsDays: z.number().int().min(0).max(120).optional(),
+  paymentTermsDays: z.number().int().min(0).max(60, "60 jours au plus entre professionnels").optional(),
   dailyBriefHour: z.number().int().min(0).max(23).optional(),
   laborHourlyCostCents: z.number().int().min(0).max(100_000).optional(),
   quotePrefix: z.string().trim().regex(/^[A-Z0-9]{1,6}$/).optional(),
@@ -231,6 +235,12 @@ export const companySettingsInput = z.object({
       iban: z.string().trim().toUpperCase().regex(/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}$/, "IBAN invalide").nullish().or(z.literal("")).transform((v) => v || null),
       latePenaltyRate: opt(200),
       vatExempt: z.boolean().optional(),
+      vatOnDebits: z.boolean().optional(),
+      mediator: opt(300),
+      quoteFee: opt(200),
+      rge: opt(200),
+      wasteSite: opt(300),
+      wasteMethod: opt(300),
     })
     .optional(),
 });

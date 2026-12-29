@@ -14,12 +14,14 @@ import {
   rolePermissions,
   siteAssignments,
   sites,
+  subscriptions,
   users,
   workers,
   type CompanySettings,
 } from "../db/schema";
 import type { AssistantTrust } from "@/lib/assistant-trust";
 import { forbidden, AppError } from "../lib/errors";
+import { subscribed } from "../lib/trial";
 import { PERMISSIONS, ROLE_DEFAULTS, type Grant, type Permission, type Role } from "./catalog";
 
 export interface Ctx {
@@ -41,6 +43,10 @@ export interface Ctx {
   aiConsent?: "yes" | "no";
   /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
   automationChain?: string[];
+  /** Fin de l'essai gratuit, tant qu'aucun abonnement n'est pris. */
+  trialEndsAt?: Date;
+  /** Essai terminé : seules les pages de paiement, d'export et de fermeture acceptent encore ce contexte. */
+  locked?: boolean;
   /** Travail lancé par le texte d'un tiers : toute écriture attend un accord, y compris dans une mission déléguée. */
   requireApproval?: boolean;
 }
@@ -54,7 +60,7 @@ export const isLeader = (ctx: Pick<Ctx, "role">) => ctx.role === "owner" || ctx.
  * → 3 module (clé de permission) → 4 chantier (scope assigned) → 5 ressource (resource_shares)
  * → 6 champ (field.*) → 7 exception individuelle (overrides, prioritaire).
  */
-export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
+export async function loadCtx(userId: string, companyId: string, opts: { evenLocked?: boolean } = {}): Promise<Ctx> {
   // Appelé à chaque page : tout est lu en une seule requête.
   const { row, plan, custom, overrides, workerId } = await withTenant(companyId, async (tx) => {
     const list = (q: SQLWrapper) => sql<{ permission: string; allowed: boolean; scope: string }[]>`(select coalesce(json_agg(x), '[]') from ${q} x)`;
@@ -66,6 +72,7 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
         c: companies,
         u: users,
         plan: plans.modules,
+        sub: sql<string | null>`(select ${subscriptions.status} from ${subscriptions} where ${subscriptions.companyId} = ${companies.id})`,
         custom: list(tx.select(grant).from(rolePermissions).where(sql`${rolePermissions.role} = ${memberships.role}`)),
         overrides: list(tx.select(own).from(memberPermissionOverrides).where(sql`${memberPermissionOverrides.membershipId} = ${memberships.id}`)),
         workerId: sql<string | null>`(select ${workers.id} from ${workers} where ${workers.membershipId} = ${memberships.id} and ${workers.deletedAt} is null limit 1)`,
@@ -80,6 +87,10 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
   });
   if (!row) throw new AppError("Accès à cette entreprise refusé", "forbidden");
   if (row.c.status !== "active") throw new AppError("Ce compte entreprise est suspendu", "suspended");
+  const trialEndsAt = subscribed(row.sub) ? undefined : (row.c.trialEndsAt ?? undefined);
+  // Relu seulement une fois l'essai fini : aucune requête de plus pour les autres.
+  const locked = !!trialEndsAt && trialEndsAt <= new Date() && (await (await import("../services/sale-settings")).offerOf("subscription")).open;
+  if (locked && !opts.evenLocked) throw new AppError("L'accès de cette entreprise est en pause", "trial_ended");
 
   const role = row.m.role as Role;
   const disabled = new Set(row.c.settings.disabledModules ?? []);
@@ -108,6 +119,8 @@ export async function loadCtx(userId: string, companyId: string): Promise<Ctx> {
     settings: row.c.settings,
     trust: row.m.preferences.assistantTrust,
     aiConsent: row.m.preferences.aiConsent,
+    trialEndsAt,
+    locked,
   };
 }
 

@@ -33,7 +33,7 @@ const d = (offset: number) => new Date(Date.now() + offset * 86400000).toISOStri
 
 /** Crée l'entreprise, son patron et ses données de base. Les compléments viennent de completeDemo. */
 export async function createDemo({ email, password, plan }: { email: string; password: string; plan: string }) {
-  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" });
+  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" }, { unlimited: true });
   const ctx = await loadCtx(user.id, company.id);
   const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, plan));
   if (pro) {
@@ -95,7 +95,22 @@ export async function createDemo({ email, password, plan }: { email: string; pas
 }
 
 /** Compléments idempotents, aussi ajoutés à une démo existante. Seule l'activité est indispensable. */
+/** Identité et mentions fictives (numéros à zéro : aucune vraie société), sans quoi aucune facture ne peut être émise. */
+export async function fillDemoLegal(companyId: string) {
+  await withSystem(async (tx) => {
+    const [c] = await tx.select().from(companies).where(eq(companies.id, companyId));
+    if (!c || c.siret) return;
+    await tx.update(companies).set({
+      siret: "00000000000000", vatNumber: "FR00000000000", address: c.address ?? "1 rue de l'Exemple, 92100 Boulogne-Billancourt",
+      settings: { ...c.settings, legal: { legalForm: "SARL", capital: "10 000 €", rcs: "RCS fictif", insurer: "Assureur fictif", insurancePolicy: "000000", insuranceCoverage: "France métropolitaine", mediator: "Médiateur fictif, 1 rue de l'Exemple, 75000 Paris", wasteSite: "Déchetterie fictive, 2 rue de l'Exemple, 92100 Boulogne-Billancourt", wasteMethod: "triés sur place, emportés par nos soins", ...c.settings.legal } },
+    }).where(eq(companies.id, companyId));
+    await tx.update(clients).set({ address: "3 place de l'Exemple" }).where(and(eq(clients.companyId, companyId), eq(clients.name, "SCI Les Tilleuls"), isNull(clients.address)));
+  });
+}
+
 export async function completeDemo(userId: string) {
+  const [owner] = await db.select({ id: memberships.companyId }).from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (owner) await fillDemoLegal(owner.id);
   await seedDemoActivity(userId);
   await seedDemoHistory(userId).catch((e) => console.error("Historique de démonstration incomplet :", e)); // jamais bloquant pour une mise en ligne
   await seedDemoConnect(userId);
