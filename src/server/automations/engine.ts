@@ -121,7 +121,7 @@ function actionLog(step: number, tool: string, result: unknown): AutomationActio
 }
 /** Page de l'élément concerné : la notification y mène. */
 function linkOf(ev: Event) {
-  const path = { site: "/sites/", purchase_order: "/purchases/", document: "/documents/", invoice: "/invoices/", quote: "/quotes/", task: "/planning/tasks/" }[ev.entityType ?? ""];
+  const path = { site: "/sites/", purchase_order: "/purchases/", document: "/documents/", invoice: "/invoices/", quote: "/quotes/", task: "/planning/tasks/", worker: "/team/" }[ev.entityType ?? ""];
   const siteId = (ev.payload as Record<string, unknown>).siteId;
   return path && ev.entityId ? `${path}${ev.entityId}` : typeof siteId === "string" ? `/sites/${siteId}` : undefined;
 }

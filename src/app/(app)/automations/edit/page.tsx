@@ -3,7 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { listAutomations } from "@/server/services/automations";
-import { toolsFor } from "@/server/ai/tools";
+import { TOOLS, toolsFor } from "@/server/ai/tools";
 import { PageHeader } from "@/components/ui";
 import { AutomationEditor, type AutomationDraft, type ToolField, type ToolOption } from "@/components/automation-editor";
 import { AUTOMATION_READS, AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
@@ -30,7 +30,8 @@ export default async function EditAutomationPage({ searchParams }: { searchParam
   if (!can(ctx, "automations.write")) return <PageHeader title="Automatisations" subtitle="Vous n'avez pas le droit de modifier les automatisations." />;
   const { id } = await searchParams;
   const existing = id ? (await listAutomations(ctx)).find((a) => a.id === id) : undefined;
-  const tools: ToolOption[] = toolsFor(ctx)
+  const used = new Set((existing?.steps ?? []).map((s) => (s.type === "action" ? s.tool : "")));
+  const tools: ToolOption[] = [...toolsFor(ctx), ...TOOLS.filter((t) => t.internal && used.has(t.name))]
     .filter((t) => (t.kind !== "read" || AUTOMATION_READS.includes(t.name)) && t.name !== "create_automation")
     .map((t) => ({ name: t.name, description: t.description, fields: fieldsOf(t.input) }))
     .sort((a, b) => a.description.localeCompare(b.description, "fr"));

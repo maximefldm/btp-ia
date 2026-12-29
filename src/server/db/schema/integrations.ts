@@ -15,7 +15,7 @@ export const companyConnections = pgTable(
   {
     id: id(),
     companyId: companyId(),
-    // gmail | outlook | imap | whatsapp | twilio | einvoice | meta_ads | google_ads | google_business | leboncoin | lead_emails
+    // gmail | outlook | imap | whatsapp | twilio | einvoice | meta_ads | google_ads | google_business | meta_social | linkedin | leboncoin | lead_emails
     provider: text("provider").notNull(),
     // connected | error | disconnected
     status: text("status").notNull().default("connected"),

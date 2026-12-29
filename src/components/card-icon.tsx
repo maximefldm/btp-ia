@@ -28,7 +28,7 @@ const RULES: [RegExp, LucideIcon][] = [
   [/passeport|bâtiment|carnet du logement/i, Building2],
   [/équipements|garantie/i, ShieldCheck],
   [/matériaux/i, Package],
-  [/publicit|campagne|annonce/i, Megaphone],
+  [/publicit|campagne|annonce|publication|réseaux/i, Megaphone],
   [/prospect|cherchez/i, Target],
   [/rentabilité|marge|facturé, encaissé|coûts|comparaison/i, ChartColumn],
   [/scénario|simulation/i, Scale],

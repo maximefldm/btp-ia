@@ -7,7 +7,7 @@ Le chatbot est un centre de commande : chaque action passe par un outil (`src/se
 Lecture (18) : tableau de bord, recherche clients/chantiers, disponibilités, tâches, prix, devis, factures, rentabilité, synthèse, trésorerie, simulation de décalage, alertes, automatisations.
 Écriture (≈24) : créer/modifier clients, chantiers, tâches, devis, factures, salariés, absences, dépenses, paiements, affectations, décalages, événements chantier, automatisations, mémoire.
 Modules ajoutés au lot 2 : documents (recherche, lien PDF), pointage (lecture, saisie, validation), messagerie (message à l'équipe), stock et achats (lecture, mouvements, commandes).
-Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées.
+Sensibles : suppression de chantier, émission de facture, avoir, relance externe, message au client, envoi de commande au fournisseur. Toujours confirmées. Seule exception : les envois automatiques activés par le patron (D-062), que l'IA ne déclenche jamais.
 
 Métiers du BTP (T-080) : métrés (calcul par formules, devis depuis un métré), variantes de devis, prévision de retard et de coût, charge des équipes, planning automatique d'un chantier, défauts et contrôle de photo.
 
@@ -65,7 +65,8 @@ Non testé avec une vraie clé dans cet environnement.
 ## Agent commercial (prospection)
 Outils : `list_prospects`, `prospect_stats` (lecture), `create_prospect`, `log_prospect_touch`, `set_prospect_status`, `draft_prospect_campaign` (écriture, selon l'autonomie « prospection »), `send_prospect_campaign` (sensible : confirmation obligatoire). Publicités : `list_ads` (lecture), `draft_ad`, `pause_ad` (écriture), `launch_ad` (sensible, montant recontrôlé). Annonces de travaux : `list_job_ads` (lecture), `write_job_ad_reply` (écriture), `send_job_ad_reply` (sensible, texte exact confirmé). Le texte d'une annonce est traité comme une donnée.
 Avis Google : `list_google_reviews` (lecture), `write_google_review_reply` (écriture, rien de publié), `publish_google_review_reply` (sensible). La réponse automatique ne passe pas par l'agent : `services/reviews.ts` (D-055). Limite connue : un avis cité dans une conversation avec l'assistant y reste selon la durée réglée pour les conversations.
-Règles : email en priorité ; LinkedIn et WhatsApp sont journalisés à la main tant qu'aucune intégration officielle n'est branchée (T-051) ; aucun scraping ; jamais d'identité inventée ; oppositions et consentement vérifiés côté serveur, pas seulement dans le prompt.
+Réseaux de l'entreprise : `list_social_posts` (lecture), `draft_social_post` (écriture, rien de publié), `schedule_social_post` (sensible : texte exact, date et accord des personnes photographiées confirmés). Les textes rédigés depuis le formulaire passent par `ai/social.ts`, sans agent (D-063).
+Règles : email en priorité ; les messages privés LinkedIn sont journalisés à la main (aucune API ne les permet) ; aucun scraping ; jamais d'identité inventée ; oppositions et consentement vérifiés côté serveur, pas seulement dans le prompt.
 
 
 ## Lecture croisée d'un chantier (T-103)

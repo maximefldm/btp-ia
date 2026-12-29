@@ -17,7 +17,9 @@ export async function createAppointmentAction(_: ActionState, fd: FormData): Pro
       location: str(fd, "location"),
       notes: str(fd, "notes"),
       workerIds: list(fd, "workerIds"),
+      remindClient: !!str(fd, "remindClient"),
     });
+    if (str(fd, "remindClient") && !r.appointment.remindClient) r.warnings.push("aucun client choisi, donc personne à prévenir");
     return r.warnings.length ? `Rendez-vous enregistré. Attention : ${r.warnings.join(" ; ")}` : "Rendez-vous enregistré";
   });
 }
@@ -25,7 +27,7 @@ export async function createAppointmentAction(_: ActionState, fd: FormData): Pro
 export async function deleteAppointmentAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await appts.deleteAppointment(ctx, str(fd, "id") ?? "");
-    return "Rendez-vous annulé";
+    const { reminded } = await appts.deleteAppointment(ctx, str(fd, "id") ?? "");
+    return reminded ? "Rendez-vous annulé. Le client avait déjà reçu le rappel : prévenez-le." : "Rendez-vous annulé";
   });
 }

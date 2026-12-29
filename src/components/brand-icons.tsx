@@ -4,7 +4,7 @@ import { FileCheck2, Mail, Phone } from "lucide-react";
  * Pastilles de marque (couleurs officielles, formes simplifiées) pour reconnaître d'un coup d'œil
  * les services branchés. Purement décoratives : le nom du service est toujours écrit à côté.
  */
-export type Brand = "whatsapp" | "gmail" | "outlook" | "imap" | "twilio" | "einvoice" | "linkedin" | "stripe" | "email" | "sms" | "call" | "meta" | "google" | "leboncoin" | "facebook_group";
+export type Brand = "whatsapp" | "gmail" | "outlook" | "imap" | "twilio" | "einvoice" | "linkedin" | "stripe" | "email" | "sms" | "call" | "meta" | "google" | "leboncoin" | "facebook_group" | "facebook" | "instagram";
 
 const BG: Record<Brand, string> = {
   whatsapp: "#1DA851",
@@ -20,6 +20,8 @@ const BG: Record<Brand, string> = {
   stripe: "#5851DB",
   meta: "#0866FF",
   facebook_group: "#0866FF",
+  facebook: "#0866FF",
+  instagram: "#C13584",
   google: "#1A73E8",
   leboncoin: "#C2410C",
 };
@@ -46,7 +48,14 @@ function Glyph({ brand, size }: { brand: Brand; size: number }) {
       return <span style={{ fontSize: size * 0.46, fontWeight: 700, color: "white", lineHeight: 1 }}>in</span>;
     case "meta":
     case "facebook_group":
+    case "facebook":
       return <span style={{ fontSize: size * 0.6, fontWeight: 700, color: "white", lineHeight: 1 }}>f</span>;
+    case "instagram":
+      return (
+        <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" aria-hidden>
+          <rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17" cy="7" r="0.6" fill="white" />
+        </svg>
+      );
     case "google":
       return <span style={{ fontSize: size * 0.52, fontWeight: 700, color: "white", lineHeight: 1 }}>G</span>;
     case "leboncoin":

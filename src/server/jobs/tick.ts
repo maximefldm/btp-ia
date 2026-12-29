@@ -19,7 +19,9 @@ import { syncAllMailboxes } from "../services/inbox";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
 import { refreshReviews } from "../services/reviews";
+import { sendDueSocialPosts } from "../services/social";
 import { sweepPayments } from "../services/invoice-payments";
+import { runAutoSend } from "../services/auto-send";
 import { remindTrials } from "../services/trials";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
@@ -41,6 +43,8 @@ const MIN = 60_000;
 const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "events", every: 0, run: () => drainEvents(40_000) },
   { name: "calls", every: 0, run: closeStaleCalls },
+  // Avant les notifications : « c'est l'heure de publier » part dans le même passage.
+  { name: "social", every: 0, run: sendDueSocialPosts },
   { name: "push", every: 0, run: () => deliverPendingPush() },
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
   { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },
@@ -50,6 +54,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "renders", every: 4 * MIN, run: tidyRenders },
   { name: "briefs", every: 9 * MIN, run: () => runDueBriefs() },
   { name: "monitor", every: 14 * MIN, run: runMonitor },
+  { name: "auto-send", every: 9 * MIN, run: runAutoSend },
   { name: "site-checks", every: 59 * MIN, run: refreshAllSites },
   // Après le contrôle des chantiers : les documents incohérents viennent de lui.
   { name: "risks", every: 59 * MIN, run: refreshAllRisks },

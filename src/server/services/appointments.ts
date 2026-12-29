@@ -42,6 +42,8 @@ const appointmentBase = z.object({
   location: zOptText(300),
   notes: zOptText(2000),
   workerIds: z.array(zId).max(30).default([]),
+  /** Choix explicite : un rendez-vous de chantier peut ne concerner que l'équipe. */
+  remindClient: z.boolean().default(false),
 });
 export const appointmentInput = appointmentBase.refine((d) => d.end > d.start, { message: "L'heure de fin doit suivre l'heure de début", path: ["end"] });
 
@@ -119,7 +121,7 @@ export async function createAppointment(ctx: Ctx, input: z.input<typeof appointm
     const warnings = await conflicts(tx, d.workerIds, startsAt, endsAt, d.day);
     const [a] = await tx
       .insert(appointments)
-      .values({ companyId: ctx.companyId, title: d.title, startsAt, endsAt, siteId: d.siteId ?? null, clientId, location: d.location, notes: d.notes, workerIds: [...new Set(d.workerIds)], createdBy: ctx.userId })
+      .values({ companyId: ctx.companyId, title: d.title, startsAt, endsAt, siteId: d.siteId ?? null, clientId, location: d.location, notes: d.notes, workerIds: [...new Set(d.workerIds)], remindClient: d.remindClient && !!clientId, createdBy: ctx.userId })
       .returning();
     await record(tx, ctx, { type: "appointment.created", entityType: "appointment", entityId: a.id, payload: { title: a.title, siteId: a.siteId, clientId: a.clientId, startsAt: a.startsAt.toISOString(), workerIds: a.workerIds } });
     return { appointment: a, warnings };
@@ -150,6 +152,7 @@ export async function updateAppointment(ctx: Ctx, id: string, input: Partial<z.i
       location: patch.location !== undefined ? patch.location : cur.location,
       notes: patch.notes !== undefined ? patch.notes : cur.notes,
       workerIds: patch.workerIds ?? cur.workerIds,
+      remindClient: patch.remindClient ?? cur.remindClient,
     });
     const { clientId } = await checkLinks(tx, ctx, merged);
     const startsAt = parisTime(merged.day, merged.start);
@@ -157,7 +160,7 @@ export async function updateAppointment(ctx: Ctx, id: string, input: Partial<z.i
     const warnings = await conflicts(tx, merged.workerIds, startsAt, endsAt, merged.day, id);
     const [a] = await tx
       .update(appointments)
-      .set({ title: merged.title, startsAt, endsAt, siteId: merged.siteId ?? null, clientId, location: merged.location, notes: merged.notes, workerIds: [...new Set(merged.workerIds)], updatedAt: new Date() })
+      .set({ title: merged.title, startsAt, endsAt, siteId: merged.siteId ?? null, clientId, location: merged.location, notes: merged.notes, workerIds: [...new Set(merged.workerIds)], remindClient: merged.remindClient && !!clientId, ...(startsAt.getTime() !== cur.startsAt.getTime() ? { remindedAt: null } : {}), updatedAt: new Date() })
       .where(eq(appointments.id, id))
       .returning();
     await record(tx, ctx, { type: "appointment.updated", entityType: "appointment", entityId: id, payload: { title: a.title, startsAt: a.startsAt.toISOString(), siteId: a.siteId } });
@@ -171,6 +174,7 @@ export async function deleteAppointment(ctx: Ctx, id: string) {
     const a = await loadEditable(tx, ctx, id);
     await tx.delete(appointments).where(eq(appointments.id, id));
     await record(tx, ctx, { type: "appointment.cancelled", entityType: "appointment", entityId: id, payload: { title: a.title, startsAt: a.startsAt.toISOString(), siteId: a.siteId, workerIds: a.workerIds } });
+    return { reminded: !!a.remindedAt && a.startsAt > new Date() };
   });
 }
 
