@@ -112,22 +112,43 @@ export async function listInbox(ctx: Ctx, f: { status?: "open" | "archived"; cha
   );
 }
 
+/** Même fil côté fournisseur (un appel et les SMS du même numéro partagent le leur), ou même correspondant sur la même messagerie. */
+const sameThread = (m: typeof inboxMessages.$inferSelect) =>
+  m.threadKey ? eq(inboxMessages.threadKey, m.threadKey)
+  : m.fromAddr ? and(eq(inboxMessages.channel, m.channel), or(eq(inboxMessages.fromAddr, m.fromAddr), eq(inboxMessages.toAddr, m.fromAddr)))
+  : eq(inboxMessages.id, m.id);
+/** Une ligne par conversation : le dernier message reçu, « nouveau » si l'un d'eux n'est pas lu. */
+export function byThread(rows: Awaited<ReturnType<typeof listInbox>>) {
+  const out = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const k = r.m.threadKey ?? (r.m.fromAddr ? `${r.m.channel}:${r.m.fromAddr}` : r.m.id), top = out.get(k);
+    if (!top) out.set(k, r);
+    else if (r.m.status === "new" && top.m.status !== "new") out.set(k, { ...top, m: { ...top.m, status: "new" } });
+  }
+  return [...out.values()];
+}
+
 export async function getInboxThread(ctx: Ctx, id: string) {
   requirePerm(ctx, "inbox.read");
   return read(ctx, async (tx) => {
     const [m] = await tx.select().from(inboxMessages).where(eq(inboxMessages.id, id));
     if (!m) throw notFound("Message");
-    // Fil : même fil côté fournisseur, ou même correspondant sur la même messagerie.
-    const key = m.threadKey ? eq(inboxMessages.threadKey, m.threadKey) : and(eq(inboxMessages.channel, m.channel), or(eq(inboxMessages.fromAddr, m.fromAddr ?? ""), eq(inboxMessages.toAddr, m.fromAddr ?? "")));
-    const thread = await tx.select().from(inboxMessages).where(key).orderBy(inboxMessages.receivedAt).limit(50);
-    if (m.status === "new") await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
+    const key = sameThread(m);
+    // Les 100 derniers échanges, du plus ancien au plus récent. Lire le fil lit tous ses messages.
+    const thread = (await tx.select().from(inboxMessages).where(key).orderBy(desc(inboxMessages.receivedAt)).limit(100)).reverse();
+    await tx.update(inboxMessages).set({ status: "read" }).where(and(key, eq(inboxMessages.status, "new")));
     return { message: m, thread };
   });
 }
 
 export async function setInboxStatus(ctx: Ctx, id: string, status: "read" | "archived" | "new") {
   requirePerm(ctx, "inbox.read");
-  await mutate(ctx, (tx) => tx.update(inboxMessages).set({ status }).where(eq(inboxMessages.id, parse(zId, id))));
+  await mutate(ctx, async (tx) => {
+    const [m] = await tx.select().from(inboxMessages).where(eq(inboxMessages.id, parse(zId, id)));
+    if (!m) throw notFound("Message");
+    // On archive ou on rouvre toute la conversation, pas une ligne au milieu.
+    await tx.update(inboxMessages).set({ status }).where(status === "new" ? eq(inboxMessages.id, m.id) : and(sameThread(m), eq(inboxMessages.direction, "in")));
+  });
 }
 
 export async function unreadInboxCount(ctx: Ctx) {
