@@ -6,9 +6,10 @@ import { listTasks } from "@/server/services/tasks";
 import { listAppointments, parisParts } from "@/server/services/appointments";
 import { assignmentsBetween, listAbsences, listWorkers } from "@/server/services/workers";
 import { listSites } from "@/server/services/sites";
+import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { Check, PickList } from "@/components/check";
-import { Badge, Card, Field, PageHeader, Select, TextArea } from "@/components/ui";
+import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { TASK_STATUS, dateFr } from "@/lib/format";
 import { createTaskAction } from "@/app/_actions/core";
 import { PlanningGrid } from "@/components/planning-grid";
@@ -53,6 +54,23 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
         subtitle={`Semaine du ${dateFr(from)} au ${dateFr(to)}`}
         actions={
           <>
+            {can(ctx, "tasks.write") && <AddPanel label="Nouvelle tâche"><ActionForm action={createTaskAction} submit="Créer" className="space-y-4">
+              <Field label="Titre" name="title" required />
+              <Select label="Chantier" name="siteId" options={[...(ctx.grants.get("tasks.write")?.scope === "all" ? [{ value: "", label: "— Hors chantier —" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Début" name="startDate" type="date" />
+                <Field label="Échéance" name="dueDate" type="date" />
+              </div>
+              <TextArea label="Description" name="description" rows={2} maxLength={10000} />
+              {workers.length > 0 && (
+                <>
+                  <Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...people]} />
+                  <PickList label="Participants" name="assigneeIds" options={people} />
+                </>
+              )}
+              <Check name="requiresProof" label="Demander une photo ou un document avant de terminer" />
+              <Check name="requiresValidation" label="Faire valider par un responsable" />
+            </ActionForm></AddPanel>}
             <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine précédente">←</Link>
             <Link href={`/planning${mine ? "?mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Cette semaine</Link>
             <Link href={`/planning?w=${next}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine suivante">→</Link>
@@ -80,8 +98,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
         />
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title={`Tâches de la semaine (${tasks.length})`} className="lg:col-span-2">
+        <Card title="Tâches de la semaine" count={tasks.length || undefined}>
           <ul className="divide-y divide-line">
             {tasks.map((t) => (
               <li key={t.id} className="flex items-center gap-2 py-2 text-sm">
@@ -91,29 +108,8 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
               </li>
             ))}
           </ul>
+          {!tasks.length && <Empty>Rien de prévu cette semaine.</Empty>}
         </Card>
-        {can(ctx, "tasks.write") && (
-          <Card title="Nouvelle tâche">
-            <ActionForm action={createTaskAction} submit="Créer" className="space-y-3">
-              <Field label="Titre" name="title" required />
-              <Select label="Chantier" name="siteId" options={[...(ctx.grants.get("tasks.write")?.scope === "all" ? [{ value: "", label: "— Hors chantier —" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="Début" name="startDate" type="date" />
-                <Field label="Échéance" name="dueDate" type="date" />
-              </div>
-              <TextArea label="Description" name="description" rows={2} maxLength={10000} />
-              {workers.length > 0 && (
-                <>
-                  <Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...people]} />
-                  <PickList label="Participants" name="assigneeIds" options={people} />
-                </>
-              )}
-              <Check name="requiresProof" label="Demander une photo ou un document avant de terminer" />
-              <Check name="requiresValidation" label="Faire valider par un responsable" />
-            </ActionForm>
-          </Card>
-        )}
-      </div>
     </>
   );
 }

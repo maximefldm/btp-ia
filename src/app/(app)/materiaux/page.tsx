@@ -6,6 +6,9 @@ import { orNotFound, requirePage } from "@/server/lib/page";
 import { materialsView } from "@/server/services/materials";
 import { listSites } from "@/server/services/sites";
 import { listDocuments } from "@/server/services/documents";
+import { AddPanel } from "@/components/add-panel";
+import { PhotoIntro } from "@/components/photo-card";
+import { StockIcon } from "@/components/stock-icon";
 import { ActionForm } from "@/components/action-form";
 import { Bars, PALETTE } from "@/components/charts";
 import { Tabs } from "@/components/tabs";
@@ -16,6 +19,8 @@ import { dateFr, euros, qtyFr } from "@/lib/format";
 
 export const metadata = { title: "Matériaux et déchets" };
 const opts = (o: Record<string, string>) => Object.entries(o).map(([value, label]) => ({ value, label }));
+
+const Tile = ({ name }: { name: string }) => <span aria-hidden className="tile-module flex h-12 w-12 shrink-0 items-center justify-center rounded-xl"><StockIcon name={name} size={23} /></span>;
 
 export default async function MaterialsPage({ searchParams }: { searchParams: Promise<{ site?: string; tab?: string }> }) {
   const ctx = await requireCtx();
@@ -31,9 +36,41 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
   const q = site ? `&site=${site}` : "";
   const { stats, reused } = v;
   const siteField = site ? <input type="hidden" name="siteId" value={site} /> : null;
+  const add = write && (site || open.length > 0) && (tab === "surplus" ? (
+    <AddPanel key="surplus" label="Noter un surplus" intro="Ce qui reste d'un chantier peut servir au suivant.">
+      <ActionForm action={declareSurplusAction} offline={{ form: "surplus_declare", label: "Surplus de matériaux" }} className="space-y-4">
+                {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
+                <Field label="Matériau" name="label" required maxLength={200} />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Quantité" name="quantity" inputMode="decimal" required />
+                  <Field label="Unité" name="unit" required maxLength={20} placeholder="m², sac, u" />
+                  <Select label="État" name="condition" options={opts(CONDITIONS)} />
+                  <Field label="Prix unitaire (€)" name="unitCost" inputMode="decimal" />
+                </div>
+                <Field label="Où est-il rangé ?" name="place" maxLength={200} />
+              </ActionForm>
+    </AddPanel>
+  ) : (
+    <AddPanel key="dechets" label="Noter une évacuation">
+      <ActionForm action={recordWasteAction} offline={{ form: "waste_record", label: "Évacuation de déchets" }} className="space-y-4">
+                  {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
+                  <Select label="Déchet" name="category" options={opts(WASTE_CATEGORIES)} />
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Quantité" name="quantity" inputMode="decimal" required />
+                    <Select label="Unité" name="unit" options={opts(WASTE_UNITS)} />
+                    <Select label="Devenir" name="outcome" defaultValue="unknown" options={Object.entries(OUTCOMES).map(([value, o]) => ({ value, label: o.label }))} />
+                    <Field label="Date" name="removedOn" type="date" required />
+                    <Field label="Destination" name="destination" maxLength={200} />
+                    <Field label="Coût HT (€)" name="cost" inputMode="decimal" />
+                  </div>
+                  {docs.length > 0 && <Select label="Bordereau ou bon" name="documentId" options={[{ value: "", label: "Plus tard" }, ...docs]} />}
+                </ActionForm>
+    </AddPanel>
+  ));
+  const blank = tab === "surplus" ? !v.surplus.length && !v.elsewhere.length && !v.matches.length && !v.pending.length && !v.likely.length : !v.waste.length;
   return (
     <>
-      <PageHeader title="Matériaux et déchets" subtitle={current?.name ?? "Tous les chantiers"} actions={site ? <LinkButton href={`/sites/${site}`}>Fiche chantier</LinkButton> : <LinkButton href="/stock">Stock</LinkButton>}
+      <PageHeader title="Matériaux et déchets" subtitle={current?.name ?? "Tous les chantiers"} actions={<>{add}{site ? <LinkButton href={`/sites/${site}`}>Fiche chantier</LinkButton> : null}</>}
         stats={<>
           <Stat label="Transferts possibles" icon={<Recycle size={17} />} value={v.matches.length + v.pending.length} hint={v.pending.length ? `${v.pending.length} en attente` : undefined} />
           <Stat label="Achats évités" icon={<Wallet size={17} />} value={reused.savedCents == null ? reused.count : euros(reused.savedCents)} hint={`${reused.count} réemploi${reused.count > 1 ? "s" : ""}`} tone={reused.savedCents ? "ok" : undefined} />
@@ -41,14 +78,16 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
           <Stat label="Réemployé ou recyclé" icon={<Recycle size={17} />} value={stats.goodRate == null ? "Pas connu" : `${Math.round(stats.goodRate * 100)} %`} hint={stats.knownRate != null && stats.knownRate < 1 ? `sur ${Math.round(stats.knownRate * 100)} % du poids suivi` : undefined} />
         </>} />
       <Tabs label="Matériaux" current={tab} items={[{ key: "surplus", href: `/materiaux?tab=surplus${q}`, label: "Surplus", count: v.surplus.length }, { key: "dechets", href: `/materiaux?tab=dechets${q}`, label: "Déchets", count: stats.records }]} />
-      {tab === "surplus" ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[1fr_360px]">
+      {blank ? (
+        tab === "surplus" ? <PhotoIntro photo="/site-artisan/chantier-bois.webp" title="Ce qui reste ici manque ailleurs" text="Notez les matériaux restants. BTP IA les compare aux besoins des autres chantiers et vous évite de les racheter." /> : <PhotoIntro photo="/site-artisan/facade.webp" title="Vos déchets, avec leurs preuves" text="Notez chaque évacuation et joignez le bon de la déchèterie : le registre se remplit tout seul, prêt pour un contrôle." />
+      ) : tab === "surplus" ? (
+        <div className="space-y-4">
           <div className="space-y-4">
             {v.pending.length > 0 && (
               <Card title="À accepter" count={v.pending.length}>
                 <ul className="divide-y divide-line">{v.pending.map((p) => (
                   <li key={p.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="min-w-0 flex-1 text-sm"><b className="font-semibold">{qtyFr(p.quantity)} {p.unit} de {p.label}</b><p className="text-ink-2">{p.from} <ArrowRight size={13} className="inline" aria-label="vers" /> {p.to} · {p.author ?? "Assistant"}{p.savedCents ? ` · ${euros(p.savedCents)}` : ""}</p></div>
+                    <Tile name={p.label} /><div className="min-w-0 flex-1 text-sm"><b className="font-semibold">{qtyFr(p.quantity)} {p.unit} de {p.label}</b><p className="text-ink-2">{p.from} <ArrowRight size={13} className="inline" aria-label="vers" /> {p.to} · {p.author ?? "Assistant"}{p.savedCents ? ` · ${euros(p.savedCents)}` : ""}</p></div>
                     {write && <ActionForm action={decideMoveAction} offline={{ form: "surplus_decide", label: `Transfert : ${p.label}` }} hideSubmit className="flex gap-2"><input type="hidden" name="id" value={p.id} /><button name="accept" value="yes" className="press rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white">Accepter</button><button name="accept" value="no" className="press rounded-md border border-line-2 px-3 py-1.5 text-sm font-medium">Refuser</button></ActionForm>}
                   </li>))}
                 </ul>
@@ -57,7 +96,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
             <Card title="À utiliser au lieu d'acheter" count={v.matches.length || undefined}>
               {v.matches.length ? <ul className="divide-y divide-line">{v.matches.map((m) => (
                 <li key={`${m.surplusId}${m.toSiteId}${m.order?.id ?? ""}`} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                  <div className="min-w-0 flex-1 text-sm">
+                  <Tile name={m.label} /><div className="min-w-0 flex-1 text-sm">
                     <b className="font-semibold">{qtyFr(m.quantity)} {m.unit} de {m.label}</b>{!!m.savedCents && <span className="ml-2 font-semibold text-ok">{euros(m.savedCents)}</span>}
                     <p className="text-ink-2">{m.from} <ArrowRight size={13} className="inline" aria-label="vers" /> {m.to}, besoin de {qtyFr(m.needed)} {m.unit}</p>
                     {m.order && <p>Commande <Link href={`/purchases/${m.order.id}`} className="font-medium text-accent hover:underline">{m.order.number}</Link> pas encore envoyée : quantité à réduire.</p>}
@@ -69,7 +108,8 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
             {[{ title: "Surplus", rows: v.surplus }, { title: "Sur les autres chantiers", rows: v.elsewhere }].filter((g) => g.title === "Surplus" || g.rows.length).map((g) => (
               <Card key={g.title} title={g.title} count={g.rows.length || undefined}>
                 {g.rows.length ? <ul className="divide-y divide-line">{g.rows.map((s) => (
-                  <li key={s.id} className="py-3 text-sm first:pt-0 last:pb-0">
+                  <li key={s.id} className="relative py-3 pl-16 text-sm first:pt-0 last:pb-0">
+                    <span aria-hidden className="tile-module absolute left-0 flex h-12 w-12 items-center justify-center rounded-xl"><StockIcon name={s.label} size={23} /></span>
                     <div className="flex flex-wrap items-center gap-2"><b className="font-semibold">{qtyFr(s.remaining)} {s.unit} de {s.label}</b><Badge tone={s.condition === "used" ? "gray" : "green"}>{CONDITIONS[s.condition as Condition]}</Badge></div>
                     <p className="text-ink-2">{[s.siteName, s.place, s.unitCostCents != null && `${euros(Math.round(s.unitCostCents * s.remaining))} payés`, dateFr(s.createdAt)].filter(Boolean).join(" · ")}</p>
                     {write && <details className="mt-1"><summary className="cursor-pointer font-medium text-accent">Sortir</summary>
@@ -87,31 +127,16 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
               <Card title="Surplus probables, à vérifier sur place" count={v.likely.length}>
                 <ul className="divide-y divide-line">{v.likely.map((l) => (
                   <li key={`${l.siteId}${l.label}${l.why}`} className="flex flex-wrap items-center gap-3 py-3 text-sm first:pt-0 last:pb-0">
-                    <div className="min-w-0 flex-1"><b className="font-semibold">Jusqu&apos;à {qtyFr(l.quantity)} {l.unit} de {l.label}</b><p className="text-ink-2">{l.siteName} · {l.why}</p></div>
+                    <Tile name={l.label} /><div className="min-w-0 flex-1"><b className="font-semibold">Jusqu&apos;à {qtyFr(l.quantity)} {l.unit} de {l.label}</b><p className="text-ink-2">{l.siteName} · {l.why}</p></div>
                     {write && <ActionForm action={declareSurplusAction} offline={{ form: "surplus_declare", label: `Surplus : ${l.label}` }} submit="Noter" variant="secondary" className="flex items-end gap-2"><input type="hidden" name="siteId" value={l.siteId} /><input type="hidden" name="label" value={l.label} /><input type="hidden" name="unit" value={l.unit} />{l.stockItemId && <input type="hidden" name="stockItemId" value={l.stockItemId} />}<Field label="Reste vraiment" name="quantity" inputMode="decimal" required className="w-28" /></ActionForm>}
                   </li>))}
                 </ul>
               </Card>
             )}
           </div>
-          {write && (
-            <Card title="Noter un surplus">
-              <ActionForm action={declareSurplusAction} offline={{ form: "surplus_declare", label: "Surplus de matériaux" }} className="space-y-2">
-                {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
-                <Field label="Matériau" name="label" required maxLength={200} />
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="Quantité" name="quantity" inputMode="decimal" required />
-                  <Field label="Unité" name="unit" required maxLength={20} placeholder="m², sac, u" />
-                  <Select label="État" name="condition" options={opts(CONDITIONS)} />
-                  <Field label="Prix unitaire (€)" name="unitCost" inputMode="decimal" />
-                </div>
-                <Field label="Où est-il rangé ?" name="place" maxLength={200} />
-              </ActionForm>
-            </Card>
-          )}
         </div>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[1fr_360px]">
+        <div className={stats.kg > 0 ? "grid items-start gap-4 lg:grid-cols-[1fr_360px]" : "space-y-4"}>
           <div className="space-y-4">
             {stats.withoutProof > 0 && <p className="card flex items-center gap-2 p-4 text-sm"><TriangleAlert size={17} className="shrink-0 text-warn" /><span><b className="font-semibold">{stats.withoutProof} évacuation{stats.withoutProof > 1 ? "s" : ""} sans justificatif</b>{stats.hazardousWithoutProof ? `, dont ${stats.hazardousWithoutProof} de déchets dangereux` : ""}</span></p>}
             <Card title="Évacuations">
@@ -128,23 +153,6 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
             </Card>
           </div>
           <div className="space-y-4">
-            {write && (site || open.length > 0) && (
-              <Card title="Noter une évacuation">
-                <ActionForm action={recordWasteAction} offline={{ form: "waste_record", label: "Évacuation de déchets" }} className="space-y-2">
-                  {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
-                  <Select label="Déchet" name="category" options={opts(WASTE_CATEGORIES)} />
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Quantité" name="quantity" inputMode="decimal" required />
-                    <Select label="Unité" name="unit" options={opts(WASTE_UNITS)} />
-                    <Select label="Devenir" name="outcome" defaultValue="unknown" options={Object.entries(OUTCOMES).map(([value, o]) => ({ value, label: o.label }))} />
-                    <Field label="Date" name="removedOn" type="date" required />
-                    <Field label="Destination" name="destination" maxLength={200} />
-                    <Field label="Coût HT (€)" name="cost" inputMode="decimal" />
-                  </div>
-                  {docs.length > 0 && <Select label="Bordereau ou bon" name="documentId" options={[{ value: "", label: "Plus tard" }, ...docs]} />}
-                </ActionForm>
-              </Card>
-            )}
             {stats.kg > 0 && <Card title="Par type"><Bars rows={stats.byCategory.filter((c) => c.kg).map((c) => ({ id: c.category, label: WASTE_CATEGORIES[c.category], text: weight(c.kg), parts: [{ label: WASTE_CATEGORIES[c.category], value: c.kg, color: PALETTE.revenue }] }))} /></Card>}
           </div>
         </div>

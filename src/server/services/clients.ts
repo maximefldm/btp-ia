@@ -57,6 +57,18 @@ export async function listClients(ctx: Ctx, opts: { q?: string; status?: string;
   });
 }
 
+/** Dernier chantier de chaque client, parmi ceux que la personne peut voir, et leur nombre. */
+export async function clientSites(ctx: Ctx, ids: string[]) {
+  if (!ids.length || !can(ctx, "sites.read")) return new Map<string, { id: string; name: string; status: string; n: number }>();
+  const rows = await read(ctx, async (tx) => {
+    const reach = await accessibleSiteIds(tx, ctx, "sites.read");
+    return tx.select({ id: sites.id, name: sites.name, status: sites.status, clientId: sites.clientId }).from(sites).where(and(isNull(sites.deletedAt), inArray(sites.clientId, ids), siteFilter(sites.id, reach))).orderBy(desc(sites.createdAt)).limit(2000);
+  });
+  const out = new Map<string, { id: string; name: string; status: string; n: number }>();
+  for (const { clientId, ...r } of rows) { const had = out.get(clientId!); if (had) had.n++; else out.set(clientId!, { ...r, n: 1 }); }
+  return out;
+}
+
 /** Tous les clients pour les listes de choix : nom et identifiant seulement, par ordre alphabétique. */
 export async function clientChoices(ctx: Ctx) {
   requirePerm(ctx, "clients.read");

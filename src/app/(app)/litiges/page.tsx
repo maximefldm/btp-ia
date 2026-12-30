@@ -6,13 +6,16 @@ import { orNotFound } from "@/server/lib/page";
 import { canDispute, listDisputes } from "@/server/services/disputes";
 import { listSites } from "@/server/services/sites";
 import { listClients } from "@/server/services/clients";
+import { AddPanel } from "@/components/add-panel";
+import { PhotoIntro } from "@/components/photo-card";
+import { photoFor } from "@/lib/modules";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
+import { Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createDisputeAction } from "@/app/_actions/followup";
 import { EVIDENCE_LIMIT } from "@/lib/evidence";
 import { dateFr } from "@/lib/format";
 
-export const metadata = { title: "Litiges et preuves" };
+export const metadata = { title: "Litiges" };
 
 export default async function DisputesPage({ searchParams }: { searchParams: Promise<{ site?: string }> }) {
   const ctx = await requireCtx();
@@ -20,28 +23,43 @@ export default async function DisputesPage({ searchParams }: { searchParams: Pro
   const { site } = await searchParams;
   const allSites = grantOf(ctx, "sites.write")?.scope === "all";
   const [rows, sites, clients] = await Promise.all([orNotFound(listDisputes(ctx, site || undefined)), listSites(ctx, {}), allSites && can(ctx, "clients.read") ? listClients(ctx, {}) : []]);
+  const create = (
+    <AddPanel label="Ouvrir un dossier" intro="Quelques mots suffisent. Les preuves déjà dans BTP IA sont cherchées toutes seules.">
+      <ActionForm action={createDisputeAction} submit="Ouvrir le dossier" className="space-y-4">
+        <Field label="Titre" name="title" required maxLength={200} placeholder="Retard contesté, malfaçon…" />
+        <Select label="Chantier" name="siteId" defaultValue={site ?? ""} options={[...(allSites ? [{ value: "", label: "Aucun" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
+        {clients.length > 0 && <Select label="Ou client" name="clientId" options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
+        <TextArea label="Ce qui est contesté" name="subject" rows={4} maxLength={4000} />
+        <div className="grid grid-cols-2 gap-3"><Field label="Du" name="fromDate" type="date" /><Field label="Au" name="toDate" type="date" /></div>
+      </ActionForm>
+    </AddPanel>
+  );
   return (
     <>
-      <PageHeader title="Litiges et preuves" subtitle={site ? sites.find((s) => s.id === site)?.name : "Un dossier daté pour chaque désaccord."} />
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_360px]">
-        <Card title="Dossiers" count={rows.length || undefined}>
-          {rows.length ? (
-            <Table head={["Dossier", "Chantier ou client", "Éléments", "État"]}>
-              {rows.map((d) => <tr key={d.id}><Td><Link href={`/litiges/${d.id}`} className="font-semibold hover:underline">{d.title}</Link><span className="block text-ink-2">{d.number}, {dateFr(d.createdAt)}</span></Td><Td>{d.siteName ?? d.clientName ?? "—"}</Td><Td>{d.items}</Td><Td><Badge tone={d.status === "open" ? "amber" : "gray"}>{d.status === "open" ? "En cours" : "Clos"}</Badge></Td></tr>)}
-            </Table>
-          ) : <Empty>Aucun litige. Tant mieux.</Empty>}
-        </Card>
-        <Card title="Ouvrir un dossier">
-          <ActionForm action={createDisputeAction} submit="Ouvrir" className="space-y-2">
-            <Field label="Titre" name="title" required maxLength={200} placeholder="Retard contesté, malfaçon…" />
-            <Select label="Chantier" name="siteId" defaultValue={site ?? ""} options={[...(allSites ? [{ value: "", label: "—" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-            {clients.length > 0 && <Select label="Ou client" name="clientId" options={[{ value: "", label: "—" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
-            <TextArea label="Ce qui est contesté" name="subject" rows={3} maxLength={4000} />
-            <div className="grid grid-cols-2 gap-2"><Field label="Du" name="fromDate" type="date" /><Field label="Au" name="toDate" type="date" /></div>
-          </ActionForm>
-          <p className="mt-3 text-[13px] text-ink-2">{EVIDENCE_LIMIT}</p>
-        </Card>
-      </div>
+      <PageHeader title="Litiges" subtitle={site ? sites.find((s) => s.id === site)?.name : "Un désaccord ? Vos preuves, datées et rangées, prêtes à être montrées."} actions={create} />
+      {rows.length ? (
+        <ul className="grid gap-4 lg:grid-cols-2">
+          {rows.map((d) => (
+            <li key={d.id}>
+              <Link href={`/litiges/${d.id}`} className="press card flex h-full items-stretch overflow-hidden hover:border-line-2">
+                <span className="photo relative w-32 shrink-0 sm:w-44">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- photo fournie avec l'application. */}
+                  <img src={photoFor(d.siteName, d.title)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
+                  <span className={`text-sm font-semibold ${d.status === "open" ? "text-warn" : "text-ink-2"}`}>{d.status === "open" ? "En cours" : "Clos"}</span>
+                  <span className="mt-0.5 text-lg font-semibold leading-snug">{d.title}</span>
+                  <span className="mt-1 truncate text-sm text-ink-2">{d.siteName ?? d.clientName ?? d.number}</span>
+                  <span className="mt-auto flex items-end justify-between gap-3 pt-4 text-sm text-ink-2"><span><b className="text-2xl font-semibold tabular-nums text-ink">{d.items}</b> preuve{d.items > 1 ? "s" : ""}</span><span>{dateFr(d.createdAt)}</span></span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <PhotoIntro photo="/site-artisan/facade.webp" title="Aucun litige. Tant mieux." text="Le jour où un client conteste, ouvrez un dossier : BTP IA retrouve seul ce qui vous défend." steps={["Dites ce qui est contesté", "Photos, messages, devis et factures sont rassemblés", "Il vous dit ce qui manque et prépare le dossier"]} />
+      )}
+      <p className="mt-5 max-w-3xl text-[13px] text-ink-2">{EVIDENCE_LIMIT}</p>
     </>
   );
 }
