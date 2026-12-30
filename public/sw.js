@@ -180,7 +180,7 @@ async function keep({ owner, urls, maxAge }) {
       continue;
     }
     // Préparée, pas lue : les messages d'une conversation gardée d'avance restent « non lus ».
-    const res = await fetch(path, { credentials: "same-origin", headers: { "x-btp-keep": "1" }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    const res = await fetch(path, { credentials: "same-origin", headers: { "x-btp-keep": "1" }, priority: "low", signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!res || started !== epoch) return { ...out, stop: "network" }; // on reprendra plus tard
     if (res.redirected) {
       if (/^\/(login|signup)/.test(new URL(res.url).pathname)) {

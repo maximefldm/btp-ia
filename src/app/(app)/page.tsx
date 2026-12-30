@@ -13,7 +13,7 @@ import { currentEntry, hoursOf, listTime } from "@/server/services/time";
 import { clockInAction } from "@/app/_actions/time";
 import { setTaskStatusAction } from "@/app/_actions/core";
 import { ActionForm } from "@/components/action-form";
-import { DASHBOARD_WIDGETS, myPreferences } from "@/server/services/accounts";
+import { DASHBOARD_WIDGETS } from "@/server/services/accounts";
 import { listAppointments, parisParts } from "@/server/services/appointments";
 import { monthlySeries, periodSummary } from "@/server/services/finance";
 import { PALETTE, Progress, Timeline } from "@/components/charts";
@@ -36,8 +36,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { chantier } = await searchParams;
-  const prefs = await myPreferences(ctx);
-  const hidden = new Set(prefs.dashboardHidden ?? []);
+  const hidden = new Set(ctx.dashboardHidden ?? []);
   const show = (k: string) => !hidden.has(k);
   const today = parisParts(new Date()).day;
   const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
@@ -73,7 +72,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Vue 3D : le chantier choisi en haut de page, sinon le premier en cours. Son plan s'il existe, sinon une image d'exemple.
   const shown = o.activeSites.find((s) => s.id === chantier) ?? running.find((s) => s.status !== "planned") ?? running[0];
   const canPlans = ctx.role !== "subcontractor" && can(ctx, "documents.read");
-  const plan = shown && canPlans && show("sites") ? await sitePlan(ctx, shown.id).catch(() => undefined) : undefined;
+  const [plan, covers] = await Promise.all([
+    shown && canPlans && show("sites") ? sitePlan(ctx, shown.id).catch(() => undefined) : undefined,
+    siteCovers(ctx, o.activeSites.map((s) => s.id)).catch(() => new Map<string, string>()),
+  ]);
   const planHref = plan ? `/sites/drawings/${plan.id}` : `/sites/drawings${shown ? `?siteId=${shown.id}` : ""}`;
 
   // Qui a pointé aujourd'hui, où et combien d'heures (jusqu'à maintenant si la journée est en cours).
@@ -88,7 +90,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const away = o.absentToday.map((w) => ({ id: w.workerId, name: `${w.firstName} ${w.lastName}`, off: true }));
   const free = o.availableWorkers.filter((w) => !team.has(w.id)).map((w) => ({ id: w.id, name: `${w.firstName} ${w.lastName}`, off: false }));
 
-  const covers = await siteCovers(ctx, o.activeSites.map((s) => s.id)).catch(() => new Map<string, string>());
   const siteOf = (id?: string | null) => o.activeSites.find((s) => s.id === id);
   // La photo du chantier s'il en a une, sinon une illustration choisie d'après ses mots.
   const cover = (id?: string | null, ...words: (string | null | undefined)[]) => (id && covers.get(id)) || photoFor(siteOf(id)?.name, ...words);

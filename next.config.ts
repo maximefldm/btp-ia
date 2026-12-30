@@ -47,6 +47,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
       {
+        // Photos et meubles fournis avec l'application : gardés un jour, puis revérifiés sans faire attendre.
+        source: "/:dir(3d|site-artisan|connect|captures)/:file(.+\\.(?:webp|glb|png|jpg))",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }],
+      },
+      {
         // Le service worker doit être revalidé à chaque visite pour que les mises à jour arrivent.
         source: "/sw.js",
         headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],

@@ -26,6 +26,8 @@ if (process.env.DATABASE_PREPARE === "1" && !globalForDb.pool)
     client.query = ((q: string | { text: string; name?: string }, ...rest: unknown[]) =>
       run(typeof q === "object" && q.text && !q.name && Array.isArray(rest[0]) && rest[0].length ? { ...q, name: createHash("sha1").update(q.text).digest("base64url") } : q, ...rest)) as typeof client.query;
   });
+// Connexion au repos coupée par la base : la réserve la remplace. Sans écoute, Node arrêterait toute l'instance.
+if (!globalForDb.pool) pool.on("error", (e) => console.error("[db]", e.message));
 // Une seule réserve par instance : Next.js charge ce fichier plusieurs fois, y compris en production.
 globalForDb.pool = pool;
 
@@ -45,12 +47,27 @@ async function inTransaction<T>(name: "app.company_id" | "app.system", value: st
   const client = await pool.connect();
   // set_config et non « set local » : les statistiques de la base gardent une seule ligne, pas une par entreprise.
   const open = `begin; select set_config('${name}', '${value}', true)`;
-  // Drizzle ouvre lui-même la transaction : on complète seulement son « begin ».
-  const conn = { query: (q: string | { text: string }, ...rest: unknown[]) => (typeof q === "object" && q.text === "begin" ? client.query(open) : (client.query as (...a: unknown[]) => unknown)(q, ...rest)) };
+  let readOnly = true;
+  let closing: Promise<unknown> | undefined;
+  // Drizzle ouvre et ferme lui-même la transaction : on complète son « begin », et une simple lecture n'attend pas la réponse au « commit ».
+  const conn = {
+    query: (q: string | { text: string }, ...rest: unknown[]) => {
+      const text = typeof q === "string" ? q : q.text;
+      if (text === "begin") return client.query(open);
+      if (text === "commit" && readOnly) {
+        closing = client.query("commit");
+        return Promise.resolve({ rows: [], rowCount: 0 });
+      }
+      if (!/^\s*\(?\s*select\b/i.test(text)) readOnly = false;
+      return (client.query as (...a: unknown[]) => unknown)(q, ...rest);
+    },
+  };
   try {
     return await new NodePgSession(conn as unknown as PoolClient, dialect, relations).transaction(fn as never);
   } finally {
-    client.release();
+    // La connexion ne resert qu'une fois la transaction refermée ; en cas d'échec, elle est jetée.
+    if (closing) closing.then(() => client.release(), (e: Error) => { console.error("[db]", e.message); client.release(e); });
+    else client.release();
   }
 }
 

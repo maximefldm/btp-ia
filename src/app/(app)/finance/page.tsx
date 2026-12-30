@@ -3,7 +3,7 @@ import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { can, grantOf } from "@/server/permissions";
 import { canSeeCash, cashPlan } from "@/server/services/cash";
-import { listExpenses, monthlySeries, periodSummary, siteProfitability } from "@/server/services/finance";
+import { listExpenses, monthlySeries, periodSummary, siteProfitabilities } from "@/server/services/finance";
 import { AreaChart, Bars, Legend, Measure, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
 import { Banknote, CircleDollarSign, Receipt, TrendingUp } from "lucide-react";
 import { listSites } from "@/server/services/sites";
@@ -50,7 +50,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const prev = series?.at(-2);
   const costs = sum.expensesHtCents + sum.laborCostCents;
   const costParts = [{ label: "Main-d'œuvre", value: sum.laborCostCents, color: PALETTE.revenue }, { label: "Dépenses HT", value: sum.expensesHtCents, color: PALETTE.expenses }];
-  const profits = await Promise.all(sites.slice(0, 30).map((s) => siteProfitability(ctx, s.id).catch(() => null)));
+  const profits = await siteProfitabilities(ctx, sites.slice(0, 30).map((s) => s.id)).catch(() => []);
   return (
     <>
       <PageHeader title="Finances" subtitle="Chiffres calculés uniquement à partir des données enregistrées." />
@@ -102,7 +102,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         )}
         <Card title="Rentabilité par chantier" className="lg:col-span-2">
           <Table head={["Chantier", "Avancement", "Prévu HT", "Marge prévue", "Coûts réels", "Budget consommé", "Marge réelle"]}>
-            {profits.filter(Boolean).map((p) => (
+            {profits.map((p) => (
               <tr key={p!.site.id}>
                 <Td><Link href={`/sites/${p!.site.id}`} className="hover:underline">{p!.site.name}</Link></Td>
                 <Td><span className="flex items-center gap-1.5 whitespace-nowrap text-xs tabular-nums text-muted"><Progress value={p!.site.progress} className="w-14" />{p!.site.progress} %</span></Td>
