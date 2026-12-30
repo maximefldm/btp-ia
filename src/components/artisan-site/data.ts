@@ -10,6 +10,8 @@ export type SiteData = {
   /** Années d'expérience et façon de travailler, déclarées par l'artisan. */
   years?: number;
   quality: { title: string; text: string }[];
+  /** Réactivité et disponibilité, déclarées par l'artisan. */
+  reply?: string; hours?: string; emergency?: string; freeQuote?: boolean;
   services: { title: string; text: string; picture: Picture }[];
   /** Dit d'où viennent les photos quand ce ne sont pas celles de l'entreprise. */
   pictureNote?: string;

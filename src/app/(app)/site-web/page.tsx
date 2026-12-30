@@ -18,6 +18,7 @@ export const metadata = { title: "Mon site web" };
 
 const EXAMPLES = [["construction", "Construction"], ["couverture", "Couverture"], ["plomberie", "Plomberie"], ["electricite", "Électricité"]];
 const INCLUDED = [
+  ["Votre réactivité dès l'arrivée", "Délai de réponse, urgences, horaires et devis gratuit : le visiteur sait tout de suite s'il peut compter sur vous."],
   ["Votre expérience en très grand", "Vos années de métier et votre façon de travailler se voient dès l'arrivée. Le site compte les années tout seul."],
   ["De grandes photos", "Les vôtres, prises sur vos chantiers. En attendant, le site démarre avec de vraies photos de votre métier."],
   ["Des demandes de devis", "Le visiteur choisit ses travaux et laisse son numéro. Sa demande arrive dans votre Prospection et vous êtes prévenu."],

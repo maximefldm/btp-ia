@@ -23,6 +23,11 @@ export interface WebsiteContent {
   since?: number | null;
   /** Façon de travailler, choisie ou écrite par l'artisan. Jamais remplie à sa place. */
   quality?: WebsiteQuality[];
+  /** Réactivité et disponibilité : seulement ce que l'artisan déclare. */
+  reply?: Reply | null;
+  hours?: string | null;
+  emergency?: Emergency | null;
+  freeQuote?: boolean;
   jobs: Part[];
   photos: WebsitePhoto[];
   /** L'entreprise a l'accord des clients dont on montre le logement. */
@@ -46,6 +51,12 @@ export const QUALITY: WebsiteQuality[] = [
   { title: "Photos à chaque étape", text: "Vous voyez aussi ce qui sera caché derrière un mur." },
   { title: "Dates annoncées", text: "Vous connaissez le jour du début et la durée des travaux." },
 ];
+export const REPLIES = { heure: "dans l'heure", jour: "le jour même", "24h": "sous 24 h", "48h": "sous 48 h" } as const;
+export const EMERGENCIES = { soir: "le soir et le week-end", semaine: "7 jours sur 7", toujours: "24 h sur 24, 7 jours sur 7" } as const;
+export type Reply = keyof typeof REPLIES;
+export type Emergency = keyof typeof EMERGENCIES;
+export const REPLY_KEYS = Object.keys(REPLIES) as [Reply, ...Reply[]];
+export const EMERGENCY_KEYS = Object.keys(EMERGENCIES) as [Emergency, ...Emergency[]];
 export const QUALITY_MAX = 4;
 export const yearsSince = (since?: number | null) => (since ? Math.max(0, new Date().getFullYear() - since) : 0);
 
