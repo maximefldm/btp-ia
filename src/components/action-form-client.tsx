@@ -8,6 +8,7 @@ import { kvGet, kvSet, QUEUE_EVENT, queueAll, type Refill } from "@/lib/offline/
 import { KEPT, submitAction, submitClock, submitForm } from "@/lib/offline/sync";
 import { OPEN_PANEL } from "@/lib/assistant";
 import clsx from "clsx";
+import { FormBusy } from "./form-busy";
 import { useGo } from "@/components/use-go";
 import { fresh, KEPT_TEXT, setBox, useKept } from "@/lib/fresh";
 
@@ -215,7 +216,7 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
       }}
       className={className}
     >
-      {children}
+      <FormBusy.Provider value={pending}>{children}</FormBusy.Provider>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {!hideSubmit && (
           <button

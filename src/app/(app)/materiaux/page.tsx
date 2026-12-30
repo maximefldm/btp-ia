@@ -9,6 +9,8 @@ import { listDocuments } from "@/server/services/documents";
 import { AddPanel } from "@/components/add-panel";
 import { PhotoIntro } from "@/components/photo-card";
 import { StockIcon } from "@/components/stock-icon";
+import { Asks } from "@/components/asks";
+import { asButtons, dayChoices } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Bars, PALETTE } from "@/components/charts";
 import { Tabs } from "@/components/tabs";
@@ -38,33 +40,29 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
   const siteField = site ? <input type="hidden" name="siteId" value={site} /> : null;
   const add = write && (site || open.length > 0) && (tab === "surplus" ? (
     <AddPanel key="surplus" label="Noter un surplus" intro="Ce qui reste d'un chantier peut servir au suivant.">
-      <ActionForm action={declareSurplusAction} offline={{ form: "surplus_declare", label: "Surplus de matériaux" }} className="space-y-4">
-                {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
-                <Field label="Matériau" name="label" required maxLength={200} />
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Quantité" name="quantity" inputMode="decimal" required />
-                  <Field label="Unité" name="unit" required maxLength={20} placeholder="m², sac, u" />
-                  <Select label="État" name="condition" options={opts(CONDITIONS)} />
-                  <Field label="Prix unitaire (€)" name="unitCost" inputMode="decimal" />
-                </div>
-                <Field label="Où est-il rangé ?" name="place" maxLength={200} />
-              </ActionForm>
+      <ActionForm action={declareSurplusAction} offline={{ form: "surplus_declare", label: "Surplus de matériaux" }} hideSubmit>
+        {siteField}
+        <Asks submit="Noter le surplus" asks={[
+          ...(site ? [] : [{ q: "Sur quel chantier ?", bare: true, quick: [asButtons("siteId", open, 6)], fields: <Select label="Chantier" name="siteId" options={open} /> }]),
+          { q: "Que reste-t-il ?", bare: true, fields: <Field label="Matériau" name="label" required maxLength={200} placeholder="Carrelage gris 60 x 60" /> },
+          { q: "Combien ?", quick: [{ name: "unit", options: ["m²", "sac", "u", "m", "palette"].map((x) => ({ value: x, label: x })) }], fields: <><Field label="Quantité" name="quantity" inputMode="decimal" required /><Field label="Unité" name="unit" required maxLength={20} placeholder="m², sac, u" /></> },
+          { q: "Dans quel état ?", bare: true, quick: [{ name: "condition", options: opts(CONDITIONS), only: true, go: true }], fields: <Select label="État" name="condition" options={opts(CONDITIONS)} /> },
+          { q: "Où est-il rangé ?", why: "Rien n'est obligatoire.", fields: <><Field label="Où est-il rangé ?" name="place" maxLength={200} /><Field label="Prix unitaire (€)" name="unitCost" inputMode="decimal" /></> },
+        ]} />
+      </ActionForm>
     </AddPanel>
   ) : (
     <AddPanel key="dechets" label="Noter une évacuation">
-      <ActionForm action={recordWasteAction} offline={{ form: "waste_record", label: "Évacuation de déchets" }} className="space-y-4">
-                  {siteField ?? <Select label="Chantier" name="siteId" options={open} />}
-                  <Select label="Déchet" name="category" options={opts(WASTE_CATEGORIES)} />
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Quantité" name="quantity" inputMode="decimal" required />
-                    <Select label="Unité" name="unit" options={opts(WASTE_UNITS)} />
-                    <Select label="Devenir" name="outcome" defaultValue="unknown" options={Object.entries(OUTCOMES).map(([value, o]) => ({ value, label: o.label }))} />
-                    <Field label="Date" name="removedOn" type="date" required />
-                    <Field label="Destination" name="destination" maxLength={200} />
-                    <Field label="Coût HT (€)" name="cost" inputMode="decimal" />
-                  </div>
-                  {docs.length > 0 && <Select label="Bordereau ou bon" name="documentId" options={[{ value: "", label: "Plus tard" }, ...docs]} />}
-                </ActionForm>
+      <ActionForm action={recordWasteAction} offline={{ form: "waste_record", label: "Évacuation de déchets" }} hideSubmit>
+        {siteField}
+        <Asks submit="Noter l'évacuation" asks={[
+          ...(site ? [] : [{ q: "Sur quel chantier ?", bare: true, quick: [asButtons("siteId", open, 6)], fields: <Select label="Chantier" name="siteId" options={open} /> }]),
+          { q: "Quel déchet ?", bare: true, quick: [{ name: "category", options: opts(WASTE_CATEGORIES), only: true, go: true }], fields: <Select label="Déchet" name="category" options={opts(WASTE_CATEGORIES)} /> },
+          { q: "Combien ?", quick: [{ name: "unit", options: opts(WASTE_UNITS) }], fields: <><Field label="Quantité" name="quantity" inputMode="decimal" required /><Select label="Unité" name="unit" options={opts(WASTE_UNITS)} /></> },
+          { q: "Parti quand ?", bare: true, quick: [{ name: "removedOn", options: dayChoices().slice(0, 1), go: true }], fields: <Field label="Date" name="removedOn" type="date" required /> },
+          { q: "Où est-il allé ?", why: "Rien n'est obligatoire.", fields: <><Field label="Destination" name="destination" maxLength={200} /><Select label="Devenir" name="outcome" defaultValue="unknown" options={Object.entries(OUTCOMES).map(([value, o]) => ({ value, label: o.label }))} /><Field label="Coût HT (€)" name="cost" inputMode="decimal" />{docs.length > 0 && <Select label="Bordereau ou bon" name="documentId" options={[{ value: "", label: "Plus tard" }, ...docs]} />}</> },
+        ]} />
+      </ActionForm>
     </AddPanel>
   ));
   const blank = tab === "surplus" ? !v.surplus.length && !v.elsewhere.length && !v.matches.length && !v.pending.length && !v.likely.length : !v.waste.length;

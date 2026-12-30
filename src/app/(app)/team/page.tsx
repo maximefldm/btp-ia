@@ -9,6 +9,7 @@ import { listCertifications } from "@/server/services/certifications";
 import { availability, listWorkers } from "@/server/services/workers";
 import { CERT_STATE } from "@/components/certifications";
 import { AddPanel } from "@/components/add-panel";
+import { Asks } from "@/components/asks";
 import { ActionForm } from "@/components/action-form";
 import { Avatar, Badge, Card, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { CONTRACT, dateFr, euros } from "@/lib/format";
@@ -36,22 +37,16 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const filtered = !!(sp.q || sp.agence || sp.etat || sp.du);
   return (
     <>
-      <PageHeader title="Équipes et sous-traitants" subtitle={`${active} personne${active > 1 ? "s" : ""} en activité`} actions={<>{can(ctx, "admin.users") && can(ctx, "team.write") && <InviteTeam />}{can(ctx, "team.write") && <AddPanel label="Ajouter une personne" variant="secondary" intro="Salarié, intérimaire ou sous-traitant. Seul le prénom est obligatoire."><ActionForm action={createWorkerAction} submit="Ajouter" className="space-y-4">
-                <Select label="Type" name="kind" options={[{ value: "employee", label: "Salarié" }, { value: "subcontractor", label: "Sous-traitant" }]} />
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Prénom" name="firstName" required />
-                  <Field label="Nom" name="lastName" />
-                </div>
-                <Select label="Contrat (salarié)" name="contract" options={[{ value: "", label: "Non précisé" }, ...Object.entries(CONTRACT).map(([value, label]) => ({ value, label }))]} />
-                <Field label="Société (sous-traitant)" name="companyName" />
-                <Field label="Poste / métier" name="jobTitle" />
-                <Field label="Compétences" name="skills" hint="Séparées par des virgules" />
-                {agencies.length > 0 && <Select label="Établissement" name="agencyId" options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Téléphone" name="phone" type="tel" />
-                  <Field label="Email" name="email" type="email" />
-                </div>
-                {can(ctx, "field.worker.cost") && <Field label="Coût horaire chargé (€)" name="hourlyCost" inputMode="decimal" />}
+      <PageHeader title="Équipes et sous-traitants" subtitle={`${active} personne${active > 1 ? "s" : ""} en activité`} actions={<>{can(ctx, "admin.users") && can(ctx, "team.write") && <InviteTeam />}{can(ctx, "team.write") && <AddPanel label="Ajouter une personne" variant="secondary" intro="Salarié, intérimaire ou sous-traitant. Seul le prénom est obligatoire."><ActionForm action={createWorkerAction} hideSubmit>
+                <Asks submit="Ajouter" asks={[
+                  { q: "Salarié ou sous-traitant ?", bare: true, quick: [{ name: "kind", options: [{ value: "employee", label: "Salarié" }, { value: "subcontractor", label: "Sous-traitant" }], only: true, go: true }], fields: <Select label="Type" name="kind" options={[{ value: "employee", label: "Salarié" }, { value: "subcontractor", label: "Sous-traitant" }]} /> },
+                  { q: "Comment s'appelle cette personne ?", fields: <><Field label="Prénom" name="firstName" required /><Field label="Nom" name="lastName" /></> },
+                  { q: "Quelle est sa société ?", when: { name: "kind", is: ["subcontractor"] }, bare: true, fields: <Field label="Société (sous-traitant)" name="companyName" /> },
+                  { q: "Quel contrat ?", when: { name: "kind", is: ["employee"] }, bare: true, quick: [{ name: "contract", options: Object.entries(CONTRACT).map(([value, label]) => ({ value, label })), only: true, go: true }], fields: <Select label="Contrat (salarié)" name="contract" options={[{ value: "", label: "Non précisé" }, ...Object.entries(CONTRACT).map(([value, label]) => ({ value, label }))]} /> },
+                  { q: "Quel est son métier ?", quick: [{ name: "jobTitle", options: ["Maçon", "Plombier", "Électricien", "Peintre", "Menuisier", "Couvreur", "Carreleur", "Chef de chantier"].map((x) => ({ value: x, label: x })) }], fields: <><Field label="Poste / métier" name="jobTitle" /><Field label="Compétences" name="skills" placeholder="Soudure, placo…" /></> },
+                  { q: "Comment joindre cette personne ?", fields: <><Field label="Téléphone" name="phone" type="tel" /><Field label="Email" name="email" type="email" /></> },
+                  ...(can(ctx, "field.worker.cost") || agencies.length > 0 ? [{ q: "Combien coûte une heure ?", why: "Charges comprises. Ce chiffre donne la marge de vos chantiers et les salaires de votre trésorerie.", fields: <>{can(ctx, "field.worker.cost") && <Field label="Coût horaire chargé (€)" name="hourlyCost" inputMode="decimal" />}{agencies.length > 0 && <Select label="Établissement" name="agencyId" options={[{ value: "", label: "Aucun" }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} />}</> }] : []),
+                ]} />
               </ActionForm></AddPanel>}<LinkButton href="/team/agencies">Établissements</LinkButton>{can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>}</>} />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">

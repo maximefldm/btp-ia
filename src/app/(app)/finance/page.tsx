@@ -7,6 +7,8 @@ import { listExpenses, monthlySeries, periodSummary, siteProfitabilities } from 
 import { AreaChart, Bars, Legend, Measure, PALETTE, Progress, Sparkline, Trend } from "@/components/charts";
 import { Banknote, CircleDollarSign, Receipt, TrendingUp } from "lucide-react";
 import { listSites } from "@/server/services/sites";
+import { Asks } from "@/components/asks";
+import { firstOf } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader, Select, Stat, Table, Td } from "@/components/ui";
 import { dateFr, euros } from "@/lib/format";
@@ -33,6 +35,8 @@ function financePresets(now: Date) {
 }
 
 const LINES = [{ key: "inv", label: "Facturé HT", color: PALETTE.revenue }, { key: "col", label: "Encaissé", color: PALETTE.collected }, { key: "exp", label: "Dépenses HT", color: PALETTE.expenses }];
+
+const EXPENSE_KINDS = [["material", "Matériaux"], ["subcontracting", "Sous-traitance"], ["equipment", "Matériel / location"], ["fuel", "Carburant"], ["other", "Autre"]].map(([value, label]) => ({ value, label }));
 
 export const metadata = { title: "Finances" };
 
@@ -131,15 +135,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           )}
           {can(ctx, "expenses.write") && (
             <Card title="Enregistrer une dépense" actions={<Link href="/finance/receipt" className="press rounded-lg border border-line bg-paper px-2.5 py-1 text-xs font-medium">Photo du ticket</Link>}>
-              <ActionForm action={createExpenseAction} className="space-y-2">
-                <Field label="Libellé" name="label" required />
-                <Select label="Chantier" name="siteId" options={[{ value: "", label: "— Frais généraux —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-                <Select label="Catégorie" name="category" options={[["material", "Matériaux"], ["subcontracting", "Sous-traitance"], ["equipment", "Matériel / location"], ["fuel", "Carburant"], ["other", "Autre"]].map(([value, label]) => ({ value, label }))} />
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="Montant HT (€)" name="amount" inputMode="decimal" required />
-                  <Field label="TVA (€)" name="vat" inputMode="decimal" />
-                </div>
-                <Field label="Date" name="spentOn" type="date" />
+              <ActionForm action={createExpenseAction} hideSubmit>
+                <Asks submit="Enregistrer" asks={[
+                  { q: "Combien ?", fields: <><Field label="Montant HT (€)" name="amount" inputMode="decimal" required /><Field label="TVA (€)" name="vat" inputMode="decimal" /></> },
+                  { q: "Pour acheter quoi ?", bare: true, fields: <Field label="Libellé" name="label" required placeholder="Colle carrelage" /> },
+                  { q: "Quel genre de dépense ?", bare: true, quick: [{ name: "category", options: EXPENSE_KINDS, only: true, go: true }], fields: <Select label="Catégorie" name="category" options={EXPENSE_KINDS} /> },
+                  { q: "Pour quel chantier ?", why: "Sans date, je note aujourd'hui.", quick: [{ name: "siteId", options: firstOf(sites.map((s) => ({ value: s.id, label: s.name }))) }], fields: <><Select label="Chantier" name="siteId" options={[{ value: "", label: "Frais généraux" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} /><Field label="Date" name="spentOn" type="date" /></> },
+                ]} />
               </ActionForm>
             </Card>
           )}

@@ -2,7 +2,9 @@
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { AppError } from "@/server/lib/errors";
-import { saveCashSettings } from "@/server/services/cash";
+import { importStatement } from "@/server/services/bank";
+import { confirmCash, saveCashSettings } from "@/server/services/cash";
+import { readCsvFile } from "@/server/lib/csv-file";
 import { createSituation, setRetentionDate } from "@/server/services/progress-billing";
 import { readReceipt, saveReceiptExpense, type ReceiptDraft } from "@/server/ai/receipt";
 import { MAX_UPLOAD_BYTES } from "@/server/services/documents";
@@ -23,6 +25,21 @@ export async function saveCashAction(_: ActionState, fd: FormData): Promise<Acti
     await saveCashSettings(ctx, { balanceCents, balanceOn: str(fd, "balanceOn") ?? "", payrollCents: cents(fd, "payroll"), fixed, vat: (str(fd, "vatMode") ?? "monthly") as "monthly" });
     return "Prévision recalculée";
   });
+}
+
+/** Relevé déposé dans la trésorerie : solde, salaires et charges en sont tirés. */
+export async function cashStatementAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const r = await importStatement(ctx, await readCsvFile(fd.get("file"), 5_000_000));
+    const n = r.imported === 1 ? "1 opération lue" : `${r.imported} opérations lues`;
+    const paid = r.autoMatched ? ` ${r.autoMatched === 1 ? "Une facture payée a été reconnue et enregistrée." : `${r.autoMatched} factures payées ont été reconnues et enregistrées.`}` : "";
+    return `${n}.${paid} ${r.balance ? "Votre solde est à jour." : "Ce relevé ne donne pas votre solde : il reste à l'écrire."}`;
+  });
+}
+export async function confirmCashAction(): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => { await confirmCash(ctx); return "C'est noté"; });
 }
 
 export async function createSituationAction(_: ActionState, fd: FormData): Promise<ActionState> {

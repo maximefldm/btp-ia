@@ -66,6 +66,11 @@ export function readPage(path: string): { title: string; text: string } | undefi
       if (values) out += `\nFormulaire fermé « ${node.dataset.panel} », champs : ${formFields(node).map((f) => f.label).join(", ")}`;
       return;
     }
+    // Question pas encore affichée (asks.tsx) : l'assistant voit déjà ses champs et peut les remplir.
+    if (values && node.dataset.ask && node.hidden && !("off" in node.dataset)) {
+      for (const f of formFields(node)) out += `\n${f.label} : ${(f.node instanceof HTMLSelectElement ? f.node.selectedOptions[0]?.label : f.node instanceof HTMLInputElement && ["checkbox", "radio"].includes(f.node.type) ? (f.node.checked ? "oui" : "non") : f.node.value)?.trim() || "(vide)"}`;
+      return;
+    }
     if (node.checkVisibility && !node.checkVisibility()) return;
     if (node instanceof HTMLInputElement || node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement) {
       if (!values || ["password", "hidden", "file", "submit", "button"].includes(node.type)) return;
@@ -98,6 +103,9 @@ const labelOf = (n: Control) => (n.getAttribute("aria-label") ?? n.labels?.[0]?.
 const formFields = (root: HTMLElement) =>
   [...root.querySelectorAll<Control>("input, select, textarea")].filter((n) => !["password", "hidden", "file", "submit", "button"].includes(n.type) && !n.disabled).map((node) => ({ node, label: labelOf(node) }));
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\(.*?\)|[^a-z0-9]+/gi, " ").trim().toLowerCase();
+
+/** Formulaire que l'assistant vient de remplir : les questions passent à la dernière, tout est à relire. */
+export const FILLED = "btp:rempli";
 
 /** Ouvre un panneau « Ajouter » (add-panel.tsx). */
 export const OPEN_PANEL = "btp:ouvrir-panneau";
@@ -139,6 +147,7 @@ export function fillForm(path: string, fields: { label: string; value: string }[
   }
   if (first) {
     first.closest<HTMLElement>("[data-panel]")?.dispatchEvent(new Event(OPEN_PANEL));
+    first.form?.dispatchEvent(new Event(FILLED));
     const details = first.closest("details");
     if (details) details.open = true;
     const el = first;
