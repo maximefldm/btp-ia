@@ -260,3 +260,11 @@ export async function moveTaskAction(input: { taskId: string; shiftDays: number;
     return [r.pushed.length ? `Tâche déplacée, ainsi que ${r.pushed.length} tâche(s) qui l'attendent : ${r.pushed.map((p) => p.title).join(", ")}` : "Tâche déplacée", r.warning].filter(Boolean).join(". ");
   });
 }
+
+/** Chantier dont l'adresse n'a pas été reconnue : la personne montre l'endroit sur la carte. */
+export async function placeSiteAction(input: { id: string; latitude: number; longitude: number }): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    void (await sites.updateSite(ctx, String(input.id), { latitude: Number(input.latitude), longitude: Number(input.longitude) }));
+  });
+}

@@ -13,7 +13,7 @@ export type ModuleKey = (typeof MODULES)[number]["key"] | "reglages";
 /** Module de chaque adresse, la plus précise d'abord. */
 const PATHS: [string, ModuleKey][] = [
   ["/messages", "messages"], ["/inbox", "messages"],
-  ["/sites", "chantiers"], ["/capture", "chantiers"], ["/documents", "chantiers"], ["/controle", "chantiers"], ["/risques", "chantiers"], ["/a-surveiller", "chantiers"], ["/passeports", "chantiers"], ["/litiges", "chantiers"],
+  ["/sites", "chantiers"], ["/capture", "chantiers"], ["/scanner", "chantiers"], ["/documents", "chantiers"], ["/controle", "chantiers"], ["/risques", "chantiers"], ["/a-surveiller", "chantiers"], ["/passeports", "chantiers"], ["/litiges", "chantiers"],
   ["/planning", "equipe"], ["/team", "equipe"], ["/time", "equipe"], ["/field", "equipe"],
   ["/clients", "clients"], ["/quotes", "clients"], ["/invoices", "clients"], ["/prospects", "clients"], ["/avis", "clients"], ["/publications", "clients"], ["/site-web", "clients"],
   ["/finance", "argent"], ["/simulations", "argent"],
@@ -24,7 +24,7 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 export const moduleOf = (path: string): ModuleKey => PATHS.find(([p]) => under(path, p))?.[1] ?? "assistant";
 
 /** Pages qui occupent toute la hauteur : la barre de l'assistant y cacherait la zone de saisie ou le plan. */
-export const FULL_HEIGHT = /^\/(messages(?!\/appels)|inbox|sites\/drawings\/[0-9a-f-]{36}|capture|field)/;
+export const FULL_HEIGHT = /^\/(messages(?!\/appels)|inbox|sites\/map|sites\/drawings\/[0-9a-f-]{36}|capture|field)/;
 
 /** Photo d'illustration d'un ouvrage, d'après ses mots. Sert seulement quand le chantier n'a pas encore sa propre photo. */
 const PHOTOS: [RegExp, string][] = [

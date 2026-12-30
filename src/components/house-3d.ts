@@ -20,6 +20,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   const { THREE, scene, renderer } = v;
   const matters = new Matters(THREE, Math.min(8, renderer.capabilities.getMaxAnisotropy()), () => { if (!v.closed()) v.draw(); }, d.style);
   await matters.load(allItems(d).map((i) => i.kind));
+  await v.breathe();
   const phone = matchMedia("(pointer: coarse)").matches;
   const light = new Daylight(THREE, phone ? 5 : 9, phone ? 40 : 128, phone ? 3e6 : 20e6);
   const levels = places(d).map((s) => ({ ...s, model: assemble(THREE, s.data, matters.models, false, undefined, s.place), house: new THREE.Group(), out: new THREE.Group(), gates: new THREE.Group(), foot: new THREE.Group() })), last = levels.length - 1;
@@ -69,6 +70,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
   /** Étapes de la lumière : chaque niveau sans son plafond, puis la maison entière. */
   const steps: number[] = [];
+  await v.breathe();
   for (const { data, model: m, house, out, gates, foot, z } of levels) {
     m.panels.filter((p) => !p.roof).forEach(lay(house));
     // Dessous des sols : noir, sinon la lumière du jour remonte sous les meubles.
@@ -83,10 +85,12 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
       }
     });
     add(house, m.all, "");
-    for (const [id, p] of m.own) add(house, p, id);
+    await v.breathe();
+    for (const [id, p] of m.own) { add(house, p, id); await v.breathe(); }
     add(out, m.outside);
     add(gates, m.gate);
     steps.push(light.mark());
+    await v.breathe();
     m.panels.filter((p) => p.roof).forEach(lay(foot));
     add(foot, m.onFoot, "");
     add(foot, m.cover, "");
@@ -98,6 +102,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   if (tiled) add(crown, tiled, "", phone ? 1.2 : 0.7);
   scene.add(crown);
   const whole = light.mark();
+  await v.breathe();
 
   const each = levels.filter((l) => l.data.rooms.length).map((l) => bounds(l.data)), b = each.reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), y0: Math.min(a.y0, c.y0), x1: Math.max(a.x1, c.x1), y1: Math.max(a.y1, c.y1) }));
   const ceiling = levels[last].z + levels[last].data.height, crownBox = tiled ? new THREE.Box3().setFromObject(crown) : null, peak = crownBox ? crownBox.max.y : ceiling + 0.42;
@@ -138,6 +143,7 @@ export async function buildHouse(v: View3D, d: DrawingData, startRoom: () => str
   renderer.shadowMap.autoUpdate = false;
   const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new RoomEnvironment(), 0.04), kept: { dispose: () => void }[] = [pmrem, env];
   scene.environment = env.texture;
+  await v.breathe();
   const sun = new THREE.DirectionalLight("#fff3e0", 1), toSun = new THREE.Vector3(-0.55, 1.15, 0.6).normalize();
   sun.position.copy(mid).setY(peak / 2).addScaledVector(toSun, reach * 3);
   sun.target.position.copy(mid).setY(peak / 2);

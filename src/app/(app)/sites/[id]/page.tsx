@@ -420,7 +420,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
         <div className="space-y-4">
           <Card title="Informations" icon={<Info size={17} />}>
-            {s.latitude != null && s.longitude != null && <SiteMap className="mb-3 h-48" points={[{ id: s.id, name: s.name, lat: s.latitude, lon: s.longitude, detail: s.address ?? undefined, tone: SITE_STATUS[s.status]?.tone }]} />}
+            {s.latitude != null && s.longitude != null && <SiteMap className="mb-3 h-60" points={[{ id: s.id, name: s.name, lat: s.latitude, lon: s.longitude, detail: s.address ?? undefined, tone: SITE_STATUS[s.status]?.tone }]} />}
             <dl className="space-y-2.5 text-sm [&_dd]:font-medium">
               <div>
                 <dt className="text-xs text-muted">Adresse</dt>
