@@ -91,7 +91,7 @@ export default async function SettingsPage() {
             <ActionForm action={saveSignSmsAction}>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="signSms" value="1" defaultChecked={!!ctx.settings.signSms} className="mt-1 shrink-0" />
-                <span>Proposer aussi le code par SMS. Chaque SMS est facturé par Twilio, et votre numéro doit être relié dans <Link href="/settings/connections" className="underline">Branchements</Link>.</span>
+                <span>Proposer aussi le code par SMS. Il part de votre numéro BTP IA, à demander dans <Link href="/settings/connections" className="underline">Branchements</Link>.</span>
               </label>
             </ActionForm>
           </Card>

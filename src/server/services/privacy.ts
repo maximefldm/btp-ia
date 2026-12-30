@@ -294,8 +294,8 @@ export function dataRecipients() {
     { name: "Passerelle IA", role: "Tâches simples de l'IA", data: "Messages de chantier à trier, relances", place: "Selon la passerelle", active: gateway && !!e.OPENAI_COMPAT_BASE_URL },
     { name: "Mistral AI", role: "Transcription de la voix du bouton « Appuyer et parler »", data: "La voix enregistrée, les noms de l'équipe et des chantiers", place: e.SPEECH_API_URL ? "Selon le serveur choisi" : "Europe (UE et AELE)", active: !!e.MISTRAL_API_KEY },
     { name: "Google (Gemini)", role: "Projections du projet fini", data: "La photo choisie, sans position GPS, et la description des travaux", place: "Tous pays où Google est présent", active: !!e.GEMINI_API_KEY },
-    { name: "Twilio", role: "Téléphone et SMS", data: "Numéros, paroles des appelants, SMS", place: "Hors Union européenne possible", active: !!e.TWILIO_ACCOUNT_SID },
-    { name: "Telnyx et Meta (WhatsApp)", role: "Messages WhatsApp", data: "Numéros et contenu des messages WhatsApp reçus et envoyés", place: "Hors Union européenne possible", active: !!e.TELNYX_API_KEY },
+    { name: "Telnyx", role: "Téléphone, agent vocal et SMS", data: "Numéros, paroles des appelants (ni enregistrées ni gardées par lui), SMS, documents fournis pour obtenir le numéro", place: "Hors Union européenne possible", active: !!e.TELNYX_API_KEY },
+    { name: "Telnyx et Meta (WhatsApp)", role: "Messages WhatsApp", data: "Numéros et contenu des messages WhatsApp reçus et envoyés", place: "Hors Union européenne possible", active: !!e.TELNYX_API_KEY && !!e.META_APP_ID },
     { name: "Resend", role: "Envoi des emails", data: "Adresse et contenu des emails", place: "Hors Union européenne possible", active: e.EMAIL_PROVIDER === "resend" },
     { name: "Stripe", role: "Paiement de l'abonnement et des factures en ligne", data: "Coordonnées et paiement du patron ; email, montant et numéro de facture du client qui paie par carte", place: "Hors Union européenne possible", active: !!e.STRIPE_SECRET_KEY },
   ];

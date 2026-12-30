@@ -8,14 +8,14 @@ import { invoices } from "./finance";
 /**
  * Compte externe connecté par une entreprise cliente : SA boîte mail, SON WhatsApp Business, SON numéro.
  * Les jetons et mots de passe sont chiffrés (AES-256-GCM, lib/crypto) dans `secrets` et ne quittent jamais le serveur.
- * `externalId` sert au routage des webhooks entrants (numéro WhatsApp, numéro Twilio, adresse email).
+ * `externalId` sert au routage des webhooks entrants (numéro WhatsApp, numéro de téléphone, adresse email).
  */
 export const companyConnections = pgTable(
   "company_connections",
   {
     id: id(),
     companyId: companyId(),
-    // gmail | outlook | imap | whatsapp | twilio | einvoice | meta_ads | google_ads | google_business | meta_social | linkedin | leboncoin | lead_emails
+    // gmail | outlook | imap | whatsapp | phone | einvoice | meta_ads | google_ads | google_business | meta_social | linkedin | leboncoin | lead_emails
     provider: text("provider").notNull(),
     // connected | pending (WhatsApp, liaison en cours) | error | disconnected
     status: text("status").notNull().default("connected"),
