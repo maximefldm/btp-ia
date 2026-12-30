@@ -31,6 +31,7 @@ else
   dev=(--device "$id")
 fi
 failed=0
+seen=$(cat acces.log 2>/dev/null | wc -l)
 # Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
 perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
 # Inscription, avant l'essai d'appel qui laisse le téléphone verrouillé.
@@ -69,8 +70,13 @@ if [ "$who" != android ]; then
     python3 -c 'import json,sys; t=open(sys.argv[1]).read().split("\n",1); d=json.loads(t[1]); print(d.get("procName"), d.get("captureTime"), d.get("exception"), d.get("termination"), d.get("asi")); [print("  ", x.get("symbol")) for x in d["threads"][d.get("faultingThread",0)]["frames"][:30]]' "$f" || head -c 1500 "$f"
   done
 fi
+# Connexion jamais passée sur l'appareil Apple : l'appui se perd-il, ou la page ?
+if [ "$who" != android ] && [ $failed = 1 ] && grep -q 'Se connecter\|Marc' "$out/resultat.xml"; then
+  echo "== diagnostic $(date -u +%T)" >> acces.log
+  perl -e 'alarm 300; exec @ARGV' maestro --device "$id" test --test-output-dir "$out/diagnostic" scripts/mobile/diagnostic.yaml
+fi
 [ "$who" = android ] || xcrun simctl shutdown "$id"
 # Erreurs du serveur d'essai : une page « couldn't load » ne dit que leur numéro.
-[ $failed = 1 ] && [ -f serveur.log ] && { echo "::group::serveur"; grep -v "^ *$" serveur.log | tail -120 | cut -c1-400; echo "::endgroup::"; }
+[ $failed = 1 ] && [ -f serveur.log ] && { echo "::group::serveur"; grep -v "^ *$" serveur.log | tail -120 | cut -c1-400; tail -n +$((seen + 1)) acces.log | tail -90; echo "::endgroup::"; }
 echo "::group::images"; node scripts/mobile/images.mjs "$out"; echo "::endgroup::"
 exit $failed

@@ -13,6 +13,6 @@ npx drizzle-kit migrate
 npm run db:seed & seed=$!
 npx next build
 wait $seed
-nohup npx next start > serveur.log 2>&1 &
+NODE_OPTIONS="--import $PWD/scripts/mobile/acces.mjs" nohup npx next start > serveur.log 2>&1 &
 for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:3000/login && exit 0; sleep 1; done
 cat serveur.log; exit 1
