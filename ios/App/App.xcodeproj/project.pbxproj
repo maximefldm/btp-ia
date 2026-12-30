@@ -20,6 +20,7 @@
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 		B7A1C0012F00000100000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B7A1C0022F00000100000001 /* PrivacyInfo.xcprivacy */; };
 		B7A1D0012F10000100000001 /* Calls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A1D0022F10000100000001 /* Calls.swift */; };
+		B7A1D0012F10000100000002 /* RoomScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A1D0022F10000100000002 /* RoomScan.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		B7A1C0022F00000100000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B7A1C0032F00000100000001 /* Push.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Push.entitlements; sourceTree = "<group>"; };
 		B7A1D0022F10000100000001 /* Calls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Calls.swift; sourceTree = "<group>"; };
+		B7A1D0022F10000100000002 /* RoomScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomScan.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -74,6 +76,7 @@
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
 				9575E844302683A6004C1ED7 /* App.swift */,
 				B7A1D0022F10000100000001 /* Calls.swift */,
+				B7A1D0022F10000100000002 /* RoomScan.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
@@ -173,6 +176,7 @@
 			files = (
 				9575E845302683A8004C1ED7 /* App.swift in Sources */,
 				B7A1D0012F10000100000001 /* Calls.swift in Sources */,
+				B7A1D0012F10000100000002 /* RoomScan.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,

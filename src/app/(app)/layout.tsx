@@ -70,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "messaging.read") && { module: "messages", href: "/messages", label: "Équipe", icon: "message", badge: unreadMessages || undefined },
     canCall(ctx) && { module: "messages", href: "/messages/appels", label: "Appels", icon: "phone" },
     can(ctx, "sites.read") && { module: "chantiers", href: "/sites", label: "Tous les chantiers", icon: "hardhat" },
+    ctx.role !== "subcontractor" && (["documents.write", "expenses.write", "stock.read"] as const).some((p) => can(ctx, p)) && { module: "chantiers", href: "/scanner", label: "Scanner", icon: "scan" },
     ctx.role !== "subcontractor" && can(ctx, "documents.read") && { module: "chantiers", href: "/sites/drawings", label: "Plans et 3D", icon: "cube" },
     canCapture(ctx) && { module: "chantiers", href: "/capture", label: "Montrer et dire", icon: "capture" },
     can(ctx, "documents.read") && { module: "chantiers", href: "/documents", label: "Documents", icon: "folder" },

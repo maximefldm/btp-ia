@@ -24,7 +24,14 @@ export interface View3D {
   note: (text: string | null) => void;
   /** Vrai une fois la vue fermée. */
   closed: () => boolean;
+  /** À attendre entre deux morceaux d'un long calcul : la page répond aux clics. S'arrête là si la vue a été fermée. */
+  breathe: () => Promise<void>;
 }
+
+/** Vue fermée pendant sa préparation. */
+class Closed extends Error {}
+/** Touches laissées aux champs, aux listes et aux fenêtres ouvertes. */
+const elsewhere = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey || !!(e.target as Element | null)?.closest?.("input,select,textarea,[contenteditable],[role=dialog],[role=listbox],[role=menu],dialog");
 
 /** Image de la vue actuelle, bien plus fine que l'écran. */
 export type TakePhoto = (width: number) => Promise<Blob>;
@@ -39,7 +46,7 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
  * Vue 3D (axe Y vers le haut). `build` remplit la scène et peut rendre une fonction de nettoyage.
  * La bibliothèque n'est chargée qu'à l'ouverture d'une vue 3D. `build` doit être stable (useCallback).
  */
-export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto, eye: () => Eye | null, walking: boolean) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
+export function ThreeView({ build, label, className = "h-[60vh]", tools, keys = true }: { /** Les flèches du clavier tournent la vue sans qu'il faille d'abord la toucher. À éteindre si la page a autre chose à faire défiler. */ keys?: boolean; /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto, eye: () => Eye | null, walking: boolean) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const stick = useRef({ x: 0, y: 0 });
   const walk = useRef<{ start: () => boolean; stop: () => void; go: () => void } | null>(null);
@@ -93,8 +100,9 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         light(false);
       };
       const controls = new OrbitControls(camera, canvas);
-      controls.listenToKeyEvents(canvas);
       let queued = 0;
+      // Rien n'est dessiné avant la fin de la préparation : une première image incomplète bloquerait la page.
+      let live = false;
       let onFoot = false;
       const lens = () => {
         // À pied : angle proche du regard, élargi sur un téléphone tenu debout.
@@ -102,7 +110,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         camera.updateProjectionMatrix();
       };
       const draw = () => {
-        if (!queued) queued = requestAnimationFrame(() => {
+        if (live && !queued) queued = requestAnimationFrame(() => {
           queued = 0;
           renderer.render(scene, camera);
         });
@@ -164,6 +172,36 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         if (!image) throw new Error("photo");
         return image;
       };
+      // Vue d'ensemble : flèches pour tourner autour, plus et moins pour s'approcher.
+      const held = new Set<string>();
+      let spin = 0, spun = 0;
+      const turn = (now: number) => {
+        spin = 0;
+        const dt = Math.min((now - spun) / 1000, 0.05), on = (...k: string[]) => Number(k.some((x) => held.has(x)));
+        spun = now;
+        const at = new three.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+        at.theta += (on("ArrowRight") - on("ArrowLeft")) * TURN * dt;
+        at.phi = Math.min(controls.maxPolarAngle, Math.max(Math.max(controls.minPolarAngle, 0.05), at.phi + (on("ArrowDown") - on("ArrowUp")) * 0.9 * dt));
+        at.radius *= 1 + (on("-") - on("+")) * 1.1 * dt;
+        camera.position.setFromSpherical(at).add(controls.target);
+        controls.update();
+        draw();
+        if (held.size) spin = requestAnimationFrame(turn);
+      };
+      const inView = () => { const r = canvas.getBoundingClientRect(); return Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) > Math.min(r.height, innerHeight) * 0.6; };
+      const orbitDown = (e: KeyboardEvent) => {
+        const name = e.key === "+" || e.key === "-" ? e.key : e.code;
+        if (!live || onFoot || e.defaultPrevented || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "+", "-"].includes(name) || elsewhere(e)) return;
+        if (document.activeElement !== canvas && !(keys && inView())) return;
+        e.preventDefault();
+        held.add(name);
+        if (!spin) { spun = performance.now(); spin = requestAnimationFrame(turn); }
+      };
+      const orbitUp = (e: KeyboardEvent) => { held.delete(e.code); held.delete("+"); held.delete("-"); };
+      const orbitHalt = () => held.clear();
+      window.addEventListener("keydown", orbitDown);
+      window.addEventListener("keyup", orbitUp);
+      window.addEventListener("blur", orbitHalt);
       const undoWalk: (() => void)[] = [];
       const offerWalk: View3D["offerWalk"] = ({ enter, leave }) => {
         let world: WalkWorld, spot: Walk["start"], eye = 0, yaw = 0, pitch = 0, where: Walk["where"], loop = 0, last = 0;
@@ -202,7 +240,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         };
         const MOVES = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"];
         const down = (e: KeyboardEvent) => {
-          if (!onFoot || !MOVES.includes(e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (!onFoot || !MOVES.includes(e.code) || elsewhere(e)) return;
           e.preventDefault();
           keys.add(e.code);
           go();
@@ -225,7 +263,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
           look();
         };
         const release = (e: PointerEvent) => { if (finger?.id === e.pointerId) finger = null; };
-        canvas.addEventListener("keydown", down);
+        window.addEventListener("keydown", down);
         window.addEventListener("keyup", up);
         window.addEventListener("blur", halt);
         canvas.addEventListener("blur", halt);
@@ -274,6 +312,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         };
         undoWalk.push(() => {
           cancelAnimationFrame(loop);
+          window.removeEventListener("keydown", down);
           window.removeEventListener("keyup", up);
           window.removeEventListener("blur", halt);
           walk.current = null;
@@ -286,6 +325,10 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
       const base = () => {
         undoWalk.forEach((f) => f());
         cancelAnimationFrame(queued);
+        cancelAnimationFrame(spin);
+        window.removeEventListener("keydown", orbitDown);
+        window.removeEventListener("keyup", orbitUp);
+        window.removeEventListener("blur", orbitHalt);
         size.disconnect();
         controls.dispose();
         scene.traverse((o) => {
@@ -299,16 +342,28 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
         canvas.remove();
       };
       clean = base;
-      const undo = await build({ THREE: three, scene, renderer, ownLight, camera, controls, canvas, draw, fit, offerWalk, note: (t) => { if (!stop) setNote(t); }, closed: () => stop });
+      const breathe = async () => {
+        await new Promise<void>((next) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); next(); }; c.port2.postMessage(0); });
+        if (stop) throw new Closed();
+      };
+      const undo = await build({ breathe, THREE: three, scene, renderer, ownLight, camera, controls, canvas, draw, fit, offerWalk, note: (t) => { if (!stop) setNote(t); }, closed: () => stop });
       const all = () => {
         undo?.();
         base();
       };
-      if (stop) all();
-      else clean = all;
+      if (stop) return all();
+      clean = all;
+      // Photos des matières puis effets envoyés un par un à la carte graphique, avant la première image.
+      const photos = new Set<THREE.Texture>();
+      scene.traverse((o) => { for (const m of [(o as THREE.Mesh).material].flat()) for (const t of Object.values(m ?? {})) if (t instanceof three.Texture && t.image && !t.isRenderTargetTexture) photos.add(t); });
+      for (const t of photos) { renderer.initTexture(t); await breathe(); }
+      await renderer.compileAsync(scene, camera);
+      await breathe();
+      live = true;
       draw();
-      if (!stop) setReady(true);
+      setReady(true);
     })().catch((e) => {
+      if (e instanceof Closed) return clean();
       console.error("[3d]", e);
       if (!stop) setError(e instanceof UserError ? e.message : "La vue 3D ne s'affiche pas sur cet appareil.");
       clean();
@@ -321,7 +376,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
       clean();
       clean = () => {};
     };
-  }, [build, label]);
+  }, [build, label, keys]);
 
   const enter = () => {
     if (!walk.current?.start()) return setError("Cette maquette n'a pas d'endroit où marcher.");
@@ -355,6 +410,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
           </div>
         </div>
       )}
+      {ready && !walking && keys && <p className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-paper/80 px-2 py-1 text-xs text-ink-2 pointer-coarse:hidden">Flèches du clavier ou souris pour tourner, + et − pour s&apos;approcher.</p>}
       {walking && (
         <>
           <Joystick onMove={(x, y) => { stick.current = { x, y }; walk.current?.go(); }} />

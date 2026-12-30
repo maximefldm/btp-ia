@@ -76,6 +76,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: Pro
         </div>
         {canWrite && (
           <div className="space-y-4">
+            <Card title="Scanner une pièce"><p className="mb-3 text-sm text-ink-2">Visez les coins avec votre téléphone : le plan se dessine tout seul.</p><LinkButton href={`/scanner/piece${site ? `?siteId=${site.id}` : ""}`} variant="primary" className="w-full">Ouvrir le scanner</LinkButton><details className="mt-3 border-t border-line pt-3"><summary className="cursor-pointer text-sm font-medium text-accent">Déposer un fichier de scan</summary><div className="mt-3"><ScanImport sites={sites.map((s) => ({ id: s.id, name: s.name }))} siteId={siteId} /></div></details></Card>
             {canRead && (
               <Card title="Depuis un plan existant">
                 <ActionForm action={planTo3dAction} submit="Passer en 3D avec l'IA" className="space-y-2">
@@ -98,7 +99,6 @@ export default async function DrawingsPage({ searchParams }: { searchParams: Pro
                 <Select label="Chantier" name="siteId" defaultValue={site?.id ?? ""} options={siteOptions} />
               </ActionForm>
             </Card>
-            <Card title="Scan de pièce"><ScanImport sites={sites.map((s) => ({ id: s.id, name: s.name }))} siteId={siteId} /></Card>
           </div>
         )}
       </div>
