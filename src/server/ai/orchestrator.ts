@@ -109,7 +109,7 @@ export async function runChain(
     }
     runIds.push(runId);
     try {
-      const tools = toolSpecs(ctx, (t) => t.kind === "read" || t.agent === step.agent);
+      const tools = toolSpecs(ctx, (t) => !t.chatOnly && (t.kind === "read" || t.agent === step.agent));
       const res = await runTiered(ctx, step.tier ?? def.tier, {
         system: agentSystem(ctx, def, previous),
         tools,
