@@ -71,6 +71,8 @@ export const ABSENCE_STATUS: Record<string, { label: string; tone: Tone }> = {
   rejected: { label: "Refusée", tone: "red" },
 };
 export const INVOICE_KIND: Record<string, string> = { invoice: "Facture", deposit: "Acompte", progress: "Situation", final: "Facture finale", credit_note: "Avoir" };
+/** Contrat d'un salarié. */
+export const CONTRACT: Record<string, string> = { cdi: "CDI", cdd: "CDD", apprentice: "Alternant ou apprenti", temp: "Intérimaire", intern: "Stagiaire" };
 export const ABSENCE_TYPE: Record<string, string> = { absence: "Absence", leave: "Congé", sick: "Maladie", training: "Formation" };
 export type Tone = "gray" | "blue" | "green" | "red" | "amber";
 
@@ -223,6 +225,7 @@ const ACTION_EXACT: Record<string, string> = {
   "connect.payment_opened": "Paiement d'un appareil ouvert", "platform.connect_bought": "Appareil envoyé par BTP IA", "platform.connect_refunded": "Appareil remboursé par BTP IA",
   ...FOLLOWUP_LABEL,
   "absence.requested": "Absence demandée",
+  "absence.updated": "Absence modifiée",
   "absence.approved": "Absence acceptée",
   "absence.rejected": "Absence refusée",
   "absence.sick_declared": "Arrêt maladie déclaré",

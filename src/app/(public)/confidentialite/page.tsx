@@ -21,7 +21,7 @@ export default function PrivacyPolicyPage() {
           <li>Le travail de l&apos;entreprise : clients, chantiers, tâches, devis, factures, dépenses, heures, absences, messages, documents.</li>
           <li>Les photos, vidéos et sons que vous choisissez d&apos;envoyer ou d&apos;enregistrer.</li>
           <li>Vos appels entre collègues : qui a appelé qui, la date et la durée, gardés un an. La conversation, elle, n&apos;est jamais enregistrée.</li>
-          <li>Votre position, seulement au moment où vous l&apos;ajoutez à un pointage. Elle n&apos;est jamais suivie en continu.</li>
+          <li>Votre position n&apos;est pas enregistrée quand vous pointez vos heures, et vous n&apos;êtes jamais suivi.</li>
           <li>L&apos;adresse technique de votre téléphone, si vous activez les notifications.</li>
         </ul>
         <p className="mt-2">Ces données servent à faire fonctionner l&apos;application et à la protéger. Elles ne sont ni vendues, ni utilisées pour de la publicité. L&apos;application ne vous suit pas dans d&apos;autres applications ou sites.</p>

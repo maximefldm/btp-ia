@@ -1,4 +1,5 @@
 import "server-only";
+import { randomInt } from "node:crypto";
 import { assertQuota } from "./support";
 import { z } from "zod";
 import { and, eq, gt, isNull, like, ne, or, sql } from "drizzle-orm";
@@ -140,7 +141,8 @@ export const silenceDevices = (userId: string) =>
 // ---------- Invitations (multi-entreprises) ----------
 
 export const inviteInput = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email()),
+  // Sans email : la personne donne la sienne en s'inscrivant. Jamais pour un administrateur ni un client.
+  email: z.string().trim().toLowerCase().pipe(z.email("Cette adresse email semble incomplète")).nullish(),
   role: z.enum(["admin", "office", "site_manager", "worker", "subcontractor", "client"]),
   siteIds: z.array(z.uuid()).max(100).default([]),
   workerId: z.uuid().nullish(),
@@ -150,6 +152,7 @@ export const inviteInput = z.object({
 export async function inviteMember(ctx: Ctx, input: z.input<typeof inviteInput>) {
   requirePerm(ctx, "admin.users");
   const data = parse(inviteInput, input);
+  if (!data.email && ["admin", "client"].includes(data.role)) throw new AppError("Indiquez l'adresse email de cette personne", "invalid");
   if (data.role === "admin" && ctx.role !== "owner") throw new AppError("Seul le patron peut inviter un administrateur", "forbidden");
   if (data.role === "client") {
     if (!data.clientId) throw new AppError("Choisissez la fiche client à relier au portail", "invalid");
@@ -157,17 +160,30 @@ export async function inviteMember(ctx: Ctx, input: z.input<typeof inviteInput>)
     if (!c) throw new AppError("Client introuvable", "not_found");
   }
   if (data.role !== "client") await assertQuota(ctx.companyId, "users");
-  const token = randomToken();
+  const token = inviteCode();
+  if (data.workerId) {
+    const [w] = await withTenant(ctx.companyId, (tx) => tx.select({ m: workers.membershipId }).from(workers).where(and(eq(workers.id, data.workerId!), isNull(workers.deletedAt))));
+    if (!w) throw new AppError("Intervenant introuvable", "not_found");
+    // Une seule invitation valable par personne : la nouvelle remplace l'ancienne.
+    await db.delete(invitations).where(and(eq(invitations.companyId, ctx.companyId), eq(invitations.workerId, data.workerId), isNull(invitations.acceptedAt)));
+  }
   const [inv] = await db
     .insert(invitations)
-    .values({ companyId: ctx.companyId, email: data.email, role: data.role, tokenHash: sha256(token), invitedBy: ctx.userId, siteIds: data.siteIds, clientId: data.role === "client" ? data.clientId : null, expiresAt: new Date(Date.now() + 7 * 86400000) })
+    .values({ companyId: ctx.companyId, email: data.email ?? null, workerId: data.workerId ?? null, role: data.role, tokenHash: sha256(token), invitedBy: ctx.userId, siteIds: data.siteIds, clientId: data.role === "client" ? data.clientId : null, expiresAt: new Date(Date.now() + 7 * 86400000) })
     .returning();
   await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "member.invited", entityType: "invitation", entityId: inv.id, payload: { email: data.email, role: data.role, workerId: data.workerId } }));
   // Le lien est renvoyé à l'interface : aucun email n'est envoyé tant qu'aucun fournisseur n'est configuré.
-  return { invitation: inv, link: `${process.env.APP_URL ?? ""}/invite/${token}` };
+  return { invitation: inv, code: token, link: `${process.env.APP_URL ?? ""}/invite/${token}` };
 }
 
-export async function getInvitation(token: string) {
+/** Code de 10 signes, sans ceux qui se confondent (0 et O, 1 et I). Le même sert au lien, au QR et à la saisie à la main ; essais limités par adresse. */
+const CODE_SIGNS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const inviteCode = () => Array.from({ length: 10 }, () => CODE_SIGNS[randomInt(CODE_SIGNS.length)]).join("");
+/** Tapé en minuscules, avec un tiret ou une espace : c'est le même code. Les liens d'avant (43 signes) restent valables. */
+const cleanCode = (raw: string) => { const c = raw.replace(/[\s-]/g, "").toUpperCase(); return c.length === 10 ? c : raw; };
+
+export async function getInvitation(raw: string) {
+  const token = cleanCode(raw);
   const [inv] = await db
     .select({ inv: invitations, companyName: companies.name })
     .from(invitations)
@@ -182,21 +198,25 @@ export async function acceptInvitation(token: string, userId: string) {
   if (!found) throw new AppError("Invitation invalide ou expirée", "not_found");
   const { inv } = found;
   const [u] = await db.select().from(users).where(eq(users.id, userId));
-  if (!u || u.email !== inv.email) throw new AppError("Cette invitation est destinée à une autre adresse email", "forbidden");
+  if (!u || (inv.email && u.email !== inv.email)) throw new AppError("Cette invitation est destinée à une autre adresse email", "forbidden");
   const [owner] = await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, inv.companyId), eq(memberships.userId, userId), eq(memberships.role, "owner"), eq(memberships.status, "active")));
   if (owner) throw new AppError("Vous êtes déjà le patron de cette entreprise", "conflict");
+  // Une invitation sert une seule fois, même ouverte par deux personnes en même temps.
+  const [mine] = await db.update(invitations).set({ acceptedAt: new Date() }).where(and(eq(invitations.id, inv.id), isNull(invitations.acceptedAt))).returning({ id: invitations.id });
+  if (!mine) throw new AppError("Cette invitation a déjà été utilisée", "conflict");
   const [m] = await db
     .insert(memberships)
     .values({ companyId: inv.companyId, userId, role: inv.role })
     .onConflictDoUpdate({ target: [memberships.companyId, memberships.userId], set: { role: inv.role, status: "active" } })
     .returning();
-  await db.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, inv.id));
   await withTenant(inv.companyId, async (tx) => {
     if (["worker", "subcontractor", "site_manager", "office"].includes(inv.role)) {
       // Personne qui revient : sa fiche d'avant est reprise, au lieu d'en créer une seconde.
       const [back] = await tx.update(workers).set({ active: true, email: u.email }).where(and(eq(workers.membershipId, m.id), isNull(workers.deletedAt))).returning({ id: workers.id });
-      const [w] = back ? [back] : await tx.select().from(workers).where(and(eq(workers.email, u.email), isNull(workers.membershipId))).limit(1);
-      if (w) await tx.update(workers).set({ membershipId: m.id }).where(eq(workers.id, w.id));
+      const free = isNull(workers.membershipId);
+      const [asked] = inv.workerId && !back ? await tx.select().from(workers).where(and(eq(workers.id, inv.workerId), free, isNull(workers.deletedAt))) : [];
+      const [w] = back ? [back] : asked ? [asked] : await tx.select().from(workers).where(and(eq(workers.email, u.email), free, isNull(workers.deletedAt))).limit(1);
+      if (w) await tx.update(workers).set({ membershipId: m.id, email: u.email }).where(eq(workers.id, w.id));
       else await tx.insert(workers).values({ companyId: inv.companyId, membershipId: m.id, kind: inv.role === "subcontractor" ? "subcontractor" : "employee", firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), email: u.email });
     }
     if (inv.role === "client" && inv.clientId) await tx.update(clients).set({ portalMembershipId: m.id, updatedAt: new Date() }).where(eq(clients.id, inv.clientId));
