@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AudioLines, Camera, Keyboard, Mic, MicOff, Paperclip, X } from "lucide-react";
 import clsx from "clsx";
-import { onOpenVoiceTalk, openAssistant, openVoiceTalk, readPage, voiceTalkClosed, type SpokenTurn } from "@/lib/assistant";
+import { fillForm, onOpenVoiceTalk, openAssistant, openVoiceTalk, readPage, voiceTalkClosed } from "@/lib/assistant";
 import { canDictate, dictate, type Dictation } from "@/lib/dictation";
 import { openMicrophone, type Microphone } from "@/lib/microphone";
 import { createSpeaker, unlockVoice, type Speaker } from "@/lib/speaker";
@@ -22,9 +22,9 @@ type Step = "trust" | "starting" | "listening" | "hearing" | "transcribing" | "w
 const STATE: Record<Step, string> = { trust: "", starting: "J'ouvre le micro…", listening: "Je vous écoute", hearing: "Je vous écoute", transcribing: "Je réfléchis…", working: "Je m'en occupe…", speaking: "Touchez le rond pour me couper", paused: "En pause. Touchez le rond pour reprendre" };
 
 /** Bouton rond « Parler avec l'assistant », pour une zone de saisie. */
-export function TalkButton({ conversationId, className, size = 16 }: { conversationId?: string | null; className?: string; size?: number }) {
+export function TalkButton({ conversationId, className, size = 20 }: { conversationId?: string | null; className?: string; size?: number }) {
   return (
-    <button type="button" onClick={() => openVoiceTalk(conversationId)} aria-label="Parler avec l'assistant" title="Parler avec l'assistant" className={clsx("press flex items-center justify-center", className ?? "rounded-lg bg-ink p-1.5 text-on-ink")}>
+    <button type="button" onClick={() => openVoiceTalk(conversationId)} aria-label="Parler avec l'assistant" title="Parler avec l'assistant" className={clsx("press flex items-center justify-center", className ?? "h-10 w-10 rounded-xl bg-brand text-brand-ink")}>
       <AudioLines size={size} aria-hidden />
     </button>
   );
@@ -66,7 +66,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
     natural,
     lastVoice: 0,
     conversationId: null as string | null,
-    turns: [] as SpokenTurn[],
+    spoken: false,
     files: [] as { id: string; name: string }[],
   }).current;
 
@@ -89,7 +89,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
 
   function open(id: string | null) {
     live.conversationId = id;
-    live.turns = [];
+    live.spoken = false;
     live.files = [];
     setConversationId(id);
     setHeard("");
@@ -101,12 +101,12 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
     if (mustChoose) return setStep("trust");
     void start();
   }
-  function close() {
+  function close(write = false) {
     release();
     setStep("paused");
     dialog.current?.close();
-    if (live.conversationId && live.turns.length) voiceTalkClosed(live.conversationId, live.turns);
-    live.turns = [];
+    if (live.conversationId && live.spoken) voiceTalkClosed(live.conversationId, write);
+    else if (write) openAssistant();
   }
 
   /** Toujours appelé dans un appui : les téléphones n'ouvrent le micro et le son qu'à cette condition. */
@@ -214,7 +214,6 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
     setError(null);
     if (!ready) return pause();
     setStep("working");
-    live.turns.push({ role: "user", content: [text, ...joined.map((f) => `📎 ${f.name}`)].join("\n") });
     live.files = [];
     setFiles([]);
     // Un long silence ferait croire à une panne, surtout sans regarder l'écran.
@@ -230,7 +229,8 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
       clearTimeout(patience);
       if (res.ok) {
         live.conversationId = data.conversationId;
-        live.turns.push({ role: "assistant", content: data.reply, actions: data.actions });
+        live.spoken = true;
+        if (data.fill?.length) fillForm(path, data.fill);
         if (data.actions?.length) router.refresh();
       }
       if (live.turn !== turn) return;
@@ -329,13 +329,13 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
         <div className="flex h-12 shrink-0 items-center justify-between">
           <span className="w-12" />
           <span className="text-base font-semibold">Vous parlez ensemble</span>
-          <button type="button" onClick={() => { close(); openAssistant(); }} aria-label="Continuer par écrit" title="Continuer par écrit" className="press flex h-12 w-12 items-center justify-center rounded-2xl border border-line-2 bg-paper"><Keyboard size={22} aria-hidden /></button>
+          <button type="button" onClick={() => close(true)} aria-label="Continuer par écrit" title="Continuer par écrit" className="press flex h-12 w-12 items-center justify-center rounded-2xl border border-line-2 bg-paper"><Keyboard size={22} aria-hidden /></button>
         </div>
 
         {step === "trust" ? (
           <div className="min-h-0 flex-1 overflow-y-auto py-4">
             <h2 className="text-2xl font-semibold">Que peut-il faire seul ?</h2>
-            <p className="mb-4 mt-1 text-base text-ink-2">Vous pourrez changer d&apos;avis dans Paramètres, Assistant.</p>
+            <p className="mb-4 mt-1 text-base text-ink-2">Vous pourrez changer d&apos;avis dans Paramètres, Mon assistant.</p>
             <AssistantTrustForm groups={confidence.groups} submit="C'est parti" onSaved={() => { setChosen(true); void start(); }} />
           </div>
         ) : (
@@ -366,7 +366,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
               <input ref={photo} type="file" accept="image/*" capture="environment" className="hidden" tabIndex={-1} aria-hidden onChange={(e) => { photoOpen.current = false; const f = e.target.files?.[0]; e.target.value = ""; if (f) void attach(f); }} />
               <button type="button" disabled={uploading || !ready} onClick={() => { photoOpen.current = true; photo.current?.click(); }} aria-label="Montrer une photo" className={clsx(round, "border border-line-2 bg-paper")}><Camera size={28} aria-hidden /></button>
               <button type="button" onClick={() => (step === "paused" ? void start() : pause())} aria-pressed={step === "paused"} aria-label={step === "paused" ? "Rouvrir le micro" : "Couper le micro"} className={clsx(round, step === "paused" ? "border border-line-2 bg-paper" : "bg-ink text-on-ink")}>{step === "paused" ? <MicOff size={28} aria-hidden /> : <Mic size={28} aria-hidden />}</button>
-              <button type="button" onClick={close} aria-label="Terminer la conversation" className={clsx(round, "bg-danger-fill text-white")}><X size={30} aria-hidden /></button>
+              <button type="button" onClick={() => close()} aria-label="Terminer la conversation" className={clsx(round, "bg-danger-fill text-white")}><X size={30} aria-hidden /></button>
             </div>
           </>
         )}

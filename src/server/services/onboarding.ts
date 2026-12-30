@@ -39,7 +39,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Identité de l'entreprise",
       done: !!(company.siret && company.address),
       detail: company.siret ? `SIRET ${company.siret}` : "SIRET et adresse manquants",
-      href: "/settings",
+      href: "/settings/entreprise",
       ask: "Aide-moi à compléter l'identité de mon entreprise (SIRET, adresse, téléphone, email). Pose-moi les questions une par une.",
     },
     {
@@ -55,7 +55,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Mentions légales des devis et factures",
       done: !!(legal.insurer && (legal.rcs || legal.legalForm)),
       detail: legal.insurer ? `Décennale : ${legal.insurer}` : "Assurance décennale et RCS manquants",
-      href: "/settings",
+      href: "/settings/mentions",
       ask: "Aide-moi à renseigner les mentions légales de mes devis et factures : forme juridique, capital, RCS, assurance décennale, IBAN.",
     },
     {
@@ -95,7 +95,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Inviter l'équipe",
       done: n.members > 1,
       detail: `${n.members} compte(s) actif(s)`,
-      href: "/settings",
+      href: "/settings/membres",
       ask: "Explique-moi comment inviter mon équipe et quel rôle donner à chacun.",
     },
     {
