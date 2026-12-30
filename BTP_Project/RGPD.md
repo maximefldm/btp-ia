@@ -36,6 +36,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 | Anthropic (API) | Inclus dans les conditions commerciales | Pas d'entraînement sur les données. API directe : traitement « us » ou « global », pas d'option Europe. Europe possible via AWS Bedrock ou Google Cloud. Un abonnement Claude Max ne peut pas alimenter l'application |
 | Google (Gemini API) | Inclus pour les services payants | Dans l'EEE, services payants obligatoires. Données possibles dans tout pays où Google est présent |
 | Mistral (transcription) | À accepter dans la console | Serveur européen `api.eu.mistral.ai` par défaut : disponibilité du modèle à vérifier à l'activation. Désactiver l'entraînement sur les données dans la console ; conservation possible 30 jours contre les abus, « rétention zéro » sur demande |
+| ElevenLabs (voix de l'assistant) | À accepter à l'ouverture du compte | Reçoit le texte des réponses lues à voix haute, et la voix des utilisateurs et des messages vocaux si Mistral n'est pas activé. Société américaine : transfert hors UE à encadrer, serveur européen et absence de conservation réservés aux contrats Entreprise. Désactiver l'entraînement dans le compte. Préférer Mistral pour la transcription |
 | Telnyx (téléphone, SMS, WhatsApp) | À vérifier avant activation | Enregistrement et conservation des conversations coupés dans les réglages de l'assistant. Reçoit le Kbis et le justificatif d'adresse de l'entreprise pour attribuer un numéro ; l'app ne les garde pas |
 | Resend, Stripe, Meta | À vérifier avant activation | |
 

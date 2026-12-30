@@ -23,6 +23,17 @@ function wavFile(pcm: Float32Array): File {
   return new File([v.buffer], "voix.wav", { type: "audio/wav" });
 }
 
+/** Son brut du micro, ramené à 16 kHz et mis en WAV. */
+export async function pcmToWav(pcm: Float32Array<ArrayBuffer>, rate: number): Promise<File> {
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil((pcm.length / rate) * RATE)), RATE);
+  const buffer = off.createBuffer(1, pcm.length, rate), src = off.createBufferSource();
+  buffer.copyToChannel(pcm, 0);
+  src.buffer = buffer;
+  src.connect(off.destination);
+  src.start();
+  return wavFile((await off.startRendering()).getChannelData(0));
+}
+
 /** Convertit un enregistrement du navigateur (WebM ou MP4 selon le téléphone) en WAV 16 kHz mono, lu par tous les services de transcription. */
 export const toWav = async (blob: Blob): Promise<File> => (blob.type === "audio/wav" ? new File([blob], "voix.wav", { type: "audio/wav" }) : wavFile(await samples(blob)));
 

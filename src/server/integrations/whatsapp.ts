@@ -49,6 +49,30 @@ export async function whatsappSend(from: string, to: string, text: string) {
   return { id: r?.id };
 }
 
+/**
+ * Envoi d'un son que WhatsApp vient chercher à l'adresse donnée. `voice` : vrai message vocal (Opus, mono, fichier Ogg) ;
+ * sinon il arrive comme un fichier audio, à écouter aussi.
+ */
+export async function whatsappSendAudio(from: string, to: string, link: string, voice: boolean) {
+  const r = await telnyx<{ id?: string }>("/messages/whatsapp", { body: { from, to, type: "WHATSAPP", messaging_profile_id: await messagingProfileId(), whatsapp_message: { type: "audio", audio: { link, ...(voice ? { voice: true } : {}) } } } });
+  return { id: r?.id };
+}
+
+/** Où prendre le son d'un message reçu : adresse chez Telnyx, sinon identifiant du fichier chez Meta. */
+export interface WaVoice { url?: string; id?: string; mime?: string; number: string }
+
+export async function whatsappMedia(m: WaVoice, max: number): Promise<Uint8Array> {
+  const get = (url: string, headers?: HeadersInit) => fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  let res = m.url?.startsWith("https://") ? await get(m.url) : null;
+  // L'adresse expire, parfois avec une page d'erreur à la place du son : l'identifiant reste valable plus longtemps.
+  if ((!res?.ok || /json|html|xml/.test(res.headers.get("content-type") ?? "")) && m.id) res = await get(`https://api.telnyx.com/v2/whatsapp/media/${encodeURIComponent(m.number)}/${encodeURIComponent(m.id)}`, { Authorization: `Bearer ${process.env.TELNYX_API_KEY ?? ""}` });
+  if (!res?.ok) throw new AppError("Ce message vocal n'est plus disponible chez WhatsApp. Écoutez-le sur votre téléphone.", "not_found");
+  if (Number(res.headers.get("content-length")) > max) throw new AppError("Message vocal trop long", "limit");
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > max) throw new AppError("Message vocal trop long", "limit");
+  return bytes;
+}
+
 /** Signature X-Hub-Signature-256 calculée avec le secret de l'application Meta sur le corps brut (demandes des publicités). */
 export function verifyMetaSignature(raw: string, header: string | null) {
   const secret = process.env.META_APP_SECRET;
@@ -67,6 +91,7 @@ interface WaBody {
   image?: { caption?: string }; video?: { caption?: string }; document?: { caption?: string; filename?: string };
   location?: { latitude: number; longitude: number; name?: string; address?: string };
   reaction?: { emoji?: string };
+  audio?: { url?: string; link?: string; id?: string; mime_type?: string };
   edit?: { message?: WaBody };
 }
 interface Payload { id?: string; type?: string; direction?: string; from?: { phone_number?: string }; to?: string | { phone_number?: string; status?: string }[]; body?: WaBody; waba_id?: string; event?: string }
@@ -80,7 +105,7 @@ function waText(m: WaBody): string {
 }
 
 export type WaEvent =
-  | { kind: "in" | "echo"; number: string; contact: string; id: string; text: string; at: Date; type: string }
+  | { kind: "in" | "echo"; number: string; contact: string; id: string; text: string; at: Date; type: string; voice?: WaVoice }
   | { kind: "failed"; id: string }
   | { kind: "account"; wabaId: string; event: string };
 
@@ -105,5 +130,5 @@ export function parseTelnyxEvent(json: unknown): WaEvent | null {
   const id = p.body.foreign_id ?? p.id;
   if (!other || !number || !id) return null;
   const seconds = Number(p.body.timestamp);
-  return { kind: echo ? "echo" : "in", number, contact: /^\d+$/.test(other) ? `+${other}` : other, id, text: waText(p.body), at: seconds > 0 ? new Date(seconds * 1000) : new Date(), type: p.body.type ?? "text" };
+  return { kind: echo ? "echo" : "in", number, contact: /^\d+$/.test(other) ? `+${other}` : other, id, text: waText(p.body), at: seconds > 0 ? new Date(seconds * 1000) : new Date(), type: p.body.type ?? "text", ...(p.body.type === "audio" && p.body.audio ? { voice: { url: p.body.audio.url ?? p.body.audio.link, id: p.body.audio.id, mime: p.body.audio.mime_type, number } } : {}) };
 }

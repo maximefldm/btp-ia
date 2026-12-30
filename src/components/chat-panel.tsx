@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Maximize2, Plus, Sparkles, X } from "lucide-react";
-import { keepDemand, onAskAssistant, onOpenAssistant, pageStarters, type Demand } from "@/lib/assistant";
+import { keepDemand, onAskAssistant, onOpenAssistant, onVoiceTalkClosed, pageStarters, type Demand } from "@/lib/assistant";
 import { AssistantTrustForm } from "./assistant-trust";
 import { ChatMessages } from "./chat-messages";
 import { Composer } from "./composer";
 import { useAssistant } from "./use-assistant";
+import { TalkButton } from "./voice-talk";
 import type { AssistantTrust, TrustKey } from "@/lib/assistant-trust";
 import clsx from "clsx";
 
@@ -35,7 +36,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   const [open, setOpen] = useState(inline);
   const [chosen, setChosen] = useState(false);
   const mustChoose = !!confidence?.groups.length && !confidence.trust && !chosen;
-  const { msgs, conversationId, busy, send, reset } = useAssistant({ path, page: !inline });
+  const { msgs, conversationId, busy, send, reset, load } = useAssistant({ path, page: !inline });
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<Element | null>(null);
   const held = useRef<Demand | null>(null);
@@ -70,6 +71,13 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
     setOpen(true);
   })), [inline, path, router]);
 
+  // Conversation à voix haute terminée : elle se relit et continue ici, ou en pleine page là où ce panneau n'existe pas.
+  useEffect(() => (inline ? undefined : onVoiceTalkClosed((id, write) => {
+    if (hasOwnAssistant(path)) { if (write && path !== "/assistant") router.push(`/assistant?c=${id}`); return; }
+    void load(id);
+    if (write) setOpen(true);
+  })), [inline, path, router, load]);
+
   const tool = "press flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-soft";
   const panel = (
     <div className={clsx("flex flex-col bg-canvas", inline ? "card h-[calc(100dvh-16.5rem-var(--safe-top,0px)-var(--safe-bottom,0px))] min-h-80 overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
@@ -88,7 +96,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
         )}
         <ChatMessages onShow={inline ? undefined : () => setOpen(false)} msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
       </div>
-      <div className="p-3"><Composer onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Demandez, je m'en occupe" /></div>
+      <div className="p-3"><Composer talk={<TalkButton conversationId={conversationId} />} onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Demandez, je m'en occupe" /></div>
     </div>
   );
 
