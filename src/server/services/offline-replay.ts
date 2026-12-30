@@ -8,6 +8,7 @@ import { AppError } from "../lib/errors";
 import type { Ctx } from "../permissions";
 import { read } from "./_base";
 import { getClient } from "./clients";
+import { getDrawing } from "./drawings";
 import { getProspect } from "./prospects";
 import { getSite360 } from "./sites";
 import { getStockItem } from "./stock";
@@ -77,6 +78,12 @@ const WATCH: Record<string, [entity: string, field: string]> = {
   task_delete: ["task", "id"],
   handover_save: ["site", "siteId"],
   building_save: ["building", "id"],
+};
+/** Gestes qui citent la version de la fiche : elle peut avoir avancé depuis, par la même personne ou par un collègue. */
+const VERSIONED: Record<string, { entity: string; load: (ctx: Ctx, id: string) => Promise<{ version: number }> }> = {
+  task_place: { entity: "task", load: getTask },
+  task_plan: { entity: "task", load: getTask },
+  drawing_save: { entity: "drawing", load: getDrawing },
 };
 /** Ce qui part chez un client ou un fournisseur : après deux jours, la personne confirme que c'est toujours voulu. */
 const SENT = new Set(["quote_send", "invoice_send", "inbox_reply"]);
@@ -201,9 +208,17 @@ export async function replayAction(ctx: Ctx, p: Payload, at: string, files: [str
     if ("conflict" in m) return m;
     fields = m.fields;
   }
+  let args = p.args ?? [];
+  const versioned = Object.hasOwn(VERSIONED, p.name) ? VERSIONED[p.name] : null;
+  const target = z.object({ id: z.uuid() }).loose().safeParse(args[0]).data;
+  if (versioned && target) {
+    const by = p.seen && !p.force ? await changedBy(ctx, versioned.entity, target.id, p.seen) : null;
+    if (by) return { conflict: { ...by, message: `${by.who ?? "Quelqu'un"} a modifié la même chose entre-temps`, fields: [] } };
+    args = [{ ...target, version: (await versioned.load(ctx, target.id)).version }, ...args.slice(1)];
+  }
   try {
     const r = await replaying.run(true, () => {
-      if (!known) return (call as (...a: unknown[]) => Promise<{ error?: string; ok?: string } | null>)(...(p.args ?? []));
+      if (!known) return (call as (...a: unknown[]) => Promise<{ error?: string; ok?: string } | null>)(...args);
       const fd = new FormData();
       for (const [k, v] of fields) fd.append(k, v);
       for (const [k, f] of files) fd.append(k, f);

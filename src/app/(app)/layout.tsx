@@ -100,18 +100,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
 
-  // Pages gardées d'avance sur l'appareil pour un chantier sans réseau (public/sw.js). Les pages d'argent ne le sont qu'une fois ouvertes.
-  const prepare = ctx.role === "client" ? [] : [
-    "/field",
-    ...(canControl(ctx) ? ["/controle", "/controle?tab=travaux", "/controle?tab=ecarts", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
-    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? ["/memoire"] : []),
-    ...(can(ctx, "stock.read") && ctx.role !== "subcontractor" ? ["/materiaux", ...sites.slice(0, 6).flatMap((s) => [`/materiaux?site=${s.id}`, `/materiaux?tab=dechets&site=${s.id}`])] : []),
-    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? sites.slice(0, 6).map((s) => `/sites/${s.id}/quality`) : []),
-    ...(canRisks(ctx) ? ["/risques"] : []),
-    ...(canCapture(ctx) ? ["/capture"] : []),
-    ...(canTwin(ctx) ? sites.slice(0, 6).map((s) => `/sites/${s.id}/jumeau`) : []),
-  ];
-
   // Derniers jours d'essai, sur le site seulement (D-046), et seulement si l'abonnement est ouvert à la vente.
   const trial = ctx.role === "owner" && ctx.trialEndsAt && ctx.trialEndsAt < inDays(7) && !(await nativeApp()) && (await offerOf("subscription")).open;
 
@@ -170,7 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-5 md:px-8 md:pt-6">
           {trial && <p role="status" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line bg-soft px-4 py-3 text-sm"><span>Essai gratuit jusqu&apos;au {dateFr(ctx.trialEndsAt)}. Rien n&apos;est effacé ensuite.</span><Link href="/settings/billing" className="font-medium underline underline-offset-4">Choisir ma formule</Link></p>}
-          {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
+          {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} />}
           <EmojiSystem apple={/iPhone|iPad|iPod|Macintosh/.test((await headers()).get("user-agent") ?? "")}>{children}</EmojiSystem>
         </main>
       </div>

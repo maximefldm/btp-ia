@@ -4,6 +4,9 @@ import { Field, Select } from "@/components/ui";
 import { finishUploadAction, startUploadAction, uploadDocumentsAction } from "@/app/_actions/documents";
 import { DOC_CATEGORY, VISIBILITY_LABEL } from "@/lib/format";
 import type { ActionState } from "@/lib/forms";
+import { currentOwner } from "@/lib/offline/owner";
+import { queueAdd } from "@/lib/offline/store";
+import { act, KEPT } from "@/lib/offline/sync";
 import { lighten, type Prepared } from "@/lib/photo";
 
 /** Au-delà de 4 Mo, l'hébergeur refuse un envoi classique : le fichier part directement au stockage quand celui-ci le permet. */
@@ -19,6 +22,7 @@ async function send(prev: ActionState, fd: FormData): Promise<ActionState> {
   const meta = new FormData();
   for (const [k, v] of fd) if (k !== "files") meta.append(k, v);
   const rest = files.filter((f) => !big.includes(f));
+  if (!navigator.onLine) return later(files, meta, siteId);
   let done = 0;
   try {
     for (const f of big) {
@@ -47,6 +51,26 @@ async function send(prev: ActionState, fd: FormData): Promise<ActionState> {
   return { ok: done > 1 ? `${done} fichiers ajoutés` : "Fichier ajouté" };
 }
 
+/** Sans réseau : photos et vidéos passent par la file des photos (originaux compris), les autres fichiers attendent avec leur formulaire. */
+async function later(files: File[], meta: FormData, siteId: string | null): Promise<ActionState> {
+  const owner = currentOwner();
+  if (!owner) return { error: "Pas de réseau. Votre saisie reste à l'écran, réessayez au retour." };
+  const media = siteId ? files.filter((f) => /^(image|video)\//.test(f.type) || heavy(f)) : [];
+  for (const f of media) {
+    const { file, name, original } = await lighten(f);
+    await queueAdd({ id: crypto.randomUUID(), owner, kind: "photo", at: new Date().toISOString(), label: f.name, payload: { siteId: siteId!, description: (meta.get("description") as string) || null, file, name, original } });
+  }
+  const refused: string[] = [];
+  for (const f of files.filter((f) => !media.includes(f))) {
+    const fd = new FormData();
+    for (const [k, v] of meta) fd.append(k, v);
+    fd.append("files", f);
+    const r = await act("document_add", { fields: fd }, `Document : ${f.name}`);
+    if (r.error) refused.push(`« ${f.name} » : ${r.error}`);
+  }
+  return refused.length ? { error: refused.join(" ") } : { ok: KEPT };
+}
+
 function withPreview(meta: FormData, light: Prepared | null) {
   const o = light?.original;
   if (!o) return meta;
@@ -59,7 +83,7 @@ function withPreview(meta: FormData, light: Prepared | null) {
 
 export function UploadForm({ siteId, clientId, folders, canShare, sites, clients }: { sites?: { id: string; name: string }[]; clients?: { id: string; name: string }[]; siteId?: string; clientId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
   return (
-    <ActionForm action={send} submit="Envoyer">
+    <ActionForm action={send} ownQueue submit="Envoyer">
       {siteId && <input type="hidden" name="siteId" value={siteId} />}
       {clientId && <input type="hidden" name="clientId" value={clientId} />}
       <label className="block text-sm">

@@ -138,7 +138,7 @@ export async function unreadTotal(ctx: Ctx) {
 }
 
 /** Messages d'une conversation (les plus récents d'abord en base, renvoyés dans l'ordre chronologique) et marquage comme lus. */
-export async function getConversation(ctx: Ctx, channelId: string, opts: { before?: Date; limit?: number } = {}) {
+export async function getConversation(ctx: Ctx, channelId: string, opts: { before?: Date; limit?: number; quiet?: boolean } = {}) {
   requirePerm(ctx, "messaging.read");
   return mutate(ctx, async (tx) => {
     const channel = await loadChannel(tx, ctx, channelId);
@@ -151,13 +151,14 @@ export async function getConversation(ctx: Ctx, channelId: string, opts: { befor
       .orderBy(desc(messages.createdAt))
       .limit(Math.min(opts.limit ?? 80, 200));
     const [me] = await tx.select({ lastReadAt: channelMembers.lastReadAt }).from(channelMembers).where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.membershipId, ctx.membershipId)));
-    await tx
+    // Page gardée d'avance pour le hors ligne : personne ne l'a lue.
+    if (!opts.quiet) await tx
       .insert(channelMembers)
       .values({ companyId: ctx.companyId, channelId, membershipId: ctx.membershipId, lastReadAt: new Date() })
       .onConflictDoUpdate({ target: [channelMembers.channelId, channelMembers.membershipId], set: { lastReadAt: new Date() } });
     // Première lecture de messages reçus : l'auteur voit « vu » sans attendre. Rien si tout était déjà lu, sinon les écrans se relanceraient entre eux.
     const seenAt = me?.lastReadAt;
-    if (rows.some((r) => r.message.authorMembershipId !== ctx.membershipId && (!seenAt || r.message.createdAt > seenAt))) await publish(tx, { c: ctx.companyId, k: "message", ch: channelId });
+    if (!opts.quiet && rows.some((r) => r.message.authorMembershipId !== ctx.membershipId && (!seenAt || r.message.createdAt > seenAt))) await publish(tx, { c: ctx.companyId, k: "message", ch: channelId });
     const siteName = channel.siteId ? (await tx.select({ name: sites.name }).from(sites).where(eq(sites.id, channel.siteId)))[0]?.name : null;
     return { channel, siteName, messages: rows.reverse(), readBefore: me?.lastReadAt ?? null };
   });
@@ -166,7 +167,7 @@ export async function getConversation(ctx: Ctx, channelId: string, opts: { befor
 const authorOf = (kind: string, name: string | null) => (kind === "ai" ? `Assistant${name ? ` pour ${name}` : ""}` : kind === "system" ? "BTP IA" : (name ?? "Ancien membre"));
 
 /** La conversation telle que l'écran l'affiche : réponses citées, réactions, et qui a vu quoi. */
-export async function conversationView(ctx: Ctx, channelId: string, opts: { before?: Date } = {}) {
+export async function conversationView(ctx: Ctx, channelId: string, opts: { before?: Date; quiet?: boolean } = {}) {
   const conv = await getConversation(ctx, channelId, { ...opts, limit: PAGE });
   const rows = conv.messages.map((r) => r.message);
   const extra = await read(ctx, async (tx) => {

@@ -5,7 +5,7 @@ import type { ActionState } from "@/lib/forms";
 import type { ActionFormProps } from "./action-form";
 import { currentOwner, seenAt } from "@/lib/offline/owner";
 import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
-import { KEPT, submitAction, submitForm } from "@/lib/offline/sync";
+import { KEPT, submitAction, submitClock, submitForm } from "@/lib/offline/sync";
 import clsx from "clsx";
 import { useGo } from "@/components/use-go";
 import { fresh, KEPT_TEXT, useKept } from "@/lib/fresh";
@@ -33,6 +33,8 @@ function initial(form: HTMLFormElement): [string, string][] {
 }
 /** Choix d'une liste avant que la personne n'y touche : React ne le laisse pas dans la page. */
 const firstChoice = new WeakMap<HTMLSelectElement, string>();
+/** L'heure gardée est celle de l'appui. La page, elle, ne sait pas encore que le pointage a commencé. */
+const CLOCKED = "Arrivée notée sur cet appareil. Sans réseau, terminez votre pointage depuis Terrain.";
 /** Ce qui distingue cette saisie des autres dans la liste d'attente : un nom, un titre, le début d'un texte. */
 const about = (fd: FormData) => {
   for (const k of ["title", "name", "newName", "lastName", "label", "subject", "body"]) {
@@ -47,7 +49,7 @@ const about = (fd: FormData) => {
  * React vide les champs après chaque envoi : ici la saisie est gardée si l'envoi échoue, et vidée seulement en cas de succès.
  * Avec `offline`, la saisie passe par la file de l'appareil : elle survit à une coupure et n'est enregistrée qu'une fois.
  */
-export function ActionFormClient({ action, children, className, submit = "Enregistrer", variant = "primary", hideSubmit, offline, name: auto, writtenAt }: ActionFormProps & { name?: string; writtenAt?: string }) {
+export function ActionFormClient({ action, children, className, submit = "Enregistrer", variant = "primary", hideSubmit, offline, ownQueue, onSaved, name: auto, writtenAt }: ActionFormProps & { name?: string; writtenAt?: string }) {
   const form = useRef<HTMLFormElement>(null);
   const [state, formAction, sending] = useActionState(fresh(action), null);
   const kept = useKept(form);
@@ -67,6 +69,38 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
   useEffect(() => {
     for (const el of form.current?.elements ?? []) if (el instanceof HTMLSelectElement) firstChoice.set(el, el.value);
   }, [writtenAt]);
+  // Clients et chantiers créés sans réseau : à choisir ici avant même d'exister sur le serveur, qui fera le lien.
+  useEffect(() => {
+    const el = form.current;
+    if (!auto || !el) return;
+    const MADE: Record<string, string> = { clientId: "client_create", siteId: "site_create" };
+    const boxes = [...el.elements].filter((e): e is HTMLSelectElement => e instanceof HTMLSelectElement && e.name in MADE);
+    if (!boxes.length) return;
+    let alive = true;
+    const fill = async () => {
+      const all = await queueAll().catch(() => []);
+      if (!alive) return;
+      for (const box of boxes) {
+        const made = all.flatMap((o) => (o.kind === "action" && o.owner === currentOwner() && o.payload.name === MADE[box.name] ? [{ value: `local:${o.id}`, label: String(o.payload.fields?.find(([k]) => k === "name")?.[1] ?? o.label) }] : []));
+        const old = box.querySelector("optgroup[data-local]");
+        if (!made.length && !old) continue;
+        const kept = box.value, group = document.createElement("optgroup");
+        group.dataset.local = "";
+        group.label = "Pas encore envoyés";
+        group.append(...made.map((m) => new Option(m.label, m.value)));
+        old?.remove();
+        if (made.length) box.append(group);
+        if ([...box.options].some((x) => x.value === kept)) box.value = kept;
+      }
+    };
+    const t = setTimeout(fill, 400); // après l'ouverture du coffre de l'appareil
+    window.addEventListener(QUEUE_EVENT, fill);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+      window.removeEventListener(QUEUE_EVENT, fill);
+    };
+  }, [auto, writtenAt]);
   useEffect(() => {
     if (!name) return;
     let alive = true;
@@ -111,7 +145,8 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
     try {
       const el = form.current!;
       const what = about(fd);
-      const r = await submitAction({
+      const clock = op === "clock_in" || op === "clock_out";
+      const r = clock ? await submitClock(owner, op, fd) : await submitAction({
         owner,
         label: [button ?? submit, what].filter(Boolean).join(" : "),
         payload: { name: op, fields: [...fd].filter(([, v]) => typeof v === "string" || v.size > 0), base: initial(el), seen: writtenAt ?? seenAt() ?? undefined, page: window.location.pathname },
@@ -123,8 +158,9 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
         return router.push(r.go);
       }
       el.reset();
-      setLocal({ ok: r.state === "sent" ? r.message : r.auth ? "Gardé sur cet appareil. Reconnectez-vous pour l'envoyer." : KEPT });
+      setLocal({ ok: r.state === "sent" ? r.message : r.auth ? "Gardé sur cet appareil. Reconnectez-vous pour l'envoyer." : op === "clock_in" ? CLOCKED : KEPT });
       if (r.state === "sent") router.refresh();
+      onSaved?.();
     } catch {
       // Stockage de l'appareil indisponible (navigation privée) : envoi direct.
       if (navigator.onLine) startTransition(() => formAction(fd));
@@ -146,7 +182,7 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
         const owner = currentOwner();
         if (offline && owner && (!offline.later || !navigator.onLine)) return void keep(offline, owner, fd, button?.name ? button.textContent : null);
         if (auto && owner) return void send(auto, owner, fd, button?.name ? button.textContent : null);
-        if (!navigator.onLine) return setLocal({ error: "Pas de réseau. Votre saisie reste à l'écran, réessayez au retour." });
+        if (!navigator.onLine && !ownQueue) return setLocal({ error: "Pas de réseau. Votre saisie reste à l'écran, réessayez au retour." });
         setLocal(null);
         startTransition(() => formAction(fd));
       }}

@@ -55,6 +55,7 @@ export default async function SettingsPage() {
             {ctx.role === "owner" && <a href="/api/export/company" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Exporter les données</a>}
             {can(ctx, "ai.use") && <Link href="/settings/assistant" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Assistant</Link>}
             <Link href="/settings/notifications" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Notifications</Link>
+            {ctx.role !== "client" && <Link href="/settings/appareil" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Cet appareil, hors ligne</Link>}
             <Link href="/settings/security" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Sécurité du compte</Link>
           </div>
         } />

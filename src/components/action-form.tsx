@@ -12,6 +12,10 @@ export interface ActionFormProps {
   variant?: "primary" | "secondary" | "danger";
   hideSubmit?: boolean;
   offline?: OfflineForm;
+  /** L'action se débrouille seule sans réseau : l'envoi n'est pas arrêté avant elle. */
+  ownQueue?: boolean;
+  /** Après un envoi réussi ou une mise en attente (composants clients seulement). */
+  onSaved?: () => void;
 }
 
 /** Heure du serveur au moment où il écrit la page. Dans un composant client, celle de la page suffit (`seenAt`). */

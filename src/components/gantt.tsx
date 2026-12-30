@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "@/components/link";
 import clsx from "clsx";
 import { CloudRain, Snowflake, Sun, Thermometer, Wind, X } from "lucide-react";
+import { orLater } from "@/lib/offline/sync";
 import { placeTaskAction, savePlanTaskAction, undoPlaceAction, type PlaceState } from "@/app/_actions/planning";
 import type { GanttData } from "@/server/services/planning";
 import { addDays, isWorkday } from "@/lib/workdays";
@@ -72,7 +73,8 @@ export function Gantt({ data, from, days }: { data: GanttData; from: string; day
       const r = await call().catch(() => ({ error: "Connexion perdue. Réessayez." }));
       // Dans la même transition que les nouvelles dates : la barre ne revient pas un instant à son ancienne place.
       start(() => {
-        setSaving({});
+        // Gardé sur l'appareil : la barre reste à sa nouvelle place jusqu'à l'envoi.
+        if (!("kept" in r)) setSaving({});
         setResult(r);
       });
     });
@@ -121,7 +123,8 @@ export function Gantt({ data, from, days }: { data: GanttData; from: string; day
     const s = spanOf(t)!;
     dragged.current = true;
     if (p.startDate === s.startDate && p.dueDate === s.dueDate) return;
-    send(() => placeTaskAction({ id: t.id, ...p, version: t.version }), places);
+    const input = { id: t.id, ...p, version: t.version };
+    send(() => orLater(() => placeTaskAction(input), "task_place", [input], `Tâche déplacée : ${t.title}`), places);
   }
   // Le clic qui suit un glissement n'ouvre pas la fiche.
   const dragged = useRef(false);
@@ -226,7 +229,7 @@ export function Gantt({ data, from, days }: { data: GanttData; from: string; day
           ))}
         </div>
       </div>
-      {current && <TaskSheet key={`${current.id}:${current.version}`} task={current} all={data.tasks.filter((t) => t.siteId === current.siteId && t.id !== current.id)} site={data.sites.find((s) => s.id === current.siteId)!} slack={slack[current.id]} busy={pending} onClose={() => setOpen(null)} onSave={(input) => { setOpen(null); send(() => savePlanTaskAction(input)); }} />}
+      {current && <TaskSheet key={`${current.id}:${current.version}`} task={current} all={data.tasks.filter((t) => t.siteId === current.siteId && t.id !== current.id)} site={data.sites.find((s) => s.id === current.siteId)!} slack={slack[current.id]} busy={pending} onClose={() => setOpen(null)} onSave={(input) => { setOpen(null); send(() => orLater(() => savePlanTaskAction(input), "task_plan", [input], `Tâche : ${current.title}`)); }} />}
     </>
   );
 }

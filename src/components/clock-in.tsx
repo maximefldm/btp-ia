@@ -1,10 +1,21 @@
 "use client";
 import { useActionState, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { currentOwner } from "@/lib/offline/owner";
+import { submitClock } from "@/lib/offline/sync";
 import type { ActionState } from "@/lib/forms";
 
 /** Démarrage du pointage, avec position GPS facultative demandée au clic (jamais en arrière-plan). */
 export function ClockInForm({ action, sites }: { action: (p: ActionState, fd: FormData) => Promise<ActionState>; sites: { id: string; name: string }[] }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  const router = useRouter();
+  const [state, formAction, pending] = useActionState(async (prev: ActionState, fd: FormData): Promise<ActionState> => {
+    const owner = currentOwner();
+    if (!owner) return action(prev, fd);
+    const r = await submitClock(owner, "clock_in", fd);
+    if (r.state === "refused") return { error: r.message };
+    if (r.state === "sent") router.refresh();
+    return { ok: r.state === "sent" ? r.message : "Arrivée notée sur cet appareil. Sans réseau, terminez votre pointage depuis Terrain." };
+  }, null);
   const [locating, setLocating] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const lat = useRef<HTMLInputElement>(null);

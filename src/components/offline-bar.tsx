@@ -2,27 +2,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CloudOff, RefreshCw, TriangleAlert } from "lucide-react";
-import { setOwner } from "@/lib/offline/owner";
-import { QUEUE_EVENT, kvGet, kvSet, queueAll, rejectedAll, rejectedRemove, type QueuedOp, type Rejected } from "@/lib/offline/store";
-import { flush, refreshSnapshot, type SyncOutcome } from "@/lib/offline/sync";
+import { setOwner, setSeen } from "@/lib/offline/owner";
+import { keepNow, metered, prepare } from "@/lib/offline/prepare";
+import { QUEUE_EVENT, kvGet, kvSet, openVault, queueAll, queueRemove, rejectedAll, rejectedRemove, type ActionOp, type QueuedOp, type Rejected } from "@/lib/offline/store";
+import { flush, refreshSnapshot, SENT_EVENT, type SyncOutcome } from "@/lib/offline/sync";
+import { DeviceLock } from "./device-lock";
+import { ConflictCard } from "./offline-conflicts";
 
 const when = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-/** Une page ouverte est gardée à jour, une page préparée d'avance peut attendre. */
-const VISITED = 2 * 60_000;
-const PREPARED = 60 * 60_000;
+/** Une page ouverte est gardée à jour ; la préparation de fond vérifie toutes les 20 minutes ce qui a changé. */
+const VISITED = 10 * 60_000;
+const CHECK = 20 * 60_000;
 /** Écart entre l'heure du serveur et l'ouverture : au-delà, la page vient de l'appareil et non du réseau. */
 const FROM_DEVICE = 5 * 60_000;
 
-async function keep(owner: string, urls: string[], maxAge: number) {
-  const reg = await navigator.serviceWorker?.ready;
-  reg?.active?.postMessage({ type: "keep", owner, urls, maxAge });
+/**
+ * État de la synchronisation, commun à toutes les pages : hors ligne et date des données, saisies en attente, choix à faire, refus.
+ * Rien ne s'affiche quand tout est à jour. Prépare aussi l'appareil pour travailler sans réseau.
+ * `data-btp-owner` est la marque du compte : sans elle, le service worker ne garde pas la page (public/sw.js).
+ */
+export function OfflineBar(props: { owner: string; renderedAt: string }) {
+  return (
+    <>
+      <span hidden data-btp-owner={props.owner} />
+      <Bar {...props} />
+      <DeviceLock owner={props.owner} />
+    </>
+  );
 }
 
-/**
- * État de la synchronisation, commun à toutes les pages : hors ligne et date des données, saisies en attente, refus.
- * Rien ne s'affiche quand tout est à jour. Prépare aussi les pages utiles sur un chantier sans réseau.
- */
-export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; renderedAt: string; prepare: string[] }) {
+function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams().toString();
@@ -50,13 +59,30 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
     if (r.ok && r.sent) router.refresh();
   }, [owner, router]);
 
+  // Clé de l'appareil prête avant tout le reste. Une page venue du serveur à l'instant fait repartir le délai de 7 jours.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    setOwner(owner);
-    return () => setOwner(null);
+    let alive = true;
+    void openVault(owner, navigator.onLine && Math.abs(Date.now() - Date.parse(renderedAt)) < FROM_DEVICE)
+      .catch(() => false)
+      .then(() => alive && (setOwner(owner), setReady(true)));
+    return () => {
+      alive = false;
+      setOwner(null);
+    };
+    // Une seule fois par compte : les pages suivantes passent par `setSeen`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner]);
+  useEffect(() => setSeen(renderedAt), [renderedAt]);
 
   useEffect(() => {
-    if (field) return;
+    if (!ready) return;
+    if (field) {
+      const look = () => void reload().catch(() => {});
+      look();
+      window.addEventListener(QUEUE_EVENT, look);
+      return () => window.removeEventListener(QUEUE_EVENT, look);
+    }
     const quiet = () => void reload().catch(() => {});
     const attempt = () => void send().catch(() => {});
     const on = () => {
@@ -84,7 +110,7 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
       window.removeEventListener("offline", off);
       window.removeEventListener(QUEUE_EVENT, quiet);
     };
-  }, [field, reload, send, router]);
+  }, [ready, field, reload, send, router]);
 
   // Date des données : celle du serveur à l'ouverture, puis celle de chaque page chargée avec du réseau.
   useEffect(() => {
@@ -96,34 +122,57 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
         setOld(false);
         setDataAt(new Date().toISOString());
       }
-      if (navigator.onLine) void keep(owner, [pathname + (search ? `?${search}` : "")], VISITED).catch(() => {});
+      if (ready && navigator.onLine) void keepNow(owner, [pathname + (search ? `?${search}` : "")], VISITED).catch(() => {});
     }, 0);
     return () => clearTimeout(t);
-  }, [owner, pathname, search, renderedAt]);
+  }, [ready, owner, pathname, search, renderedAt]);
 
-  // Pages du chantier préparées une fois par heure, quand la page est au repos et que la connexion n'est pas comptée.
-  const list = prepare.join("\n");
+  // Une saisie enregistrée : la copie de la page ouverte est refaite aussitôt, les autres au prochain passage.
   useEffect(() => {
-    const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (!list || !navigator.onLine || !("serviceWorker" in navigator) || net?.saveData || net?.effectiveType?.includes("2g")) return;
-    const t = setTimeout(async () => {
-      const last = await kvGet<{ owner: string; at: number }>("prepared").catch(() => undefined);
-      if (last?.owner === owner && Date.now() - last.at < PREPARED) return;
-      await kvSet("prepared", { owner, at: Date.now() }).catch(() => {});
-      await refreshSnapshot().catch(() => null);
-      await keep(owner, list.split("\n"), PREPARED).catch(() => {});
-    }, 6000);
-    return () => clearTimeout(t);
-  }, [owner, list]);
+    let t: ReturnType<typeof setTimeout>;
+    const again = () => {
+      clearTimeout(t);
+      t = setTimeout(() => void keepNow(owner, [window.location.pathname + window.location.search], 0).catch(() => {}), 2500);
+    };
+    window.addEventListener(SENT_EVENT, again);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener(SENT_EVENT, again);
+    };
+  }, [owner]);
 
-  if (field) return null;
-  const waiting = queue.length;
+  // Préparation de fond : page au repos, connexion non comptée.
+  useEffect(() => {
+    if (!ready || !("serviceWorker" in navigator)) return;
+    const run = async () => {
+      if (!navigator.onLine || metered() || document.visibilityState !== "visible") return;
+      const last = await kvGet<number>("checked").catch(() => undefined);
+      if (last && Date.now() - last < CHECK) return;
+      await kvSet("checked", Date.now()).catch(() => {});
+      await refreshSnapshot().catch(() => null);
+      const r = await prepare(owner).catch(() => null);
+      if (r && !r.ok && r.reason === "network") await kvSet("checked", Date.now() - CHECK + 3 * 60_000).catch(() => {}); // reprise trois minutes plus tard
+    };
+    const t = setTimeout(run, 6000);
+    const every = setInterval(run, 5 * 60_000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(every);
+    };
+  }, [ready, owner]);
+
+  const conflicts = queue.filter((q): q is ActionOp => q.kind === "action" && !!q.conflict);
+  const choices = conflicts.map((op) => <ConflictCard key={op.id} op={op} onDone={() => { void reload(); router.refresh(); }} />);
+  if (field) return choices.length ? <section aria-label="Choix à faire" className="mb-4 space-y-3">{choices}</section> : null;
+  const pending = queue.filter((q) => !(q.kind === "action" && q.conflict));
+  const waiting = pending.length;
   const analyses = queue.filter((q) => q.kind === "form" && q.later).length;
   const stale = !online || old;
-  if (!stale && !waiting && !refused.length) return null;
+  if (!stale && !waiting && !refused.length && !choices.length) return null;
   const count = `${waiting} saisie${waiting > 1 ? "s" : ""} en attente`;
   return (
     <section aria-label="Synchronisation" className="mb-4 space-y-3">
+      {choices}
       {(stale || waiting > 0) && (
         <div className="rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-live="polite">
@@ -144,7 +193,7 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
           {waiting > 0 && (
             <details className="mt-2">
               <summary className="cursor-pointer font-medium text-accent">Voir ce qui attend</summary>
-              <ul className="mt-2 space-y-1">{queue.map((q) => <li key={q.id} className="[overflow-wrap:anywhere]">{q.label} · {when(q.at)}</li>)}</ul>
+              <ul className="mt-2 divide-y divide-warn-line">{pending.map((q) => <Waiting key={q.id} op={q} />)}</ul>
             </details>
           )}
         </div>
@@ -163,5 +212,16 @@ export function OfflineBar({ owner, renderedAt, prepare }: { owner: string; rend
         </div>
       )}
     </section>
+  );
+}
+
+/** Une saisie qui attend le réseau. La retirer l'efface de l'appareil : deux appuis. */
+function Waiting({ op }: { op: QueuedOp }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <li className="flex items-center gap-3 py-2">
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{op.label} · {when(op.at)}</span>
+      <button type="button" onClick={() => (sure ? void queueRemove(op.id) : setSure(true))} onBlur={() => setSure(false)} className={`shrink-0 font-medium ${sure ? "text-danger" : "text-accent"} hover:underline`}>{sure ? "Confirmer" : "Retirer"}</button>
+    </li>
   );
 }

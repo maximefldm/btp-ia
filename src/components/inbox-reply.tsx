@@ -1,9 +1,10 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Send } from "lucide-react";
 import type { ActionState } from "@/lib/forms";
 import { EmojiButton, insertAt } from "./emoji-picker";
-import { replyInboxAction } from "@/app/_actions/connections";
+import { act } from "@/lib/offline/sync";
 
 /** Ouvre le fil sur le dernier message. */
 export function ThreadEnd() {
@@ -15,10 +16,12 @@ export function ThreadEnd() {
 /** Réponse à un client. Le message sort de l'entreprise : seul le bouton l'envoie, jamais la touche Entrée. */
 export function InboxReply({ id, placeholder }: { id: string; placeholder: string }) {
   const [text, setText] = useState("");
+  const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [state, action, pending] = useActionState(async (prev: ActionState, fd: FormData) => {
-    const res = await replyInboxAction(prev, fd);
-    if (!res?.error) setText("");
+  const [state, action, pending] = useActionState(async (_: ActionState, fd: FormData): Promise<ActionState> => {
+    const res = await act("inbox_reply", { fields: fd }, `Réponse : ${String(fd.get("text")).slice(0, 60)}`);
+    if (!res.error) setText("");
+    if (res.ok && !res.kept) router.refresh();
     return res;
   }, null);
   useEffect(() => {

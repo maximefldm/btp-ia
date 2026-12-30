@@ -148,13 +148,14 @@ export async function readReceipt(ctx: Ctx, file: { name: string; bytes: Uint8Ar
   };
 }
 
-export async function saveReceiptExpense(ctx: Ctx, input: z.input<typeof expenseInput>, confirmed: boolean) {
+export async function saveReceiptExpense(ctx: Ctx, input: z.input<typeof expenseInput>, confirmed: boolean, file: { name: string; bytes: Uint8Array } | null = null) {
   if (input.documentId) await readable(ctx, input.documentId);
   if (!confirmed) {
     const dup = await findDuplicate(ctx, input.spentOn ?? today(), input.amountHtCents + (input.vatCents ?? 0));
     if (dup) throw new AppError(`Une dépense du même montant existe déjà à cette date (« ${dup} »). Cochez « Ce n'est pas un doublon » pour l'enregistrer quand même.`, "conflict");
   }
-  return createExpense(ctx, input);
+  const doc = file && !input.documentId ? await uploadDocument(ctx, { siteId: input.siteId, visibility: "internal", description: "Justificatif de dépense" }, file) : null;
+  return createExpense(ctx, doc ? { ...input, documentId: doc.id } : input);
 }
 /** Le justificatif doit être visible par la personne : pas de lien vers un document d'un autre périmètre. */
 async function readable(ctx: Ctx, id: string) {

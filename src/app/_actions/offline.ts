@@ -72,6 +72,9 @@ export const OFFLINE_FORMS: Record<string, [action: FormAction, label: string]> 
   certification_save: [team.saveCertificationAction, "Habilitation"],
   certification_delete: [team.deleteCertificationAction, "Habilitation supprimée"],
   agency_save: [team.saveAgencyAction, "Établissement"],
+  // Envoyés comme sur Terrain, avec l'heure de l'appui (`submitClock`).
+  clock_in: [time.clockInAction, "Début de pointage"],
+  clock_out: [time.clockOutAction, "Fin de pointage"],
   time_record: [time.recordTimeAction, "Heures"],
   time_confirm: [time.confirmTimeAction, "Heure de fin confirmée"],
   time_review: [time.reviewTimeAction, "Heures relues"],

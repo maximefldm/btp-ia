@@ -174,7 +174,8 @@ async function keep({ owner, urls, maxAge }) {
       out[u] = "kept";
       continue;
     }
-    const res = await fetch(path, { credentials: "same-origin", signal: AbortSignal.timeout(30_000) }).catch(() => null);
+    // Préparée, pas lue : les messages d'une conversation gardée d'avance restent « non lus ».
+    const res = await fetch(path, { credentials: "same-origin", headers: { "x-btp-keep": "1" }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
     if (!res || started !== epoch) return { ...out, stop: "network" }; // on reprendra plus tard
     if (res.redirected) {
       if (/^\/(login|signup)/.test(new URL(res.url).pathname)) {
@@ -186,7 +187,12 @@ async function keep({ owner, urls, maxAge }) {
     } else if (res.ok) {
       const html = await res.text();
       const ok = await put(cache, path, html, res.headers, ctx);
-      if (ok) await keepAssets(html);
+      if (ok) {
+        await keepAssets(html);
+        // Miniatures affichées par la page : une galerie sans ses photos ne sert à rien.
+        const thumbs = [...new Set([...html.matchAll(/\/api\/documents\/[\w-]+\?size=thumb/g)].map((m) => m[0]))].slice(0, 40);
+        if (thumbs.length) await keepFiles({ owner, urls: thumbs });
+      }
       out[u] = ok ? "kept" : "gone";
     } else if (res.status < 500 && res.status !== 429) {
       await cache.delete(path);
@@ -234,6 +240,9 @@ async function offlinePage(url) {
   if (key) {
     const hit = await savedPage(url).catch(() => null);
     if (hit) return unseal(key, hit);
+    // Fiche d'un document jamais ouverte, mais fichier gardé : il s'ouvre directement.
+    const doc = /^\/documents\/([\w-]+)$/.exec(url.pathname);
+    if (doc && (await savedFile(new URL(`/api/documents/${doc[1]}`, url)).catch(() => null))) return Response.redirect(`/api/documents/${doc[1]}`, 302);
   }
   const page = await caches.match("/offline.html", { cacheName: STATIC });
   const groups = new Map();

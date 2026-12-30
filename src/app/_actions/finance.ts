@@ -67,7 +67,10 @@ export async function saveReceiptAction(_: ActionState, fd: FormData): Promise<A
   return run(async () => {
     const amountHtCents = cents(fd, "amount");
     if (amountHtCents == null) throw new AppError("Indiquez le montant HT", "invalid");
-    await saveReceiptExpense(ctx, { documentId: str(fd, "documentId"), supplierId: str(fd, "supplierId"), siteId: str(fd, "siteId"), category: (str(fd, "category") ?? "material") as "material", label: str(fd, "label") ?? "", amountHtCents, vatCents: cents(fd, "vat") ?? 0, spentOn: str(fd, "spentOn") ?? undefined }, fd.get("confirmDuplicate") === "on");
+    // Ticket photographié sans réseau : le justificatif arrive avec la dépense, remplie à la main.
+    const f = fd.get("file");
+    const file = f instanceof File && f.size ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null;
+    await saveReceiptExpense(ctx, { documentId: str(fd, "documentId"), supplierId: str(fd, "supplierId"), siteId: str(fd, "siteId"), category: (str(fd, "category") ?? "material") as "material", label: str(fd, "label") ?? "", amountHtCents, vatCents: cents(fd, "vat") ?? 0, spentOn: str(fd, "spentOn") ?? undefined }, fd.get("confirmDuplicate") === "on", file);
     return "Dépense enregistrée";
   });
 }

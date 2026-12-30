@@ -1,8 +1,9 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import Link from "@/components/link";
 import clsx from "clsx";
-import { moveTaskAction } from "@/app/_actions/core";
+import { act } from "@/lib/offline/sync";
 
 export interface GridTask {
   id: string;
@@ -30,6 +31,7 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
   const [form, setForm] = useState<{ taskId: string; worker: string; day: string } | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const [pending, start] = useTransition();
+  const router = useRouter();
   const covers = (t: GridTask, d: string) => (t.startDate ?? t.dueDate ?? "") <= d && (t.dueDate ?? t.startDate ?? "") >= d;
 
   function drop(toWorker: string, toDay: string) {
@@ -42,8 +44,9 @@ export function PlanningGrid({ rows, days, today, tasks, absences, onlyMine, can
   function move(d: { taskId: string; fromWorker: string; fromDay: string }, toWorker: string, toDay: string) {
     if (d.fromWorker === toWorker && d.fromDay === toDay) return;
     start(async () => {
-      const r = await moveTaskAction({ taskId: d.taskId, shiftDays: diffDays(d.fromDay, toDay), fromWorkerId: onlyMine ? null : d.fromWorker || null, toWorkerId: onlyMine ? null : toWorker || null });
-      setMsg(r?.error ? { text: r.error, error: true } : { text: r?.ok ?? "Tâche déplacée", error: false });
+      const r = await act("task_move", { args: [{ taskId: d.taskId, shiftDays: diffDays(d.fromDay, toDay), fromWorkerId: onlyMine ? null : d.fromWorker || null, toWorkerId: onlyMine ? null : toWorker || null }] }, `Tâche déplacée : ${tasks.find((t) => t.id === d.taskId)?.title ?? ""}`);
+      if (r.ok && !r.kept) router.refresh();
+      setMsg(r.error ? { text: r.error, error: true } : { text: r.ok ?? "Tâche déplacée", error: false });
       requestAnimationFrame(() => status.current?.focus());
     });
   }
