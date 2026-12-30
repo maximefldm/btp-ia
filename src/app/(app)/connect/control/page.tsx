@@ -9,7 +9,7 @@ import { ActionForm } from "@/components/action-form";
 import { ConnectTabs } from "@/components/connect-parts";
 import { SiteMap } from "@/components/site-map";
 import { Badge, Card, Empty, LinkButton, PageHeader, Stat } from "@/components/ui";
-import { metricLabel, metricText } from "@/lib/connect";
+import { HEALTH, metricLabel, metricText } from "@/lib/connect";
 import { dateTimeFr } from "@/lib/format";
 
 export const metadata = { title: "Centre de contrôle" };
@@ -34,7 +34,7 @@ export default async function ControlPage() {
   const rules = automations.filter((a) => a.trigger.startsWith("device.") && a.enabled).length;
   const watched = devices.reduce((n, d) => n + d.rules.length, 0);
   const moved = new Set(devices.filter((d) => d.state.proposed && d.stockItemId).map((d) => d.id));
-  const points = devices.flatMap((d) => (d.latitude != null && d.longitude != null ? [{ id: d.id, name: d.name, lat: d.latitude, lon: d.longitude, href: `/connect/devices/${d.id}`, detail: [d.siteName, `vu le ${dateTimeFr(d.positionAt)}`].filter(Boolean).join(", "), tone: d.health === "alarm" ? ("red" as const) : d.health === "silent" ? ("amber" as const) : ("green" as const) }] : []));
+  const points = devices.flatMap((d) => (d.latitude != null && d.longitude != null ? [{ id: d.id, name: d.name, lat: d.latitude, lon: d.longitude, href: `/connect/devices/${d.id}`, kind: "device" as const, status: HEALTH[d.health].label, detail: [d.siteName, `vu le ${dateTimeFr(d.positionAt)}`].filter(Boolean).join(", "), tone: d.health === "alarm" ? ("red" as const) : d.health === "silent" ? ("amber" as const) : ("green" as const) }] : []));
   return (
     <>
       <PageHeader
@@ -49,7 +49,11 @@ export default async function ControlPage() {
       />
       <ConnectTabs current="/connect/control" see={see} />
       <div className="space-y-4">
-        <div className="grid gap-4 lg:grid-cols-2">
+        <section aria-labelledby="ou">
+          <h2 id="ou" className="mb-2.5 text-base font-semibold">Où est le matériel suivi</h2>
+          {points.length ? <SiteMap points={points} label="Carte du matériel suivi" className="h-[26rem]" /> : <Empty>Aucune position reçue. Une balise ou un GPS sur un engin l&apos;affichera ici.</Empty>}
+        </section>
+        <div>
           <Card title="Alertes des appareils" count={alerts.length}>
             {alerts.length ? (
               <ul className="divide-y divide-line">
@@ -67,7 +71,6 @@ export default async function ControlPage() {
               </ul>
             ) : <Empty>Aucune alerte en cours.</Empty>}
           </Card>
-          <Card title="Où est le matériel suivi" icon={null}>{points.length ? <SiteMap points={points} className="h-80" /> : <Empty>Aucune position reçue. Une balise ou un GPS sur un engin l&apos;affichera ici.</Empty>}</Card>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

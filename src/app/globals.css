@@ -204,9 +204,8 @@ tbody td.tabular-nums { font-weight: 500; }
 [data-gantt] { --lab: 8rem; }
 @media (min-width: 40rem) { [data-gantt] { --lab: 15rem; } }
 
-/* Fond de carte clair adouci en mode sombre. */
-.dark-map img { filter: invert(0.92) hue-rotate(180deg) saturate(0.25) brightness(0.95); }
-[data-theme="light"] .dark-map img { filter: none; }
+/* Conseil « Ctrl + molette » affiché sur les cartes. */
+.maplibregl-cooperative-gesture-screen { font: 500 0.875rem var(--font-sans); }
 
 /* Application installée depuis un magasin : elle occupe tout l'écran et se comporte comme une application, pas comme une page. */
 [data-app] {

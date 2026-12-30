@@ -1,51 +1,16 @@
-# Scanner une pièce avec un iPhone Pro
+# Scanner une pièce
 
-## Ce qui marche dans l'app
-Plans et 3D > « Scan de pièce » : on dépose un fichier RoomPlan (`.usdz` paramétrique ou `.json`), l'app en tire un plan modifiable avec murs, portes, fenêtres et meubles repérés, puis la 3D. Le fichier est lu sur l'appareil, seules les dimensions partent au serveur. Les murs en biais ou courbes sont ramenés à des pièces rectangulaires et signalés « à vérifier ».
+Page « Scanner > Une pièce » (`/scanner/piece`). Dans tous les cas, seules les dimensions partent au serveur (`importScanAction`), et `src/lib/scan.ts` en fait un plan modifiable puis la 3D.
 
-Aujourd'hui, le fichier doit venir d'une app iPhone existante qui exporte au format RoomPlan. Essayé seulement sur des fichiers fabriqués avec la structure d'Apple, pas sur un vrai scan.
+## iPhone Pro et iPad Pro, dans l'application installée
+`ios/App/App/RoomScan.swift` ouvre RoomPlan (capteur LiDAR, iOS 16) et rend le JSON d'Apple. `src/lib/native-scan.ts` fait le lien. Le bouton n'apparaît que si l'appareil le permet. Safari n'a pas accès à RoomPlan.
 
-## Pourquoi pas directement depuis le site
-RoomPlan est réservé aux apps iPhone et iPad : Safari n'y a pas accès, pas plus qu'au capteur LiDAR.
+Le code est compilé par GitHub Actions (`mobile.yml`, version pour appareil réel). Jamais essayé sur un vrai iPhone Pro : le simulateur n'a pas de capteur.
 
-## Ce qu'il faut pour un bouton « Scanner » dans l'app
-1. Un iPhone Pro ou un iPad Pro avec LiDAR (iOS 16 ou plus).
-2. Un Mac avec Xcode.
-3. Un compte Apple Developer payant, à prendre par FLORENCE, pour installer l'app sur d'autres téléphones et la publier.
-4. L'app Capacitor (voir OFFLINE_SYNC.md) avec le module ci-dessous.
+## Tous les autres téléphones : relevé guidé
+`src/components/room-survey.tsx` et `src/lib/room-survey.ts`. La personne indique sa taille, reste au milieu de la pièce et vise chaque coin au sol. L'inclinaison du téléphone donne la distance, sa rotation donne la direction. Elle revient au premier coin (correction de la dérive du capteur), puis vise le plafond, les portes et les fenêtres. Un mur mesuré au mètre met tout le plan à l'échelle.
 
-## Module iPhone (point de départ, jamais compilé ni essayé)
-`NSCameraUsageDescription` est obligatoire dans Info.plist.
+Limites : murs remis à angle droit ; estimation, pas un métré. Avec des capteurs simulés, l'écart du pire mur est de 1 à 4 % en général après une cote, et peut atteindre 7 % dans une pièce en L avec une main peu stable. Jamais essayé sur un vrai téléphone.
 
-```swift
-import Capacitor
-import RoomPlan
-import UIKit
-
-@available(iOS 16.0, *)
-final class ScanController: UIViewController, RoomCaptureViewDelegate {
-    var done: ((Result<String, Error>) -> Void)?
-    private var capture: RoomCaptureView!
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        capture = RoomCaptureView(frame: view.bounds)
-        capture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        capture.delegate = self
-        view.addSubview(capture)
-        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(stop))
-        capture.captureSession.run(configuration: RoomCaptureSession.Configuration())
-    }
-
-    @objc private func stop() { capture.captureSession.stop() }
-
-    func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool { true }
-
-    func captureView(didPresent room: CapturedRoom, error: Error?) {
-        if let error { done?(.failure(error)); return }
-        done?(Result { String(decoding: try JSONEncoder().encode(room), as: UTF8.self) })
-    }
-}
-```
-
-Le module Capacitor ouvre ce contrôleur si `RoomCaptureSession.isSupported`, puis passe le texte JSON à `importScanAction` : `readScan` (src/lib/scan.ts) lit déjà ce format.
+## Fichier d'une autre app
+Plans et 3D > « Déposer un fichier de scan » : `.usdz` paramétrique ou `.json` au format RoomPlan.
