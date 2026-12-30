@@ -3,7 +3,9 @@ import { ArrowDownRight, ArrowUpRight, TriangleAlert, TrendingDown, Wallet } fro
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { cashPlan } from "@/server/services/cash";
-import { CashChart } from "@/components/cash-chart";
+import { AddPanel } from "@/components/add-panel";
+import { CashGuide } from "@/components/cash-guide";
+import { MoneyCurve } from "@/components/money-curve";
 import { CashSettingsForm } from "@/components/cash-settings";
 import { Card, LinkButton, PageHeader, Stat } from "@/components/ui";
 import { dateFr } from "@/lib/format";
@@ -29,13 +31,16 @@ export default async function CashPage() {
   );
   return (
     <>
-      <PageHeader title="Trésorerie" subtitle="L'argent sur votre compte, jour par jour, pour les 13 prochaines semaines." actions={<><LinkButton href="/finance/simulateur" variant="primary">Simuler</LinkButton><LinkButton href="/finance">Finances</LinkButton></>} />
-      {!p.configured && (
-        <Card title="Commencez par votre solde" className="mb-4">
-          <p className="mb-3 text-sm">Sans le solde de votre compte, la courbe montre seulement les variations. Deux minutes suffisent, une seule fois.</p>
-          {settings || <p className="text-sm text-muted">Seul le patron ou un administrateur peut le renseigner.</p>}
-        </Card>
-      )}
+      <PageHeader title="Trésorerie" subtitle="L'argent sur votre compte, jour par jour. Trois mois devant vous." actions={<><LinkButton href="/finance/simulateur" variant="primary">Et si… ?</LinkButton>{p.configured && settings && <AddPanel label="Mettre à jour mon solde" title="Solde, salaires et charges" variant="secondary" icon={<Wallet size={17} aria-hidden />}>{settings}</AddPanel>}<LinkButton href="/finance">Finances</LinkButton></>} />
+      {!p.configured && (manage ? (
+        <section className="card mb-5 grid overflow-hidden lg:grid-cols-[1fr_minmax(0,1.6fr)]">
+          <div className="photo relative h-36 lg:h-full lg:min-h-96">
+            {/* eslint-disable-next-line @next/next/no-img-element -- photo fournie avec l'application. */}
+            <img src="/site-artisan/menuisier.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
+          </div>
+          <div className="p-5 sm:p-8"><CashGuide today={p.today} payrollHint={p.payrollEstimated && p.payrollCents ? euros(p.payrollCents) : null} vatExempt={!!ctx.settings.legal?.vatExempt} /></div>
+        </section>
+      ) : <p className="mb-4 rounded-xl border border-line bg-soft px-4 py-3 text-[15px]">Le solde du compte manque. Seul le patron ou un administrateur peut le donner.</p>)}
       {alarm && (
         <div role="status" className={`mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${alarm.sure ? "border-danger-line bg-danger-soft" : "border-warn-line bg-warn-soft"}`}>
           <TriangleAlert size={18} className={`mt-0.5 shrink-0 ${alarm.sure ? "text-danger" : "text-warn"}`} aria-hidden />
@@ -45,24 +50,16 @@ export default async function CashPage() {
           </p>
         </div>
       )}
+      <div className="mb-4">
+        <MoneyCurve title={p.configured ? "Votre argent en banque" : "Ce qui va entrer et sortir, en partant de zéro"} relative={!p.configured} main={{ label: "Le plus probable", days: p.likely.days }} worse={{ label: "Si vos clients paient en retard", days: p.careful.days }} compare={p.signed ? { label: "Avec les devis en attente", days: p.signed.days } : undefined} />
+      </div>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Aujourd'hui" icon={<Wallet size={14} aria-hidden />} value={p.configured ? euros(p.balanceCents) : "—"} hint={p.configured ? (p.bankUntil ? `relevé importé jusqu'au ${short(p.bankUntil)}` : `solde saisi le ${short(p.settings!.balanceOn)}, mis à jour depuis`) : "solde à renseigner"} />
         <Stat label="Point le plus bas" icon={<TrendingDown size={14} aria-hidden />} tone={p.configured && p.likely.low.balance < 0 ? "danger" : undefined} value={euros(p.likely.low.balance)} hint={`le ${day(p.likely.low.date)}`} />
         <Stat label="Entrées prévues" icon={<ArrowUpRight size={14} aria-hidden />} value={euros(inSum)} hint="sur 13 semaines" />
         <Stat label="Sorties prévues" icon={<ArrowDownRight size={14} aria-hidden />} value={euros(outSum)} hint="sur 13 semaines" />
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title={p.configured ? "Solde prévu" : "Variation prévue, en partant de zéro"} className="lg:col-span-2">
-          <CashChart
-            relative={!p.configured}
-            series={[
-              { key: "likely", label: "Le plus probable", days: p.likely.days },
-              { key: "careful", label: "Prudent : clients en retard", days: p.careful.days },
-              ...(p.signed ? [{ key: "signed" as const, label: "Avec les devis en attente", days: p.signed.days }] : []),
-            ]}
-          />
-        </Card>
-        <div className="space-y-4">
+      <div className="mb-4 grid items-start gap-4 lg:grid-cols-2">
           <Card title={chaseSum ? `À relancer · ${euros(chaseSum)}` : "À relancer"}>
             {p.chase.length ? (
               <ul className="divide-y divide-line text-sm">
@@ -81,7 +78,8 @@ export default async function CashPage() {
               </ul>
             ) : <p className="text-sm text-muted">Tout le travail avancé est facturé.</p>}
           </Card>
-        </div>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card title="Semaine par semaine" className="lg:col-span-2">
           <div className="grid grid-cols-[minmax(0,1fr)_6rem_6rem_6rem] gap-2 border-b border-line pb-2 text-right text-xs text-muted max-sm:hidden"><span className="text-left">Semaine</span><span>Entrées</span><span>Sorties</span><span>Solde en fin</span></div>
           {p.weeks.map((w) => (
@@ -105,12 +103,6 @@ export default async function CashPage() {
             </details>
           ))}
         </Card>
-        <div className="space-y-4">
-          {p.configured && settings && (
-            <Card title="Réglages">
-              <details><summary className="cursor-pointer text-sm font-medium">Solde, salaires et charges fixes</summary><div className="mt-3">{settings}</div></details>
-            </Card>
-          )}
           <Card title="Comment c'est calculé">
             <ul className="list-disc space-y-1.5 pl-4 text-xs text-ink-2">
               {p.assumptions.map((a) => <li key={a}>{a}.</li>)}
@@ -119,7 +111,6 @@ export default async function CashPage() {
               <li>C&apos;est une prévision, pas une garantie. L&apos;impôt sur les sociétés et les emprunts non saisis ne sont pas comptés.</li>
             </ul>
           </Card>
-        </div>
       </div>
     </>
   );

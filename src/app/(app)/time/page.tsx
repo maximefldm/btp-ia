@@ -6,6 +6,7 @@ import { can, grantOf } from "@/server/permissions";
 import { MAX_SHIFT_HOURS, currentEntry, listTime, parisDay, timeToConfirm, totalsByWorker } from "@/server/services/time";
 import { listSites } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
+import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { ShiftTimes } from "@/components/shift-times";
 import { ClockInForm } from "@/components/clock-in";
@@ -55,7 +56,16 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
         title="Pointage"
         subtitle={`Semaine du ${dateFr(from)} au ${dateFr(to)}`}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {can(ctx, "time.write") && activeSites.length > 0 && (ctx.workerId || workers.length > 0) && <AddPanel label="Saisir des heures"><ActionForm action={recordTimeAction} className="space-y-4">
+                {workers.length > 0 && (
+                  <Select label="Personne" name="workerId" defaultValue={ctx.workerId ?? ""} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
+                )}
+                <Select label="Chantier" name="siteId" options={activeSites.map((s) => ({ value: s.id, label: s.name }))} />
+                <Field label="Date du début" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} />
+                <ShiftTimes max={MAX_SHIFT_HOURS} />
+                <Field label="Note" name="note" maxLength={500} />
+              </ActionForm></AddPanel>}
             <Link href={week(-1)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine précédente">
               ←
             </Link>
@@ -95,7 +105,7 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
             </Card>
           )}
           {canReview && pending.length > 0 && (
-            <p className="rounded-lg border border-line bg-soft px-3 py-2 text-sm">{pending.length} pointage(s) à valider cette semaine.</p>
+            <p className="rounded-lg border border-line bg-soft px-3 py-2 text-sm">{pending.length} pointage{pending.length > 1 ? "s" : ""} à valider cette semaine.</p>
           )}
           {totals.length > 0 && (
             <Card title="Total de la semaine" actions={<Legend series={[{ label: "Validées", color: PALETTE.ok }, { label: "À valider", color: PALETTE.expenses }]} />}>
@@ -158,19 +168,6 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
               ) : (
                 <ClockInForm action={clockInAction} sites={activeSites} />
               )}
-            </Card>
-          )}
-          {can(ctx, "time.write") && activeSites.length > 0 && (ctx.workerId || workers.length > 0) && (
-            <Card title="Saisir des heures">
-              <ActionForm action={recordTimeAction} className="space-y-2">
-                {workers.length > 0 && (
-                  <Select label="Personne" name="workerId" defaultValue={ctx.workerId ?? ""} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
-                )}
-                <Select label="Chantier" name="siteId" options={activeSites.map((s) => ({ value: s.id, label: s.name }))} />
-                <Field label="Date du début" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} />
-                <ShiftTimes max={MAX_SHIFT_HOURS} />
-                <Field label="Note" name="note" maxLength={500} />
-              </ActionForm>
             </Card>
           )}
           {rows.some(mine) && (

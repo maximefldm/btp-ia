@@ -103,7 +103,8 @@ export async function offlinePages(ctx: Ctx): Promise<{ owner: string; pages: Of
   hot(canPassport(ctx), "/passeports");
   hot(canDispute(ctx), "/litiges");
   hot(canConnect(ctx), "/connect");
-  hot(true, "/notifications", "/settings", "/settings/appareil", "/aide");
+  hot(true, "/notifications", "/settings", "/settings/appareil", "/aide", "/decouvrir");
+  hot(can(ctx, "ai.use"), "/assistant");
   each(drawings.map((d) => ({ id: d.id, at: d.updatedAt })), 25, "/sites/drawings");
   each(clients.map((c) => ({ id: c.id, at: c.updatedAt })), 60, "/clients");
   each(quotes.map((q) => ({ id: q.quote.id, at: q.quote.updatedAt })), 40, "/quotes");

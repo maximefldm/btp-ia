@@ -19,6 +19,11 @@ export function LinkIcon({ href, size = 18 }: { href: string; size?: number }) {
   const Icon = ICONS[PAGES.find(([p]) => href === p || href.startsWith(`${p}/`) || href.startsWith(`${p}?`))?.[1] ?? "bell"];
   return <Icon size={size} strokeWidth={1.8} aria-hidden />;
 }
+/** Icône d'un des sept modules. */
+export function ModuleIcon({ module, size = 22 }: { module: string; size?: number }) {
+  const Icon = ICONS[MODULES.find((m) => m.key === module)?.icon ?? "settings"];
+  return <Icon size={size} strokeWidth={1.8} aria-hidden />;
+}
 /** Icône du module à côté du titre de chaque page. */
 export function PageIcon() {
   const path = usePathname();
@@ -41,7 +46,8 @@ export function ModuleFrame({ items, className, children }: { items: NavItem[]; 
 }
 
 /** L'entrée ouverte : la plus précise (« Plans et 3D » plutôt que « Chantiers »). */
-const currentOf = (items: NavItem[], path: string) => items.filter((i) => (i.href === "/" ? path === "/" : path === i.href || path.startsWith(`${i.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
+/** Le simulateur est rangé dans l'onglet Simulations, même si son adresse commence par /finance. */
+const currentOf = (items: NavItem[], at: string, path = at === "/finance/simulateur" ? "/simulations" : at) => items.filter((i) => (i.href === "/" ? path === "/" : path === i.href || path.startsWith(`${i.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
 
 /** Pages du module ouvert, sous le titre. Absents d'une fiche : son bouton Retour suffit. */
 export function ModuleTabs({ className }: { className?: string }) {

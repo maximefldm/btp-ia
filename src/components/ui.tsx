@@ -220,8 +220,8 @@ export function Table({ head, children }: { head: string[]; children: React.Reac
       <table className="stack w-full text-sm" style={Object.fromEntries(head.map((h, i) => [`--h${i + 1}`, JSON.stringify(h)])) as React.CSSProperties}>
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
-            {head.map((h) => (
-              <th key={h} className="py-2 pr-3 font-medium">
+            {head.map((h, i) => (
+              <th key={i} className="py-2 pr-3 font-medium">
                 {h}
               </th>
             ))}
