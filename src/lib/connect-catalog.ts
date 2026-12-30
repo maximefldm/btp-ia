@@ -228,6 +228,8 @@ const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "bosch-glm-50-27-cg": { credit: "Bosch Professional", source: null },
   "bosch-glm-50-27-c": { credit: "Bosch Professional", source: null },
   "ray-ban-meta-gen-2": { credit: "Meta", source: null },
+  "vuzix-m400": { credit: "Vuzix", source: null, scene: true },
+  "insta360-x4-air": { credit: "Insta360", source: null },
   "milesight-at101": { credit: "Milesight", source: TTN },
   "milesight-ws302": { credit: "Milesight", source: TTN },
   "milesight-am319": { credit: "Milesight", source: TTN },
