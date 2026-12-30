@@ -10,7 +10,8 @@ import { availability, listWorkers } from "@/server/services/workers";
 import { CERT_STATE } from "@/components/certifications";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
-import { dateFr, euros } from "@/lib/format";
+import { CONTRACT, dateFr, euros } from "@/lib/format";
+import { InviteTeam } from "@/components/invite-team";
 import { createWorkerAction } from "@/app/_actions/core";
 
 export const metadata = { title: "Équipes" };
@@ -32,7 +33,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const filtered = !!(sp.q || sp.agence || sp.etat || sp.du);
   return (
     <>
-      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} actions={<><LinkButton href="/team/agencies">Établissements</LinkButton>{can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>}</>} />
+      <PageHeader title="Équipes et sous-traitants" subtitle={`${workers.filter((w) => w.active).length} intervenant(s) actif(s)`} actions={<>{can(ctx, "admin.users") && can(ctx, "team.write") && <InviteTeam />}<LinkButton href="/team/agencies">Établissements</LinkButton>{can(ctx, "absences.read") && <LinkButton href="/team/absences">Absences</LinkButton>}</>} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <form role="search" className="mb-4 grid grid-cols-2 items-end gap-2 sm:grid-cols-4">
@@ -63,6 +64,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                     <span className="flex flex-wrap gap-1">
                       {w.active && state.has(w.id) && <Badge tone={STATUS[state.get(w.id)!.status as keyof typeof STATUS].tone}>{STATUS[state.get(w.id)!.status as keyof typeof STATUS].label}</Badge>}
                       {w.kind === "subcontractor" && <Badge>Sous-traitant</Badge>}
+                      {w.contract && w.contract !== "cdi" && <Badge>{CONTRACT[w.contract]}</Badge>}
                       {!w.active && <Badge>Inactif</Badge>}
                     </span>
                     {state.get(w.id)?.status === "assigned" && <span className="mt-0.5 block text-xs text-muted">{[...new Set(state.get(w.id)!.sites)].join(", ")}</span>}
@@ -98,6 +100,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                   <Field label="Prénom" name="firstName" required />
                   <Field label="Nom" name="lastName" />
                 </div>
+                <Select label="Contrat (salarié)" name="contract" options={[{ value: "", label: "Non précisé" }, ...Object.entries(CONTRACT).map(([value, label]) => ({ value, label }))]} />
                 <Field label="Société (sous-traitant)" name="companyName" />
                 <Field label="Poste / métier" name="jobTitle" />
                 <Field label="Compétences" name="skills" hint="Séparées par des virgules" />

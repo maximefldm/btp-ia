@@ -1,5 +1,5 @@
 {
-  "id": "2f136f35-a735-46f9-b4cc-7a3b21e19eaa",
+  "id": "ce8f0ba8-a73c-4e58-bf72-de12c93e1c66",
   "prevId": "f37d9db9-7682-4299-9fcf-233996c02c0a",
   "version": "7",
   "dialect": "postgresql",
@@ -255,7 +255,13 @@
           "name": "email",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "worker_id": {
+          "name": "worker_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "role": {
           "name": "role",
@@ -3151,6 +3157,12 @@
         },
         "job_title": {
           "name": "job_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contract": {
+          "name": "contract",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -10091,13 +10103,6 @@
           "notNull": true,
           "default": 0
         },
-        "voice_seconds": {
-          "name": "voice_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -11635,12 +11640,6 @@
         },
         "max_whatsapp_monthly": {
           "name": "max_whatsapp_monthly",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "max_voice_minutes": {
-          "name": "max_voice_minutes",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

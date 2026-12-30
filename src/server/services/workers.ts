@@ -9,6 +9,7 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { storePrivateFile, type FileInput } from "./documents";
 import { assertAgency } from "./agencies";
+import { dateFr } from "@/lib/format";
 import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
 
 export const workerInput = z.object({
@@ -17,6 +18,7 @@ export const workerInput = z.object({
   lastName: z.string().trim().max(100).default(""),
   companyName: zOptText(200),
   jobTitle: zOptText(120),
+  contract: z.enum(["cdi", "cdd", "apprentice", "temp", "intern"]).nullish(),
   trade: zOptText(120),
   skills: z.array(z.string().trim().min(1).max(60)).max(50).default([]),
   email: zEmail,
@@ -129,6 +131,7 @@ export async function updateWorker(ctx: Ctx, id: string, input: Partial<WorkerIn
     await assertAgency(tx, data.agencyId);
     const [w] = await tx.update(workers).set({ ...data, version: sql`${workers.version} + 1` }).where(eq(workers.id, id)).returning();
     if (!w) throw notFound("Intervenant");
+    if (data.active === false) await tx.delete(invitations).where(and(eq(invitations.workerId, id), isNull(invitations.acceptedAt)));
     if (data.active === false && w.membershipId) await cutAccess(tx, ctx, w.membershipId);
     await record(tx, ctx, { type: "worker.updated", entityType: "worker", entityId: id, payload: { changes: Object.keys(data) } });
     return workerFor(ctx, w);
@@ -156,6 +159,41 @@ export const absenceInput = z.object({
   status: z.enum(["requested", "approved", "rejected"]).default("approved"),
 });
 
+/** Dates inversées, ou une année tapée de travers : la durée le montre tout de suite. Un arrêt maladie peut durer trois ans. */
+function checkPeriod(d: { type: string; startDate: string; endDate: string }) {
+  const days = Math.round((Date.parse(d.endDate) - Date.parse(d.startDate)) / 86_400_000) + 1;
+  if (days < 1) throw new AppError(`La fin (${dateFr(d.endDate)}) est avant le début (${dateFr(d.startDate)}). Vérifiez les deux dates.`, "invalid");
+  if (days > (d.type === "sick" ? 1096 : 366)) throw new AppError(`Du ${dateFr(d.startDate)} au ${dateFr(d.endDate)}, cela fait ${days} jours d'absence. Vérifiez l'année.`, "invalid");
+}
+
+/** Corrige le type, les dates ou le motif. Une absence acceptée se corrige par un responsable, une demande en attente par la personne elle-même. */
+export async function updateAbsence(ctx: Ctx, id: string, input: unknown) {
+  const d = parse(absenceInput.pick({ type: true, startDate: true, endDate: true, reason: true }), input);
+  if (d.type === "sick") d.reason = null;
+  checkPeriod(d);
+  requirePerm(ctx, "absences.read");
+  return mutate(ctx, async (tx) => {
+    const [cur] = await tx.select().from(absences).where(eq(absences.id, parse(zId, id))).for("update");
+    const own = cur?.workerId === ctx.workerId;
+    if (!cur || (!own && !can(ctx, "absences.write"))) throw notFound("Absence");
+    if (cur.status === "rejected") throw new AppError("Cette demande a été refusée : faites-en une nouvelle", "conflict");
+    if (own && cur.status !== "requested" && !isBoss(ctx)) throw forbidden("Votre absence est déjà validée : demandez à un responsable de la modifier");
+    // Un arrêt maladie suit un autre chemin (justificatif, « vu ») : il ne se change pas en congé, ni l'inverse.
+    if ((cur.type === "sick") !== (d.type === "sick")) throw new AppError("Un arrêt maladie s'enregistre à part : supprimez celle-ci et refaites-la", "invalid");
+    const [w] = await tx.select().from(workers).where(eq(workers.id, cur.workerId));
+    const [a] = await tx.update(absences).set({ type: d.type, startDate: d.startDate, endDate: d.endDate, reason: d.reason, updatedAt: new Date() }).where(eq(absences.id, cur.id)).returning();
+    const impacted = await impactOfAbsence(tx, a.workerId, a.startDate, a.endDate);
+    const payload = absencePayload(a, w, impacted);
+    await record(tx, ctx, { type: "absence.updated", entityType: "absence", entityId: a.id, payload });
+    // Les alertes de l'ancienne période s'effacent, celles de la nouvelle se créent.
+    if (a.status === "approved") {
+      await record(tx, ctx, { type: "absence.deleted", entityType: "absence", entityId: a.id, payload: { workerId: a.workerId }, audit: false });
+      await record(tx, ctx, { type: "absence.created", entityType: "absence", entityId: a.id, payload, audit: false });
+    }
+    return { absence: a, impacted };
+  });
+}
+
 /**
  * Enregistre une absence et renvoie les chantiers et tâches impactés.
  * L'événement absence.created alimente alertes et automatisations.
@@ -169,7 +207,7 @@ export async function createAbsence(ctx: Ctx, input: z.input<typeof absenceInput
   data.status = self && !isBoss(ctx) && data.type !== "sick" ? "requested" : "approved";
   // Donnée de santé : le motif d'un arrêt maladie n'est jamais enregistré, seules les dates servent au planning et à la paie.
   if (data.type === "sick") data.reason = null;
-  if (data.endDate < data.startDate) throw new AppError("La date de fin précède la date de début");
+  checkPeriod(data);
   // Arrêt maladie : un responsable ne peut pas le refuser, mais il doit confirmer l'avoir vu. Saisi par un responsable, il l'est déjà.
   const seen = data.type === "sick" && (!self || isBoss(ctx)) ? { decidedBy: ctx.userId, decidedAt: new Date() } : {};
   return mutate(ctx, async (tx) => {
@@ -434,4 +472,17 @@ export async function availability(ctx: Ctx, start: string, end: string, skill?:
 export function assertSelfOrPerm(ctx: Ctx, workerId: string, perm: Parameters<typeof requirePerm>[1]) {
   if (ctx.workerId === workerId) return;
   if (!can(ctx, perm)) throw forbidden();
+}
+
+/** Affectations en cours sur la période, pour le planning : quelqu'un affecté à un chantier sans tâche n'y paraît plus libre. */
+export async function assignmentsBetween(ctx: Ctx, from: string, to: string) {
+  requirePerm(ctx, "team.read");
+  return read(ctx, async (tx) => {
+    const rows = await tx
+      .select({ workerId: siteAssignments.workerId, siteId: sites.id, siteName: sites.name, a: siteAssignments.startDate, b: siteAssignments.endDate, sa: sites.startDate, sb: sites.endDate })
+      .from(siteAssignments)
+      .innerJoin(sites, eq(sites.id, siteAssignments.siteId))
+      .where(and(isNull(sites.deletedAt), sql`${sites.status} in ('planned','in_progress','delayed')`, sql`coalesce(${siteAssignments.startDate}, ${sites.startDate}, '1900-01-01') <= ${to}`, sql`coalesce(${siteAssignments.endDate}, ${sites.endDate}, '2999-12-31') >= ${from}`));
+    return rows.map((r) => ({ workerId: r.workerId, siteId: r.siteId, siteName: r.siteName, from: r.a ?? r.sa ?? "1900-01-01", to: r.b ?? r.sb ?? "2999-12-31" }));
+  });
 }

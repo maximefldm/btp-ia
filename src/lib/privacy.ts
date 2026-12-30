@@ -4,7 +4,7 @@
  * enregistrements d'appels : 6 mois au plus ; journaux : 6 mois à 1 an, 3 ans au plus).
  */
 export const RETENTION = {
-  geo: { label: "Position GPS des pointages et des appareils connectés", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
+  geo: { label: "Position GPS des appareils connectés", days: 60, min: 1, max: 365, note: "Les heures restent, seule la position est effacée. 2 mois en général, 1 an si elle sert à prouver une intervention." },
   calls: { label: "Transcriptions d'appels", days: 180, min: 1, max: 180, note: "6 mois au maximum." },
   inbox: { label: "Emails, SMS et WhatsApp reçus ou envoyés", days: 1095, min: 90, max: 1825, note: "La copie dans BTP IA seulement, pas celle de votre boîte mail." },
   ai: { label: "Conversations avec l'assistant IA", days: 365, min: 7, max: 1095, note: "Comptées depuis le dernier message." },
@@ -32,7 +32,7 @@ export function registry(s: { retention?: Partial<Record<RetentionKey, number>> 
     { name: "Clients et chantiers", purpose: "Suivre les clients et réaliser les travaux", basis: "Contrat", people: "Clients", data: "Nom, coordonnées, adresse du chantier, échanges, photos", keep: "Durée de la relation, puis selon vos obligations (garantie décennale : 10 ans)" },
     { name: "Devis, factures et comptabilité", purpose: "Facturer et tenir la comptabilité", basis: "Obligation légale", people: "Clients, fournisseurs", data: "Identité, adresse, prestations, montants, paiements", keep: "10 ans" },
     { name: "Équipes, planning et absences", purpose: "Organiser le travail et préparer la paie", basis: "Contrat de travail et obligation légale", people: "Salariés, sous-traitants", data: "Nom, coordonnées, métier, affectations, dates et nature des absences (jamais le motif d'un arrêt maladie)", keep: "Durée du contrat, puis selon vos obligations sociales" },
-    { name: "Pointage des heures", purpose: "Compter le temps de travail et les coûts", basis: "Obligation légale ; intérêt légitime pour la position", people: "Salariés", data: "Heures, chantier, position au moment du pointage si le salarié l'accepte", keep: `Heures : selon vos obligations sociales. Position : ${d("geo")}` },
+    { name: "Pointage des heures", purpose: "Compter le temps de travail et les coûts", basis: "Obligation légale", people: "Salariés", data: "Heures, chantier", keep: `Heures : selon vos obligations sociales.` },
     { name: "Boîte de réception et téléphone", purpose: "Répondre aux demandes des clients", basis: "Intérêt légitime ou mesures avant contrat", people: "Clients, prospects, appelants", data: "Emails, SMS, WhatsApp, numéro et transcription des appels", keep: `Messages : ${d("inbox")}. Appels : ${d("calls")}` },
     { name: "Prospection", purpose: "Trouver de nouveaux chantiers", basis: "Consentement ou réponse à une demande", people: "Prospects", data: "Nom, coordonnées, accord daté, échanges, refus", keep: "3 ans après le dernier contact ; l'empreinte d'un refus est gardée pour le respecter" },
     { name: "Avis Google", purpose: "Lire les avis de la fiche Google et y répondre", basis: "Intérêt légitime", people: "Auteurs des avis", data: "Nom affiché, note et texte de l'avis, réponse", keep: "30 jours au plus sans relecture chez Google ; effacés dès que la fiche est débranchée" },
