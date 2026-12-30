@@ -76,7 +76,7 @@ export default async function PaymentsPage() {
             <Field label="Montant maximum par carte (€)" name="maxCard" inputMode="decimal" defaultValue={s.maxCardCents ? String(s.maxCardCents / 100).replace(".", ",") : ""} hint="Au-dessus, seul le virement est proposé, sans frais. Vide : pas de limite." />
             <Check name="enabled" value="1" defaultChecked={s.enabled} label="Proposer le paiement par carte" />
           </ActionForm>
-          <p className="mt-4 text-sm">{s.iban ? "Le virement est aussi proposé, avec l'IBAN de vos factures." : <>Pour proposer aussi le virement, ajoutez votre IBAN dans <Link href="/settings" className="underline">Réglages, mentions légales</Link>.</>}</p>
+          <p className="mt-4 text-sm">{s.iban ? "Le virement est aussi proposé, avec l'IBAN de vos factures." : <>Pour proposer aussi le virement, ajoutez votre IBAN dans <Link href="/settings/mentions" className="underline">Paramètres, mentions des factures</Link>.</>}</p>
         </Card>
       </div>
     </>

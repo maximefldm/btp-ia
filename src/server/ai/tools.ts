@@ -2378,7 +2378,7 @@ export const TOOLS: ToolDef[] = [
     kind: "read",
     permission: "sites.write",
     input: z.object({ siteId: zId.optional() }),
-    run: async (ctx, i) => (await risksSvc.listRisks(ctx, i)).slice(0, 40).map((r) => ({ id: r.id, title: r.title, certainty: r.certainty === "confirmed" ? "constaté" : "probable", level: r.level, explanation: r.explanation, data: r.data, proposal: r.proposal, site: r.siteName, expectedOn: r.expectedOn, status: r.status, url: "/risques" })),
+    run: async (ctx, i) => (await risksSvc.listRisks(ctx, i)).slice(0, 40).map((r) => ({ id: r.id, title: r.title, certainty: r.certainty === "confirmed" ? "constaté" : "probable", level: r.level, explanation: r.explanation, data: r.data, proposal: r.proposal, site: r.siteName, expectedOn: r.expectedOn, status: r.status, url: "/a-surveiller?vue=risques" })),
   }),
   tool({
     name: "decide_risk",
@@ -2387,7 +2387,7 @@ export const TOOLS: ToolDef[] = [
     kind: "write",
     permission: "sites.write",
     input: z.object({ id: zId, action: z.enum(["accept", "dismiss", "reopen"]), note: z.string().max(1000).nullish() }),
-    run: async (ctx, i) => (await risksSvc.decideRisk(ctx, i), { ok: true, url: "/risques" }),
+    run: async (ctx, i) => (await risksSvc.decideRisk(ctx, i), { ok: true, url: "/a-surveiller?vue=risques" }),
     summarize: (i) => ({ accept: "Prendre en charge un risque", dismiss: "Écarter un risque", reopen: "Rouvrir un risque" })[i.action],
   }),
   tool({

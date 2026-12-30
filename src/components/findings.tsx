@@ -2,12 +2,12 @@ import Link from "@/components/link";
 import type { FindingRow } from "@/server/services/findings";
 import { decideFindingAction, planFindingAction, quoteFindingAction } from "@/app/_actions/insights";
 import { CERTAINTY, FINDING_STATUS, SEVERITY, estimateTotals } from "@/lib/findings";
+import { choiceClass } from "@/lib/choice";
 import { dateFr, euros } from "@/lib/format";
 import { ActionForm } from "./action-form";
 import { Check } from "./check";
+import { Choices } from "./choices";
 import { Badge, Empty, Field, Select, TextArea } from "./ui";
-
-const button = "press rounded-md border border-line-2 px-2.5 py-1.5 text-[13px] font-medium hover:bg-soft";
 
 /** Points relevés : ce qui ne va pas, la preuve, la proposition, puis la décision d'une personne. */
 export function FindingList({ rows, showSite, can, workers = [], empty }: { rows: FindingRow[]; showSite?: boolean; can: { plan: boolean; quote: boolean }; workers?: { value: string; label: string }[]; empty: string }) {
@@ -26,8 +26,8 @@ export function FindingList({ rows, showSite, can, workers = [], empty }: { rows
               {f.source === "ai" && <Badge tone="blue">Repéré par l&apos;IA</Badge>}
               {showSite && <Link href={`/sites/${f.siteId}/controle`} className="text-[13px] text-ink-2 hover:underline">{f.siteName}</Link>}
             </div>
-            <h3 className="mt-1.5 text-[15px] font-semibold tracking-normal [overflow-wrap:anywhere]">{f.title}</h3>
-            <p className="mt-1 text-sm [overflow-wrap:anywhere]">{f.explanation}</p>
+            <h3 className="mt-1.5 text-lg font-semibold leading-snug [overflow-wrap:anywhere]">{f.title}</h3>
+            <p className="mt-1 text-[15px] [overflow-wrap:anywhere]">{f.explanation}</p>
             {f.evidence.length > 0 && (
               <ul className="mt-2 grid gap-2 sm:grid-cols-2">
                 {f.evidence.map((e, i) => (
@@ -46,51 +46,47 @@ export function FindingList({ rows, showSite, can, workers = [], empty }: { rows
               </p>
             )}
             {f.kind === "extra_work" && !f.estimate && open && <p className="mt-2 text-[13px] text-ink-2">Pas de prix proche dans votre base : à chiffrer.</p>}
-            {f.proposal && open && <p className="mt-2 text-sm"><b className="font-semibold">À faire :</b> {f.proposal}</p>}
+            {f.proposal && open && <p className="ask-line mt-3 rounded-xl px-3.5 py-2.5 text-sm"><b className="font-semibold">Ce que je vous conseille : </b>{f.proposal}</p>}
             {f.quoteId && <p className="mt-2 text-sm">{f.quoteStatus === "accepted" ? "Avenant signé" : "Avenant préparé"} : <Link href={`/quotes/${f.quoteId}`} className="font-medium text-accent hover:underline">{f.quoteNumber}</Link></p>}
             {f.taskId && <p className="mt-1 text-sm"><Link href={`/planning/tasks/${f.taskId}`} className="font-medium text-accent hover:underline">Voir la tâche</Link></p>}
             {f.decidedAt && <p className="mt-1 text-[13px] text-ink-2">{f.decidedByName ? `${FINDING_STATUS[f.status].label} par ${f.decidedByName}` : "Réglé, la cause a disparu"} le {dateFr(f.decidedAt)}{f.decisionNote && f.decidedByName ? ` : ${f.decisionNote}` : ""}</p>}
 
             {open ? (
-              <div className="mt-3 space-y-2">
-                <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-                  {f.kind === "extra_work" && !f.quoteId && can.quote && (
-                    <ActionForm action={quoteFindingAction} submit="Préparer l'avenant" className="[&>div]:mt-0">
-                      <input type="hidden" name="id" value={f.id} />
-                    </ActionForm>
-                  )}
-                  <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: f.title }} hideSubmit className="flex flex-wrap items-center gap-2 [&>div]:mt-0">
-                    <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
-                    {f.status === "open" && <button name="action" value="confirm" className={button}>{f.kind === "extra_work" ? "C'est hors devis" : "C'est vrai"}</button>}
-                    <button name="action" value="dismiss" className={button}>{f.kind === "extra_work" ? "C'est prévu" : "Ce n'est pas un problème"}</button>
+              <Choices
+                before={f.kind === "extra_work" && !f.quoteId && can.quote && (
+                  <ActionForm action={quoteFindingAction} hideSubmit className="[&>div]:mt-0">
+                    <input type="hidden" name="id" value={f.id} /><button className={`${choiceClass("brand")} w-full`}>Préparer l&apos;avenant</button>
                   </ActionForm>
-                </div>
-                <details>
-                  <summary className="cursor-pointer text-sm font-medium text-accent">C&apos;est réglé</summary>
-                  <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: `Réglé : ${f.title}` }} submit="Marquer réglé" variant="secondary" className="mt-2 max-w-xl">
+                )}
+                after={
+                  <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: f.title }} hideSubmit className="grid gap-2 sm:flex sm:flex-wrap [&>div]:mt-0">
                     <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
-                    <input type="hidden" name="action" value="resolve" />
-                    <TextArea label="Comment ?" name="note" rows={2} maxLength={2000} />
-                    <div className="mt-2"><Check name="remember" label="Garder la solution dans la mémoire de l'entreprise" /></div>
+                    <button name="action" value="dismiss" className={choiceClass()}>{f.kind === "extra_work" ? "C'était prévu au devis" : "Ce n'est pas un problème"}</button>
+                    {f.status === "open" && <button name="action" value="confirm" className={choiceClass()}>{f.kind === "extra_work" ? "C'est bien en plus" : "C'est vrai, à traiter"}</button>}
                   </ActionForm>
-                </details>
-                {can.plan && !f.taskId && (
-                  <details>
-                    <summary className="cursor-pointer text-sm font-medium text-accent">Confier à quelqu&apos;un</summary>
-                    <ActionForm action={planFindingAction} offline={{ form: "finding_plan", label: `Tâche à créer : ${f.title}` }} submit="Créer la tâche" variant="secondary" className="mt-2">
+                }
+                items={[
+                  { key: "done", label: "C'est réglé", icon: "check", tone: "ok", panel: (
+                    <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: `Réglé : ${f.title}` }} submit="C'est réglé">
+                      <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
+                      <input type="hidden" name="action" value="resolve" />
+                      <TextArea label="Comment ? (facultatif)" name="note" rows={2} maxLength={2000} />
+                      <div className="mt-2"><Check name="remember" label="Garder la solution pour les prochains chantiers" /></div>
+                    </ActionForm>) },
+                  ...(can.plan && !f.taskId ? [{ key: "plan", label: "Confier à quelqu'un", icon: "person" as const, tone: f.kind === "extra_work" ? "plain" as const : "brand" as const, panel: (
+                    <ActionForm action={planFindingAction} offline={{ form: "finding_plan", label: `Tâche à créer : ${f.title}` }} submit="Confier">
                       <input type="hidden" name="id" value={f.id} />
-                      <div className="grid max-w-md grid-cols-2 gap-2">
-                        {workers.length > 0 && <Select label="Qui ?" name="workerId" options={[{ value: "", label: "— Plus tard —" }, ...workers]} />}
+                      <div className="grid grid-cols-2 gap-3">
+                        {workers.length > 0 && <Select label="À qui ?" name="workerId" options={[{ value: "", label: "Plus tard" }, ...workers]} />}
                         <Field label="Avant le" name="dueDate" type="date" />
                       </div>
-                    </ActionForm>
-                  </details>
-                )}
-              </div>
+                    </ActionForm>) }] : []),
+                ]}
+              />
             ) : (
               <ActionForm action={decideFindingAction} offline={{ form: "finding_decide", label: f.title }} hideSubmit className="mt-2">
                 <input type="hidden" name="id" value={f.id} /><input type="hidden" name="seen" value={f.status} />
-                <button name="action" value="reopen" className={button}>Rouvrir</button>
+                <button name="action" value="reopen" className={choiceClass()}>Rouvrir</button>
               </ActionForm>
             )}
           </li>

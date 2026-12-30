@@ -70,7 +70,7 @@ export default async function WebsitePage({ searchParams }: { searchParams: Prom
       {paiement === "ok" && !w.paidAt && <p role="status" className="mb-4 rounded-lg bg-soft p-3 text-sm">Paiement reçu, confirmation en cours. Rechargez la page dans une minute.</p>}
       {paiement === "annule" && !w.paidAt && <p role="status" className="mb-4 rounded-lg bg-soft p-3 text-sm">Paiement abandonné. Rien n&apos;a été débité, votre site est gardé.</p>}
       <Card title={w.paidAt ? "Mise en ligne" : "Payer et mettre en ligne"} className="mb-4" actions={<Badge tone={w.published ? "green" : w.paidAt ? "amber" : "gray"}>{w.published ? "En ligne" : w.paidAt ? "Payé, pas en ligne" : "Brouillon"}</Badge>}>
-        {missing.length > 0 && <p className="mb-3 text-sm">Avant la mise en ligne, il manque : <b>{missing.join(", ")}</b>. {missing.some((m) => /SIRET|adresse/.test(m)) && <a href="/settings" className="underline">Ouvrir les paramètres de l&apos;entreprise</a>}</p>}
+        {missing.length > 0 && <p className="mb-3 text-sm">Avant la mise en ligne, il manque : <b>{missing.join(", ")}</b>. {missing.some((m) => /SIRET|adresse/.test(m)) && <a href="/settings/entreprise" className="underline">Ouvrir les paramètres de l&apos;entreprise</a>}</p>}
         {w.paidAt ? (
           <>
             <p className="text-sm">Payé le {dateFr(w.paidAt)}.{w.domain ? "" : w.content.wantedDomain ? ` Nous nous occupons de l'adresse ${w.content.wantedDomain}. En attendant, le site répond à son adresse provisoire.` : " Indiquez plus bas l'adresse que vous souhaitez."}</p>

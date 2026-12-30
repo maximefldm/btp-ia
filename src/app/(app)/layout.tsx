@@ -102,11 +102,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Pages gardées d'avance sur l'appareil pour un chantier sans réseau (public/sw.js). Les pages d'argent ne le sont qu'une fois ouvertes.
   const prepare = ctx.role === "client" ? [] : [
     "/field",
-    ...(canControl(ctx) ? ["/controle", "/controle?tab=travaux", "/controle?tab=ecarts", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
+    ...(canControl(ctx) ? ["/a-surveiller", "/a-surveiller?vue=documents", "/a-surveiller?vue=avancement", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
     ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? ["/memoire"] : []),
     ...(can(ctx, "stock.read") && ctx.role !== "subcontractor" ? ["/materiaux", ...sites.slice(0, 6).flatMap((s) => [`/materiaux?site=${s.id}`, `/materiaux?tab=dechets&site=${s.id}`])] : []),
     ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? sites.slice(0, 6).map((s) => `/sites/${s.id}/quality`) : []),
-    ...(canRisks(ctx) ? ["/risques"] : []),
+    ...(canRisks(ctx) ? ["/a-surveiller?vue=risques"] : []),
     ...(canCapture(ctx) ? ["/capture"] : []),
     ...(canTwin(ctx) ? sites.slice(0, 6).map((s) => `/sites/${s.id}/jumeau`) : []),
   ];
