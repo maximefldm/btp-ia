@@ -15,8 +15,8 @@ import { photoVersion } from "../lib/photo-versions";
 import { rateLimit } from "../lib/rate-limit";
 import { storage } from "../lib/storage";
 import { isTestCompany } from "../lib/testers";
-import { cityOf, PARTS, slugify, starterFor, VIEW_KEYS, WEBSITE_PRICE_HT, WEBSITE_SALE, type WebsiteContent } from "@/lib/website";
-import type { SiteData } from "@/components/artisan-site/data";
+import { cityOf, introFor, PARTS, slugify, starterFor, upToDate, WEBSITE_PRICE_HT, WEBSITE_SALE, type WebsiteContent } from "@/lib/website";
+import { isStock, stock, type Picture, type SiteData } from "@/components/artisan-site/data";
 import { dateFr, euros } from "@/lib/format";
 import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
 import { paymentReady } from "./connect-shop";
@@ -37,11 +37,23 @@ function gate(ctx: Ctx) {
   if (!canWebsite(ctx)) throw notFound("Site");
 }
 
-const own = (tx: Tx, ctx: Ctx) => tx.select().from(companyWebsites).where(eq(companyWebsites.companyId, ctx.companyId)).then((r) => r[0] as Website | undefined);
-export const getWebsite = async (ctx: Ctx) => { gate(ctx); return (await read(ctx, (tx) => own(tx, ctx))) ?? null; };
+async function own(tx: Tx, ctx: Ctx): Promise<Website | undefined> {
+  const [w] = await tx.select().from(companyWebsites).where(eq(companyWebsites.companyId, ctx.companyId));
+  return w;
+}
+/** Photos de l'entreprise montrées sur le site : accueil, services et chantiers. */
+const ownPhotos = (k: WebsiteContent) => [...new Set([k.hero, ...k.services.map((s) => s.photo), ...k.photos.flatMap((p) => [p.id, p.beforeId])].filter((x): x is string => !!x && !isStock(x)))];
+export async function getWebsite(ctx: Ctx): Promise<Website | null> {
+  gate(ctx);
+  const w = await read(ctx, (tx) => own(tx, ctx));
+  if (!w || w.content.hero) return w ?? null;
+  const [c] = await withSystem((tx) => tx.select({ trades: companies.trades }).from(companies).where(eq(companies.id, ctx.companyId)));
+  return { ...w, content: upToDate(w.content, c.trades) };
+}
 
 /* ---------- Contenu ---------- */
 
+const zPhoto = z.union([zId, z.string().refine(isStock, "Photo à choisir")]);
 const contentInput = z.object({
   brand: z.string().regex(/^#[0-9a-f]{6}$/i, "Couleur illisible"),
   headline: zText(90),
@@ -50,8 +62,8 @@ const contentInput = z.object({
   area: zText(120),
   phone: z.string().trim().min(6, "Téléphone à renseigner").max(30),
   email: z.string().trim().toLowerCase().pipe(z.email()),
-  steps: z.array(z.object({ pose: z.enum(VIEW_KEYS), title: zText(80), text: zText(400) })).min(1, "Gardez au moins une étape").max(8)
-    .refine((l) => new Set(l.map((s) => s.pose)).size === l.length, "Chaque vue de la maison ne sert qu'une fois"),
+  hero: zPhoto,
+  services: z.array(z.object({ photo: zPhoto, title: zText(80), text: zText(400) })).min(1, "Gardez au moins un service").max(8),
   jobs: z.array(z.enum(PARTS)).min(1, "Choisissez au moins un type de travaux"),
   photos: z.array(z.object({ id: zId, beforeId: zId.nullish(), title: zText(80), note: zOptText(160) })).max(12),
   photosAllowed: z.boolean(),
@@ -78,9 +90,9 @@ export async function createWebsite(ctx: Ctx) {
   for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
   const s = starterFor(company.trades), city = cityOf(company.address);
   const content: WebsiteContent = {
-    brand: s.brand, headline: city ? `${s.headline} à ${city}` : s.headline, intro: city ? `${s.intro} à ${city} et dans les environs. Dites-nous ce que vous voulez faire, on vous répond.` : `${s.intro}. Dites-nous ce que vous voulez faire, on vous répond.`,
+    brand: s.brand, headline: city ? `${s.headline} à ${city}` : s.headline, intro: introFor(s.intro, city),
     city, area: city ? `${city} et environs` : "", phone: company.phone ?? "", email: company.email ?? email.email,
-    steps: s.steps, jobs: s.jobs, photos: [], photosAllowed: false, follow: false, reviews: false, publisher: email.name, mediator: null, wantedDomain: null,
+    hero: s.hero, services: s.services, jobs: s.jobs, photos: [], photosAllowed: false, follow: false, reviews: false, publisher: email.name, mediator: null, wantedDomain: null,
   };
   await mutate(ctx, async (tx) => {
     const done = await tx.insert(companyWebsites).values({ companyId: ctx.companyId, slug, content }).onConflictDoNothing().returning({ id: companyWebsites.id });
@@ -94,12 +106,12 @@ export async function saveWebsite(ctx: Ctx, input: WebsiteInput) {
   await mutate(ctx, async (tx) => {
     const w = await own(tx, ctx);
     if (!w) throw notFound("Site");
-    const ids = [...new Set(d.photos.flatMap((p) => [p.id, p.beforeId]).filter((x): x is string => !!x))];
+    const ids = ownPhotos(d);
     for (const id of ids) {
       const [doc] = await tx.select({ kind: documents.kind, gone: documents.deletedAt }).from(documents).where(eq(documents.id, id));
       if (!doc || doc.gone || doc.kind !== "photo") throw notFound("Photo");
     }
-    if (w.published && d.photos.length && !d.photosAllowed) throw new AppError("Le site est en ligne : confirmez l'accord de vos clients pour montrer ces photos", "invalid");
+    if (w.published && ids.length && !d.photosAllowed) throw new AppError("Le site est en ligne : confirmez l'accord de vos clients pour montrer ces photos", "invalid");
     await tx.update(companyWebsites).set({ content: d }).where(eq(companyWebsites.id, w.id));
     await record(tx, ctx, { type: "website.updated", entityType: "website", entityId: w.id });
   });
@@ -112,7 +124,7 @@ export const hasGoogleReviews = async (ctx: Ctx) => (await read(ctx, (tx) => tx.
 export async function missingFor(ctx: Ctx, w: Website) {
   const [c] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
   const k = w.content;
-  return [!k.mediator && !c.settings.legal?.mediator && "le médiateur de la consommation", !c.siret && "le SIRET", !c.address && "l'adresse de l'entreprise", !k.phone && "le téléphone", !k.city && "la ville", !k.publisher && "le responsable du site", k.photos.length > 0 && !k.photosAllowed && "l'accord de vos clients pour les photos"].filter((x): x is string => !!x);
+  return [!k.mediator && !c.settings.legal?.mediator && "le médiateur de la consommation", !c.siret && "le SIRET", !c.address && "l'adresse de l'entreprise", !k.phone && "le téléphone", !k.city && "la ville", !k.publisher && "le responsable du site", ownPhotos(k).length > 0 && !k.photosAllowed && "l'accord de vos clients pour les photos"].filter((x): x is string => !!x);
 }
 
 export async function publishWebsite(ctx: Ctx, on: boolean) {
@@ -138,10 +150,12 @@ type Company = typeof companies.$inferSelect;
 export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: string) => string, reviews: SiteData["reviews"] = [], payUrl?: string): SiteData {
   const k = w.content, l = c.settings.legal ?? {};
   const who = [c.legalName || c.name, l.legalForm, l.capital && `capital de ${l.capital}`].filter(Boolean).join(", ");
+  const picture = (p: string, alt: string): Picture => (isStock(p) ? stock(p) : { src: photo(p), alt });
   return {
     name: c.name, trade: c.trades.join(", "), city: k.city, area: k.area, phone: k.phone, email: k.email, address: c.address ?? undefined, brand: k.brand,
-    headline: k.headline, intro: k.intro, steps: k.steps, jobs: k.jobs, follow: k.follow, payUrl,
+    headline: k.headline, intro: k.intro, hero: picture(k.hero, c.name), services: k.services.map((s) => ({ title: s.title, text: s.text, picture: picture(s.photo, s.title) })), jobs: k.jobs, follow: k.follow, payUrl,
     works: k.photos.map((p) => ({ title: p.title, note: p.note ?? "", image: photo(p.id), before: p.beforeId ? photo(p.beforeId) : undefined })),
+    pictureNote: [k.hero, ...k.services.map((s) => s.photo)].some(isStock) ? "Photos d'illustration." : undefined,
     reviews, reviewNote: "Avis publiés sur Google, les plus récents d'abord, bons ou mauvais. Nous ne vérifions pas que leurs auteurs ont été clients.",
     facts: [
       { label: "Zone d'intervention", value: k.area },
@@ -150,7 +164,7 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
     legal: [
       `Éditeur : ${who}${c.siret ? `, SIRET ${c.siret}` : ""}${l.rcs ? `, ${l.rcs}` : ""}${c.vatNumber ? `, TVA ${c.vatNumber}` : ""}. Responsable de la publication : ${k.publisher}.`,
       "Hébergement : Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, États-Unis. Site créé avec BTP IA.",
-      "La maison en 3D est une illustration, pas un chantier de l'entreprise. Meubles : Amazon Berkeley Objects, Amazon.com, CC BY 4.0, modifiés.",
+      ...([k.hero, ...k.services.map((s) => s.photo)].some(isStock) ? ["Certaines photos de l'accueil et des services sont des illustrations (Pexels). Elles ne montrent ni un chantier ni une personne de l'entreprise."] : []),
       ...(k.mediator || l.mediator ? [`Médiateur de la consommation : ${k.mediator || l.mediator}.`] : []),
       `Vos demandes sont lues par ${c.name} seule, pour y répondre, et effacées après 3 ans sans suite. Vous pouvez les consulter, les corriger ou les faire effacer en écrivant à ${k.email}, et saisir la CNIL. Aucun cookie de suivi.`,
     ],
@@ -158,13 +172,15 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
 }
 
 /** Photos encore présentes et avis récents. Google interdit de garder un avis plus de 30 jours sans le relire. */
-async function show(tx: Tx, c: Company, w: Website, photo: (id: string) => string) {
-  const ids = [...new Set(w.content.photos.flatMap((p) => [p.id, p.beforeId]).filter((x): x is string => !!x))];
+async function show(tx: Tx, c: Company, raw: Website, photo: (id: string) => string) {
+  const w = { ...raw, content: upToDate(raw.content, c.trades) }, ids = ownPhotos(w.content), first = starterFor(c.trades);
   const kept = new Set(ids.length ? (await tx.select({ id: documents.id }).from(documents).where(and(inArray(documents.id, ids), eq(documents.companyId, c.id), eq(documents.kind, "photo"), isNull(documents.deletedAt)))).map((d) => d.id) : []);
   const photos = w.content.photos.filter((p) => kept.has(p.id)).map((p) => ({ ...p, beforeId: p.beforeId && kept.has(p.beforeId) ? p.beforeId : null }));
+  // Une photo supprimée des documents laisse la place à celle du métier.
+  const here = (p: string, other: string) => (isStock(p) || kept.has(p) ? p : other);
   const reviews = w.content.reviews ? await tx.select().from(googleReviews).where(and(eq(googleReviews.companyId, c.id), sql`length(trim(coalesce(${googleReviews.comment}, ''))) > 0`, gte(googleReviews.fetchedAt, new Date(Date.now() - 30 * 86_400_000)))).orderBy(desc(googleReviews.postedAt)).limit(6) : [];
   const pay = (await cardReady(tx, c.id)) ? `${appUrl()}/payer?e=${w.slug}` : undefined;
-  return siteData(c, { content: { ...w.content, photos } }, photo, reviews.map((r) => ({ author: r.author ?? "Anonyme", text: r.comment!, stars: Math.min(5, Math.max(1, r.rating)), date: dateFr(r.postedAt) })), pay);
+  return siteData(c, { content: { ...w.content, photos, hero: here(w.content.hero, first.hero), services: w.content.services.map((s, i) => ({ ...s, photo: here(s.photo, first.services[i % first.services.length].photo) })) } }, photo, reviews.map((r) => ({ author: r.author ?? "Anonyme", text: r.comment!, stars: Math.min(5, Math.max(1, r.rating)), date: dateFr(r.postedAt) })), pay);
 }
 
 export async function previewWebsite(ctx: Ctx) {
@@ -191,7 +207,7 @@ export async function publicWebsite(by: { slug: string } | { domain: string }) {
 /** Photo d'un site en ligne : seulement celles que l'entreprise a choisies, en version réduite et sans données cachées. */
 export async function websitePhoto(slug: string, id: string) {
   const r = await live({ slug });
-  if (!r || !zId.safeParse(id).success || !r.w.content.photos.some((p) => p.id === id || p.beforeId === id)) return null;
+  if (!r || !zId.safeParse(id).success || !ownPhotos(upToDate(r.w.content, r.c.trades)).includes(id)) return null;
   const [doc] = await withSystem((tx) => tx.select().from(documents).where(and(eq(documents.id, id), eq(documents.companyId, r.c.id), sql`${documents.deletedAt} is null`)));
   if (!doc) return null;
   const v = await photoVersion(doc, "view");
