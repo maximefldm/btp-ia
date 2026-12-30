@@ -379,6 +379,13 @@
       "when": 1798638884860,
       "tag": "0053_plafond_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798640411271,
+      "tag": "0054_verification_email",
+      "breakpoints": true
     }
   ]
 }

@@ -31,13 +31,13 @@ export const signupInput = z.object({
 });
 
 /** Création d'un compte patron + entreprise. Aucune donnée obligatoire au-delà : l'onboarding complète plus tard. */
-export async function signup(input: z.input<typeof signupInput>, opts: { unlimited?: boolean } = {}) {
+export async function signup(input: z.input<typeof signupInput>, opts: { unlimited?: boolean; confirmEmail?: boolean } = {}) {
   const data = parse(signupInput, input);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, data.email));
   if (existing) throw new AppError("Un compte existe déjà avec cet email", "conflict");
   const passwordHash = await hashPassword(data.password);
   return db.transaction(async (tx) => {
-    const [u] = await tx.insert(users).values({ email: data.email, name: data.name, passwordHash }).returning();
+    const [u] = await tx.insert(users).values({ email: data.email, name: data.name, passwordHash, emailToConfirm: !!opts.confirmEmail }).returning();
     const settings: CompanySettings = { defaultVatRate: 20, paymentTermsDays: 30, dailyBriefHour: 7, quotePrefix: "DEV", invoicePrefix: "FA", onboarding: { answers: data.teamSize ? { teamSize: data.teamSize } : {} } };
     const [c] = await tx.insert(companies).values({ name: data.companyName, siret: data.siret || null, address: data.address || null, trades: data.trades, settings, trialEndsAt: opts.unlimited ? null : inDays(TRIAL_DAYS) }).returning();
     await tx.insert(memberships).values({ companyId: c.id, userId: u.id, role: "owner" });

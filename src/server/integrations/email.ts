@@ -15,6 +15,8 @@ export interface EmailMessage {
   onBehalfOf?: string;
   /** Message demandé à l'instant par la personne (code de signature, copie du contrat) : passe outre un ancien STOP commercial. */
   requested?: boolean;
+  /** Attente maximale du service d'emails, quand une personne attend devant l'écran. */
+  timeoutMs?: number;
 }
 export type EmailResult = { sent: true; provider: string; id?: string } | { sent: false; reason: string };
 
@@ -62,7 +64,7 @@ export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from, to: [msg.to], subject: msg.subject, text: msg.text, reply_to: msg.replyTo, ...(msg.attachment ? { attachments: [{ filename: msg.attachment.filename, content: Buffer.from(msg.attachment.bytes).toString("base64") }] } : {}) }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(msg.timeoutMs ?? 20000),
     });
     if (!res.ok) return { sent: false, reason: `Échec d'envoi (${res.status})` };
     const json = (await res.json()) as { id?: string };

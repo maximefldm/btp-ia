@@ -1,11 +1,13 @@
 "use server";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSession, destroySession, getSession, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
 import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
+import { askEmailCode, confirmEmail, correctEmail, resendEmailCode } from "@/server/services/email-confirm";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
-import { list, str, type ActionState } from "@/lib/forms";
+import { list, safeNext, str, type ActionState } from "@/lib/forms";
 import { TEAM_SIZES, type FoundCompany } from "@/lib/signup";
 import { searchCompanies } from "@/server/integrations/company-search";
 import { asTheme } from "@/lib/theme";
@@ -13,8 +15,6 @@ import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
 import { run } from "./run";
-
-const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/");
 
 export async function loginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const email = str(fd, "email") ?? "";
@@ -27,6 +27,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   const list = await companiesOf(u.id);
   const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
   await createSession(u.id, companyId, !u.totpEnabled);
+  await askEmailCode(u);
   const next = safeNext(str(fd, "next"));
   return { go: u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next };
 }
@@ -48,14 +49,35 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
     const { user, company } = await signup({
       name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "",
       siret: str(fd, "siret"), address: str(fd, "address"), trades: list(fd, "trades"), teamSize: TEAM_SIZES.find((s) => s === size),
-    });
+    }, { confirmEmail: true });
     await createSession(user.id, company.id, true);
+    await askEmailCode(user);
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  // requireCtx impose la 2FA avant cette page quand elle est obligatoire.
+  // requireCtx impose le code reçu par email, puis la 2FA, avant cette page quand il le faut.
   return { go: "/signup/pret" };
+}
+
+/** Un seul formulaire : le code, un nouvel envoi (`do=resend`) ou une adresse corrigée (`do=change`). */
+export async function emailCodeAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const s = await requireUser();
+  const next = safeNext(str(fd, "next"));
+  const what = str(fd, "do");
+  try {
+    if (what === "resend" || what === "change") {
+      const sent = what === "change" ? await correctEmail(s.u.id, str(fd, "email") ?? "") : await resendEmailCode(s.u.id);
+      // L'écran montre l'adresse corrigée.
+      if (sent && what === "change") refresh();
+      return sent ? { ok: "Un nouveau code vient de partir." } : { go: next };
+    }
+    await confirmEmail(s.u.id, str(fd, "code") ?? "");
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+  return { go: next };
 }
 
 /** Pendant l'inscription, donc sans compte : débit limité par adresse, données publiques de l'État seulement. */
