@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { companies, memberships, users } from "@/server/db/schema";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
+import { InstallCard } from "@/components/install-app";
 import { Card, Field, PageHeader, Select } from "@/components/ui";
 import { saveReminderDelaysAction } from "@/app/_actions/billing";
 import { saveSignSmsAction } from "@/app/_actions/signing";
@@ -178,6 +179,7 @@ export default async function SettingsPage() {
             </ActionForm>
           </Card>
         )}
+        <InstallCard />
       </div>
     </>
   );

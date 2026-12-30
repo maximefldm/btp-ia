@@ -198,7 +198,9 @@ self.addEventListener("push", (e) => {
   } catch {
     d = { title: "BTP IA", body: e.data ? e.data.text() : "" };
   }
-  e.waitUntil(self.registration.showNotification(d.title || "BTP IA", { body: d.body || "", icon: "/icon.svg", badge: "/icon.svg", tag: d.tag, data: { link: d.link || "/notifications" }, ...(d.call ? { requireInteraction: true, renotify: true, vibrate: [600, 300, 600, 300, 600, 300, 600] } : {}) }));
+  // Application fermée : une pastille sur son icône. Ouverte, elle affiche elle-même le nombre exact.
+  if (self.navigator.setAppBadge) e.waitUntil(self.clients.matchAll({ type: "window" }).then((l) => (l.length ? undefined : self.navigator.setAppBadge())).catch(() => {}));
+  e.waitUntil(self.registration.showNotification(d.title || "BTP IA", { body: d.body || "", icon: "/icone-192.png", badge: "/icon.svg", tag: d.tag, data: { link: d.link || "/notifications" }, ...(d.call ? { requireInteraction: true, renotify: true, vibrate: [600, 300, 600, 300, 600, 300, 600] } : {}) }));
 });
 
 self.addEventListener("notificationclick", (e) => {

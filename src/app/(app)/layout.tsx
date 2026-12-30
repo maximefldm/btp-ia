@@ -29,6 +29,7 @@ import { activeSiteNames } from "@/server/services/sites";
 import { canCall } from "@/server/services/calls";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
+import { AppBadge, InstallLink } from "@/components/install-app";
 import { OfflineBar } from "@/components/offline-bar";
 import { EmojiSystem } from "@/components/emoji";
 import { AiConsent } from "@/components/ai-consent";
@@ -145,6 +146,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Nav items={items} />
         </div>
         <div className="shrink-0 space-y-2 border-t border-line px-2 pt-3">
+          <InstallLink />
           {switcher}
           <div className="flex items-center gap-2.5">
             <Avatar name={ctx.userName} />
@@ -173,6 +175,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </main>
       </div>
       <LiveUpdates />
+      <AppBadge count={unread.n} />
       {canCall(ctx) && <CallCenter />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}

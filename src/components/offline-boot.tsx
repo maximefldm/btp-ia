@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import "@/lib/install";
 
 /** Enregistre le service worker (production uniquement, contexte sécurisé). */
 export function OfflineBoot() {
@@ -17,6 +18,7 @@ export function OfflineReset() {
   useEffect(() => {
     void import("@/lib/offline/store").then((m) => m.clearPersonalData()).catch(() => {});
     navigator.serviceWorker?.controller?.postMessage("clear-pages");
+    void navigator.clearAppBadge?.().catch(() => {});
     // Appareil partagé : plus de notifications push pour le compte précédent (le serveur purge l'abonnement au prochain envoi).
     void navigator.serviceWorker
       ?.getRegistration()
