@@ -1,7 +1,8 @@
 import Link from "@/components/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
-import { PageIcon } from "./nav";
+import { ModuleTabs, PageIcon } from "./nav";
+import { PageHints } from "./topbar";
 import { cardIcon } from "./card-icon";
 
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
@@ -18,6 +19,8 @@ export function PageHeader({ title, subtitle, actions, stats }: { title: string;
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
+    <ModuleTabs className="mt-5" />
+    <PageHints />
     {stats && <div className="stats mt-5 grid-cols-2 lg:grid-cols-4">{stats}</div>}
     </header>
   );

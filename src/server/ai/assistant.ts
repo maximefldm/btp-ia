@@ -306,8 +306,8 @@ function serializeResult(res: ExecResult): string {
   return s.length > 30000 ? s.slice(0, 30000) + "…(tronqué)" : s;
 }
 
-export async function listConversations(ctx: Ctx) {
-  return read(ctx, (tx) => tx.select().from(aiConversations).where(eq(aiConversations.userId, ctx.userId)).orderBy(desc(aiConversations.updatedAt)).limit(50));
+export async function listConversations(ctx: Ctx, limit = 50) {
+  return read(ctx, (tx) => tx.select().from(aiConversations).where(eq(aiConversations.userId, ctx.userId)).orderBy(desc(aiConversations.updatedAt)).limit(limit));
 }
 
 export async function getConversation(ctx: Ctx, id: string) {

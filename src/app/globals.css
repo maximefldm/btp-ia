@@ -105,6 +105,34 @@
   --card-shadow: 0 1px 2px #0c0e160a;
 }
 
+/* Une couleur par module : menu, icône du titre, halo de la page. Jamais pour un état ni pour du texte courant. */
+:root, [data-module] { --mod: #8ea0ff; }
+[data-module="messages"] { --mod: #5cc8f2; }
+[data-module="chantiers"] { --mod: #f6b26b; }
+[data-module="equipe"] { --mod: #7fdb9c; }
+[data-module="clients"] { --mod: #e59ad6; }
+[data-module="argent"] { --mod: #f2d36b; }
+[data-module="materiel"] { --mod: #5fdcc8; }
+[data-theme="light"], [data-theme="light"] [data-module] { --mod: #3345c4; }
+[data-theme="light"] [data-module="messages"] { --mod: #0a6c96; }
+[data-theme="light"] [data-module="chantiers"] { --mod: #9a5200; }
+[data-theme="light"] [data-module="equipe"] { --mod: #12713d; }
+[data-theme="light"] [data-module="clients"] { --mod: #96307f; }
+[data-theme="light"] [data-module="argent"] { --mod: #7d5f00; }
+[data-theme="light"] [data-module="materiel"] { --mod: #0b6b5d; }
+@utility text-module { color: var(--mod); }
+.module-on { background: color-mix(in srgb, var(--mod) 16%, var(--color-side)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mod) 34%, transparent); }
+.tile-module { background: color-mix(in srgb, var(--mod) 18%, var(--color-card-low)); color: var(--mod); }
+.module-page { background: radial-gradient(900px 520px at 92% 0, color-mix(in srgb, var(--mod) 15%, transparent), transparent 72%) no-repeat; }
+[data-theme="light"] .module-page { background: none; }
+.module-tabs { scrollbar-width: none; }
+/* Photo sous un texte blanc : toujours assombrie en bas, dans les deux modes. */
+.photo { overflow: hidden; background: var(--color-night); }
+.photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, #080c18e6); }
+.ask-line { background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent-soft) 70%, transparent), transparent); box-shadow: inset 0 0 0 1px var(--color-accent-line); }
+.assistant-dock { left: calc(50% + 7.75rem); transform: translateX(-50%); box-shadow: 0 18px 50px #0009; }
+[data-theme="light"] .assistant-dock { box-shadow: 0 12px 36px #0c0e1626; }
+
 html {
   -webkit-text-size-adjust: 100%;
 }
@@ -231,7 +259,7 @@ html.camera-on dialog[open] { visibility: visible !important; }
   .chat-shell:not([data-open]) { margin: -1.25rem -1rem 0; background: none; }
 }
 @media (min-width: 48rem) {
-  .chat-shell { height: calc(100dvh - 7.75rem - var(--safe-top)); min-height: 26rem; margin-bottom: -4.5rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
+  .chat-shell { height: calc(100dvh - 9.5rem - var(--safe-top)); min-height: 26rem; margin-bottom: -7rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
 }
 /* Outils de chantier en filigrane, dans la couleur du texte : valable en sombre comme en clair. */
 .chat-wall { position: relative; isolation: isolate; background: var(--color-chat); }

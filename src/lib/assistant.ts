@@ -71,9 +71,28 @@ const BY_PAGE: [RegExp, string[]][] = [
   [/^\/quotes\/(new|[0-9a-f-]{36})/, ["Relis ce devis : que manque-t-il ?", "Les prix de ce devis sont-ils cohérents avec ma base ?"]],
   [/^\/invoices\/[0-9a-f-]{36}/, ["Explique-moi où en est cette facture.", "Prépare une relance pour cette facture."]],
   [/^\/clients\/[0-9a-f-]{36}/, ["Résume l'historique de ce client.", "Prépare un devis pour ce client."]],
+  [/^\/sites\/drawings$/, ["Dessine un plan à partir de mes dimensions.", "Quels chantiers n'ont pas encore de plan ?"]],
+  [/^\/sites$/, ["Quels chantiers vont finir en retard ?", "Crée un chantier."]],
+  [/^\/documents/, ["Quels documents manquent sur mes chantiers ?", "Retrouve un document."]],
+  [/^\/(a-surveiller|controle|risques)/, ["Par quoi je commence ?", "Prépare la réponse au plus urgent."]],
+  [/^\/passeports\/[0-9a-f-]{36}/, ["Quels entretiens arrivent ici ?", "Résume l'histoire de ce bâtiment."]],
+  [/^\/passeports/, ["Quels entretiens arrivent bientôt ?"]],
+  [/^\/litiges/, ["Prépare un dossier de litige.", "Quelles preuves me manquent ?"]],
+  [/^\/team\/absences/, ["Qui est absent cette semaine ?", "Réorganise les équipes."]],
+  [/^\/team/, ["Qui est disponible demain ?", "Ajoute un salarié."]],
+  [/^\/time/, ["Quelles heures restent à valider ?", "Total des heures de la semaine."]],
+  [/^\/clients$/, ["Quels clients rappeler cette semaine ?", "Ajoute un client."]],
+  [/^\/quotes$/, ["Prépare un devis.", "Quels devis relancer ?"]],
+  [/^\/invoices$/, ["Qui me doit de l'argent ?", "Prépare les relances."]],
+  [/^\/prospects/, ["Quelles annonces me correspondent ?"]],
+  [/^\/(materiaux)/, ["Que faut-il évacuer ?", "Quels matériaux restent à réutiliser ?"]],
+  [/^\/connect/, ["Quel appareil m'aiderait le plus ?"]],
+  [/^\/simulations/, ["Et si j'embauchais une personne ?", "Et si mon plus gros client payait en retard ?"]],
   [/^\/planning/, ["Y a-t-il des conflits dans ce planning ?", "Qui est disponible cette semaine ?"]],
   [/^\/(stock|purchases)/, ["Que faut-il commander en priorité ?"]],
   [/^\/finance/, ["Explique-moi ces chiffres simplement."]],
   [/^\/inbox/, ["À qui dois-je répondre en premier ?"]],
 ];
 export const pageStarters = (path: string) => (path === "/" ? null : [...(BY_PAGE.find(([r]) => r.test(path))?.[1] ?? []), "Explique-moi cette page."]);
+/** Propositions affichées sous le titre des pages principales, jamais sur une page de réglages. */
+export const pageHints = (path: string) => (path.startsWith("/settings") || path.startsWith("/finance") ? [] : (BY_PAGE.find(([r]) => r.test(path))?.[1] ?? []).slice(0, 3));
