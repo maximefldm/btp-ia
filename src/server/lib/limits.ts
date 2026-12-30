@@ -23,6 +23,9 @@ export function envLimit(name: string, fallback: number) {
   return process.env[name] && Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+/** Messages WhatsApp compris par entreprise et par mois (reçus et envoyés) quand la formule ne dit rien : BTP IA paie la facture. */
+export const whatsappDefault = () => envLimit("WHATSAPP_MONTHLY_LIMIT", 3000);
+
 /** Consomme une unité du plafond du jour. false = plafond atteint, ne pas envoyer. */
 export async function takeDaily(kind: DailyKind, companyId: string) {
   // Compte de testeur : rien ne sort de l'application, sauf les images demandées à l'IA.

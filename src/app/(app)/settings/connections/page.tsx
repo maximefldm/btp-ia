@@ -6,11 +6,12 @@ import { listConnections } from "@/server/services/connections";
 import type { Provider } from "@/server/integrations/connections";
 import { forwardingCodes } from "@/server/integrations/twilio";
 import { ActionForm } from "@/components/action-form";
-import { ConnectLink, Pending } from "@/components/provider-link";
+import { ConnectLink, Pending, WhatsappLink } from "@/components/provider-link";
 import { BrandIcon, type Brand } from "@/components/brand-icons";
 import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
-import { dateTimeFr } from "@/lib/format";
-import { connectEInvoiceAction, connectImapAction, connectPhoneAction, disconnectAction, saveVoiceAction } from "@/app/_actions/connections";
+import { dateTimeFr, intFr } from "@/lib/format";
+import { whatsappUsage } from "@/server/services/inbox";
+import { checkWhatsappAction, connectEInvoiceAction, connectImapAction, connectPhoneAction, disconnectAction, saveVoiceAction } from "@/app/_actions/connections";
 
 export const metadata = { title: "Connexions" };
 
@@ -20,6 +21,7 @@ type Row = Awaited<ReturnType<typeof listConnections>>[number];
 
 function Status({ c }: { c?: Row }) {
   if (!c || c.status === "disconnected") return <Badge>Non connecté</Badge>;
+  if (c.status === "pending" && !c.lastError) return <Badge tone="amber">En cours</Badge>;
   if (c.status === "error" || c.lastError) return <Badge tone="red">À reconnecter</Badge>;
   return <Badge tone="green">Connecté</Badge>;
 }
@@ -41,6 +43,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   const get = (p: Provider) => rows.find((r) => r.provider === p && r.status !== "disconnected");
   const mail = get("gmail") ?? get("outlook") ?? get("imap");
   const wa = get("whatsapp");
+  const waUse = wa?.status === "connected" ? await whatsappUsage(ctx.companyId) : null;
   const tel = get("twilio");
   const einv = get("einvoice");
   const reviews = get("google_business");
@@ -87,16 +90,28 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         </Card>
 
         <Card title={<span className="flex items-center gap-2"><BrandIcon brand="whatsapp" size={22} /> WhatsApp Business</span>} actions={<Status c={wa} />}>
-          {wa ? (
+          {wa?.status === "pending" && !wa.lastError ? (
+            <div className="space-y-2 text-sm">
+              {wa.label && <p className="font-medium">{wa.label}</p>}
+              <p className="text-xs text-muted">{wa.label ? "WhatsApp copie vos conversations, cela peut prendre quelques heures. Gardez l'application ouverte sur votre téléphone." : "Terminez sur la page WhatsApp ouverte dans l'autre onglet, puis revenez ici."}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <ActionForm action={checkWhatsappAction} submit="Vérifier maintenant" />
+                {!wa.label && <WhatsappLink label="Rouvrir la page WhatsApp" />}
+              </div>
+            </div>
+          ) : wa?.status === "connected" ? (
             <div className="space-y-2 text-sm">
               <p className="font-medium">{wa.label}</p>
-              <p className="text-xs text-muted">Messages reçus dans la boîte de réception. Réponse libre possible dans les 24 h suivant le dernier message du client (règle WhatsApp).</p>
+              <p className="text-xs text-muted">Messages reçus ici et sur votre téléphone. Réponse possible dans les 24 h suivant le dernier message du client (règle WhatsApp).</p>
+              {waUse && <p className={`text-xs ${waUse.used >= waUse.max * 0.8 ? "text-warn" : "text-muted"}`}>Ce mois-ci : {intFr(waUse.used)} messages sur {intFr(waUse.max)}, reçus et envoyés. Ceux écrits depuis votre téléphone ne comptent pas.</p>}
+              <p className="text-xs text-muted">Pour arrêter, débranchez aussi dans WhatsApp Business : Paramètres, Compte, Plateforme professionnelle, Déconnecter.</p>
               <Disconnect p="whatsapp" />
             </div>
           ) : (
             <div className="space-y-2">
-              <p className="text-sm text-muted">Reliez le numéro WhatsApp Business de l&apos;entreprise en quelques clics avec votre compte Facebook. Meta vérifie l&apos;entreprise puis active le numéro.</p>
-              <ConnectLink p="whatsapp" brand="whatsapp" label="Connecter WhatsApp" />
+              {wa?.lastError && <p className="text-sm text-danger">{wa.lastError}</p>}
+              <p className="text-sm text-muted">Reliez votre numéro WhatsApp Business avec votre compte Facebook. Vous gardez l&apos;application et vos conversations sur votre téléphone. Compris dans votre abonnement.</p>
+              <WhatsappLink label={wa ? "Relier à nouveau" : "Connecter WhatsApp"} />
               <Pending p="whatsapp" />
             </div>
           )}

@@ -29,7 +29,7 @@ export function providerReady(p: Provider): { ok: boolean; missing: string[] } {
     gmail: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
     outlook: ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"],
     imap: [],
-    whatsapp: ["META_APP_ID", "META_APP_SECRET", "META_WA_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
+    whatsapp: ["TELNYX_API_KEY", "TELNYX_PUBLIC_KEY", "TELNYX_MESSAGING_PROFILE_ID", "META_APP_ID"],
     twilio: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"],
     einvoice: [],
     meta_ads: ["META_APP_ID", "META_APP_SECRET", "META_ADS_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
@@ -79,6 +79,7 @@ export async function findByExternalId(provider: Provider, externalId: string): 
 export interface SaveConnection {
   companyId: string;
   provider: Provider;
+  status?: "connected" | "pending";
   label?: string | null;
   externalId?: string | null;
   config?: Record<string, unknown>;
@@ -95,7 +96,7 @@ export async function upsertConnection(tx: Tx, s: SaveConnection) {
   const values = {
     companyId: s.companyId,
     provider: s.provider,
-    status: "connected",
+    status: s.status ?? "connected",
     label: s.label ?? null,
     externalId: s.externalId ?? null,
     config: s.config ?? {},

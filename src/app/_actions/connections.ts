@@ -2,6 +2,7 @@
 import { requireCtx } from "@/server/auth/session";
 import { connectEInvoice, connectImap, connectPhone, disconnect, saveVoiceSettings, submitEInvoice } from "@/server/services/connections";
 import { replyInbox, setInboxStatus, syncNow } from "@/server/services/inbox";
+import { checkWhatsapp } from "@/server/services/whatsapp";
 import { PROVIDERS, type Provider } from "@/server/integrations/connections";
 import { num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
@@ -12,6 +13,11 @@ export async function connectImapAction(_: ActionState, fd: FormData): Promise<A
     await connectImap(ctx, { user: str(fd, "user"), password: fd.get("password"), imapHost: str(fd, "imapHost"), imapPort: num(fd, "imapPort") ?? 993, smtpHost: str(fd, "smtpHost"), smtpPort: num(fd, "smtpPort") ?? 465 });
     return "Boîte mail connectée";
   });
+}
+
+export async function checkWhatsappAction(): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(() => checkWhatsapp(ctx));
 }
 
 export async function connectPhoneAction(_: ActionState, fd: FormData): Promise<ActionState> {

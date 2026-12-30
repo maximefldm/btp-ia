@@ -12,6 +12,7 @@ export const plans = pgTable("plans", {
   maxUsers: integer("max_users"),
   maxStorageMb: integer("max_storage_mb"),
   maxAiTokensMonthly: integer("max_ai_tokens_monthly"),
+  maxWhatsappMonthly: integer("max_whatsapp_monthly"), // vide = plafond par défaut (lib/limits)
   features: jsonb("features").$type<Record<string, boolean>>().notNull().default({}),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),

@@ -242,6 +242,7 @@ const planInput = z.object({
   maxUsers: z.number().int().min(1).max(100_000).nullish(),
   maxStorageMb: z.number().int().min(1).max(10_000_000).nullish(),
   maxAiTokensMonthly: z.number().int().min(0).max(2_000_000_000).nullish(),
+  maxWhatsappMonthly: z.number().int().min(0).max(1_000_000).nullish(),
   active: z.boolean().default(true),
   quote: z.boolean().default(false), // sur devis : prix de départ, jamais vendu en ligne
 });
@@ -258,6 +259,7 @@ export async function savePlan(admin: PlatformAdmin, input: z.input<typeof planI
     maxUsers: d.maxUsers ?? null,
     maxStorageMb: d.maxStorageMb ?? null,
     maxAiTokensMonthly: d.maxAiTokensMonthly ?? null,
+    maxWhatsappMonthly: d.maxWhatsappMonthly ?? null,
     active: d.active,
     features: { quote: d.quote },
   };

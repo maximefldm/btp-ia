@@ -1,9 +1,9 @@
 import "server-only";
 import { companyOpen } from "../lib/trial";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { withSystem } from "../db";
-import { clients, companies, companyConnections, domainEvents, inboxMessages, invoices, memberships } from "../db/schema";
+import { withSystem, type Tx } from "../db";
+import { clients, companies, companyConnections, domainEvents, inboxMessages, invoices, memberships, plans } from "../db/schema";
 import { notify } from "../events/processor";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -12,7 +12,8 @@ import { findByExternalId, getConnection, getEmailConnection, patchConnection, t
 import { fetchMail, sendMailVia, type MailItem } from "../integrations/mail";
 import { whatsappSend } from "../integrations/whatsapp";
 import { sendSms } from "../integrations/twilio";
-import { takeDaily } from "../lib/limits";
+import { takeDaily, whatsappDefault } from "../lib/limits";
+import { intFr } from "@/lib/format";
 import { mutate, parse, read, zId, zText } from "./_base";
 import { leadFromEmail } from "./leads";
 import { assertCanReply, recordInboundContact } from "./contacts";
@@ -28,13 +29,35 @@ export interface Inbound extends Omit<MailItem, "meta"> { channel: Channel; meta
 
 const digits = (s: string) => s.replace(/\D/g, "").replace(/^33/, "0").replace(/^0+/, "0");
 
+/** Messages WhatsApp du mois (reçus et envoyés, facturés à BTP IA ; pas ceux écrits depuis le téléphone, gratuits) et plafond de la formule. */
+export async function whatsappUsage(companyId: string, tx?: Tx) {
+  const now = new Date();
+  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const q = async (t: Tx) => {
+    const [c] = await t.select({ max: plans.maxWhatsappMonthly }).from(companies).leftJoin(plans, eq(plans.id, companies.planId)).where(eq(companies.id, companyId));
+    const [u] = await t.select({ n: sql<number>`count(*)::int` }).from(inboxMessages).where(and(eq(inboxMessages.companyId, companyId), eq(inboxMessages.channel, "whatsapp"), sql`${inboxMessages.meta}->>'origin' is distinct from 'phone'`, gte(inboxMessages.createdAt, month)));
+    return { used: u.n, max: c?.max ?? whatsappDefault() };
+  };
+  return tx ? q(tx) : withSystem(q);
+}
+
+/** Prévient les dirigeants à 80 % du plafond, puis quand il est atteint. */
+async function warnWhatsappUsage(tx: Tx, companyId: string, leaders: string[]) {
+  const { used, max } = await whatsappUsage(companyId, tx);
+  const full = used === max;
+  if (!full && used !== Math.ceil(max * 0.8)) return;
+  await notify(tx, companyId, leaders, { type: "inbox.received", title: full ? "Plafond WhatsApp du mois atteint" : "WhatsApp : 80 % du plafond du mois", body: full ? `${intFr(max)} messages ce mois-ci. Les messages de vos clients arrivent toujours, mais vos réponses WhatsApp reprendront le 1er du mois. D'ici là, appelez ou écrivez par email.` : `${intFr(used)} messages sur ${intFr(max)}. Au plafond, vos réponses WhatsApp s'arrêtent jusqu'au 1er du mois.`, link: "/settings/connections", priority: 1 });
+}
+
+export const companyLeaders = async (tx: Tx, companyId: string) => (await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), inArray(memberships.role, ["owner", "admin"]), eq(memberships.status, "active")))).map((l) => l.u);
+
 /** Enregistre un message entrant (contexte système : webhook ou synchro). Idempotent. Renvoie l'id ou null si déjà connu. */
 export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, m: Inbound): Promise<string | null> {
   const id = await withSystem(async (tx) => {
     let clientId: string | null = null;
     if (m.fromAddr) {
       const isMail = m.fromAddr.includes("@");
-      const phone = isMail ? "" : digits(m.fromAddr);
+      const phone = isMail || /^[A-Z]{2}\./.test(m.fromAddr) ? "" : digits(m.fromAddr);
       const [c] = await tx
         .select({ id: clients.id })
         .from(clients)
@@ -50,12 +73,13 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
     if (!row) return null;
     const kw = await recordInboundContact(tx, conn.companyId, m);
     await tx.insert(domainEvents).values({ companyId: conn.companyId, type: "inbox.received", entityType: "inbox_message", entityId: row.id, payload: { channel: m.channel, clientId, from: m.fromAddr }, actorKind: "system" });
-    const leaders = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, conn.companyId), inArray(memberships.role, ["owner", "admin"]), eq(memberships.status, "active")));
+    const leaders = await companyLeaders(tx, conn.companyId);
+    if (m.channel === "whatsapp") await warnWhatsappUsage(tx, conn.companyId, leaders);
     const who = m.fromName || m.fromAddr || "Inconnu";
     const what = { email: "Email", whatsapp: "WhatsApp", sms: "SMS", call: "Appel" }[m.channel];
-    await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "inbox.received", title: `${what} de ${who}`, body: (m.subject ? `${m.subject} : ` : "") + m.body.slice(0, 300), link: `/inbox?m=${row.id}`, priority: m.channel === "call" ? 1 : 2 });
+    await notify(tx, conn.companyId, leaders, { type: "inbox.received", title: `${what} de ${who}`, body: (m.subject ? `${m.subject} : ` : "") + m.body.slice(0, 300), link: `/inbox?m=${row.id}`, priority: m.channel === "call" ? 1 : 2 });
     if (kw === "stop") {
-      await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "contact_stopped", title: `${who} ne veut plus être contacté (STOP)`, body: `Les envois par ${m.channel === "email" ? "email" : what} vers cette adresse sont bloqués, relances comprises. Pour un sujet urgent, appelez ou écrivez par courrier.`, link: `/inbox?m=${row.id}`, priority: 1 });
+      await notify(tx, conn.companyId, leaders, { type: "contact_stopped", title: `${who} ne veut plus être contacté (STOP)`, body: `Les envois par ${m.channel === "email" ? "email" : what} vers cette adresse sont bloqués, relances comprises. Pour un sujet urgent, appelez ou écrivez par courrier.`, link: `/inbox?m=${row.id}`, priority: 1 });
     }
     // Le client répond alors qu'il a des factures en retard : les relances automatiques s'arrêtent (reprise manuelle).
     if (clientId) {
@@ -66,7 +90,7 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
         .returning({ id: invoices.id, number: invoices.number });
       if (paused.length) {
         await tx.insert(domainEvents).values(paused.map((p) => ({ companyId: conn.companyId, type: "invoice.reminders_paused", entityType: "invoice", entityId: p.id, payload: { reason: "client_replied", inboxMessageId: row.id }, actorKind: "system" })));
-        await notify(tx, conn.companyId, leaders.map((l) => l.u), { type: "invoice_difficulty", title: `${who} a répondu : relances suspendues`, body: `Facture(s) ${paused.map((p) => p.number).join(", ")}. Lisez sa réponse, puis reprenez les relances depuis la facture si besoin.`, link: `/inbox?m=${row.id}` });
+        await notify(tx, conn.companyId, leaders, { type: "invoice_difficulty", title: `${who} a répondu : relances suspendues`, body: `Facture(s) ${paused.map((p) => p.number).join(", ")}. Lisez sa réponse, puis reprenez les relances depuis la facture si besoin.`, link: `/inbox?m=${row.id}` });
       }
     }
     return row.id;
@@ -181,8 +205,10 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
     from = conn.label;
   } else if (m.channel === "whatsapp") {
     conn = await need(ctx, "whatsapp");
+    const u = await whatsappUsage(ctx.companyId);
+    if (u.used >= u.max) throw new AppError(`Plafond WhatsApp du mois atteint (${intFr(u.max)} messages) : le message n'est pas parti. Appelez ou écrivez par email, ou contactez BTP IA pour l'augmenter.`, "limit");
     await daily(ctx, "whatsapp");
-    sent = await whatsappSend(conn, m.fromAddr, await withStopNotice(ctx, "whatsapp", m.fromAddr, text));
+    sent = await whatsappSend(conn.externalId!, m.fromAddr, await withStopNotice(ctx, "whatsapp", m.fromAddr, text));
     from = conn.label;
   } else {
     conn = await need(ctx, "twilio");
@@ -197,6 +223,7 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
       .returning({ id: inboxMessages.id });
     await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
     await record(tx, ctx, { type: "inbox.replied", entityType: "inbox_message", entityId: out.id, payload: { channel: m.channel, to: m.fromAddr } });
+    if (m.channel === "whatsapp") await warnWhatsappUsage(tx, ctx.companyId, await companyLeaders(tx, ctx.companyId));
   });
 }
 

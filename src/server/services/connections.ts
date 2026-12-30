@@ -12,7 +12,6 @@ import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig
 import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
 import { googleBusinessLocations, type GoogleBusinessConfig } from "../integrations/google-business";
 import { linkedinPages, metaSocialAuthorizeUrl, metaSocialOnboard, socialConfig, type SocialConfig } from "../integrations/social";
-import { whatsappAuthorizeUrl, whatsappOnboard } from "../integrations/whatsapp";
 import { attachNumber, buyNumber, releaseNumber, type TwilioNumber } from "../integrations/twilio";
 import { einvoiceAdapter, type EInvoiceConfig } from "../integrations/einvoice";
 import { invoicePdf } from "./pdf";
@@ -29,10 +28,10 @@ export async function listConnections(ctx: Ctx) {
   return rows.map((r) => ({ ...r, secrets: null, hasSecrets: !!r.secrets }));
 }
 
-// ---------- OAuth : Gmail, Outlook, WhatsApp ----------
+// ---------- OAuth : Gmail, Outlook, publicités, réseaux ----------
 
-export type OAuthProvider = OAuthMailProvider | "whatsapp" | "meta_ads" | "google_ads" | "google_business" | "meta_social" | "linkedin";
-export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "whatsapp", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin"];
+export type OAuthProvider = OAuthMailProvider | "meta_ads" | "google_ads" | "google_business" | "meta_social" | "linkedin";
+export const OAUTH_PROVIDERS: OAuthProvider[] = ["gmail", "outlook", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin"];
 /** Écran d'où part la connexion : les canaux publicitaires se relient depuis la prospection. */
 export const connectionPage = (p: string) => (p === "meta_ads" || p === "google_ads" ? "/prospects/channels" : p === "google_business" ? "/avis" : p === "meta_social" || p === "linkedin" ? "/publications" : "/settings/connections");
 
@@ -41,7 +40,7 @@ export function startOAuth(ctx: Ctx, p: OAuthProvider) {
   const ready = providerReady(p);
   if (!ready.ok) throw new AppError(`Branchement pas encore activé par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
   const { state, nonce } = makeOAuthState(ctx.companyId, ctx.userId, p);
-  return { url: p === "whatsapp" ? whatsappAuthorizeUrl(state) : p === "meta_ads" ? metaAdsAuthorizeUrl(state) : p === "meta_social" ? metaSocialAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
+  return { url: p === "meta_ads" ? metaAdsAuthorizeUrl(state) : p === "meta_social" ? metaSocialAuthorizeUrl(state) : mailAuthorizeUrl(p, state), nonce };
 }
 
 /** Retour du fournisseur : vérifie l'état signé, puis enregistre la connexion pour l'entreprise d'origine. */
@@ -50,14 +49,6 @@ export async function completeOAuth(p: OAuthProvider, q: { state: string | null;
   const ctx = await loadCtx(st.u, st.c);
   if (!can(ctx, "admin.settings")) throw forbidden();
   if (q.error || !q.code) throw new AppError("Connexion annulée", "invalid");
-  if (p === "whatsapp") {
-    const wa = await whatsappOnboard(q.code);
-    await mutate(ctx, async (tx) => {
-      await upsertConnection(tx, { companyId: ctx.companyId, provider: "whatsapp", label: wa.name ? `${wa.name} (${wa.display})` : wa.display, externalId: wa.phoneNumberId, config: { wabaId: wa.wabaId, display: wa.display }, secrets: { ...wa.secrets }, createdBy: ctx.userId });
-      await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: "whatsapp" } });
-    });
-    return;
-  }
   if (p === "meta_ads" || p === "google_ads") {
     let c: { label: string; externalId: string; config: Record<string, unknown>; secrets: Record<string, unknown> };
     if (p === "meta_ads") {
