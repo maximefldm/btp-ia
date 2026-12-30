@@ -164,7 +164,7 @@ GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 mi
 ## Version Windows (T-135)
 BTP IA s'installe sur Windows depuis Edge ou Chrome : sa fenêtre, son icône dans le menu Démarrer et la barre des tâches, clic droit vers Chantiers, Planning, Messages et Devis, nombre de notifications sur l'icône. Même application que le site, donc à jour toute seule. Réglage : `src/app/manifest.ts`. Bouton : bas du menu de gauche et Paramètres (`components/install-app.tsx`).
 - Ne jamais changer `id` dans le manifeste. Changer de domaine crée une autre application : chacun devra réinstaller.
-- Essai sur un vrai Windows : GitHub, Actions, « Application Windows », Run workflow. L'image de l'écran est jointe au résultat.
+- Essai sur un vrai Windows : GitHub, Actions, « Application Windows », Run workflow. L'image de l'écran est jointe au résultat. Fait le 2026-12-30 sur Windows Server 2025 avec Edge 159 : installation proposée, fenêtre et icône en place. Après l'installation, Edge propose d'épingler l'icône et de créer un raccourci : laisser coché, puis « Autoriser ».
 
 ### Microsoft Store
 Règles relues le 2026-12-30 (version 7.20) :
