@@ -1,4 +1,5 @@
 "use server";
+import type { ShownCard } from "@/lib/assistant-cards";
 import { requireCtx } from "@/server/auth/session";
 import { decidePendingAction } from "@/server/ai/executor";
 import { undoAction } from "@/server/ai/undo";
@@ -20,6 +21,18 @@ export async function decideAction(_: ActionState, fd: FormData): Promise<Action
     if (res.status === "error") throw new (await import("@/server/lib/errors")).AppError(res.error);
     return "Traité";
   });
+}
+
+/** « Valider » sous une fiche de la conversation : renvoie la fiche telle qu'elle a été enregistrée. */
+export async function approveCardAction(id: string): Promise<{ error?: string; card?: ShownCard }> {
+  const ctx = await requireCtx();
+  let card: ShownCard | undefined;
+  const r = await run(async () => {
+    const res = await decidePendingAction(ctx, String(id), true);
+    if (res.status === "error") throw new (await import("@/server/lib/errors")).AppError(res.error);
+    if ("card" in res) card = res.card ?? undefined;
+  });
+  return r?.error ? { error: r.error } : { card };
 }
 
 /** Bouton Annuler sous une action que l'assistant vient de faire. */

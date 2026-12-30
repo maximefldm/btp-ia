@@ -7,6 +7,7 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, read } from "../services/_base";
 import { record } from "../events/record";
 import { TRUST_KEYS, type TrustKey } from "@/lib/assistant-trust";
+import { cardOf } from "@/lib/assistant-cards";
 import { TOOL_MAP, TOOLS } from "./tools";
 
 export type ExecMode = "chat" | "background";
@@ -118,5 +119,5 @@ export async function decidePendingAction(ctx: Ctx, id: string, approve: boolean
     const { resumeRunAfterApproval } = await import("../automations/engine");
     await resumeRunAfterApproval(_meta.runId, res.status === "executed", res.status === "executed" ? res : undefined);
   }
-  return res;
+  return res.status === "executed" ? { ...res, card: cardOf(pa.tool, input, res.result) } : res;
 }

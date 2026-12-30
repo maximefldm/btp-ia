@@ -14,11 +14,12 @@ export function openAICompatibleProvider(): LLMProvider {
   return {
     name: "openai-compatible",
     model,
-    start({ system, tools, history }) {
+    start({ system, tools, history, onText }) {
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [{ role: "system", content: system }, ...history.map((h) => ({ role: h.role, content: h.content }))];
       const toolDefs: OpenAI.Chat.ChatCompletionTool[] = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
       async function call(): Promise<LLMTurn> {
-        const res = await client.chat.completions.create({ model, messages, tools: toolDefs, max_tokens: 8000 });
+        const params = { model, messages, tools: toolDefs, max_tokens: 8000 };
+        const res = onText ? await client.chat.completions.stream({ ...params, stream_options: { include_usage: true } }).on("content", (d) => onText(d)).finalChatCompletion() : await client.chat.completions.create(params);
         const choice = res.choices[0];
         const msg = choice.message;
         messages.push(msg as OpenAI.Chat.ChatCompletionMessageParam);

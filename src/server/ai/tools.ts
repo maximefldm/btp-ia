@@ -2415,6 +2415,15 @@ export const TOOLS: ToolDef[] = [
     },
   }),
   tool({
+    name: "fill_open_form",
+    description: "Remplit sous les yeux de la personne le formulaire affiché dans <page_ouverte> (ou un « Formulaire fermé », qui s'ouvre alors). Rien n'est enregistré : elle relit puis appuie elle-même sur le bouton. Libellés exactement comme dans la page ; dates AAAA-MM-JJ ; liste de choix : le texte du choix ; case : oui ou non.",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({ fields: z.array(z.object({ label: z.string().min(1).max(120), value: z.string().max(4000) })).min(1).max(40) }),
+    run: async (_ctx, i) => ({ filled: i.fields.length, saved: false }),
+  }),
+  tool({
     name: "contact_btp_ia",
     description: "Écrit à l'équipe BTP IA (l'éditeur de l'application) au nom de la personne : panne, question sans réponse, idée. Jamais pour parler au patron ou à un collègue. Reprends ses mots et les détails utiles, sans rien inventer.",
     agent: "admin",
