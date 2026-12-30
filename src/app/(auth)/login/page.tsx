@@ -18,10 +18,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Field label="Email" name="email" type="email" autoComplete="email" defaultValue={email?.slice(0, 200)} required />
         <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
       </ActionForm>
+      <p className="mt-4 text-sm"><Link href="/login/oubli" className="inline-block py-1 text-accent">Mot de passe oublié ?</Link></p>
       {(await nativeApp()) ? (
-        <p className="mt-5 text-sm text-muted">Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link> · <Link href="/assistance" className="text-accent">Assistance</Link> · <Link href="/mentions-legales" className="text-accent">Mentions légales</Link> · <Link href="/confidentialite" className="text-accent">Confidentialité</Link></p>
+        <p className="mt-3 text-sm text-muted">Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link> · <Link href="/assistance" className="text-accent">Assistance</Link> · <Link href="/mentions-legales" className="text-accent">Mentions légales</Link> · <Link href="/confidentialite" className="text-accent">Confidentialité</Link></p>
       ) : (
-        <p className="mt-5 text-sm text-muted">
+        <p className="mt-3 text-sm text-muted">
           Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link>
         </p>
       )}

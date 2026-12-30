@@ -75,3 +75,4 @@
 
 - Une clé étrangère ne suffit pas : PostgreSQL la vérifie sans RLS. Toute fiche citée par son identifiant dans une création ou une modification passe par `assertRefs` (`services/_base.ts`) ou un contrôle équivalent.
 - Droit « finances » limité à ses chantiers : bilan, séries mensuelles, impayés et devis en attente ne comptent que ces chantiers. Simulations, banque et alertes d'entreprise demandent la portée « tous ».
+- Toute lecture de `documents` pour une personne passe par `visibleDocumentScope` (chantiers, partage et montants), ou au moins par `moneyScope`.
