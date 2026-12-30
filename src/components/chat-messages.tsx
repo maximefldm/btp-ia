@@ -9,7 +9,7 @@ import { Markdown } from "./markdown";
 import type { Msg, Step } from "./use-assistant";
 
 /** Le fil de la conversation : les demandes à droite, le travail et les réponses de l'assistant en pleine largeur. */
-export function ChatMessages({ msgs, busy, conversationId, onAsk }: { msgs: Msg[]; busy: boolean; conversationId: string | null; onAsk: (text: string) => void }) {
+export function ChatMessages({ msgs, busy, conversationId, onAsk, onShow }: { /** Referme l'assistant pour montrer la page remplie. */ onShow?: () => void; msgs: Msg[]; busy: boolean; conversationId: string | null; onAsk: (text: string) => void }) {
   return (
     <>
       {msgs.map((m, i) => {
@@ -29,6 +29,7 @@ export function ChatMessages({ msgs, busy, conversationId, onAsk }: { msgs: Msg[
               {live && !m.content && !m.steps?.some((s) => s.state === "run") && <p className="flex items-center gap-2 text-ink-2"><LoaderCircle size={17} className="animate-spin text-accent" aria-hidden />{m.steps?.length ? "Je prépare la réponse…" : "Je réfléchis…"}</p>}
               {m.error ? <p role="alert" className="flex items-start gap-2 rounded-xl border border-danger-line bg-danger-soft px-3.5 py-2.5"><CircleAlert size={18} className="mt-0.5 shrink-0 text-danger" aria-hidden />{m.content}</p> : m.content && <Markdown text={m.content} />}
               {!!m.filled && <p className="flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3.5 py-2.5 font-medium"><PencilLine size={17} className="shrink-0 text-accent" aria-hidden />{m.filled} champ{m.filled > 1 ? "s remplis" : " rempli"} sur la page. Relisez, puis enregistrez.</p>}
+              {!!m.filled && onShow && <button type="button" onClick={onShow} className="press h-12 w-full rounded-xl bg-brand font-semibold text-brand-ink min-[75rem]:hidden">Voir le formulaire</button>}
               {m.filled === 0 && <p className="text-sm text-ink-2">Je n&apos;ai pas trouvé ces champs sur la page ouverte.</p>}
               {m.actions?.length && conversationId ? <AssistantActions actions={m.actions} conversationId={conversationId} onAsk={busy ? undefined : onAsk} /> : null}
               {!live && !m.error && m.content && isNative() && (

@@ -86,7 +86,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
             {suggestions.map((s) => <button key={s} type="button" onClick={() => ask({ text: s, files: [] })} className="press block w-full rounded-xl border border-line-2 bg-paper px-4 py-3 text-left text-[15px] font-medium hover:bg-soft">{s}</button>)}
           </div>
         )}
-        <ChatMessages msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
+        <ChatMessages onShow={inline ? undefined : () => setOpen(false)} msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
       </div>
       <div className="p-3"><Composer onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Demandez, je m'en occupe" /></div>
     </div>
@@ -94,7 +94,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 
   if (inline) return panel;
   if (hasOwnAssistant(path) || !open) return null;
-  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="fixed inset-y-0 right-0 z-40 w-full border-l border-line bg-canvas pb-[var(--safe-bottom)] pt-[var(--safe-top)] shadow-2xl sm:w-[460px]">{panel}</div>;
+  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="assistant-side fixed inset-y-0 right-0 z-40 w-full border-l border-line bg-canvas pb-[var(--safe-bottom)] pt-[var(--safe-top)] shadow-2xl sm:w-[460px]">{panel}</div>;
 }
 
 /** Ces pages affichent déjà l'assistant : pas de second bouton. */

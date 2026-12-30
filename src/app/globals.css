@@ -290,6 +290,12 @@ html.camera-on dialog[open] { visibility: visible !important; }
 @keyframes signup-step { from { opacity: 0; transform: translateY(10px); } }
 /* Champ rempli par l'assistant : signalé jusqu'à l'enregistrement, pour être relu. */
 :is(input, select, textarea)[data-filled] { border-color: var(--color-accent) !important; background: var(--color-accent-soft) !important; }
+/* Assistant ouvert à côté d'une page : elle se resserre, pour voir les champs qu'il remplit. */
+@media (min-width: 75rem) {
+  body:has(.assistant-side) .module-page { margin-right: 460px; }
+  body:has(.assistant-side) [data-panel] { right: 460px; }
+}
+body:has(.assistant-side) .assistant-dock { display: none; }
 /* Conversation pleine page : la liste défile, la zone de saisie reste en bas. */
 .talk-page { display: flex; flex-direction: column; height: calc(100dvh - 10rem - var(--safe-top) - var(--safe-bottom)); }
 @media (min-width: 48rem) { .talk-page { height: calc(100dvh - 2.75rem - var(--safe-top)); margin-bottom: -7rem; } }
