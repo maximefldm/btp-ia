@@ -7,11 +7,21 @@ import "./site.css";
 export type QuoteRequest = { jobs: string[]; details: string; name: string; phone: string; email: string; zip: string; trap: string };
 type Send = (r: QuoteRequest) => Promise<{ ok: boolean; message: string }>;
 
-export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
+/** « 7 h 30 » et « 24 h » ne se coupent pas en bout de ligne. */
+const tight = (t?: string) => t?.replace(/(\d) h\b/g, "$1\u00a0h").replace(/\bh (\d\d)\b/g, "h\u00a0$1");
+
+export function ArtisanSite({ site: given, send }: { site: SiteData; send: Send }) {
+  const site = { ...given, reply: tight(given.reply), hours: tight(given.hours), emergency: tight(given.emergency) };
   const [jobs, setJobs] = useState<Part[]>([]);
   const toggle = useCallback((p: Part) => { if (site.jobs.includes(p)) setJobs((l) => (l.includes(p) ? l.filter((x) => x !== p) : [...l, p])); }, [site.jobs]);
   const tel = `tel:${site.phone.replace(/[^+\d]/g, "")}`;
   const ink = inkOn(site.brand);
+  const ask = site.freeQuote ? "Obtenir un devis gratuit" : "Demander un devis";
+  const ready = [
+    site.reply && ["Réponse", site.reply], site.emergency && ["Urgences", site.emergency],
+    site.hours && ["Disponible", site.hours], site.freeQuote && ["Devis", "gratuit"],
+  ].filter((x): x is [string, string] => !!x);
+  const fast = [site.reply && `Réponse ${site.reply}.`, site.emergency && `Urgences ${site.emergency}.`].filter(Boolean).join(" ");
 
   return (
     <div className="as" data-ink={ink === "#ffffff" ? "light" : "dark"} style={{ "--brand": site.brand, "--ink-brand": ink } as CSSProperties}>
@@ -28,11 +38,13 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
           <div className="as-say">
             <h1>{site.headline}</h1>
             <p>{site.intro}</p>
-            <div className="as-do"><a className="as-btn" href="#as-devis">Demander un devis</a><a className="as-btn as-white" href={tel}>Appeler le {site.phone}</a></div>
+            {fast && <p className="as-fast">{fast}</p>}
+            <div className="as-do"><a className="as-btn" href="#as-devis">{ask}</a><a className="as-btn as-white" href={tel}>Appeler le {site.phone}</a></div>
           </div>
           {!!site.years && <p className="as-years"><b>{site.years}</b><span>{site.years > 1 ? "ans" : "an"}<br />d&apos;expérience</span></p>}
         </section>
         <section className="as-proof">
+          {ready.length > 0 && <dl className="as-ready">{ready.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>}
           {site.quality.length > 0 && (
             <div className="as-quality">
               <h2>La qualité du travail</h2>
@@ -48,7 +60,7 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
             {site.services.map((s, i) => (
               <article className="as-service" key={i}>
                 <Photo picture={s.picture} />
-                <div><h3>{s.title}</h3><p>{s.text}</p><a href="#as-devis">Demander un devis</a></div>
+                <div><h3>{s.title}</h3><p>{s.text}</p><a href="#as-devis">{ask}</a></div>
               </article>
             ))}
           </div>
@@ -87,10 +99,12 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
 
         <section className="as-quote" id="as-devis">
           <div className="as-contact">
-            <h2>Demander un devis</h2>
-            <p>Décrivez vos travaux, nous vous rappelons.</p>
+            <h2>{ask}</h2>
+            <p>Décrivez vos travaux, nous vous rappelons.{site.reply && <b> Réponse {site.reply}.</b>}</p>
             <a href={tel} className="as-phone">{site.phone}</a>
             <a href={`mailto:${site.email}`}>{site.email}</a>
+            {site.hours && <span>{site.hours}</span>}
+            {site.emergency && <span>Urgences {site.emergency}</span>}
             {site.address && <span>{site.address}</span>}
             {site.area && <span>{site.area}</span>}
           </div>
@@ -106,7 +120,7 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
           <div className="as-legal">{site.legal.map((l) => <p key={l}>{l}</p>)}</div>
         </div>
       </footer>
-      <div className="as-stick"><a href={tel}>Appeler</a><a href="#as-devis">Devis</a></div>
+      <div className="as-stick"><a href={tel}>Appeler</a><a href="#as-devis">{site.freeQuote ? "Devis gratuit" : "Devis"}</a></div>
     </div>
   );
 }
@@ -166,7 +180,7 @@ function Quote({ site, jobs, toggle, send }: { site: SiteData; jobs: Part[]; tog
       <div className="as-two"><label>Nom<input id="as-nom" name="name" autoComplete="name" maxLength={120} required /></label><label>Code postal<input id="as-cp" name="zip" inputMode="numeric" autoComplete="postal-code" pattern="\d{5}" title="5 chiffres" required /></label></div>
       <div className="as-two"><label>Téléphone<input id="as-tel" name="phone" type="tel" autoComplete="tel" maxLength={30} /></label><label>Email<input id="as-email" name="email" type="email" autoComplete="email" maxLength={200} /></label></div>
       <label className="as-trap" aria-hidden="true">Ne pas remplir<input name="site-web" tabIndex={-1} autoComplete="off" /></label>
-      <button className="as-btn" disabled={state.busy}>{state.busy ? "Envoi en cours…" : "Envoyer ma demande"}</button>
+      <button className="as-btn" disabled={state.busy}>{state.busy ? "Envoi en cours…" : site.freeQuote ? "Recevoir mon devis gratuit" : "Envoyer ma demande"}</button>
       <p className="as-status" role="status" data-ok={state.ok}>{state.message}</p>
       <small>{site.name} utilise ces informations pour répondre à votre demande, rien d&apos;autre.</small>
     </form>

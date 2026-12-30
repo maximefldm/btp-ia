@@ -4,8 +4,8 @@ import clsx from "clsx";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { saveWebsiteAction, writeWebsiteAction } from "@/app/_actions/website";
 import { isStock, JOBS, STOCK, stock, type StockKey } from "@/components/artisan-site/data";
-import { PARTS, QUALITY, QUALITY_MAX, yearsSince, type WebsiteContent } from "@/lib/website";
-import { Button, Card, Field, TextArea } from "./ui";
+import { EMERGENCIES, PARTS, QUALITY, QUALITY_MAX, REPLIES, yearsSince, type Emergency, type Reply, type WebsiteContent } from "@/lib/website";
+import { Button, Card, Field, Select, TextArea } from "./ui";
 
 type Photo = { id: string; name: string; siteName: string | null };
 const COLORS = ["#2447c9", "#8c2f1c", "#0a6a70", "#f4b81a", "#1f5a3a", "#5a3d8a", "#c2410c", "#23272f"];
@@ -17,6 +17,8 @@ const Tick = ({ on, set, children }: { on: boolean; set: (v: boolean) => void; c
 const Tool = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
   <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className="press inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-2 hover:bg-soft disabled:opacity-30">{children}</button>
 );
+
+const choices = (l: Record<string, string>) => [{ value: "", label: "Ne pas l'indiquer" }, ...Object.entries(l).map(([value, label]) => ({ value, label }))];
 
 /** Contenu du site. Tout reste à l'écran jusqu'à « Enregistrer » : le site en ligne ne change pas avant. */
 export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content: WebsiteContent; photos: Photo[]; hasReviews: boolean; hasAi: boolean }) {
@@ -30,7 +32,7 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
   const [dirty, setDirty] = useState(false);
   const [busy, start] = useTransition();
   const set = (v: Partial<WebsiteContent>) => { setC((o) => ({ ...o, ...v })); setDirty(true); setNote({}); };
-  const text = (k: "headline" | "intro" | "city" | "area" | "phone" | "email" | "publisher" | "mediator" | "wantedDomain") => ({ name: k, value: c[k] ?? "", onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value }) });
+  const text = (k: "headline" | "intro" | "city" | "area" | "phone" | "email" | "publisher" | "mediator" | "wantedDomain" | "hours") => ({ name: k, value: c[k] ?? "", onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value }) });
   const service = (i: number, v: Partial<WebsiteContent["services"][number]>) => set({ services: c.services.map((s, j) => (j === i ? { ...s, ...v } : s)) });
   const quality = c.quality ?? [], years = yearsSince(c.since);
   const promise = (i: number, v: Partial<(typeof quality)[number]>) => set({ quality: quality.map((q, j) => (j === i ? { ...q, ...v } : q)) });
@@ -39,7 +41,7 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
   const used = new Set(c.photos.flatMap((p) => [p.id, p.beforeId]));
 
   const save = () => start(async () => {
-    const r = await saveWebsiteAction({ ...c, mediator: c.mediator || null, wantedDomain: c.wantedDomain || null }).catch(() => ({ error: "Pas de réseau. Votre saisie reste à l'écran.", ok: undefined }));
+    const r = await saveWebsiteAction({ ...c, mediator: c.mediator || null, wantedDomain: c.wantedDomain || null, hours: c.hours || null }).catch(() => ({ error: "Pas de réseau. Votre saisie reste à l'écran.", ok: undefined }));
     setNote({ error: r?.error, ok: r?.ok });
     if (!r?.error) setDirty(false);
   });
@@ -108,6 +110,16 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
             <label className="flex items-center gap-2 text-sm"><input type="color" value={c.brand} onChange={(e) => set({ brand: e.target.value })} className="h-10 w-12 rounded-lg border border-line-2 bg-paper p-1" />Autre couleur</label>
           </div>
         </fieldset>
+      </Card>
+
+      <Card title="Réactivité et devis">
+        <p className="mb-3 text-sm">Affiché en grand dès l&apos;arrivée. Indiquez ce que vous tenez vraiment : le client s&apos;y fiera.</p>
+        <Tick on={!!c.freeQuote} set={(v) => set({ freeQuote: v })}><b>Mes devis sont gratuits</b> : tous les boutons du site proposent un devis gratuit</Tick>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <Select label="Je réponds aux demandes" name="reply" value={c.reply ?? ""} onChange={(e) => set({ reply: (e.target.value || null) as Reply | null })} options={choices(REPLIES)} />
+          <Select label="Je prends les urgences" name="emergency" value={c.emergency ?? ""} onChange={(e) => set({ emergency: (e.target.value || null) as Emergency | null })} options={choices(EMERGENCIES)} />
+          <Field label="Jours et heures" maxLength={80} placeholder="Du lundi au samedi, 8 h à 19 h" className="sm:col-span-2" {...text("hours")} />
+        </div>
       </Card>
 
       <Card title="Expérience et qualité">
