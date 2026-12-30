@@ -209,7 +209,7 @@ async function settle(op: QueuedOp, r: Answer) {
   if (op.kind === "photo" && op.payload.original && r.documentId) await queueAdd({ id: `${op.id}-o`, owner: op.owner, kind: "original", at: op.at, payload: { documentId: r.documentId, siteId: op.payload.siteId, original: op.payload.original }, label: op.label });
   if (["form", "action", "clock_in", "clock_out"].includes(op.kind)) answers.set(op.id, r);
   if (r.status === "applied" && typeof window !== "undefined") window.dispatchEvent(new Event(SENT_EVENT));
-  if (r.status === "rejected") await rejectedAdd({ id: op.id, owner: op.owner, label: op.label, message: r.message ?? "Refusé", at: op.at });
+  if (r.status === "rejected") await rejectedAdd({ id: op.id, owner: op.owner, label: op.label, message: r.message ?? "Refusé", at: op.at, ...(op.kind === "action" && op.payload.fields ? { redo: { page: op.payload.page, name: op.payload.name, fields: op.payload.fields.filter((f): f is [string, string] => typeof f[1] === "string") } } : {}) });
   await queueRemove(op.id);
   return true;
 }

@@ -85,6 +85,16 @@ export async function prepare(owner: string, opts: { all?: boolean; onProgress?:
         if (!r || r.stop) return { ok: false, reason: "network" };
         docs += Object.values(r).filter((x) => x === "kept").length;
       }
+    // La maison en 3D : une seule fois, et seulement si la personne a des plans.
+    if (list.pages.some((p) => p.url.startsWith("/sites/drawings/")) && (rule === "all" || (rule === "wifi" && wifi))) {
+      const cache = await caches.open("btp-public-v1");
+      for (const f of (process.env.MODELS_3D ?? "").split(",").filter(Boolean)) {
+        if (await cache.match(`/3d/${f}`)) continue;
+        const res = await fetch(`/3d/${f}`).catch(() => null);
+        if (!res) return { ok: false, reason: "network" };
+        await res.arrayBuffer(); // le service worker en garde la copie au passage
+      }
+    }
     await kvSet("prepared-at", { at: new Date().toISOString(), pages: list.pages.length, documents: docs });
     await ask({ type: "tidy" });
     window.dispatchEvent(new Event(PREPARE_EVENT));

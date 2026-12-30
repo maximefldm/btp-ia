@@ -7,7 +7,6 @@ import { canDispute } from "@/server/services/disputes";
 import { canRisks, highRiskCount } from "@/server/services/risks";
 import { canCapture } from "@/server/services/captures";
 import { canPassport } from "@/server/services/passport";
-import { canTwin } from "@/server/services/twin";
 import { canWatch } from "@/server/services/watch";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";

@@ -370,7 +370,15 @@ async function keepFiles({ owner, urls }) {
   return out;
 }
 
+/**
+ * Script d'un calcul en arrière-plan (carte, 3D) : il lit ses réglages dans la fin de sa propre adresse. Une réponse qui porte
+ * déjà une adresse, venue du cache ou du réseau, la remplace sans cette fin, et la carte restait vide. Sans adresse, tout est gardé.
+ */
+const asWorker = (req, res) => (/worker/.test(req.destination) && res.ok ? new Response(res.body, { status: 200, headers: res.headers }) : res);
 async function cacheFirst(req) {
+  return asWorker(req, await fromStatic(req));
+}
+async function fromStatic(req) {
   const hit = await caches.match(req, { cacheName: STATIC });
   if (hit) return hit;
   const res = await fetch(req);

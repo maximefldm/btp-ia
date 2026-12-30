@@ -8,6 +8,7 @@ import { listClients } from "./clients";
 import { canConnect } from "./connect";
 import { canDispute, listDisputes } from "./disputes";
 import { listDocuments } from "./documents";
+import { listDrawings } from "./drawings";
 import { canControl } from "./findings";
 import { listChannels } from "./messaging";
 import { canPassport } from "./passport";
@@ -37,7 +38,7 @@ export async function offlinePages(ctx: Ctx): Promise<{ owner: string; pages: Of
   const staff = ctx.role !== "subcontractor";
   /** Une rubrique en panne ou refusée n'empêche pas de garder les autres. */
   const list = <T>(ok: boolean, fn: () => Promise<T[]>) => (ok ? fn().catch((e): T[] => { if (!(e instanceof AppError)) console.error("[hors ligne]", e); return []; }) : Promise.resolve([] as T[]));
-  const [sites, clients, quotes, invoices, tasks, channels, workers, stock, prospects, disputes, docs] = await Promise.all([
+  const [sites, clients, quotes, invoices, tasks, channels, workers, stock, prospects, disputes, docs, drawings] = await Promise.all([
     list(can(ctx, "sites.read"), () => listSites(ctx)),
     list(can(ctx, "clients.read"), () => listClients(ctx, { limit: 80 })),
     list(can(ctx, "quotes.read"), () => listQuotes(ctx, { page: 1 })),
@@ -49,6 +50,7 @@ export async function offlinePages(ctx: Ctx): Promise<{ owner: string; pages: Of
     list(can(ctx, "prospects.read"), () => listProspects(ctx)),
     list(canDispute(ctx), () => listDisputes(ctx)),
     list(can(ctx, "documents.read"), () => listDocuments(ctx, { limit: 400 })),
+    list(staff && can(ctx, "documents.read"), () => listDrawings(ctx)),
   ]);
   const active = sites.filter((s) => ACTIVE.includes(s.status));
   const pages: OfflinePage[] = [];
@@ -101,6 +103,7 @@ export async function offlinePages(ctx: Ctx): Promise<{ owner: string; pages: Of
   hot(canDispute(ctx), "/litiges");
   hot(canConnect(ctx), "/connect");
   hot(true, "/notifications", "/settings", "/settings/appareil", "/aide");
+  each(drawings.map((d) => ({ id: d.id, at: d.updatedAt })), 25, "/sites/drawings");
   each(clients.map((c) => ({ id: c.id, at: c.updatedAt })), 60, "/clients");
   each(quotes.map((q) => ({ id: q.quote.id, at: q.quote.updatedAt })), 40, "/quotes");
   each(invoices.map((i) => ({ id: i.invoice.id, at: i.invoice.updatedAt })), 40, "/invoices");

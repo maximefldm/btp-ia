@@ -4,11 +4,11 @@ import { useRouter } from "next/navigation";
 import type { ActionState } from "@/lib/forms";
 import type { ActionFormProps } from "./action-form";
 import { currentOwner, seenAt } from "@/lib/offline/owner";
-import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
+import { kvGet, kvSet, QUEUE_EVENT, queueAll, type Refill } from "@/lib/offline/store";
 import { KEPT, submitAction, submitClock, submitForm } from "@/lib/offline/sync";
 import clsx from "clsx";
 import { useGo } from "@/components/use-go";
-import { fresh, KEPT_TEXT, useKept } from "@/lib/fresh";
+import { fresh, KEPT_TEXT, setBox, useKept } from "@/lib/fresh";
 
 /** Formulaire utilisable sans réseau : nom dans `offline-ops.ts`, et de quoi le reconnaître dans la liste des envois. */
 export interface OfflineForm {
@@ -69,6 +69,31 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
   useEffect(() => {
     for (const el of form.current?.elements ?? []) if (el instanceof HTMLSelectElement) firstChoice.set(el, el.value);
   }, [writtenAt]);
+  // Saisie refusée que la personne veut corriger : le formulaire se rouvre rempli.
+  useEffect(() => {
+    if (!auto) return;
+    const t = setTimeout(async () => {
+      const el = form.current, r = await kvGet<Refill | null>("refill").catch(() => null);
+      if (!el || !r || r.name !== auto || r.page !== window.location.pathname) return;
+      const mine = new Map<string, string[]>();
+      for (const [k, v] of r.fields) mine.set(k, [...(mine.get(k) ?? []), v]);
+      if (mine.has("id") && new FormData(el).get("id") !== mine.get("id")![0]) return; // une autre fiche de la même page
+      await kvSet("refill", null);
+      const fill = () => {
+        for (const b of el.elements) {
+          if (!(b instanceof HTMLInputElement || b instanceof HTMLSelectElement || b instanceof HTMLTextAreaElement) || !b.name || ["hidden", "file"].includes(b.type)) continue;
+          if (b.type === "checkbox" || b.type === "radio") setBox(b, "", !!mine.get(b.name)?.includes(b.value));
+          else if (mine.has(b.name)) setBox(b, mine.get(b.name)![0]);
+        }
+      };
+      fill();
+      el.dispatchEvent(new CustomEvent("btp:refill", { detail: Object.fromEntries(r.fields) }));
+      setTimeout(fill, 60); // champs apparus avec un choix (nouveau client)
+      el.closest("details")?.setAttribute("open", "");
+      setTimeout(() => { el.scrollIntoView({ block: "center" }); setLocal({ ok: "Votre saisie est revenue. Corrigez-la, puis envoyez-la à nouveau." }); }, 100);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [auto]);
   // Clients et chantiers créés sans réseau : à choisir ici avant même d'exister sur le serveur, qui fera le lien.
   useEffect(() => {
     const el = form.current;

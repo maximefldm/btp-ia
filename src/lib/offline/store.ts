@@ -74,7 +74,10 @@ export interface Rejected {
   label: string;
   message: string;
   at: string;
+  /** De quoi rouvrir la page avec la saisie déjà remplie, pour la corriger. Les fichiers joints sont à remettre. */
+  redo?: Refill;
 }
+export interface Refill { page: string; name: string; fields: [string, string][] }
 
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {

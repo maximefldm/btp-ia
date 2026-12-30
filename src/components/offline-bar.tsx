@@ -162,8 +162,10 @@ function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
   }, [ready, owner]);
 
   const conflicts = queue.filter((q): q is ActionOp => q.kind === "action" && !!q.conflict);
+  // La carte est en haut de la page : ce bouton y mène, où que la personne soit.
+  const call = conflicts.length > 0 && <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="press fixed inset-x-0 bottom-[calc(6rem+var(--safe-bottom))] z-40 mx-auto w-fit rounded-full bg-ink px-5 py-3 text-sm font-semibold text-on-ink shadow-lg md:bottom-6">{conflicts.length > 1 ? `${conflicts.length} choix à faire` : "Un choix à faire"}</button>;
   const choices = conflicts.map((op) => <ConflictCard key={op.id} op={op} onDone={() => { void reload(); router.refresh(); }} />);
-  if (field) return choices.length ? <section aria-label="Choix à faire" className="mb-4 space-y-3">{choices}</section> : null;
+  if (field) return choices.length ? <section aria-label="Choix à faire" className="mb-4 space-y-3">{choices}{call}</section> : null;
   const pending = queue.filter((q) => !(q.kind === "action" && q.conflict));
   const waiting = pending.length;
   const analyses = queue.filter((q) => q.kind === "form" && q.later).length;
@@ -173,6 +175,7 @@ function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
   return (
     <section aria-label="Synchronisation" className="mb-4 space-y-3">
       {choices}
+      {call}
       {(stale || waiting > 0) && (
         <div className="rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-live="polite">
@@ -205,6 +208,7 @@ function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
             {refused.map((r) => (
               <li key={r.id} className="flex items-start gap-3">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><b className="font-semibold">{r.label}</b> · {when(r.at)}<span className="block">{r.message}</span></span>
+                {r.redo && <button type="button" onClick={async () => { await kvSet("refill", r.redo); await rejectedRemove(r.id); window.location.assign(r.redo!.page); }} className="shrink-0 font-semibold text-accent hover:underline">Corriger</button>}
                 <button type="button" onClick={() => void rejectedRemove(r.id)} className="shrink-0 font-medium text-accent hover:underline">J&apos;ai vu</button>
               </li>
             ))}
