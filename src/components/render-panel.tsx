@@ -12,7 +12,7 @@ const MAIN: Record<RenderKind, string> = { photo: "image.jpg", visit: "", film: 
 const ABOUT: Record<RenderKind, string> = { photo: "La vue affichée, en photo", visit: "Chaque pièce, à regarder tout autour", film: "Toute la maison, pièce après pièce" };
 
 /** Demander une image, une visite 360° ou un film, suivre le calcul, voir et envoyer le résultat. */
-export function RenderPanel({ data, eye, drawingId, name, evening }: { evening: boolean; data: DrawingData; eye: () => Eye | null; drawingId: string; name: string }) {
+export function RenderPanel({ data, eye, drawingId, name, evening, level }: { /** Niveau regardé, ou null pour la maison entière. */ level: number | null; evening: boolean; data: DrawingData; eye: () => Eye | null; drawingId: string; name: string }) {
   const [list, setList] = useState<RenderView[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export function RenderPanel({ data, eye, drawingId, name, evening }: { evening: 
     setBusy(false);
   };
   const ask = (kind: RenderKind) => act(async () => {
-    const { file, stops } = await (await import("./scene-file")).sceneFile(data, kind, eye(), evening);
+    const { file, stops } = await (await import("./scene-file")).sceneFile(data, kind, eye(), evening, level);
     const fd = new FormData();
     fd.set("scene", file, "scene.gz");
     fd.set("stops", JSON.stringify(kind === "visit" ? stops : []));

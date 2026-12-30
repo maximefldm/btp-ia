@@ -8,6 +8,7 @@ import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
 import { withItems } from "@/lib/furniture";
 import { planChanges } from "@/lib/drawing-diff";
+import { allRooms, storeys } from "@/lib/levels";
 import { HEALTH, metricLabel, metricText } from "@/lib/connect";
 import { dateFr, qtyFr } from "@/lib/format";
 import { levelRank, zoneIn, type TwinZone } from "@/lib/twin";
@@ -48,7 +49,7 @@ export async function twinView(ctx: Ctx, siteId: string) {
     const zones = await tx.select().from(siteZones).where(and(eq(siteZones.siteId, siteId), isNull(siteZones.deletedAt))).orderBy(asc(siteZones.name));
     const levels = (await tx.select({ id: siteDrawings.id, name: siteDrawings.name, data: siteDrawings.data, version: siteDrawings.version, updatedAt: siteDrawings.updatedAt }).from(siteDrawings).where(and(eq(siteDrawings.siteId, siteId), isNull(siteDrawings.deletedAt))).orderBy(asc(siteDrawings.createdAt)).limit(20))
       .map((l) => ({ ...l, data: withItems(l.data), level: l.data.origin?.level ?? l.name }))
-      .filter((l) => l.data.rooms.length)
+      .filter((l) => allRooms(l.data).length)
       .sort((a, b) => levelRank(a.level) - levelRank(b.level));
     const work = seesTasks ? await tx.select().from(tasks).where(and(eq(tasks.siteId, siteId), isNull(tasks.deletedAt))).orderBy(asc(tasks.dueDate)).limit(1000) : [];
     const photos = await tx.select({ id: documents.id, name: documents.name, zoneId: documents.zoneId, takenAt: documents.takenAt, createdAt: documents.createdAt, description: documents.description }).from(documents).where(and(eq(documents.siteId, siteId), eq(documents.kind, "photo"), isNull(documents.annotatedFromId), await visibleDocumentScope(tx, ctx))).orderBy(desc(documents.createdAt)).limit(1000);
@@ -102,7 +103,7 @@ export async function twinView(ctx: Ctx, siteId: string) {
       from: iso(site.startDate && `${site.startDate}T00:00:00Z` < iso(site.createdAt) ? new Date(`${site.startDate}T00:00:00Z`) : site.createdAt),
       now: iso(new Date()),
       zones: twin, loose, changes, models,
-      levels: levels.map((l) => ({ id: l.id, name: l.name, data: l.data, free: l.data.rooms.filter((r) => !linked.has(`${l.id}:${r.id}`)).length })),
+      levels: levels.flatMap((l) => { const floors = storeys(l.data).filter((f) => f.data.rooms.length); return floors.map((f) => ({ id: l.id, key: `${l.id}:${f.index}`, plan: l.name, name: floors.length > 1 ? `${l.name} · ${f.name}` : l.name, data: f.data, free: f.data.rooms.filter((r) => !linked.has(`${l.id}:${r.id}`)).length })); }),
     };
   });
 }
@@ -119,13 +120,16 @@ export async function zonesFromDrawing(ctx: Ctx, input: { drawingId: string }) {
     await assertSiteAccess(tx, ctx, "documents.write", d.siteId);
     const zones = await tx.select().from(siteZones).where(and(eq(siteZones.siteId, d.siteId), isNull(siteZones.deletedAt)));
     let made = 0;
-    for (const room of d.data.rooms) {
+    const rooms = storeys(d.data).flatMap((l) => l.data.rooms.map((r) => ({ id: r.id, name: r.name, level: l.name })));
+    for (const room of rooms) {
+      // « Dégagement » ou « WC » à deux étages : le niveau départage les zones.
+      const twice = rooms.some((r) => r !== room && r.name.trim().toLowerCase() === room.name.trim().toLowerCase());
       if (zones.some((x) => x.drawingId === d.id && x.roomId === room.id)) continue;
-      const same = zones.find((x) => !x.roomId && x.name.trim().toLowerCase() === room.name.trim().toLowerCase());
+      const name = (twice ? `${room.name} (${room.level})` : room.name).slice(0, 120), same = zones.find((x) => !x.roomId && x.name.trim().toLowerCase() === name.trim().toLowerCase());
       if (same) {
         await tx.update(siteZones).set({ drawingId: d.id, roomId: room.id }).where(eq(siteZones.id, same.id));
         same.roomId = room.id;
-      } else await tx.insert(siteZones).values({ companyId: ctx.companyId, siteId: d.siteId, name: room.name.slice(0, 120), drawingId: d.id, roomId: room.id, createdBy: ctx.userId });
+      } else await tx.insert(siteZones).values({ companyId: ctx.companyId, siteId: d.siteId, name, drawingId: d.id, roomId: room.id, createdBy: ctx.userId });
       made++;
     }
     if (made) await record(tx, ctx, { type: "twin.zones_linked", entityType: "site", entityId: d.siteId, payload: { drawingId: d.id, name: d.name, count: made } });
@@ -174,7 +178,7 @@ export async function linkRoom(ctx: Ctx, input: { zoneId: string; drawingId?: st
     const to = d.drawingId && d.roomId ? { drawingId: d.drawingId, roomId: d.roomId } : { drawingId: null, roomId: null };
     if (to.drawingId) {
       const [plan] = await tx.select({ siteId: siteDrawings.siteId, data: siteDrawings.data }).from(siteDrawings).where(and(eq(siteDrawings.id, to.drawingId), isNull(siteDrawings.deletedAt)));
-      if (plan?.siteId !== zone.siteId || !plan.data.rooms.some((r) => r.id === to.roomId)) throw notFound("Pièce");
+      if (plan?.siteId !== zone.siteId || !allRooms(plan.data).some((r) => r.id === to.roomId)) throw notFound("Pièce");
       const [taken] = await tx.select({ name: siteZones.name }).from(siteZones).where(and(eq(siteZones.drawingId, to.drawingId), eq(siteZones.roomId, to.roomId!), notInArray(siteZones.id, [zone.id]), isNull(siteZones.deletedAt)));
       if (taken) throw new AppError(`Cette pièce est déjà la zone « ${taken.name} »`, "conflict");
     }

@@ -33,13 +33,13 @@ export default async function TwinPage({ params, searchParams }: { params: Promi
   const mine = v.loose.filter((l) => linkRight(ctx, l.kind));
   const names = new Map(v.zones.map((z) => [z.id, z.name]));
   const ready = mine.filter((l) => l.zoneId), rest = mine.filter((l) => !l.zoneId);
-  const free = v.levels.filter((l) => l.free > 0);
+  const plans = [...new Map(v.levels.map((l) => [l.id, { id: l.id, name: l.plan, free: v.levels.filter((x) => x.id === l.id).reduce((n, x) => n + x.free, 0) }])).values()], free = plans.filter((l) => l.free > 0);
   return (
     <>
       <PageHeader title="Jumeau du chantier" subtitle={<>{v.site.name}, chaque pièce avec ce qui s&apos;y passe</>}
         actions={<>{v.site.buildingId && <LinkButton href={`/passeports/${v.site.buildingId}`}>Passeport du bâtiment</LinkButton>}<LinkButton href={`/sites/${id}`}>Fiche chantier</LinkButton></>}
         stats={<>
-          <Stat label="Zones suivies" icon={<Layers size={17} />} value={v.zones.length} hint={v.levels.length ? `${v.levels.length} plan${v.levels.length > 1 ? "s" : ""} 3D` : "Aucun plan 3D"} />
+          <Stat label="Zones suivies" icon={<Layers size={17} />} value={v.zones.length} hint={plans.length ? `${plans.length} plan${plans.length > 1 ? "s" : ""} 3D` : "Aucun plan 3D"} />
           <Stat label="Zones terminées" icon={<Box size={17} />} value={known.filter((s) => s.progress === 100).length} hint={known.length < v.zones.length ? `${v.zones.length - known.length} sans information` : undefined} />
           <Stat label="Problèmes" icon={<TriangleAlert size={17} />} value={issues} tone={issues ? "danger" : "ok"} hint="Réserves, retards, blocages" />
           <Stat label="Appareils" icon={<Radio size={17} />} value={devices} tone={alarms ? "danger" : undefined} hint={alarms ? `${alarms} en alerte` : undefined} />

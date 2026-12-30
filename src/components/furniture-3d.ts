@@ -53,8 +53,11 @@ const PHOTO = {
   duvet: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#d9d3c7", relief: 1, roughness: 1 },
   linen: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#ffffff", relief: 0.8, roughness: 1 },
   curtain: { file: "lin", size: 0.27, tint: [0.749, 0.749, 0.749], color: "#f1ece3", relief: 0.8, roughness: 1 },
+  clay: { file: "tuile", size: 2.6, tint: [0.342, 0.114, 0.047], relief: 1.6, roughness: 0.85 },
+  dark: { file: "tuile-sombre", like: "tuile", size: 2.6, tint: [0.051, 0.055, 0.064], relief: 1.6, roughness: 0.6 },
+  slate: { file: "ardoise", size: 3, high: 2.275, tint: [0.156, 0.15, 0.133], color: "#a9b4c4", relief: 1.2, roughness: 0.6 },
   rug: { file: "tapis", size: 0.5, tint: [0.814, 0.648, 0.498], color: "#eee9e2", relief: 1.4, roughness: 1 },
-} satisfies Record<string, { file: string; /** Taille réelle de la photo, en mètres. */ size: number; /** Veines dans l'autre sens. */ turn?: boolean; tint: [number, number, number]; color?: string; relief: number; gloss?: boolean; roughness: number }>;
+} satisfies Record<string, { file: string; /** Taille réelle de la photo, en mètres. */ size: number; /** Hauteur, si la photo n'est pas carrée. */ high?: number; /** Relief d'une autre photo. */ like?: string; /** Veines dans l'autre sens. */ turn?: boolean; tint: [number, number, number]; color?: string; relief: number; gloss?: boolean; roughness: number }>;
 const PLAIN = {
   render: { color: "#e2ddd3", roughness: 0.95 },
   cut: { color: "#4b5058", roughness: 0.9 },
@@ -151,13 +154,13 @@ export class Matters {
   /** Attend que toutes les photos demandées soient là. */
   ready() { return Promise.allSettled(this.waiting); }
   /** Photo de public/3d. `color` : image en couleur, sinon relief ou brillance. */
-  photo(file: string, size: number, color = false, turn = false): T.Texture {
+  photo(file: string, size: number, color = false, turn = false, high = size): T.Texture {
     const key = `${file}${turn}`, old = this.files.get(key);
     if (old) return old;
     const { three } = this, t = new three.Texture();
     this.waiting.push(new three.ImageLoader().loadAsync(`/3d/${file}.webp`).then((image) => { t.image = image; t.needsUpdate = true; this.drawn(); }));
     t.wrapS = t.wrapT = three.RepeatWrapping;
-    t.repeat.set(1 / size, 1 / size);
+    t.repeat.set(1 / size, 1 / high);
     if (turn) t.rotation = Math.PI / 2;
     if (color) t.colorSpace = three.SRGBColorSpace;
     t.anisotropy = this.sharp;
@@ -185,8 +188,8 @@ export class Matters {
       this.textures.push(map);
       m = new three.MeshStandardMaterial({ map, roughness });
     } else if (name in PHOTO) {
-      const p: { file: string; size: number; turn?: boolean; color?: string; relief: number; gloss?: boolean; roughness: number } = PHOTO[name as keyof typeof PHOTO];
-      m = new three.MeshStandardMaterial({ color: p.color ?? "#ffffff", roughness: p.roughness, map: this.photo(p.file, p.size, true, p.turn), ...(p.relief ? { normalMap: this.photo(`${p.file}-relief`, p.size, false, p.turn), normalScale: new three.Vector2(p.relief, p.relief) } : {}) });
+      const p: { file: string; like?: string; size: number; high?: number; turn?: boolean; color?: string; relief: number; gloss?: boolean; roughness: number } = PHOTO[name as keyof typeof PHOTO];
+      m = new three.MeshStandardMaterial({ color: p.color ?? "#ffffff", roughness: p.roughness, map: this.photo(p.file, p.size, true, p.turn, p.high), ...(p.relief ? { normalMap: this.photo(`${p.like ?? p.file}-relief`, p.size, false, p.turn, p.high), normalScale: new three.Vector2(p.relief, p.relief) } : {}) });
       if (p.gloss) m.roughnessMap = this.photo(`${p.file}-brillance`, p.size, false, p.turn);
     } else m = new three.MeshStandardMaterial(PLAIN[name as keyof typeof PLAIN]);
     const tone = this.tone(name);
@@ -224,10 +227,12 @@ export class Pile {
   /** Parties lumineuses des luminaires posés, dans le repère de la maison : allumées le soir. */
   readonly bulbs: Bulb[] = [];
   private count = 0;
+  /** Hauteur du niveau : tout ce qui est posé ensuite monte d'autant. */
+  lift = 0;
   constructor(readonly three: Three, readonly models?: Matters["models"], readonly record = false) { this.m = new three.Matrix4(); }
   /** Pose les volumes suivants dans le repère d'un objet : x largeur, y profondeur (dos en négatif), z hauteur. */
   at(x: number, y: number, z: number, degrees: number) {
-    this.m.makeRotationY((-degrees * Math.PI) / 180).setPosition(x, z, y);
+    this.m.makeRotationY((-degrees * Math.PI) / 180).setPosition(x, z + this.lift, y);
   }
   add(matter: Matter, g: T.BufferGeometry, own = matter.startsWith("model:")) {
     const flat = g.index ? g.toNonIndexed() : g;

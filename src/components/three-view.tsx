@@ -39,7 +39,7 @@ const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm
  * Vue 3D (axe Y vers le haut). `build` remplit la scène et peut rendre une fonction de nettoyage.
  * La bibliothèque n'est chargée qu'à l'ouverture d'une vue 3D. `build` doit être stable (useCallback).
  */
-export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto, eye: () => Eye | null) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
+export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /** Boutons ajoutés sur la vue. */ tools?: (photo: TakePhoto, eye: () => Eye | null, walking: boolean) => React.ReactNode; build: (v: View3D) => void | (() => void) | Promise<void | (() => void)>; label: string; className?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const stick = useRef({ x: 0, y: 0 });
   const walk = useRef<{ start: () => boolean; stop: () => void; go: () => void } | null>(null);
@@ -187,7 +187,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
           side *= (SPEED * dt) / n;
           if (ahead || side) {
             spot = world.move(spot, -Math.sin(yaw) * ahead + Math.cos(yaw) * side, -Math.cos(yaw) * ahead - Math.sin(yaw) * side);
-            setPlace(where?.(spot.x, spot.z) ?? null);
+            setPlace(where?.(spot.x, spot.z, spot.y) ?? null);
           }
           eye += (spot.y - eye) * Math.min(1, dt * 10);
           if (Math.abs(spot.y - eye) < 0.002) eye = spot.y;
@@ -249,7 +249,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
             camera.near = 0.05;
             camera.far = 1000;
             lens();
-            setPlace(where?.(spot.x, spot.z) ?? null);
+            setPlace(where?.(spot.x, spot.z, spot.y) ?? null);
             look();
             canvas.focus({ preventScroll: true });
             return true;
@@ -349,7 +349,7 @@ export function ThreeView({ build, label, className = "h-[60vh]", tools }: { /**
             {note && <p role="status" className="w-fit rounded-md bg-paper/90 px-2 py-1 text-xs text-ink-2">{note}</p>}
           </div>
           <div className="flex w-full flex-wrap items-start justify-end gap-2 *:pointer-events-auto">
-            {tools && ready && tools((width) => (shoot.current ? shoot.current(width) : Promise.reject(new Error("photo"))), () => eye.current?.() ?? null)}
+            {tools && ready && tools((width) => (shoot.current ? shoot.current(width) : Promise.reject(new Error("photo"))), () => eye.current?.() ?? null, walking)}
             {walking && <button type="button" className={button} onClick={() => setFull(!full)}>{full ? "Réduire" : "Plein écran"}</button>}
             {canWalk && <button type="button" className={button} onClick={walking ? leave : enter}>{walking ? "Quitter la visite" : "Visiter à pied"}</button>}
           </div>

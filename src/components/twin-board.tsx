@@ -28,7 +28,7 @@ export function TwinBoard({ view, initialZone, can }: { view: TwinView; initialZ
   const [shape, setShape] = useState<"3d" | "2d" | "list">(view.levels.length ? "3d" : "list");
   const [zoneId, setZoneId] = useState(view.zones.some((z) => z.id === initialZone) ? initialZone : null);
   const [free, setFree] = useState<{ drawingId: string; roomId: string } | null>(null);
-  const [level, setLevel] = useState<string>(() => view.levels.find((l) => l.id === view.zones.find((z) => z.id === initialZone)?.drawingId)?.id ?? view.levels[0]?.id ?? "");
+  const [level, setLevel] = useState<string>(() => { const z = view.zones.find((x) => x.id === initialZone); return (view.levels.find((l) => l.id === z?.drawingId && l.data.rooms.some((r) => r.id === z.roomId)) ?? view.levels[0])?.key ?? ""; });
   const first = Date.parse(view.from.slice(0, 10)), days = Math.max(0, Math.round((Date.parse(view.now.slice(0, 10)) - first) / DAY));
   const [day, setDay] = useState(days);
   const live = day >= days;
@@ -44,7 +44,7 @@ export function TwinBoard({ view, initialZone, can }: { view: TwinView; initialZ
 
   const states = useMemo(() => new Map(view.zones.map((z) => [z.id, zoneState(z, at, live)])), [view.zones, at, live]);
   const byRoom = useMemo(() => new Map(view.zones.flatMap((z) => (z.roomId ? [[`${z.drawingId}:${z.roomId}`, z] as const] : []))), [view.zones]);
-  const levels = useMemo(() => (level === "all" ? view.levels : view.levels.filter((l) => l.id === level)), [view.levels, level]);
+  const levels = useMemo(() => (level === "all" ? view.levels : view.levels.filter((l) => l.key === level)), [view.levels, level]);
 
   const pick = useCallback((id: string | null) => {
     setZoneId(id);
@@ -65,13 +65,13 @@ export function TwinBoard({ view, initialZone, can }: { view: TwinView; initialZ
 
   const look: Looks = useCallback((drawingId, roomId): RoomLook => {
     const z = byRoom.get(`${drawingId}:${roomId}`), s = z && states.get(z.id);
-    const room = view.levels.find((l) => l.id === drawingId)?.data.rooms.find((r) => r.id === roomId);
+    const room = view.levels.filter((l) => l.id === drawingId).flatMap((l) => l.data.rooms).find((r) => r.id === roomId);
     if (!z || !s) return { tone: "none", name: room?.name ?? "", figure: "pas reliée", issues: 0, devices: 0, selected: free?.drawingId === drawingId && free.roomId === roomId };
     return { tone: zoneTone(mode, s, at), name: z.name, figure: zoneFigure(mode, s), issues: s.openDefects, devices: s.devices.length, selected: z.id === zoneId };
   }, [byRoom, states, view.levels, mode, at, zoneId, free]);
 
   const zone = view.zones.find((z) => z.id === zoneId) ?? null;
-  const room = free && view.levels.find((l) => l.id === free.drawingId)?.data.rooms.find((r) => r.id === free.roomId);
+  const room = free && view.levels.filter((l) => l.id === free.drawingId).flatMap((l) => l.data.rooms).find((r) => r.id === free.roomId);
   const loose = view.zones.filter((z) => !z.roomId);
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -82,13 +82,13 @@ export function TwinBoard({ view, initialZone, can }: { view: TwinView; initialZ
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {view.levels.length > 1 && shape !== "list" && (
             <select aria-label="Niveau" value={level} onChange={(e) => setLevel(e.target.value)} className="min-w-0 max-w-full rounded-lg border border-line-2 bg-paper px-2.5 py-1.5 text-sm">
-              {view.levels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              {view.levels.map((l) => <option key={l.key} value={l.key}>{l.name}</option>)}
               {shape === "3d" && <option value="all">Tous les niveaux</option>}
             </select>
           )}
           {view.levels.length > 0 && (
             <div role="group" aria-label="Affichage" className="ml-auto flex gap-1.5">
-              {([["3d", "Maquette"], ["2d", "Plan"], ["list", "Liste"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={shape === k} onClick={() => { setShape(k); if (k === "2d" && level === "all") setLevel(view.levels[0].id); }} className={chip}>{l}</button>)}
+              {([["3d", "Maquette"], ["2d", "Plan"], ["list", "Liste"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={shape === k} onClick={() => { setShape(k); if (k === "2d" && level === "all") setLevel(view.levels[0].key); }} className={chip}>{l}</button>)}
             </div>
           )}
         </div>
@@ -229,9 +229,9 @@ const None = ({ children }: { children: React.ReactNode }) => <p className="text
 
 function ZonePanel({ zone, s, live, view, can, onClose }: { zone: TwinZone; s: ZoneState; live: boolean; view: TwinView; can: TwinCan; onClose: () => void }) {
   const siteId = view.site.id;
-  const plan = view.levels.find((l) => l.id === zone.drawingId);
+  const plan = view.levels.find((l) => l.id === zone.drawingId && l.data.rooms.some((r) => r.id === zone.roomId));
   const placed = plan?.data.rooms.find((r) => r.id === zone.roomId);
-  const changes = placed ? view.changes.filter((c) => c.drawing === plan!.name).flatMap((c) => c.changes.filter((x) => x.roomId === zone.roomId).map((x) => ({ ...x, at: c.at, by: c.by }))) : [];
+  const changes = placed ? view.changes.filter((c) => c.drawing === plan!.plan).flatMap((c) => c.changes.filter((x) => x.roomId === zone.roomId).map((x) => ({ ...x, at: c.at, by: c.by }))) : [];
   const history = [
     ...s.tasks.filter((t) => t.doneAt).map((t) => ({ at: t.doneAt!, text: `Tâche terminée : ${t.title}` })),
     ...s.defects.flatMap((d) => [{ at: d.at, text: `Réserve : ${d.title}` }, ...(d.verifiedAt ? [{ at: d.verifiedAt, text: `Reprise vérifiée : ${d.title}` }] : [])]),

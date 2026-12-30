@@ -3,6 +3,7 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import example from "@/assets/chantier-3d.webp";
 import type { DrawingData } from "@/lib/drawing";
+import { startLevel } from "@/lib/levels";
 import { ThreeView, type View3D } from "./three-view";
 
 const WIDE = "(min-width: 768px)";
@@ -15,7 +16,7 @@ const watch = (fn: () => void) => {
 /** Le vrai plan du chantier, meublé et éclairé. `initial` n'est lu qu'une fois : les rafraîchissements de l'accueil ne reconstruisent pas la vue. */
 function LivePlan({ initial, name }: { initial: DrawingData; name: string }) {
   const [data] = useState(initial);
-  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, data, () => null), [data]);
+  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, data, () => null, { evening: !!data.evening, level: startLevel(data) }), [data]);
   return <ThreeView build={build} label={`Vue 3D de ${name}`} className="h-full rounded-none! border-0!" />;
 }
 

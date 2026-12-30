@@ -7,7 +7,7 @@ import * as quality from "@/server/services/quality";
 import { applyTeamMove, autoPlanSite } from "@/server/services/forecast";
 import * as drawings from "@/server/services/drawings";
 import { sendToExpert, setExpertStatus } from "@/server/services/experts";
-import { parseRooms } from "@/lib/drawing";
+import { parseRooms, type DrawingData } from "@/lib/drawing";
 import { updateCompanySettings } from "@/server/services/accounts";
 import { inspectPhoto } from "@/server/ai/inspect";
 import { createLandStudy, deleteLandStudy } from "@/server/services/land";
@@ -260,6 +260,17 @@ export async function saveDrawingAction(input: { id: string; version: number; na
     return "Plan enregistré";
   });
   return { ...res, version };
+}
+
+/** Contenu d'un autre plan, pour le réunir avec celui qui est ouvert. */
+export async function drawingDataAction(id: string): Promise<{ name?: string; data?: DrawingData; error?: string }> {
+  const ctx = await requireCtx();
+  let out: { name?: string; data?: DrawingData } = {};
+  const res = await run(async () => {
+    const d = await drawings.getDrawing(ctx, id);
+    out = { name: d.name, data: d.data };
+  });
+  return res?.error ? { error: res.error } : out;
 }
 
 export async function deleteDrawingAction(_: ActionState, fd: FormData): Promise<ActionState> {

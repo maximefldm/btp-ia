@@ -1,8 +1,11 @@
 import type * as T from "three";
 import { FLOOR, PAINT } from "./finishes-3d";
 import { Pile, furnish3d, type Matter, type Matters } from "./furniture-3d";
-import { isWall, openingRect, roofRects, wallBoxes, type DrawingData, type Room } from "@/lib/drawing";
-import { def, doorSwings, finishes, footprint, roomGaps, roomUses, type Item, type Swing } from "@/lib/furniture";
+import { isWall, openingRect, wallBoxes, type DrawingData, type Room } from "@/lib/drawing";
+import { def, doorSwings, finishes, footprint, isStairs, stairStart, roomGaps, roomUses, type Item, type Swing } from "@/lib/furniture";
+import { SLAB, storeys } from "@/lib/levels";
+import { cells, openSky } from "@/lib/roof";
+import { stairSolids, stairs3d, wellGuards } from "./stairs-3d";
 
 type V2 = [number, number];
 type V3 = [number, number, number];
@@ -10,39 +13,86 @@ type Box = { x0: number; x1: number; y0: number; y1: number; z0: number; z1: num
 /** Sol, plafond ou pan de mur. Coins en mètres (x, profondeur, hauteur), motif en mètres. */
 export interface Panel { matter: Matter | `paint:${string}`; corners: V3[]; uv: V2[]; ao: V2[]; room: string; roof: boolean; /** Ombre de contact simple, en attendant la vraie lumière. */ shade?: { w: number; h: number; at: (u: number, v: number) => number } }
 
+type Flat = { x0: number; x1: number; y0: number; y1: number };
+/** Place d'un niveau dans la maison. */
+export interface Place {
+  /** Hauteur du sol. */
+  z: number;
+  /** Un niveau au-dessous, un au-dessus. */
+  below: boolean; above: boolean;
+  /** Parties de ce niveau posées sur rien : leur dessous se voit. */
+  hang: Flat[];
+  /** Parties qui reçoivent un toit plat, et ce qui les borde plus haut. */
+  flat: Flat[]; next: Flat[];
+}
+const outline = (d: DrawingData, r: Room): Flat => ({ x0: r.x - d.wall, x1: r.x + r.w + d.wall, y0: r.y - d.wall, y1: r.y + r.d + d.wall });
+/** Tous les niveaux d'une maison, du plus bas au plus haut, avec ce qu'il faut pour les poser. */
+export function places(d: DrawingData) {
+  const all = storeys(d), sky = openSky(d);
+  return all.map((s, k) => ({ ...s, place: {
+    z: s.z, below: k > 0, above: k + 1 < all.length,
+    hang: k ? cells(s.data.rooms.map((r) => outline(d, r)), all[k - 1].data.rooms.filter((r) => !roomUses(r.name).includes("outside")).map((r) => outline(d, r))) : [],
+    // Le toit en pente couvre le dernier niveau.
+    flat: d.roof && k === all.length - 1 ? [] : sky[k],
+    next: all.slice(k + 1).flatMap((x) => x.data.rooms.map((r) => outline(d, r))),
+  } satisfies Place }));
+}
+/** Sols où l'on marche, et terrain autour de la maison : 9 nombres par triangle. */
+export function ground(d: DrawingData): number[] {
+  const all = storeys(d), out: number[] = [], add = (r: Flat, z: number) => out.push(r.x0, z, r.y0, r.x0, z, r.y1, r.x1, z, r.y1, r.x0, z, r.y0, r.x1, z, r.y1, r.x1, z, r.y0);
+  for (const s of all) for (const r of cells(s.data.rooms.map((r) => outline(d, r)), s.data.wells ?? [])) add(r, s.z);
+  const home = all.filter((s) => s.z < 0.01).flatMap((s) => s.data.rooms.map((r) => outline(d, r)));
+  for (const r of cells([{ x0: -300, x1: 300, y0: -300, y1: 300 }], home)) add(r, 0);
+  // Terrain au-dessus d'un sous-sol qui dépasse du rez-de-chaussée.
+  const low = all.filter((s) => s.z < -0.01).flatMap((s) => s.data.rooms.map((r) => outline(d, r))), first = all.filter((s) => Math.abs(s.z) < 0.01).flatMap((s) => s.data.rooms.map((r) => outline(d, r)));
+  for (const r of low.length ? cells(low, first) : []) add(r, 0);
+  return out;
+}
+
 /**
- * Volumes d'une maison meublée, sans lumière : sert à la vue 3D et au calcul d'images sur serveur.
+ * Volumes d'un niveau meublé, sans lumière : sert à la vue 3D et au calcul d'images sur serveur.
  * `record` : les modèles détaillés sont notés dans `placed` au lieu d'être recopiés.
  * `shut` : portes à un battant à dessiner fermées.
  */
-export function assemble(THREE: typeof T, d: DrawingData, models: Matters["models"], record = false, shut: (s: Swing) => boolean = () => false) {
+export function assemble(THREE: typeof T, d: DrawingData, models: Matters["models"], record = false, shut: (s: Swing) => boolean = () => false, at: Place = { z: 0, below: false, above: false, hang: [], next: [], flat: d.rooms.filter((r) => !roomUses(r.name).includes("outside")).map((r) => outline(d, r)) }) {
   const own = new Map(d.rooms.map((r) => [r.id, new Pile(THREE, models, record)]));
-  const all = new Pile(THREE, undefined, record), outside = new Pile(THREE, undefined, record), onFoot = new Pile(THREE, models, record), mask = new Pile(THREE), slab = new Pile(THREE), cover = new Pile(THREE, undefined, record);
+  const all = new Pile(THREE, undefined, record), outside = new Pile(THREE, undefined, record), onFoot = new Pile(THREE, models, record), mask = new Pile(THREE), slab = new Pile(THREE), cover = new Pile(THREE, undefined, record), gate = new Pile(THREE, undefined, record);
+  for (const p of [...own.values(), all, outside, onFoot, mask, slab, cover, gate]) p.lift = at.z;
+  const wells = d.wells ?? [], rise = d.height + SLAB;
+  // Vides au-dessus des escaliers de ce niveau.
+  const voids = at.above ? d.items.filter((i) => isStairs(i.kind)).flatMap((i) => { const r = d.rooms.find((x) => x.id === i.roomId), f = footprint(i); return r ? [{ x0: r.x + f.x0, x1: r.x + f.x1, y0: r.y + f.y0, y1: r.y + f.y1 }] : []; }) : [];
   const solid: number[] = [], dark: V3[][] = [];
   const box = (p: Pile, m: Matter, b: Box, r = 0) => {
     p.at(0, 0, 0, 0);
     p.box(m, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, b.z0, b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0, r);
   };
   const stops = (b: Box) => {
-    const g = new THREE.BoxGeometry(b.x1 - b.x0, b.z1 - b.z0, b.y1 - b.y0).translate((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2).toNonIndexed();
+    const g = new THREE.BoxGeometry(b.x1 - b.x0, b.z1 - b.z0, b.y1 - b.y0).translate((b.x0 + b.x1) / 2, at.z + (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2).toNonIndexed();
     solid.push(...(g.getAttribute("position").array as Float32Array));
   };
 
   // Murs. 1 mm de recouvrement : sans lui, un trait clair apparaît entre deux blocs.
   const mm = 0.001;
-  const blocks = joined(wallBoxes(d));
+  // Au-dessus d'un autre niveau, les murs descendent jusqu'à lui : ils cachent la tranche du plancher.
+  const blocks = joined(wallBoxes(d).map((w) => (at.below && w.z0 < 0.01 ? { ...w, z0: -SLAB - mm } : w)));
+  if (at.below) for (const o of d.openings) { const r = o.sill < 0.01 ? openingRect(d, o) : null; if (r) blocks.push({ ...r, z0: -SLAB, z1: -0.06 }); }
   for (const w of blocks) {
     const b = { ...w, x0: w.x0 - mm, x1: w.x1 + mm, y0: w.y0 - mm, y1: w.y1 + mm };
     all.at(0, 0, 0, 0);
-    all.add("render", wallGeometry(THREE, b, blocks.filter((o) => o !== w)));
+    all.add("render", wallGeometry(THREE, b, blocks.filter((o) => o !== w), { top: w.z1 < d.height - 0.01, bottom: w.z0 > 0.01 }, d.wall * 0.6));
     stops(b);
     // Volume invisible, un peu plus grand : le soleil ne passe pas par les raccords.
-    box(mask, "cut", { ...b, z0: w.z0 < 0.01 ? -0.2 : w.z0, z1: w.z1 });
+    box(mask, "cut", { ...b, z0: w.z0 < 0.01 ? Math.min(w.z0, -0.2) : w.z0, z1: w.z1 });
     if (w.z1 > d.height - 0.01) box(outside, "cut", { ...b, z0: d.height, z1: d.height + 0.012 });
   }
 
+  // Dessous d'un étage qui avance sur le jardin.
+  for (const h of at.hang) box(all, "render", { x0: h.x0 + 0.03, x1: h.x1 - 0.03, y0: h.y0 + 0.03, y1: h.y1 - 0.03, z0: -SLAB + 0.006, z1: -0.04 });
+  // Tranche du plancher autour de chaque vide.
+  for (const w of wells) for (const [x0, x1, y0, y1] of [[w.x0, w.x1, w.y0, w.y0 + 0.012], [w.x0, w.x1, w.y1 - 0.012, w.y1], [w.x0, w.x0 + 0.012, w.y0, w.y1], [w.x1 - 0.012, w.x1, w.y0, w.y1]]) box(all, "white", { x0, x1, y0, y1, z0: -SLAB - 0.004, z1: 0.004 });
+
   const panels: Panel[] = [];
-  const plane = (matter: Panel["matter"], corners: V3[], uv: V2[], ao: V2[], room: string, more: Partial<Panel> = {}) => panels.push({ matter, corners, uv, ao, room, roof: false, ...more });
+  const plane = (matter: Panel["matter"], corners: V3[], uv: V2[], ao: V2[], room: string, more: Partial<Panel> = {}) => panels.push({ matter, corners: corners.map(([x, y, z]) => [x, y, z + at.z]), uv, ao, room, roof: false, ...more });
 
   for (const r of d.rooms) {
     const { floor, wall } = finishes(r);
@@ -63,16 +113,24 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
     // Lames dans la longueur de la pièce.
     const along = r.w >= r.d;
     const uv = ([x, y]: [number, number]): [number, number] => (along ? [x, y] : [y, x]);
-    plane(FLOOR[floor], [[r.x, r.y, 0], [r.x, y1, 0], [x1, y1, 0], [x1, r.y, 0]], [uv([0, 0]), uv([0, r.d]), uv([r.w, r.d]), uv([r.w, 0])], [[0, 0], [0, 1], [1, 1], [1, 0]], r.id, { shade });
+    const whole = { x0: r.x, x1, y0: r.y, y1 }, part = (x: number, y: number): V2 => [(x - r.x) / r.w, (y - r.y) / r.d];
+    // Percé là où passe un escalier.
+    for (const q of cells([whole], wells)) {
+      const pts: V2[] = [[q.x0, q.y0], [q.x0, q.y1], [q.x1, q.y1], [q.x1, q.y0]];
+      plane(FLOOR[floor], pts.map(([x, y]) => [x, y, 0]), pts.map(([x, y]) => uv([x - r.x, y - r.y])), pts.map(([x, y]) => part(x, y)), r.id, { shade });
+    }
     if (!roomUses(r.name).includes("outside")) {
-      const h = d.height;
-      plane("ceiling", [[r.x, r.y, h], [x1, r.y, h], [x1, y1, h], [r.x, y1, h]], [[0, 0], [1, 0], [1, 1], [0, 1]], [[0, 0], [1, 0], [1, 1], [0, 1]], r.id, { roof: true });
-      const e = d.wall;
-      box(slab, "cut", { x0: r.x - e, x1: x1 + e, y0: r.y - e, y1: y1 + e, z0: h, z1: h + 0.2 });
+      const h = d.height, e = d.wall;
+      for (const q of cells([whole], voids)) {
+        const pts: V2[] = [[q.x0, q.y0], [q.x1, q.y0], [q.x1, q.y1], [q.x0, q.y1]];
+        plane("ceiling", pts.map(([x, y]) => [x, y, h]), pts.map(([x, y]) => part(x, y)), pts.map(([x, y]) => part(x, y)), r.id, { roof: true });
+      }
+      for (const q of cells([{ x0: r.x - e, x1: x1 + e, y0: r.y - e, y1: y1 + e }], voids)) box(slab, "cut", { ...q, z0: h, z1: h + 0.2 });
     }
     const mine = own.get(r.id)!;
     // Dessous du sol : noir, sinon la lumière du jour remonte sous les meubles.
-    dark.push([[r.x - 1, -0.03, r.y - 1], [r.x - 1, -0.03, y1 + 1], [x1 + 1, -0.03, y1 + 1], [x1 + 1, -0.03, r.y - 1]]);
+    const wide = at.below ? d.wall : 1, under = at.z - 0.03;
+    for (const q of cells([{ x0: r.x - wide, x1: x1 + wide, y0: r.y - wide, y1: y1 + wide }], wells)) dark.push([[q.x0, under, q.y0], [q.x0, under, q.y1], [q.x1, under, q.y1], [q.x1, under, q.y0]]);
 
     if (["living", "dining", "bedroom", "office"].some((u) => roomUses(r.name).includes(u as never))) curtains(mine, d, r, items);
 
@@ -111,6 +169,15 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
 
     for (const i of items) {
       const f = footprint(i);
+      if (isStairs(i.kind)) {
+        // Côté sans mur : il faut un garde-corps.
+        const free = { n: f.y0 > 0.05, s: r.d - f.y1 > 0.05, w: f.x0 > 0.05, e: r.w - f.x1 > 0.05 }, turned = ({ 0: "nesw", 90: "eswn", 180: "swne", 270: "wnes" } as const)[i.angle];
+        const [back, right, front, left] = [...turned].map((k) => free[k as "n"]);
+        mine.at(r.x + i.x, r.y + i.y, 0, i.angle);
+        stairs3d(mine, i, rise, { back, right, front, left });
+        for (const b of stairSolids(i, r, rise, wells.some((w) => w.x0 < r.x + f.x1 - 0.05 && w.x1 > r.x + f.x0 + 0.05 && w.y0 < r.y + f.y1 - 0.05 && w.y1 > r.y + f.y0 + 0.05))) stops(b);
+        continue;
+      }
       const sidesOf = { 0: [f.x0, r.w - f.x1], 90: [f.y0, r.d - f.y1], 180: [r.w - f.x1, f.x0], 270: [r.d - f.y1, f.y0] }[i.angle];
       const wallSide = { 0: "n", 90: "e", 180: "s", 270: "w" }[i.angle];
       const [a0, a1] = i.angle % 180 ? [f.y0, f.y1] : [f.x0, f.x1];
@@ -121,12 +188,15 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
   }
 
   // Toit-terrasse : sous-face en bois, bandeau sombre. Seulement à pied, pour garder la vue d'ensemble ouverte.
-  const decks = joined(roofRects(d, (r) => !roomUses(r.name).includes("outside")).map((r) => ({ ...r, z0: 0, z1: 1 })));
+  const decks = joined(cells(at.flat.map((r) => ({ x0: r.x0 - 0.4, x1: r.x1 + 0.4, y0: r.y0 - 0.4, y1: r.y1 + 0.4 })), at.next).map((r) => ({ ...r, z0: 0, z1: 1 })));
   for (const [m, z0, z1] of [["oak", 0.004, 0.03], ["frame", 0.03, 0.42]] as const) {
     const layer = decks.map((r) => ({ ...r, z0: d.height + z0, z1: d.height + z1 }));
     cover.at(0, 0, 0, 0);
     for (const b of layer) cover.add(m, wallGeometry(THREE, b, layer.filter((o) => o !== b)));
   }
+  // Garde-corps à l'étage, autour du vide.
+  const starts = d.items.filter((i) => isStairs(i.kind)).flatMap((i) => { const r = d.rooms.find((x) => x.id === i.roomId), q = stairStart(i); return r ? [{ x0: q.x0 + r.x, x1: q.x1 + r.x, y0: q.y0 + r.y, y1: q.y1 + r.y }] : []; });
+  for (const w of wells) for (const g of wellGuards(all, w, (x, y) => isWall(d, x, y), starts)) stops({ ...g, z0: 0, z1: 1.1 });
 
   // Portes et fenêtres.
   for (const o of d.openings) {
@@ -170,7 +240,7 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
         if (m === "ceramic") side(m, 0.03, 0.014, 0.018, z + 0.011, z + 0.071, 0.002);
         else side(m, 0.018, 0.0145, 0.0155, z + 0.023, z + 0.059, 0);
       }
-      if (o.width > 2) for (let k = 0; k < 4; k++) part(outside, "white", 0.02, len - 0.02, -0.03, 0.03, (k * top) / 4, ((k + 1) * top) / 4 - 0.012, 0.004);
+      if (o.width > 2) for (let k = 0; k < 4; k++) part(gate, "white", 0.02, len - 0.02, -0.03, 0.03, (k * top) / 4, ((k + 1) * top) / 4 - 0.012, 0.004);
     }
   }
   for (const s of doorSwings(d)) {
@@ -189,7 +259,7 @@ export function assemble(THREE: typeof T, d: DrawingData, models: Matters["model
     }
     for (const z of [0.2, h - 0.25]) all.tube("black", -w / 2 - 0.006, 0.02, z, 0.008, 0.1, 0.008, 1, 10);
   }
-  return { own, all, outside, onFoot, mask, slab, cover, panels, solid, dark };
+  return { own, all, outside, gate, onFoot, mask, slab, cover, panels, solid, dark };
 }
 
 /** Rideaux de chaque côté des fenêtres d'une pièce. Ils s'arrêtent au-dessus d'un meuble bas ou d'un radiateur, et laissent la place à un meuble haut. */
@@ -236,8 +306,8 @@ function joined(list: Box[]): Box[] {
  * Bloc de mur sans ses faces cachées contre un autre bloc : elles feraient un trait clair au raccord.
  * Chaque côté est coupé en hauteur là où un voisin commence ou finit : sous une fenêtre, seule la partie visible reste.
  */
-function wallGeometry(three: typeof T, b: Box, others: Box[]) {
-  const e = 0.01, back = 0.003, position: number[] = [], normal: number[] = [];
+function wallGeometry(three: typeof T, b: Box, others: Box[], /** Dessus et dessous : inutiles entre deux niveaux, leur bord ferait un trait sur la façade. */ show = { top: true, bottom: true }, back = 0.02) {
+  const e = 0.01, position: number[] = [], normal: number[] = [];
   const quad = (n: V3, ...[p, q, r, s]: V3[]) => { for (const v of [p, q, r, p, r, s]) { position.push(...v); normal.push(...n); } };
   const touching = others.filter((o) => o.x0 < b.x1 + e && o.x1 > b.x0 - e && o.y0 < b.y1 + e && o.y1 > b.y0 - e);
   const zs = [...new Set([b.z0, b.z1, ...touching.flatMap((o) => [o.z0, o.z1]).filter((z) => z > b.z0 + 1e-6 && z < b.z1 - 1e-6)])].sort((u, v) => u - v);
@@ -248,14 +318,14 @@ function wallGeometry(three: typeof T, b: Box, others: Box[]) {
       const line = nx ? (nx > 0 ? b.x1 : b.x0) : ny > 0 ? b.y1 : b.y0, [from, to] = nx ? [b.y0, b.y1] : [b.x0, b.x1], out = line + (nx + ny) * e;
       const [first, last] = [from + e, to - e].map((u) => (nx ? buried(out, u) : buried(u, out)));
       if (first && last) continue;
-      // Le bord pris dans un autre bloc recule un peu : resté au ras de la façade, il y ferait des pointillés sombres.
+      // Le bord pris dans un autre bloc recule : resté au ras de la façade, il ressort en trait sombre vu de loin.
       const [u, v] = [first ? from + back : from, last ? to - back : to], at = (w: number, h: number): V3 => (nx ? [line, h, w] : [w, h, line]);
       const [p, q] = nx > 0 || ny < 0 ? [v, u] : [u, v];
       quad([nx, 0, ny], at(p, z0), at(q, z0), at(q, z1), at(p, z1));
     }
   }
-  quad([0, 1, 0], [b.x0, b.z1, b.y1], [b.x1, b.z1, b.y1], [b.x1, b.z1, b.y0], [b.x0, b.z1, b.y0]);
-  quad([0, -1, 0], [b.x0, b.z0, b.y0], [b.x1, b.z0, b.y0], [b.x1, b.z0, b.y1], [b.x0, b.z0, b.y1]);
+  if (show.top) quad([0, 1, 0], [b.x0, b.z1, b.y1], [b.x1, b.z1, b.y1], [b.x1, b.z1, b.y0], [b.x0, b.z1, b.y0]);
+  if (show.bottom) quad([0, -1, 0], [b.x0, b.z0, b.y0], [b.x1, b.z0, b.y0], [b.x1, b.z0, b.y1], [b.x0, b.z0, b.y1]);
   const g = new three.BufferGeometry();
   g.setAttribute("position", new three.Float32BufferAttribute(position, 3));
   g.setAttribute("normal", new three.Float32BufferAttribute(normal, 3));

@@ -561,7 +561,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "get_drawing",
-    description: "Surfaces au sol, surfaces de murs, longueurs de réseaux et incohérences d'un plan dessiné.",
+    description: "Niveaux, toit (surface de couverture), surfaces au sol, surfaces de murs, longueurs de réseaux et incohérences d'un plan dessiné.",
     agent: "sites",
     kind: "read",
     permission: "documents.read",
@@ -606,7 +606,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "drawing_from_plan",
-    description: "Transforme un plan PDF ou une photo de plan déjà déposé (id de list_documents) en plan 3D modifiable et meublé, un par niveau. Prend une à deux minutes. Donne le lien et cite les points de toCheck, à contrôler avant tout métré.",
+    description: "Transforme un plan PDF ou une photo de plan déjà déposé (id de list_documents) en maison 3D modifiable et meublée, tous les niveaux réunis avec leurs escaliers. Prend une à deux minutes. Donne le lien et cite les points de toCheck, à contrôler avant tout métré.",
     agent: "sites",
     kind: "write",
     permission: "documents.write",
@@ -616,7 +616,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "change_drawing",
-    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, hauteur sous plafond, style. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
+    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, hauteur sous plafond, style, ajouter un étage ou un sous-sol avec escalier, toit plat ou en pente (tuiles, ardoise). Si le plan a plusieurs niveaux, précise level. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
     agent: "sites",
     kind: "write",
     permission: "documents.write",
@@ -629,7 +629,7 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "takeoff_from_drawing",
-    description: "Prépare le métré d'un plan dessiné dans BTP IA (sols, murs nets, ouvertures, réseaux). Les longueurs de réseaux restent à vérifier avant le devis.",
+    description: "Prépare le métré d'un plan dessiné dans BTP IA (sols, murs nets, ouvertures, réseaux, couverture du toit en pente). Les longueurs de réseaux et les quantités de toiture restent à vérifier avant le devis.",
     agent: "sales",
     kind: "write",
     permission: "quotes.write",

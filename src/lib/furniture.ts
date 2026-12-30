@@ -1,4 +1,4 @@
-import { cm, openingRect, type DrawingData, type Room, type Side } from "./drawing";
+import { cm, openingRect, type DrawingData, type Room, type Side, type Well } from "./drawing";
 export type { Room } from "./drawing";
 
 /**
@@ -79,9 +79,13 @@ export const ITEMS = define({
   shoes: { label: "Meuble d'entrée", group: "other", w: 0.9, d: 0.28, h: 0.95, wall: true, front: 0.6 },
   rack: { label: "Étagère de rangement", group: "other", w: 1, d: 0.4, h: 1.9, wall: true, front: 0.6 },
   car: { label: "Voiture", group: "other", w: 1.8, d: 4.3, h: 1.5 },
+  // Escaliers : ils montent vers la droite (droit), ou vers le fond puis reviennent à droite (demi-tour).
+  stairs: { label: "Escalier droit", group: "other", w: 3.6, d: 0.95, h: 2.6, equip: true },
+  stairs2: { label: "Escalier demi-tour", group: "other", w: 1.95, d: 2.6, h: 2.6, equip: true },
 });
-export type ItemKind = "basin" | "basin2" | "handbasin" | "wc" | "shower" | "bath" | "towel" | "washer" | "sink" | "base" | "hob" | "dishwasher" | "fridge" | "upper" | "hood" | "island" | "sofa" | "corner" | "armchair" | "coffee" | "tv" | "table6" | "table4" | "shelf" | "sideboard" | "floorlamp" | "rug" | "bed" | "bed1" | "bedside" | "wardrobe" | "dresser" | "desk" | "radiator" | "socket" | "switch" | "light" | "heater" | "panel" | "plant" | "art" | "spot" | "mirror" | "clock" | "basket" | "pouf" | "shoes" | "rack" | "car";
+export type ItemKind = "basin" | "basin2" | "handbasin" | "wc" | "shower" | "bath" | "towel" | "washer" | "sink" | "base" | "hob" | "dishwasher" | "fridge" | "upper" | "hood" | "island" | "sofa" | "corner" | "armchair" | "coffee" | "tv" | "table6" | "table4" | "shelf" | "sideboard" | "floorlamp" | "rug" | "bed" | "bed1" | "bedside" | "wardrobe" | "dresser" | "desk" | "radiator" | "socket" | "switch" | "light" | "heater" | "panel" | "plant" | "art" | "spot" | "mirror" | "clock" | "basket" | "pouf" | "shoes" | "rack" | "car" | "stairs" | "stairs2";
 export const def = (k: ItemKind): Def => ITEMS[k];
+export const isStairs = (k: ItemKind) => k === "stairs" || k === "stairs2";
 
 /** Style des meubles, des bois et des tissus, pour toute la maison. */
 export type StyleKind = "modern" | "wood" | "metal";
@@ -176,9 +180,29 @@ class Filler {
   readonly items: { kind: ItemKind; at: Spot }[] = [];
   private readonly taken: { rect: Rect; zone: Rect; layer?: Def["layer"] }[] = [];
   doors: Rect[];
-  constructor(readonly r: Room, readonly gaps: Gap[], existing: Item[] = []) {
+  /** Escaliers et vides de la pièce : rien ne s'y pose, ni au mur ni au plafond. */
+  private readonly holes: Rect[];
+  constructor(readonly r: Room, readonly gaps: Gap[], existing: Item[] = [], wells: Well[] = []) {
     this.doors = gaps.filter((g) => g.kind === "door").map((g) => doorZone(r, g));
-    for (const i of existing) this.taken.push({ rect: footprint(i), zone: footprint(i, def(i.kind).front ?? 0), layer: def(i.kind).layer });
+    for (const i of existing) if (!isStairs(i.kind)) this.taken.push({ rect: footprint(i), zone: footprint(i, def(i.kind).front ?? 0), layer: def(i.kind).layer });
+    const own = (q: Rect): Rect => ({ x0: q.x0 - r.x, y0: q.y0 - r.y, x1: q.x1 - r.x, y1: q.y1 - r.y });
+    const inside = (q: Rect) => q.x1 > 0 && q.y1 > 0 && q.x0 < r.w && q.y0 < r.d;
+    const stairs = existing.filter((i) => isStairs(i.kind));
+    const voids = wells.map(own).filter(inside);
+    this.holes = [...stairs.map((i) => footprint(i)), ...voids];
+    for (const rect of [...this.holes, ...stairs.map(stairStart), ...wells.map((w) => own(w.exit)).filter(inside)]) this.taken.push({ rect, zone: rect });
+    // Au mur au-dessus d'un vide, on ne pourrait rien atteindre.
+    for (const rect of this.holes) for (const layer of ["high", "floor"] as const) this.taken.push({ rect, zone: rect, layer });
+  }
+  /** Milieu de la pièce, écarté des escaliers et des vides. */
+  lampSpot() {
+    const { r } = this, free = (x: number, y: number) => this.holes.every((q) => Math.max(q.x0 - x, x - q.x1, q.y0 - y, y - q.y1) > 0.35);
+    let best = { x: r.w / 2, y: r.d / 2 }, top = free(best.x, best.y) ? Infinity : -Infinity;
+    if (top < 0) for (let x = 0.4; x < r.w - 0.3; x += 0.1) for (let y = 0.4; y < r.d - 0.3; y += 0.1) if (free(x, y)) {
+      const room = Math.min(x, y, r.w - x, r.d - y, ...this.holes.map((q) => Math.max(q.x0 - x, x - q.x1, q.y0 - y, y - q.y1)));
+      if (room > top) { top = room; best = { x: cm(x), y: cm(y) }; }
+    }
+    return best;
   }
   has(...k: ItemKind[]) { return this.items.some((i) => k.includes(i.kind)); }
   put(kind: ItemKind, at: Spot) {
@@ -414,20 +438,58 @@ class Filler {
     if ((is("living") && area >= 16) || is("dining") || is("office")) this.hang("art", 1.1);
     if (is("kitchen") && area >= 8) this.hang("clock");
     if (!is("outside") && !is("garage") && !is("bath") && !is("wc") && !is("dressing") && !is("laundry") && area >= 5) this.radiator();
-    if (!is("outside")) this.put("light", { x: r.w / 2, y: r.d / 2, angle: 0, w: 0.45, d: 0.45 });
+    if (!is("outside")) this.put("light", { ...this.lampSpot(), angle: 0, w: 0.45, d: 0.45 });
   }
+}
+
+/** On doit pouvoir aller d'une porte à l'autre et jusqu'aux escaliers : les meubles qui barrent le chemin sont retirés, les moins utiles d'abord. */
+function passable(r: Room, f: Filler, stairs: Item[], wells: Well[]): Filler["items"] {
+  const own = (q: Rect): Rect => ({ x0: q.x0 - r.x, y0: q.y0 - r.y, x1: q.x1 - r.x, y1: q.y1 - r.y }), mid = (q: Rect) => [(q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2] as const;
+  const ends = [...f.gaps.filter((g) => g.kind === "door").map((g) => { const a = (g.a0 + g.a1) / 2, k = 0.35; return g.side === "n" ? [a, k] : g.side === "s" ? [a, r.d - k] : g.side === "w" ? [k, a] : [r.w - k, a]; }), ...stairs.map((i) => mid(stairStart(i))), ...wells.map((w) => mid(own(w.exit)))].filter(([x, y]) => x > 0 && y > 0 && x < r.w && y < r.d);
+  if (ends.length < 2) return f.items;
+  const step = 0.1, body = 0.25, nx = Math.floor(r.w / step), ny = Math.floor(r.d / step), holes = [...stairs.map((i) => footprint(i)), ...wells.map(own).map((q) => ({ x0: q.x0 - 0.06, y0: q.y0 - 0.06, x1: q.x1 + 0.06, y1: q.y1 + 0.06 }))];
+  const open = (list: Filler["items"]) => {
+    const solid = [...holes, ...list.filter((i) => !def(i.kind).layer && (def(i.kind).z ?? 0) < 1.5).map((i) => footprint(i.at))], seen = new Uint8Array(nx * ny), at = ([x, y]: readonly number[]) => Math.min(ny - 1, Math.floor(y / step)) * nx + Math.min(nx - 1, Math.floor(x / step));
+    const queue = [at(ends[0])];
+    seen[queue[0]] = 1;
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q] % nx, j = (queue[q] - i) / nx;
+      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+        const k = b * nx + a, x = (a + 0.5) * step, y = (b + 0.5) * step;
+        if (a < 0 || b < 0 || a >= nx || b >= ny || seen[k] || x < body || y < body || x > r.w - body || y > r.d - body) continue;
+        if (solid.some((s) => Math.hypot(Math.max(s.x0 - x, 0, x - s.x1), Math.max(s.y0 - y, 0, y - s.y1)) < body)) continue;
+        seen[k] = 1;
+        queue.push(k);
+      }
+    }
+    return ends.filter((e) => { const k = at(e); return [0, 1, -1, 2, -2].some((a) => [0, nx, -nx, 2 * nx, -2 * nx].some((b) => seen[k + a + b])); }).length;
+  };
+  let items = f.items, best = open(items);
+  if (best === ends.length) return items;
+  for (const kind of ["pouf", "plant", "floorlamp", "basket", "armchair", "coffee", "shoes", "dresser", "shelf", "sideboard", "desk", "table4", "table6", "wardrobe", "tv", "sofa", "corner"] as ItemKind[]) {
+    for (const one of items.filter((i) => i.kind === kind)) {
+      const less = items.filter((i) => i !== one), n = open(less);
+      if (n > best) { items = less; best = n; }
+      if (best === ends.length) return items;
+    }
+  }
+  // Un seul meuble ne suffisait pas : on retire les petits meubles, puis on s'arrête là.
+  const bare = items.filter((i) => !["pouf", "plant", "floorlamp", "basket", "armchair", "coffee"].includes(i.kind));
+  return open(bare) > best ? bare : items;
 }
 
 /** Meuble une pièce d'après son nom, sa taille, ses portes et ses fenêtres. Même pièce, même résultat : les derniers calculs sont gardés. */
 const done = new Map<string, Filler["items"]>();
 export function furnishRoom(d: DrawingData, r: Room): Item[] {
-  const gaps = roomGaps(d, r);
-  const key = JSON.stringify([r.w, r.d, r.name, gaps.map((g) => [g.side, cm(g.a0), cm(g.a1), g.kind, g.sill]), d.rooms.filter((x) => x.id !== r.id).flatMap((x) => roomUses(x.name)).filter((u) => u === "wc" || u === "laundry")]);
+  const gaps = roomGaps(d, r), stairs = d.items.filter((i) => i.roomId === r.id && isStairs(i.kind)), wells = (d.wells ?? []).filter((q) => hit(q, { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.d }));
+  const key = JSON.stringify([r.w, r.d, r.name, stairs.map((i) => footprint(i)).concat(stairs.map(stairStart)), wells.length ? [r.x, r.y, wells] : 0, gaps.map((g) => [g.side, cm(g.a0), cm(g.a1), g.kind, g.sill]), d.rooms.filter((x) => x.id !== r.id).flatMap((x) => roomUses(x.name)).filter((u) => u === "wc" || u === "laundry")]);
   let items = done.get(key);
   if (!items) {
-    const f = new Filler(r, gaps);
+    const f = new Filler(r, gaps, stairs, wells);
     f.furnish(d);
-    items = f.items;
+    // Rien au-dessus du vide ni sur l'escalier, tapis compris.
+    const holes = [...stairs.map((i) => footprint(i)), ...wells.map((w) => ({ x0: w.x0 - r.x, y0: w.y0 - r.y, x1: w.x1 - r.x, y1: w.y1 - r.y }))];
+    items = passable(r, f, stairs, wells).filter((i) => !holes.some((h) => hit(h, footprint(i.at))));
     if (done.size > 300) done.clear();
     done.set(key, items);
   }
@@ -438,7 +500,7 @@ export function refurnish(d: DrawingData): DrawingData {
   const auto = d.rooms.filter((r) => r.auto);
   if (!auto.length) return d;
   const ids = new Set(auto.map((r) => r.id));
-  return { ...d, items: [...d.items.filter((i) => !ids.has(i.roomId)), ...auto.flatMap((r) => furnishRoom(d, r))] };
+  return { ...d, items: [...d.items.filter((i) => !ids.has(i.roomId) || isStairs(i.kind)), ...auto.flatMap((r) => furnishRoom(d, r))] };
 }
 /** Plan enregistré avant l'arrivée des meubles : il est meublé à l'ouverture. */
 export function withItems(d: Omit<DrawingData, "items"> & { items?: Item[] }): DrawingData {
@@ -448,7 +510,7 @@ export function withItems(d: Omit<DrawingData, "items"> & { items?: Item[] }): D
 
 /** Ajoute un objet à la meilleure place libre de la pièce, sinon au centre. */
 export function addItem(d: DrawingData, r: Room, kind: ItemKind, id: string): Item {
-  const f = new Filler(r, roomGaps(d, r), d.items.filter((i) => i.roomId === r.id));
+  const f = new Filler(r, roomGaps(d, r), d.items.filter((i) => i.roomId === r.id), d.wells);
   const k = def(kind);
   if (!(k.wall ? f.wall(kind) : k.layer || !f.middle(kind, 0.1))) f.put(kind, { x: r.w / 2, y: r.d / 2, angle: 0, w: k.w, d: k.d });
   return { id, roomId: r.id, kind, ...f.items[f.items.length - 1].at };
@@ -492,6 +554,21 @@ export function resizeItems(before: Room, after: Room, items: Item[]): Item[] {
   return items.map((i) => (i.roomId !== after.id ? i : keepIn(after, { ...i, x: i.x > before.w / 2 ? i.x + dw : i.x, y: i.y > before.d / 2 ? i.y + dd : i.y })));
 }
 
+/** Marche de départ : place à garder devant, dans le repère de la pièce. */
+export function stairStart(i: Pick<Item, "kind" | "x" | "y" | "angle" | "w" | "d">): Rect {
+  const deep = 0.8, [x, y, w, d] = i.kind === "stairs" ? [-i.w / 2 - deep / 2, 0, deep, i.d] : [-i.w / 4, i.d / 2 + deep / 2, i.w / 2, deep];
+  const [cx, cy] = turn(i, x, y);
+  return footprint({ x: cx, y: cy, angle: i.angle, w, d });
+}
+/** Vide d'un escalier dans le plancher du dessus, dans le repère du plan. */
+export function wellOf(i: Item, r: Room): Well {
+  const deep = 0.9, move = (q: Rect): Rect => ({ x0: q.x0 + r.x, y0: q.y0 + r.y, x1: q.x1 + r.x, y1: q.y1 + r.y }), hole = move(footprint(i));
+  const [x, y, w, d] = i.kind === "stairs" ? [i.w / 2 + deep / 2, 0, deep, i.d] : [i.w / 4, i.d / 2 + deep / 2, i.w / 2, deep];
+  const [cx, cy] = turn(i, x, y), exit = move(footprint({ x: cx, y: cy, angle: i.angle, w, d }));
+  const side: Side = Math.abs(exit.x0 - hole.x1) < 0.01 ? "e" : Math.abs(exit.x1 - hole.x0) < 0.01 ? "w" : Math.abs(exit.y0 - hole.y1) < 0.01 ? "s" : "n";
+  return { id: i.id, ...hole, exit, open: { side, ...(side === "n" || side === "s" ? { a0: exit.x0, a1: exit.x1 } : { a0: exit.y0, a1: exit.y1 }) } };
+}
+
 /** Remarques sur les meubles : elles n'empêchent ni le métré ni le PDF. */
 export function furnitureNotes(d: DrawingData): string[] {
   const out: string[] = [];
@@ -513,6 +590,7 @@ export function labelSpot(d: DrawingData, r: Room, w: number, h: number): { x: n
     const [xs, ys] = [0, 1].map((k) => [s.hinge[k], s.open[k], s.closed[k]].map((v) => v - (k ? r.y : r.x)));
     taken.push({ t: { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }, weight: 2 });
   }
+  for (const v of d.wells ?? []) taken.push({ t: { x0: v.x0 - r.x, x1: v.x1 - r.x, y0: v.y0 - r.y, y1: v.y1 - r.y }, weight: 5 });
   let best = { x: r.w / 2, y: r.d / 2 }, top = Infinity;
   for (let x = w / 2 + 0.05; x <= r.w - w / 2 - 0.05; x += 0.1) for (let y = h / 2 + 0.05; y <= r.d - h / 2 - 0.05; y += 0.1) {
     const q = { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 };
@@ -564,6 +642,8 @@ export function symbol({ kind, w, d }: Pick<Item, "kind" | "w" | "d">): Shape[] 
     case "desk": return [chair(0, -T - 0.24), rect(L, T, w, d - 0.5), rect(-0.3, T + 0.08, 0.6, 0.05, 0.01)];
     case "light": return [oval(0, 0, w / 2, d / 2, true), line(L * 0.7, T * 0.7, -L * 0.7, -T * 0.7), line(-L * 0.7, T * 0.7, L * 0.7, -T * 0.7)];
     case "spot": return [oval(0, 0, w / 2, d / 2, true), oval(0, 0, w / 5, d / 5)];
+    case "stairs": { const n = 15; return [all, ...Array.from({ length: n - 1 }, (_, i) => line(L + ((i + 1) * w) / n, T, L + ((i + 1) * w) / n, -T)), line(L + 0.12, 0, -L - 0.12, 0), line(-L - 0.3, -0.12, -L - 0.12, 0), line(-L - 0.3, 0.12, -L - 0.12, 0)]; }
+    case "stairs2": { const n = 7, land = w / 2, run = d - land; return [all, line(0, T + land, 0, -T), line(L, T + land, -L, T + land), ...Array.from({ length: n - 1 }, (_, i) => -T - ((i + 1) * run) / n).map((y) => line(L, y, -L, y)), line(L / 2, -T - 0.12, L / 2, T + land / 2), line(L / 2, T + land / 2, -L / 2, T + land / 2), line(-L / 2, T + land / 2, -L / 2, -T - 0.12), line(-L / 2 - 0.12, -T - 0.3, -L / 2, -T - 0.12), line(-L / 2 + 0.12, -T - 0.3, -L / 2, -T - 0.12)]; }
     case "pouf": return [rect(L, T, w, d, 0.1), rect(L + 0.08, T + 0.08, w - 0.16, d - 0.16, 0.08, true)];
     case "basket": return [oval(-w * 0.27, 0, w * 0.22, d * 0.46), oval(w * 0.13, 0, w * 0.17, d * 0.38), oval(w * 0.39, 0, w * 0.1, d * 0.26)];
     case "socket": return [oval(0, 0.05, 0.07, 0.07), line(-0.07, 0.05, 0.07, 0.05)];
@@ -571,7 +651,7 @@ export function symbol({ kind, w, d }: Pick<Item, "kind" | "w" | "d">): Shape[] 
     case "heater": return [oval(0, 0, w / 2, d / 2), oval(0, 0, w / 3, d / 3)];
     case "radiator": case "towel": return [all, ...Array.from({ length: Math.max(1, Math.floor(w / 0.1) - 1) }, (_, i) => line(L + (i + 1) * 0.1, T, L + (i + 1) * 0.1, -T))];
     case "panel": return [all, line(L, -T, -L, T)];
-    case "plant": return [oval(0, 0, w / 2, d / 2), ...[0, 1, 2, 3, 4, 5].map((i) => line(0, 0, Math.cos((i * Math.PI) / 3) * w * 0.42, Math.sin((i * Math.PI) / 3) * d * 0.42)), oval(0, 0, w / 6, d / 6)];
+    case "plant": return [oval(0, 0, w / 2, d / 2), ...[0, 1, 2, 3, 4, 5].map((i) => line(0, 0, cm(Math.cos((i * Math.PI) / 3) * w * 0.42), cm(Math.sin((i * Math.PI) / 3) * d * 0.42))), oval(0, 0, w / 6, d / 6)];
     case "car": return [rect(L, T, w, d, 0.4), rect(L + 0.15, T + d * 0.26, w - 0.3, d * 0.16, 0.12), rect(L + 0.18, T + d * 0.76, w - 0.36, d * 0.1, 0.1), rect(L + 0.15, T + d * 0.42, w - 0.3, d * 0.34, 0.06)];
     default: return [all];
   }

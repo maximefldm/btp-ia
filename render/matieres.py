@@ -16,11 +16,12 @@ import meubles
 Image.MAX_IMAGE_PIXELS = None
 AGENT = {"User-Agent": "asset-fetch"}
 # Nom dans l'app -> nom chez Poly Haven.
-TEXTURES = {"parquet": "laminate_floor_02", "chene": "white_oak_veneer", "terrasse": "wood_floor_deck", "beton": "white_plaster_02", "lin": "rough_linen", "laine": "poly_wool_herringbone", "tapis": "curly_teddy_natural", "mur": "beige_wall_001"}
+TEXTURES = {"parquet": "laminate_floor_02", "chene": "white_oak_veneer", "terrasse": "wood_floor_deck", "beton": "white_plaster_02", "lin": "rough_linen", "laine": "poly_wool_herringbone", "tapis": "curly_teddy_natural", "mur": "beige_wall_001", "tuile": "clay_roof_tiles_03", "ardoise": "roof_slates_03"}
 MODELS = {"plante": "potted_plant_01", "plante-basse": "potted_plant_02", "succulente": "potted_plant_04", "vase": "ceramic_vase_04", "poires": "food_pears_asian_01", "planche": "wooden_cutting_board", "coupe": "wooden_bowl_01",
           # Objets du quotidien, seulement sur les images calculées.
           "vin": "wine_bottles_01", "bol": "wooden_bowl_02", "citron": "lemon", "nettoyant": "multi_cleaner_bottle", "poele": "brass_pan_01", "reveil": "alarm_clock_01", "crayons": "stationery_supplies"}
 SKY = "pretoria_gardens"
+SLATE = 2.275 / 3  # part gardée de la photo d'ardoise
 
 
 def files(name):
@@ -42,6 +43,18 @@ def texture(out, size, name, source):
     maps = files(source)
     for key, end in (("Diffuse", "couleur"), ("nor_gl", "relief"), ("Rough", "brillance")):
         save(maps[key][size]["jpg"]["url"], f"{out}/{name}-{end}.jpg")
+    if name == "ardoise":
+        # Le haut de la photo montre un faîtage : seules 22 rangées entières sont gardées, le motif se répète sans trait.
+        for end in ("couleur", "relief", "brillance"):
+            path = f"{out}/{name}-{end}.jpg"
+            im = Image.open(path)
+            if im.width == im.height:
+                im.crop((0, round(im.height * (1 - SLATE)), im.width, im.height)).save(path, quality=94)
+    if name == "tuile" and not os.path.exists(f"{out}/tuile-sombre-couleur.jpg"):
+        # Tuile anthracite : même relief, nuances gardées à moitié.
+        g = np.asarray(Image.open(f"{out}/{name}-couleur.jpg").convert("L")).astype(np.float32)
+        g = 1 + (g / g.mean() - 1) * 0.55
+        Image.fromarray(np.clip(g[..., None] * np.array([64, 67, 72], np.float32), 0, 255).astype(np.uint8)).save(f"{out}/tuile-sombre-couleur.jpg", quality=94)
     lin = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
     image = Image.open(f"{out}/{name}-couleur.jpg").convert("RGB").resize((256, 256))
     return name, [round(lin(v / 255), 4) for v in ImageStat.Stat(image).mean]
