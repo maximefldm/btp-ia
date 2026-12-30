@@ -1,7 +1,6 @@
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
-import { UserPlus } from "lucide-react";
 import type { Ctx } from "@/server/permissions";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -11,6 +10,7 @@ import { companies, memberships, users } from "@/server/db/schema";
 import { listSites } from "@/server/services/sites";
 import { delaysOf } from "@/server/services/reminders";
 import { ActionForm } from "@/components/action-form";
+import { InviteTeam } from "@/components/invite-team";
 import { AddPanel } from "@/components/add-panel";
 import { RadioCards } from "@/components/radio-cards";
 import { Avatar, Badge, Card, Field, PageHeader, Select } from "@/components/ui";
@@ -194,13 +194,16 @@ async function Members({ ctx }: { ctx: Ctx }) {
   const roles = ["site_manager", "worker", "office", "subcontractor", "client", ...(ctx.role === "owner" ? ["admin"] : [])] as Role[];
   return (
     <>
-      <AddPanel label="Inviter quelqu'un" icon={<UserPlus size={17} aria-hidden />} intro="Vous recevez un lien à lui transmettre, valable 7 jours." keepOpen>
+      <div className="flex flex-wrap gap-2.5">
+      {can(ctx, "team.write") && <InviteTeam className="press inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-brand-ink" />}
+      <AddPanel label="Inviter un client, ou par email" variant="secondary" intro="Vous recevez un lien à lui transmettre, valable 7 jours." keepOpen>
         <ActionForm action={inviteAction} submit="Créer l'invitation" className="space-y-4">
           <Field label="Son email" name="email" type="email" required />
           <Select label="Son rôle" name="role" options={roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
           {sites.length > 0 && <Select label="Chantiers partagés (sous-traitant, client)" name="siteIds" multiple options={sites.map((s) => ({ value: s.id, label: s.name }))} />}
         </ActionForm>
       </AddPanel>
+      </div>
       <ul className="grid gap-3 sm:grid-cols-2">
         {members.map((m) => (
           <li key={m.id} className="card flex items-center gap-3 p-4">
