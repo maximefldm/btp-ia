@@ -12,7 +12,7 @@ import { isTestCompany } from "../lib/testers";
  * sont chiffrés au repos et ne sont jamais renvoyés au navigateur.
  */
 
-export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin", "leboncoin", "lead_emails"] as const;
+export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "phone", "einvoice", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin", "leboncoin", "lead_emails"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const EMAIL_PROVIDERS: Provider[] = ["gmail", "outlook", "imap"];
 export type Connection = typeof companyConnections.$inferSelect;
@@ -29,8 +29,8 @@ export function providerReady(p: Provider): { ok: boolean; missing: string[] } {
     gmail: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
     outlook: ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"],
     imap: [],
-    whatsapp: ["TELNYX_API_KEY", "TELNYX_PUBLIC_KEY", "TELNYX_MESSAGING_PROFILE_ID", "META_APP_ID"],
-    twilio: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"],
+    whatsapp: ["TELNYX_API_KEY", "TELNYX_PUBLIC_KEY", "META_APP_ID"],
+    phone: ["TELNYX_API_KEY", "TELNYX_PUBLIC_KEY"],
     einvoice: [],
     meta_ads: ["META_APP_ID", "META_APP_SECRET", "META_ADS_CONFIG_ID", "META_WEBHOOK_VERIFY_TOKEN"],
     // Projet Google Cloud avec l'API Google Ads activée : même client OAuth que Gmail.

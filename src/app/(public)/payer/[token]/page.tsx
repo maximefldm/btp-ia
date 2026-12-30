@@ -4,7 +4,7 @@ import { rateLimit } from "@/server/lib/rate-limit";
 import { payView } from "@/server/services/invoice-payments";
 import { CopyButton } from "@/components/copy-button";
 import { PayFrame } from "@/components/pay-frame";
-import { InvoiceCheck, PayButton } from "@/components/pay-parts";
+import { InvoiceCheck, KlarnaPay, PartList, PayButton, SplitPay } from "@/components/pay-parts";
 import { Card } from "@/components/ui";
 import { dateFr, euros } from "@/lib/format";
 
@@ -37,18 +37,35 @@ export default async function PayPage({ params, searchParams }: { params: Promis
 
         {retour === "ok" ? <InvoiceCheck token={token} company={c.name} /> : v.settled ? (
           <Card title="Facture réglée"><p className="text-sm">Merci, il n&apos;y a plus rien à payer.</p></Card>
+        ) : v.dropped ? (
+          <Card title="Devis annulé"><p className="text-sm">Ce devis n&apos;est plus en cours : il n&apos;y a rien à payer.</p></Card>
+        ) : v.from ? (
+          <Card title={`À payer à partir du ${dateFr(v.from)}`}><p className="text-sm">Vous avez signé ce devis il y a moins de 7 jours. La loi interdit tout paiement avant la fin de ce délai. Gardez ce lien : il fonctionnera ce jour-là.</p></Card>
         ) : i.status === "cancelled" ? (
           <Card title="Facture annulée"><p className="text-sm">Il n&apos;y a rien à payer.</p></Card>
         ) : v.processing ? <InvoiceCheck token={token} company={c.name} /> : (
           <>
             {retour === "annule" && <p role="status" className="px-1 text-sm">Paiement annulé : rien n&apos;a été débité.</p>}
+            {v.plan && (
+              <Card title={v.plan.late ? "Un paiement n'est pas passé" : "Vos paiements"}>
+                <PartList parts={v.plan.parts} paid={v.plan.next} />
+                <p className="mt-3 text-sm">{v.plan.late ? `Nouvel essai sur votre carte le ${dateFr(v.plan.nextOn)}. Si elle a changé, payez le reste ci-dessous.` : `Prochain débit le ${dateFr(v.plan.nextOn)}. Vous n'avez rien à faire.`}</p>
+              </Card>
+            )}
             {v.card && (
-              <Card title="Par carte">
+              <Card title={v.plan ? "Payer le reste maintenant" : "Par carte"}>
                 <PayButton token={token} label={`Payer ${euros(v.dueCents)}`} />
                 <p className="mt-3 text-sm">Carte bancaire, Apple Pay ou Google Pay. Aucun frais en plus pour vous. Votre carte est saisie sur la page sécurisée de Stripe : {c.name} ne voit jamais son numéro.</p>
               </Card>
             )}
-            {iban && (
+            {v.splits.length > 0 && <Card title={v.splits.length > 1 ? "En 2 ou 3 fois sans frais" : `En ${v.splits[0].length} fois sans frais`}><SplitPay token={token} company={c.name} splits={v.splits} /></Card>}
+            {v.klarna && (
+              <Card title="En 3 fois avec Klarna">
+                <p className="mb-3 text-sm">Klarna est un organisme de crédit. Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager. Klarna vous montre ses conditions et accepte ou non votre demande.</p>
+                <KlarnaPay token={token} />
+              </Card>
+            )}
+            {iban && !v.plan && (
               <Card title="Par virement">
                 <dl className="space-y-3 text-sm">
                   {[["Bénéficiaire", c.name, c.name], ["IBAN", iban, v.iban!.replace(/\s/g, "")], ["Référence à indiquer", i.number ?? "", i.number ?? ""]].map(([k, shown, raw]) => (

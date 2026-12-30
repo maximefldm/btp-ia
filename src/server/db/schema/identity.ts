@@ -21,7 +21,7 @@ export const users = pgTable("users", {
   failedLogins: integer("failed_logins").notNull().default(0),
   lockedUntil: ts("locked_until"),
   lastCompanyId: uuid("last_company_id"),
-  /** Compte créé par l'inscription, adresse pas encore vérifiée par un code (D-071). Faux pour tous les autres comptes. */
+  /** Compte créé par l'inscription, adresse pas encore vérifiée par un code (D-073). Faux pour tous les autres comptes. */
   emailToConfirm: boolean("email_to_confirm").notNull().default(false),
   emailCodeHash: text("email_code_hash"),
   emailCodeExpiresAt: ts("email_code_expires_at"),

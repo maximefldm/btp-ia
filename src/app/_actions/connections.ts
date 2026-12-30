@@ -1,7 +1,8 @@
 "use server";
 import { requireCtx } from "@/server/auth/session";
-import { connectEInvoice, connectImap, connectPhone, disconnect, saveVoiceSettings, submitEInvoice } from "@/server/services/connections";
+import { connectEInvoice, connectImap, disconnect, submitEInvoice } from "@/server/services/connections";
 import { replyInbox, setInboxStatus, syncNow } from "@/server/services/inbox";
+import { attachPhone, requestPhone, saveVoiceSettings } from "@/server/services/phone";
 import { checkWhatsapp } from "@/server/services/whatsapp";
 import { PROVIDERS, type Provider } from "@/server/integrations/connections";
 import { num, str, type ActionState } from "@/lib/forms";
@@ -20,11 +21,20 @@ export async function checkWhatsappAction(): Promise<ActionState> {
   return run(() => checkWhatsapp(ctx));
 }
 
-export async function connectPhoneAction(_: ActionState, fd: FormData): Promise<ActionState> {
+export async function requestPhoneAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await connectPhone(ctx, { mode: str(fd, "mode") ?? "buy", number: str(fd, "number") ?? undefined, greeting: str(fd, "greeting") ?? undefined });
-    return "Numéro attribué";
+    const f = Object.fromEntries(["firstName", "lastName", "company", "tradeName", "siret", "naf", "street", "postalCode", "city", "phone", "email"].map((k) => [k, str(fd, k) ?? ""]));
+    await requestPhone(ctx, f, { kbis: fd.get("kbis"), proof: fd.get("proof") });
+    return "Demande envoyée. Vous serez prévenu dès que votre numéro est prêt.";
+  });
+}
+
+export async function attachPhoneAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await attachPhone(ctx, str(fd, "number") ?? "");
+    return "Numéro relié";
   });
 }
 

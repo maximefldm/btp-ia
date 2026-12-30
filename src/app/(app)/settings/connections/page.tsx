@@ -3,19 +3,20 @@ import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { requirePerm } from "@/server/permissions";
 import { listConnections } from "@/server/services/connections";
-import type { Provider } from "@/server/integrations/connections";
-import { forwardingCodes } from "@/server/integrations/twilio";
+import { providerReady, type Provider } from "@/server/integrations/connections";
+import { forwardingCodes } from "@/server/integrations/phone";
 import { ActionForm } from "@/components/action-form";
 import { ConnectLink, Pending, WhatsappLink } from "@/components/provider-link";
 import { BrandIcon, type Brand } from "@/components/brand-icons";
 import { Badge, Card, Field, PageHeader, Select } from "@/components/ui";
 import { dateTimeFr, intFr } from "@/lib/format";
+import { phoneDefaults } from "@/server/services/phone";
 import { whatsappUsage } from "@/server/services/inbox";
-import { checkWhatsappAction, connectEInvoiceAction, connectImapAction, connectPhoneAction, disconnectAction, saveVoiceAction } from "@/app/_actions/connections";
+import { attachPhoneAction, checkWhatsappAction, connectEInvoiceAction, connectImapAction, disconnectAction, requestPhoneAction, saveVoiceAction } from "@/app/_actions/connections";
 
 export const metadata = { title: "Connexions" };
 
-const NAMES: Partial<Record<Provider, string>> = { gmail: "Gmail", outlook: "Outlook / Microsoft 365", imap: "Autre boîte mail (IMAP)", whatsapp: "WhatsApp Business", twilio: "Numéro de téléphone", einvoice: "Facture électronique" };
+const NAMES: Partial<Record<Provider, string>> = { gmail: "Gmail", outlook: "Outlook / Microsoft 365", imap: "Autre boîte mail (IMAP)", whatsapp: "WhatsApp Business", phone: "Numéro de téléphone", einvoice: "Facture électronique" };
 
 type Row = Awaited<ReturnType<typeof listConnections>>[number];
 
@@ -44,7 +45,11 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   const mail = get("gmail") ?? get("outlook") ?? get("imap");
   const wa = get("whatsapp");
   const waUse = wa?.status === "connected" ? await whatsappUsage(ctx.companyId) : null;
-  const tel = get("twilio");
+  const tel = get("phone");
+  const telOn = tel?.status === "connected";
+  const telWait = tel?.status === "pending" && !tel.lastError;
+  const phoneReady = providerReady("phone").ok;
+  const ask = telOn || telWait ? null : await phoneDefaults(ctx);
   const einv = get("einvoice");
   const reviews = get("google_business");
   const meta = get("meta_social"), linkedin = get("linkedin");
@@ -110,7 +115,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
           ) : (
             <div className="space-y-2">
               {wa?.lastError && <p className="text-sm text-danger">{wa.lastError}</p>}
-              <p className="text-sm text-muted">Reliez votre numéro WhatsApp Business avec votre compte Facebook. Vous gardez l&apos;application et vos conversations sur votre téléphone. Compris dans votre abonnement.</p>
+              <p className="text-sm text-muted">Reliez votre numéro WhatsApp Business avec votre compte Facebook. Vous gardez l&apos;application et vos conversations sur votre téléphone.</p>
               <WhatsappLink label={wa ? "Relier à nouveau" : "Connecter WhatsApp"} />
               <Pending p="whatsapp" />
             </div>
@@ -118,7 +123,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         </Card>
 
         <Card title={<span className="flex items-center gap-2"><BrandIcon brand="call" size={22} /> Téléphone et agent vocal</span>} actions={<Status c={tel} />}>
-          {tel ? (
+          {telWait ? (
+            <div className="space-y-2 text-sm">
+              <p className="font-semibold tabular-nums">{tel.label}</p>
+              <p className="text-xs text-muted">L&apos;opérateur vérifie vos documents. Vous serez prévenu dès que ce numéro est prêt. Ne le communiquez pas encore.</p>
+              <Disconnect p="phone" />
+            </div>
+          ) : telOn ? (
             <div className="space-y-3 text-sm">
               <p>
                 Numéro de l&apos;entreprise : <span className="font-semibold tabular-nums">{tel.label}</span>
@@ -140,16 +151,42 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                   <input type="checkbox" name="voiceAgent" value="1" defaultChecked={telCfg.voiceAgent !== false} /> L&apos;agent vocal pose les questions utiles (nom, objet, adresse, urgence)
                 </label>
               </ActionForm>
-              <Disconnect p="twilio" />
+              <Disconnect p="phone" />
             </div>
           ) : (
-            <div className="space-y-2">
-              <p className="text-sm text-muted">BTP IA vous attribue un numéro. Vous renvoyez votre portable dessus quand vous ne pouvez pas décrocher : l&apos;agent vocal prend le message et vous le retrouvez dans la boîte de réception. Les SMS reçus y arrivent aussi.</p>
-              <ActionForm action={connectPhoneAction} submit="Obtenir le numéro" className="grid gap-3 sm:grid-cols-2">
-                <Select label="Numéro" name="mode" options={[{ value: "buy", label: "Attribuer un nouveau numéro" }, { value: "attach", label: "Utiliser un numéro déjà réservé" }]} />
-                <Field label="Numéro réservé (si existant)" name="number" placeholder="+33…" />
-              </ActionForm>
-              <Pending p="twilio" />
+            <div className="space-y-3">
+              {tel?.lastError && <p className="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{tel.lastError}</p>}
+              <p className="text-sm text-muted">BTP IA vous attribue un numéro. Renvoyez votre portable dessus quand vous ne pouvez pas décrocher : l&apos;agent vocal parle avec l&apos;appelant, prend le message et le range dans la boîte de réception. Les SMS y arrivent aussi.</p>
+              <Pending p="phone" />
+              {phoneReady && <>
+              <details className="rounded-lg border border-line p-3">
+                <summary className="cursor-pointer text-sm font-medium">Demander mon numéro</summary>
+                <p className="mt-2 text-xs text-muted">La loi demande à l&apos;opérateur (Telnyx) de vérifier qui utilise un numéro français. Vos documents lui sont transmis et ne sont pas gardés dans BTP IA.</p>
+                <ActionForm action={requestPhoneAction} submit="Envoyer ma demande" className="mt-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Prénom du dirigeant" name="firstName" autoComplete="given-name" required />
+                    <Field label="Nom du dirigeant" name="lastName" autoComplete="family-name" required />
+                    <Field label="Raison sociale" name="company" defaultValue={ask?.company} required />
+                    <Field label="Nom commercial" name="tradeName" defaultValue={ask?.tradeName} required />
+                    <Field label="SIRET" name="siret" defaultValue={ask?.siret} inputMode="numeric" required />
+                    <Field label="Code NAF (APE)" name="naf" placeholder="43.22A" required />
+                    <Field label="Rue et numéro" name="street" defaultValue={ask?.street} className="sm:col-span-2" required />
+                    <Field label="Code postal" name="postalCode" defaultValue={ask?.postalCode} inputMode="numeric" required />
+                    <Field label="Ville" name="city" defaultValue={ask?.city} required />
+                    <Field label="Téléphone" name="phone" type="tel" defaultValue={ask?.phone} required />
+                    <Field label="Email" name="email" type="email" defaultValue={ask?.email} required />
+                    <Field label="Extrait Kbis ou avis de situation" name="kbis" type="file" accept="application/pdf,image/jpeg,image/png" required />
+                    <Field label="Justificatif d'adresse de moins de 3 mois" name="proof" type="file" accept="application/pdf,image/jpeg,image/png" hint="PDF, JPG ou PNG, 4 Mo au total" required />
+                  </div>
+                </ActionForm>
+              </details>
+              <details className="rounded-lg border border-line p-3">
+                <summary className="cursor-pointer text-sm font-medium">J&apos;ai déjà un numéro réservé par BTP IA</summary>
+                <ActionForm action={attachPhoneAction} submit="Relier ce numéro" className="mt-3">
+                  <Field label="Numéro" name="number" type="tel" placeholder="+33…" required />
+                </ActionForm>
+              </details>
+              </>}
             </div>
           )}
         </Card>

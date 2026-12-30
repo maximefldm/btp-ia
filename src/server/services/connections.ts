@@ -12,7 +12,7 @@ import { metaAdsAuthorizeUrl, metaAdsOnboard, metaSelectPage, type MetaAdsConfig
 import { googleAdsAccounts, type GoogleAdsConfig } from "../integrations/google-ads";
 import { googleBusinessLocations, type GoogleBusinessConfig } from "../integrations/google-business";
 import { linkedinPages, metaSocialAuthorizeUrl, metaSocialOnboard, socialConfig, type SocialConfig } from "../integrations/social";
-import { attachNumber, buyNumber, releaseNumber, type TwilioNumber } from "../integrations/twilio";
+import { releaseNumber, type PhoneConfig } from "../integrations/phone";
 import { einvoiceAdapter, type EInvoiceConfig } from "../integrations/einvoice";
 import { invoicePdf } from "./pdf";
 import { mutate, parse, read, zId, zText } from "./_base";
@@ -160,40 +160,6 @@ export async function connectImap(ctx: Ctx, input: unknown) {
   });
 }
 
-// ---------- Téléphone (Twilio) ----------
-
-const phoneInput = z.object({ mode: z.enum(["buy", "attach"]), number: z.string().trim().regex(/^\+\d{8,15}$/, "format international attendu, ex. +33612345678").optional(), greeting: z.string().trim().max(300).optional() });
-
-export async function connectPhone(ctx: Ctx, input: unknown) {
-  guard(ctx);
-  const d = parse(phoneInput, input);
-  const ready = providerReady("twilio");
-  if (!ready.ok) throw new AppError(`Téléphonie pas encore activée par BTP IA (manque : ${ready.missing.join(", ")})`, "invalid");
-  const existing = await getConnection(ctx.companyId, "twilio");
-  if (existing?.status === "connected") throw new AppError("Un numéro est déjà attribué : retirez-le d'abord", "invalid");
-  await refuseTestCompany(ctx.companyId); // avant l'achat du numéro
-  if (d.mode === "attach" && !d.number) throw new AppError("Numéro manquant", "invalid");
-  // Un numéro ne peut servir qu'à une seule entreprise.
-  if (d.number) {
-    const [taken] = await withSystem((tx) => tx.select({ id: companyConnections.id }).from(companyConnections).where(and(eq(companyConnections.provider, "twilio"), eq(companyConnections.externalId, d.number!), eq(companyConnections.status, "connected"))));
-    if (taken) throw new AppError("Ce numéro est déjà utilisé", "invalid");
-  }
-  const n = d.mode === "buy" ? await buyNumber(`BTP IA ${ctx.companyName}`) : await attachNumber(d.number!);
-  await mutate(ctx, async (tx) => {
-    await upsertConnection(tx, { companyId: ctx.companyId, provider: "twilio", label: n.phoneNumber, externalId: n.phoneNumber, config: { ...n, greeting: d.greeting ?? null, voiceAgent: true }, createdBy: ctx.userId });
-    await record(tx, ctx, { type: "connection.created", entityType: "connection", payload: { provider: "twilio" } });
-  });
-}
-
-const voiceInput = z.object({ greeting: z.string().trim().max(300).nullish(), voiceAgent: z.boolean() });
-export async function saveVoiceSettings(ctx: Ctx, input: unknown) {
-  guard(ctx);
-  const d = parse(voiceInput, input);
-  const c = await getConnection(ctx.companyId, "twilio");
-  if (!c) throw notFound("Numéro");
-  await mutate(ctx, (tx) => tx.update(companyConnections).set({ config: { ...c.config, greeting: d.greeting || null, voiceAgent: d.voiceAgent } }).where(eq(companyConnections.id, c.id)));
-}
-
 // ---------- Facture électronique ----------
 
 const einvInput = z.object({
@@ -271,7 +237,7 @@ export async function disconnect(ctx: Ctx, provider: Provider) {
   guard(ctx);
   const c = await getConnection(ctx.companyId, provider);
   if (!c) throw notFound("Connexion");
-  if (provider === "twilio" && c.status === "connected") await releaseNumber(c.config as unknown as TwilioNumber).catch((e) => console.warn("[twilio] release", (e as Error).message));
+  if (provider === "phone" && c.status !== "disconnected" && c.externalId) await releaseNumber(c.externalId, c.config as unknown as PhoneConfig).catch((e) => console.error("[phone] numéro à rendre à la main", c.externalId, (e as Error).message));
   if (provider === "meta_ads" || provider === "google_ads") await (await import("./ads")).pauseAllFor(ctx, provider);
   // Révocation côté Google (Microsoft n'offre pas de révocation par jeton : l'accès expire avec le jeton).
   // Google retire d'un coup tout ce que le compte a accordé à BTP IA : pas de révocation si un autre service Google reste relié.

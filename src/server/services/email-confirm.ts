@@ -11,7 +11,7 @@ import { rateLimit } from "../lib/rate-limit";
 import { parse } from "./_base";
 
 /**
- * Vérification de l'adresse email à l'inscription (D-071). Règle : on ne bloque que si un code est vraiment parti.
+ * Vérification de l'adresse email à l'inscription (D-073). Règle : on ne bloque que si un code est vraiment parti.
  * Service d'emails absent ou en panne : la personne continue, et le code est demandé à une prochaine connexion.
  */
 export const CODE_MINUTES = 15;

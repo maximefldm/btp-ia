@@ -77,7 +77,7 @@ export default async function AutomationsPage() {
   const ctx = await requireCtx();
   const [autos, runs, act] = await Promise.all([listAutomations(ctx), listRuns(ctx), autoActivity(ctx)]);
   const canWrite = can(ctx, "automations.write");
-  const [messages, mail, phone] = canSetAutoSend(ctx) ? await Promise.all([listAutoMessages(ctx), emailReady(ctx.companyId), getConnection(ctx.companyId, "twilio")]) : [];
+  const [messages, mail, phone] = canSetAutoSend(ctx) ? await Promise.all([listAutoMessages(ctx), emailReady(ctx.companyId), getConnection(ctx.companyId, "phone")]) : [];
   return (
     <>
       <PageHeader
