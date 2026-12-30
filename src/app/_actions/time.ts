@@ -7,7 +7,7 @@ import { run } from "./run";
 export async function clockInAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => {
-    await time.clockIn(ctx, { siteId: str(fd, "siteId"), latitude: num(fd, "latitude"), longitude: num(fd, "longitude"), note: str(fd, "note") });
+    await time.clockIn(ctx, { siteId: str(fd, "siteId"), note: str(fd, "note") });
     return "Pointage démarré";
   });
 }

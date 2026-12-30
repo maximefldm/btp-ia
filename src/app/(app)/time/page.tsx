@@ -44,6 +44,9 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
   const canReview = can(ctx, "time.validate");
   const totals = totalsByWorker(rows);
   const pending = rows.filter((r) => r.entry.status === "pending" && r.entry.endedAt);
+  // Patron et administrateur : leurs heures sont validées d'office, ils les corrigent eux-mêmes.
+  const boss = ctx.role === "owner" || ctx.role === "admin";
+  const mine = (r: (typeof rows)[number]) => r.entry.workerId === ctx.workerId && !!r.entry.endedAt && (r.entry.status === "pending" || (boss && r.entry.status === "validated"));
   const week = (n: number) => `/time?week=${format(addDays(monday, n * 7), "yyyy-MM-dd")}${siteId ? `&site=${siteId}` : ""}`;
 
   return (
@@ -117,7 +120,6 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
                         {hm(r.entry.startedAt)} – {r.entry.endedAt ? hm(r.entry.endedAt) : "en cours"}
                         {r.entry.endedAt && plusOne(r.entry.startedAt, r.entry.endedAt) && <span className="text-xs text-muted" title="Fin le lendemain"> (+1 j)</span>}
                         {r.entry.breakMinutes ? <span className="text-xs text-muted"> · pause {r.entry.breakMinutes} min</span> : null}
-                        {r.entry.latitude != null && <span className="text-xs text-muted"> · GPS</span>}
                       </Td>
                       <Td className="whitespace-nowrap">{r.hours != null ? h(r.hours) : "—"}</Td>
                       <Td>
@@ -171,12 +173,12 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
               </ActionForm>
             </Card>
           )}
-          {rows.some((r) => r.entry.status === "pending" && r.entry.workerId === ctx.workerId && r.entry.endedAt) && (
+          {rows.some(mine) && (
             <Card title="Corriger mes heures">
-              <p className="mb-2 text-xs text-muted">Seules les heures pas encore validées peuvent être supprimées.</p>
+              <p className="mb-2 text-xs text-muted">{boss ? "Supprimez une ligne fausse, puis saisissez-la à nouveau." : "Seules les heures pas encore validées peuvent être supprimées."}</p>
               <ul className="space-y-2">
                 {rows
-                  .filter((r) => r.entry.status === "pending" && r.entry.workerId === ctx.workerId && r.entry.endedAt)
+                  .filter(mine)
                   .map((r) => (
                     <li key={r.entry.id} className="flex items-center justify-between gap-2 text-sm">
                       <span>

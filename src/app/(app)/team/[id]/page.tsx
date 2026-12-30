@@ -13,10 +13,11 @@ import { Check } from "@/components/check";
 import { saveCertificationAction, updateWorkerAction } from "@/app/_actions/team";
 import { callableMember } from "@/server/services/calls";
 import { CallButtons } from "@/components/call-center";
+import { InviteTeam } from "@/components/invite-team";
 import { ActionForm } from "@/components/action-form";
 import { eraseWorkerAction } from "@/app/_actions/privacy";
 import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
-import { ABSENCE_STATUS, ABSENCE_TYPE, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
+import { ABSENCE_STATUS, ABSENCE_TYPE, CONTRACT, SITE_STATUS, TASK_STATUS, dateFr, datesFr, dateTimeFr, euros } from "@/lib/format";
 
 export const metadata = { title: "Intervenant" };
 
@@ -34,10 +35,11 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
   const cost = can(ctx, "field.worker.cost");
   return (
     <>
-      <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} actions={callee && <CallButtons to={callee.membershipId} name={callee.name} />} />
+      <PageHeader title={`${w.firstName} ${w.lastName}`.trim()} subtitle={[w.companyName, w.jobTitle ?? w.trade, w.phone, w.email, w.hourlyCostCents != null ? `${euros(w.hourlyCostCents)}/h` : null].filter(Boolean).join(" · ")} actions={callee ? <CallButtons to={callee.membershipId} name={callee.name} /> : manage && w.active && !w.membershipId && can(ctx, "admin.users") ? <InviteTeam worker={{ id: w.id, name: w.firstName, phone: w.phone, email: w.email, subcontractor: sub }} /> : null} />
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         {!w.active ? <Badge>Inactif</Badge> : away ? <Badge tone="amber">Absent jusqu&apos;au {dateFr(away.endDate)}</Badge> : on.length ? <Badge tone="blue">Sur {on.map((a) => a.site.name).join(", ")}</Badge> : <Badge tone="green">Disponible aujourd&apos;hui</Badge>}
         {w.kind === "subcontractor" && <Badge>Sous-traitant</Badge>}
+        {w.contract && <Badge>{CONTRACT[w.contract]}</Badge>}
         {agencies.find((a) => a.id === w.agencyId) && <Badge>{agencies.find((a) => a.id === w.agencyId)!.name}</Badge>}
         {w.skills.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}
       </div>
@@ -65,6 +67,7 @@ export default async function WorkerPage({ params }: { params: Promise<{ id: str
                   <Field label="Prénom" name="firstName" required defaultValue={w.firstName} />
                   <Field label="Nom" name="lastName" defaultValue={w.lastName} />
                   <Field label="Poste / métier" name="jobTitle" defaultValue={w.jobTitle ?? ""} />
+                  <Select label="Contrat (salarié)" name="contract" defaultValue={w.contract ?? ""} options={[{ value: "", label: "Non précisé" }, ...Object.entries(CONTRACT).map(([value, label]) => ({ value, label }))]} />
                   <Field label="Société (sous-traitant)" name="companyName" defaultValue={w.companyName ?? ""} />
                   <Field label="Téléphone" name="phone" type="tel" defaultValue={w.phone ?? ""} />
                   <Field label="Email" name="email" type="email" defaultValue={w.email ?? ""} />

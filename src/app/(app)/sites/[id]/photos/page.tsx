@@ -20,7 +20,7 @@ export default async function PhotosPage({ params, searchParams }: { params: Pro
   const count = !photos && !videos ? "aucune photo" : [photos && `${photos} photo${photos > 1 ? "s" : ""}`, videos && `${videos} vidéo${videos > 1 ? "s" : ""}`].filter(Boolean).join(", ");
   return (
     <>
-      <PageHeader title="Photos" subtitle={`${site.name} · ${count}`} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
+      <PageHeader title="Photos" subtitle={`${site.name} · ${count}`} actions={<LinkButton href={`/sites/${id}`}>Fiche du chantier</LinkButton>} />
       <UploadStatus siteId={id} />
       <PhotoGallery siteId={id} siteName={site.name} media={media} tab={tab === "endroits" || tab === "videos" ? tab : "jours"} open={photo} can={{ write: can(ctx, "documents.write"), remove: can(ctx, "documents.delete"), share: can(ctx, "documents.write") && ctx.role !== "subcontractor" }} />
     </>

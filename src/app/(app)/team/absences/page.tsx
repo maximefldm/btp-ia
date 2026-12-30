@@ -9,9 +9,25 @@ import { AbsenceFields, ProofInput } from "@/components/absence-fields";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select } from "@/components/ui";
 import { ABSENCE_STATUS, ABSENCE_TYPE, periodFr } from "@/lib/format";
-import { acknowledgeSickAction, createAbsenceAction, decideAbsenceAction, deleteAbsenceAction, sickProofAction } from "@/app/_actions/core";
+import { acknowledgeSickAction, createAbsenceAction, decideAbsenceAction, deleteAbsenceAction, sickProofAction, updateAbsenceAction } from "@/app/_actions/core";
 
 export const metadata = { title: "Absences" };
+
+/** Modifier et supprimer, sous la ligne : rien ne s'ouvre tant qu'on ne le demande pas. */
+function Change({ a, remove }: { a: { id: string; type: string; startDate: string; endDate: string; reason: string | null }; remove: string }) {
+  return (
+    <details className="group w-full sm:w-auto sm:[&[open]]:w-full">
+      <summary className="press inline-flex cursor-pointer list-none rounded-lg border border-line-2 px-3 py-1.5 text-[13px] font-medium hover:bg-soft [&::-webkit-details-marker]:hidden"><span className="group-open:hidden">Modifier</span><span className="hidden group-open:inline">Fermer</span></summary>
+      <div className="mt-3 max-w-md rounded-xl bg-soft p-4">
+        <ActionForm key={`${a.type}${a.startDate}${a.endDate}`} action={updateAbsenceAction} submit="Enregistrer les changements" className="space-y-3">
+          <input type="hidden" name="id" value={a.id} />
+          <AbsenceFields mine={false} now={a} />
+        </ActionForm>
+        <ActionForm action={deleteAbsenceAction} submit={remove} variant="danger"><input type="hidden" name="id" value={a.id} /></ActionForm>
+      </div>
+    </details>
+  );
+}
 
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
 
@@ -129,12 +145,7 @@ export default async function AbsencesPage() {
                       </span>
                       {a.type === "sick" ? <Badge tone={a.decidedAt ? "green" : "amber"}>{a.decidedAt ? "Vu par le responsable" : "Responsable prévenu"}</Badge> : <Badge tone={ABSENCE_STATUS[a.status]?.tone}>{ABSENCE_STATUS[a.status]?.label}</Badge>}
                       {a.type === "sick" && a.proofAt && <Badge tone="green">Justificatif reçu</Badge>}
-                      {a.status === "requested" && (
-                        <ActionForm action={deleteAbsenceAction} hideSubmit>
-                          <input type="hidden" name="id" value={a.id} />
-                          <button className="text-xs text-muted underline hover:text-danger">Retirer</button>
-                        </ActionForm>
-                      )}
+                      {a.status === "requested" && <Change a={a} remove="Retirer ma demande" />}
                       {a.type === "sick" && !a.proofAt && (
                         <ActionForm action={sickProofAction} submit="Envoyer le justificatif" variant="secondary" className="w-full space-y-2">
                           <input type="hidden" name="id" value={a.id} />
@@ -158,12 +169,7 @@ export default async function AbsencesPage() {
                       <span className="min-w-0 flex-1">
                         {can(ctx, "team.read") ? <Link href={`/team/${r.a.workerId}`} className="font-medium hover:underline">{r.firstName} {r.lastName}</Link> : <span className="font-medium">{r.firstName} {r.lastName}</span>} · {ABSENCE_TYPE[r.a.type]} {periodFr(r.a.startDate, r.a.endDate)}
                       </span>
-                      {(boss || r.a.workerId !== ctx.workerId) && (
-                        <ActionForm action={deleteAbsenceAction} hideSubmit>
-                          <input type="hidden" name="id" value={r.a.id} />
-                          <button className="text-xs text-muted underline hover:text-danger">Supprimer</button>
-                        </ActionForm>
-                      )}
+                      {(boss || r.a.workerId !== ctx.workerId) && <Change a={r.a} remove="Supprimer l'absence" />}
                     </li>
                   ))}
                 </ul>

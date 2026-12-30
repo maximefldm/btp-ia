@@ -135,6 +135,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Un balayage de côté sur le pavé tactile ne fait plus revenir à la page précédente. */
+  overscroll-behavior-x: none;
 }
 body {
   background: var(--page);
@@ -193,6 +195,9 @@ h1, h2, h3 {
 }
 /* Page demandée, réponse attendue : barre fine en haut de l'écran (components/link.tsx). */
 html[data-loading]::before { content: ""; position: fixed; z-index: 60; top: var(--safe-top, 0px); left: 0; height: 3px; width: 100%; background: var(--color-accent); transform-origin: left; pointer-events: none; animation: page-wait 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards; }
+html[data-loading] #contenu > * { opacity: 0.45; transition: opacity 120ms ease-out; }
+.wait-bar { border-radius: var(--radius-lg); background: var(--color-soft); animation: wait-glow 1.4s ease-in-out infinite alternate; }
+@keyframes wait-glow { from { opacity: 0.45; } to { opacity: 0.9; } }
 @keyframes page-wait { from { transform: scaleX(0.05); } to { transform: scaleX(0.92); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -287,3 +292,35 @@ html.camera-on dialog[open] { visibility: visible !important; }
 .talk-page { display: flex; flex-direction: column; height: calc(100dvh - 10rem - var(--safe-top) - var(--safe-bottom)); }
 @media (min-width: 48rem) { .talk-page { height: calc(100dvh - 2.75rem - var(--safe-top)); margin-bottom: -7rem; } }
 .doc-sheet { background: #fff; color: #0c0e16; box-shadow: 0 24px 60px #0007; }
+
+/* Listes de choix, dans toute l'app : même dessin que les champs, liste ouverte comprise quand le navigateur le permet (Chrome, Edge).
+   Ailleurs (iPhone, Firefox), le système affiche sa propre liste. Rien à faire dans les pages : un simple <select>. */
+@layer base {
+  select { appearance: none; padding-right: 2.1rem !important; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238690ac' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.65rem center; }
+  select:disabled { cursor: default; opacity: 0.6; }
+  input[type="date"], input[type="time"] { cursor: pointer; }
+  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  input[type="number"] { appearance: textfield; }
+}
+@media (pointer: fine) {
+  input:is([type="date"], [type="time"])::-webkit-calendar-picker-indicator { opacity: 0.55; pointer-events: none; }
+  input[type="date"]::-webkit-datetime-edit-fields-wrapper, input[type="time"]::-webkit-datetime-edit-fields-wrapper { pointer-events: none; }
+}
+@supports (appearance: base-select) {
+  select:not([multiple]), ::picker(select) { appearance: base-select; }
+  select:not([multiple]) { display: inline-flex; align-items: center; min-height: 0; text-align: left; }
+  select::picker-icon { display: none; }
+  select selectedcontent, select > button { overflow: hidden; }
+  ::picker(select) {
+    margin-block: 6px; padding: 6px; border: 1px solid var(--color-line-2); border-radius: 16px;
+    background: var(--color-paper); color: var(--color-ink); box-shadow: 0 18px 50px #0000005c;
+    max-height: min(24rem, 60vh); overflow-y: auto; font: 500 0.9rem var(--font-sans); letter-spacing: -0.005em;
+  }
+  option { display: flex; gap: 0.6rem; align-items: center; min-height: 2.4rem; padding: 0.4rem 0.7rem; border-radius: 10px; white-space: normal; outline: none; cursor: pointer; }
+  option:is(:hover, :focus-visible) { background: var(--color-soft); }
+  option:checked { background: var(--color-accent-soft); color: var(--color-ink); font-weight: 600; }
+  option:disabled { opacity: 0.45; cursor: default; }
+  option::checkmark { order: 1; margin-left: auto; content: "✓"; color: var(--color-accent); }
+  optgroup { font-size: 0.75rem; color: var(--color-muted); }
+  optgroup option { font-size: 0.9rem; color: var(--color-ink); }
+}

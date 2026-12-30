@@ -42,7 +42,7 @@ export default async function QualityPage({ params, searchParams }: { params: Pr
   const button = "press rounded-md border border-line px-2.5 py-1 text-xs";
   return (
     <>
-      <PageHeader title="Contrôle qualité" subtitle={site.name} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
+      <PageHeader title="Contrôle qualité" subtitle={site.name} actions={<LinkButton href={`/sites/${id}`}>Fiche du chantier</LinkButton>} />
       {canDocs && <Tabs label="Contrôle qualité" current={tab} items={[
         { key: "defauts", href: `/sites/${id}/quality`, label: "Défauts et réserves", count: defects.length },
         { key: "endroits", href: `/sites/${id}/quality?tab=endroits`, label: "Suivi par endroit", count: zones?.zones.length },
