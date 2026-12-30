@@ -25,7 +25,7 @@ export interface OriginalFile {
 }
 
 export type QueuedOp =
-  | { id: string; owner: string; kind: "clock_in"; at: string; payload: { siteId: string; latitude?: number | null; longitude?: number | null; note?: string | null }; label: string }
+  | { id: string; owner: string; kind: "clock_in"; at: string; payload: { siteId: string; note?: string | null }; label: string }
   | { id: string; owner: string; kind: "clock_out"; at: string; payload: { breakMinutes: number; note?: string | null }; label: string }
   | { id: string; owner: string; kind: "message"; at: string; payload: { siteId: string; body: string }; label: string }
   | { id: string; owner: string; kind: "task_status"; at: string; payload: { taskId: string; status: string }; label: string }

@@ -139,11 +139,10 @@ export async function submitAction(o: Omit<ActionOp, "id" | "kind" | "at"> & { i
 /** Début ou fin de pointage : l'heure de l'appui compte, pas celle de l'envoi. */
 export function submitClock(owner: string, way: "clock_in" | "clock_out", fd: FormData) {
   const text = (k: string) => String(fd.get(k) ?? "").trim() || null;
-  const n = (k: string) => (text(k) === null ? null : Number(text(k)));
   const base = { id: crypto.randomUUID(), owner, at: new Date().toISOString() };
   return submit(way === "clock_in"
-    ? { ...base, kind: way, label: "Début de pointage", payload: { siteId: text("siteId") ?? "", latitude: n("latitude"), longitude: n("longitude"), note: text("note") } }
-    : { ...base, kind: way, label: "Fin de pointage", payload: { breakMinutes: n("breakMinutes") ?? 0, note: text("note") } });
+    ? { ...base, kind: way, label: "Début de pointage", payload: { siteId: text("siteId") ?? "", note: text("note") } }
+    : { ...base, kind: way, label: "Fin de pointage", payload: { breakMinutes: Number(text("breakMinutes") ?? 0), note: text("note") } });
 }
 
 async function submit(op: ActionOp | Extract<QueuedOp, { kind: "clock_in" | "clock_out" }>): Promise<ActOutcome> {

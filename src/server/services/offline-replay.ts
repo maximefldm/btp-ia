@@ -56,6 +56,7 @@ const EDITS: Record<string, { entity: string; load: (ctx: Ctx, id: string) => Pr
 
 /** Fiches suivies en entier : si quelqu'un d'autre y a touché depuis, la personne confirme avant que sa saisie passe. */
 const WATCH: Record<string, [entity: string, field: string]> = {
+  absence_update: ["absence", "id"],
   site_shift: ["site", "id"],
   quote_lines: ["quote", "id"],
   quote_legal: ["quote", "id"],

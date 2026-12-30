@@ -65,6 +65,7 @@ export const OFFLINE_FORMS: Record<string, [action: FormAction, label: string]> 
   worker_create: [core.createWorkerAction, "Nouvel intervenant"],
   worker_update: [team.updateWorkerAction, "Fiche d'un intervenant"],
   absence_create: [core.createAbsenceAction, "Absence"],
+  absence_update: [core.updateAbsenceAction, "Absence modifiée"],
   absence_decide: [core.decideAbsenceAction, "Réponse à une absence"],
   absence_seen: [core.acknowledgeSickAction, "Arrêt vu"],
   absence_proof: [core.sickProofAction, "Justificatif d'arrêt"],

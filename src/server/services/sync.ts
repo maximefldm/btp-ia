@@ -59,7 +59,7 @@ export async function fieldSnapshot(ctx: Ctx) {
 
 const at = z.iso.datetime({ offset: true });
 const opSchema = z.discriminatedUnion("kind", [
-  z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_in"), at, payload: z.object({ siteId: zId, latitude: z.number().nullish(), longitude: z.number().nullish(), note: z.string().max(500).nullish() }) }),
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_in"), at, payload: z.object({ siteId: zId, note: z.string().max(500).nullish() }) }),
   z.object({ id: z.string().min(8).max(80), kind: z.literal("clock_out"), at, payload: z.object({ breakMinutes: z.number().int().min(0).max(600).default(0), note: z.string().max(500).nullish() }) }),
   z.object({ id: z.string().min(8).max(80), kind: z.literal("message"), at, payload: z.object({ siteId: zId, body: z.string().trim().min(1).max(4000) }) }),
   z.object({ id: z.string().min(8).max(80), kind: z.literal("task_status"), at, payload: z.object({ taskId: zId, status: z.enum(TASK_STATUSES), blockedReason: z.string().max(1000).nullish() }) }),

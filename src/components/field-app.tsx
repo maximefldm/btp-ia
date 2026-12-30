@@ -191,9 +191,7 @@ export function FieldApp() {
                 const fd = new FormData(e.currentTarget);
                 const siteId = String(fd.get("siteId"));
                 const label = `Début de pointage, ${snap.sites.find((s) => s.id === siteId)?.name ?? "chantier"}`;
-                const go = (lat?: number, lng?: number) => void enqueue({ kind: "clock_in", payload: { siteId, latitude: lat ?? null, longitude: lng ?? null }, label }, "Pointage démarré");
-                if (fd.get("gps") && navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => go(p.coords.latitude, p.coords.longitude), () => go(), { timeout: 8000, maximumAge: 60000 });
-                else go();
+                void enqueue({ kind: "clock_in", payload: { siteId }, label }, "Pointage démarré");
               }}
               className="space-y-3"
             >
@@ -202,9 +200,6 @@ export function FieldApp() {
                 <select name="siteId" required className={input}>
                   {siteOptions}
                 </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="gps" /> Joindre ma position
               </label>
               <button className={primary}>Commencer</button>
             </form>
