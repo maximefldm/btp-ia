@@ -281,7 +281,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
           type: "absence_impact",
           severity: 1,
           title: `${p.workerName} absent ${periodFr(p.startDate as string, p.endDate as string)}`,
-          body: `${names.length} chantier(s) concerné(s) : ${names.map((n) => n.name).join(", ")}. ${taskIds.length} tâche(s) à réaffecter.`,
+          body: [names.length && `Chantier${names.length > 1 ? "s" : ""} : ${names.map((n) => n.name).join(", ")}.`, taskIds.length && `${taskIds.length} tâche${taskIds.length > 1 ? "s" : ""} à confier à quelqu'un d'autre.`].filter(Boolean).join(" "),
           siteId: siteIds[0] ?? null,
           entityType: "absence",
           entityId: ev.entityId ?? undefined,

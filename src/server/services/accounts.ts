@@ -303,11 +303,10 @@ export const DASHBOARD_WIDGETS = [
   { key: "tasks", label: "Tâches du jour" },
   { key: "appointments", label: "Prochains rendez-vous" },
   { key: "orders", label: "Commandes et livraisons" },
-  { key: "finance", label: "Rentabilité du mois" },
+  { key: "finance", label: "Marge du mois" },
   { key: "quotes", label: "Devis à relancer" },
   { key: "invoices", label: "Factures impayées" },
-  { key: "agents", label: "Activité des agents IA" },
-  { key: "automations", label: "Automatisations actives" },
+  { key: "automations", label: "Fait pour vous cette semaine" },
 ] as const;
 
 export async function myPreferences(ctx: Ctx) {

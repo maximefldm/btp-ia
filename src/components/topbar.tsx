@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import Link from "@/components/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ArrowUp, Bell, Sparkles } from "lucide-react";
 import clsx from "clsx";
-import { askAssistant } from "@/lib/assistant";
+import { askAssistant, openAssistant, pageHints } from "@/lib/assistant";
+import { FULL_HEIGHT, MODULES, moduleOf } from "@/lib/modules";
 import { hasOwnAssistant } from "./chat-panel";
 import { VoiceButton } from "./voice-button";
 
@@ -39,28 +40,29 @@ export function BellLink({ unread, className }: { unread: number; className?: st
   );
 }
 
-/** Barre du haut sur ordinateur. Le choix du chantier ne sert qu'à l'accueil : il change la vue 3D. */
-export function TopBar({ ai, unread, sites }: { ai: boolean; unread: number; sites: { id: string; name: string }[] }) {
+/** L'assistant sur chaque page. Ordinateur : une barre flottante en bas. Téléphone : un bouton rond au-dessus des onglets. */
+export function AssistantDock() {
   const path = usePathname();
-  const router = useRouter();
-  const site = useSearchParams().get("chantier") ?? "";
+  if (hasOwnAssistant(path)) return null;
+  const m = MODULES.find((x) => x.key === moduleOf(path));
+  if (FULL_HEIGHT.test(path)) return null;
   return (
-    <div className="sticky top-0 z-20 hidden h-[calc(4.75rem+var(--safe-top))] shrink-0 items-center gap-3 border-b border-line bg-canvas/85 px-8 pt-[var(--safe-top)] backdrop-blur-md md:flex">
-      {ai && !hasOwnAssistant(path) && <AskBar icon placeholder="Demandez, ou dictez ce qu'il faut faire" className="max-w-140 flex-1" />}
-      <div className="ml-auto flex items-center gap-3">
-        {path === "/" && sites.length > 1 && (
-          <select
-            aria-label="Chantier affiché en 3D"
-            value={site}
-            onChange={(e) => router.push(e.target.value ? `/?chantier=${e.target.value}` : "/", { scroll: false })}
-            className="h-11.5 max-w-56 truncate rounded-[14px] border border-line-2 bg-paper px-3.5 text-sm"
-          >
-            <option value="">Voir un autre chantier</option>
-            {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        )}
-        <BellLink unread={unread} className="h-11.5 w-11.5 rounded-[14px]" />
-      </div>
+    <>
+      <AskBar icon placeholder={m?.ask ?? "Demandez, ou dites ce que vous voulez changer"} className="assistant-dock fixed bottom-5 z-20 hidden h-14! w-[min(44rem,calc(100vw-20rem))] rounded-[18px]! pl-4! pr-2.5! md:flex" />
+      <button type="button" onClick={openAssistant} aria-label="Ouvrir l'assistant" className="press brand-fill fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-4 z-20 flex h-14 w-14 items-center justify-center rounded-[18px] shadow-xl md:hidden"><Sparkles size={24} aria-hidden /></button>
+    </>
+  );
+}
+
+/** Ce que l'assistant peut faire sur la page ouverte : un appui, et c'est parti. */
+export function PageHints() {
+  const path = usePathname();
+  const hints = pageHints(path);
+  if (!hints.length) return null;
+  return (
+    <div className="ask-line mt-4 hidden flex-wrap items-center gap-2 rounded-2xl p-2 pl-2.5 text-sm md:flex">
+      <span aria-hidden className="brand-fill mr-1 flex h-8 w-8 items-center justify-center rounded-[10px]"><Sparkles size={16} /></span>
+      {hints.map((h) => <button key={h} type="button" onClick={() => askAssistant(h)} className="press rounded-xl border border-line-2 bg-paper px-3 py-1.5 font-medium hover:bg-soft">{h}</button>)}
     </div>
   );
 }
