@@ -14,7 +14,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
-import { mutate, parse, read } from "./_base";
+import { mutate, parse } from "./_base";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
 import type { Theme } from "@/lib/theme";
 import { readProfile, TEAM_SIZES } from "@/lib/signup";
@@ -308,11 +308,6 @@ export const DASHBOARD_WIDGETS = [
   { key: "invoices", label: "Factures impayées" },
   { key: "automations", label: "Fait pour vous cette semaine" },
 ] as const;
-
-export async function myPreferences(ctx: Ctx) {
-  const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
-  return m?.p ?? {};
-}
 
 /** Sombre ou clair : retenu dans toutes les entreprises de la personne. */
 export const saveTheme = (userId: string, theme: Theme) =>

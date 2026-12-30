@@ -163,7 +163,7 @@ export async function siteCovers(ctx: Ctx, siteIds: string[]): Promise<Map<strin
     tx.selectDistinctOn([documents.siteId], { siteId: documents.siteId, id: documents.id }).from(documents)
       .where(and(inArray(documents.siteId, siteIds), eq(documents.kind, "photo"), isNull(documents.replacedAt), await visibleDocumentScope(tx, ctx)))
       .orderBy(documents.siteId, desc(documents.createdAt)));
-  return new Map(rows.map((r) => [r.siteId!, `/api/documents/${r.id}?size=view`]));
+  return new Map(rows.map((r) => [r.siteId!, `/api/documents/${r.id}?size=thumb`]));
 }
 
 export async function listFolders(ctx: Ctx, siteId: string) {

@@ -39,6 +39,8 @@ export interface Ctx {
   settings: CompanySettings;
   /** Ce que la personne laisse faire seul à son assistant. Absent tant qu'elle n'a pas choisi. */
   trust?: AssistantTrust;
+  /** Parties de l'accueil masquées par la personne. */
+  dashboardHidden?: string[];
   /** Accord de la personne pour l'envoi de données à une IA extérieure, demandé dans l'application du téléphone. */
   aiConsent?: "yes" | "no";
   /** Automatisations déjà déclenchées en amont (garde anti-boucle, recopiée sur chaque événement produit). */
@@ -118,6 +120,7 @@ export async function loadCtx(userId: string, companyId: string, opts: { evenLoc
     disabledModules: disabled,
     settings: row.c.settings,
     trust: row.m.preferences.assistantTrust,
+    dashboardHidden: row.m.preferences.dashboardHidden,
     aiConsent: row.m.preferences.aiConsent,
     trialEndsAt,
     locked,
