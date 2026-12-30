@@ -46,7 +46,8 @@ export function ModuleFrame({ items, className, children }: { items: NavItem[]; 
 }
 
 /** L'entrée ouverte : la plus précise (« Plans et 3D » plutôt que « Chantiers »). */
-const currentOf = (items: NavItem[], path: string) => items.filter((i) => (i.href === "/" ? path === "/" : path === i.href || path.startsWith(`${i.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
+/** Le simulateur est rangé dans l'onglet Simulations, même si son adresse commence par /finance. */
+const currentOf = (items: NavItem[], at: string, path = at === "/finance/simulateur" ? "/simulations" : at) => items.filter((i) => (i.href === "/" ? path === "/" : path === i.href || path.startsWith(`${i.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
 
 /** Pages du module ouvert, sous le titre. Absents d'une fiche : son bouton Retour suffit. */
 export function ModuleTabs({ className }: { className?: string }) {

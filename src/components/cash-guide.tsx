@@ -17,7 +17,7 @@ export function CashGuide({ today, payrollHint, vatExempt }: { today: string; pa
   const [balance, setBalance] = useState(""), [payroll, setPayroll] = useState(""), [vat, setVat] = useState<string>(vatExempt ? "none" : "monthly");
   const [charges, setCharges] = useState<Record<string, string>>({});
   const box = useRef<HTMLDivElement>(null), moved = useRef(false);
-  useEffect(() => { if (moved.current && !matchMedia("(pointer: coarse)").matches) box.current?.querySelector<HTMLElement>("section:not([hidden]) input:not([type=hidden])")?.focus(); }, [at]);
+  useEffect(() => { if (moved.current && !matchMedia("(pointer: coarse)").matches) box.current?.querySelector<HTMLElement>(":scope section:not([hidden]) input:not([type=hidden])")?.focus(); }, [at]);
   const total = vatExempt ? 3 : 4, end = at === total - 1, blocked = at === 0 && !ok(balance);
   const go = (n: number) => { moved.current = true; setAt(n); };
   const q = "text-2xl font-semibold leading-tight tracking-[-0.03em] text-balance md:text-[2rem]", why = "mt-2 text-[17px] text-ink-2";

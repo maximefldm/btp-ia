@@ -34,7 +34,7 @@ export default async function CashPage() {
       <PageHeader title="Trésorerie" subtitle="L'argent sur votre compte, jour par jour. Trois mois devant vous." actions={<><LinkButton href="/finance/simulateur" variant="primary">Et si… ?</LinkButton>{p.configured && settings && <AddPanel label="Mettre à jour mon solde" title="Solde, salaires et charges" variant="secondary" icon={<Wallet size={17} aria-hidden />}>{settings}</AddPanel>}<LinkButton href="/finance">Finances</LinkButton></>} />
       {!p.configured && (manage ? (
         <section className="card mb-5 grid overflow-hidden lg:grid-cols-[1fr_minmax(0,1.6fr)]">
-          <div className="photo relative h-36 lg:h-auto">
+          <div className="photo relative h-36 lg:h-full lg:min-h-96">
             {/* eslint-disable-next-line @next/next/no-img-element -- photo fournie avec l'application. */}
             <img src="/site-artisan/menuisier.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
           </div>
