@@ -230,6 +230,11 @@ const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "ray-ban-meta-gen-2": { credit: "Meta", source: null },
   "vuzix-m400": { credit: "Vuzix", source: null, scene: true },
   "insta360-x4-air": { credit: "Insta360", source: null },
+  "peltor-ws-alert-x": { credit: "3M", source: null },
+  // Petite image, en attendant une plus grande de 3M.
+  "3m-worktunes-connect": { credit: "3M", source: null, scene: true },
+  "leica-disto-d2": { credit: "Leica Geosystems", source: null },
+  "hikmicro-mini2-plus-v2": { credit: "HIKMICRO", source: null },
   "milesight-at101": { credit: "Milesight", source: TTN },
   "milesight-ws302": { credit: "Milesight", source: TTN },
   "milesight-am319": { credit: "Milesight", source: TTN },
