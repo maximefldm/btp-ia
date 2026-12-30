@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Maximize2, Plus, Sparkles, X } from "lucide-react";
-import { keepDemand, onAskAssistant, onOpenAssistant, openAssistant, pageStarters, type Demand } from "@/lib/assistant";
+import { keepDemand, onAskAssistant, onOpenAssistant, pageStarters, type Demand } from "@/lib/assistant";
 import { AssistantTrustForm } from "./assistant-trust";
 import { ChatMessages } from "./chat-messages";
 import { Composer } from "./composer";
@@ -98,15 +98,4 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 }
 
 /** Ces pages affichent déjà l'assistant : pas de second bouton. */
-export const hasOwnAssistant = (path: string) => path === "/assistant" || path === "/setup";
-
-/** Bouton placé dans le menu (ordinateur) ou l'en-tête (téléphone) : il ne recouvre jamais la page. */
-export function AssistantButton({ className, label = "Assistant", notOnHome }: { className?: string; label?: string; notOnHome?: boolean }) {
-  const path = usePathname();
-  if (hasOwnAssistant(path) || (notOnHome && path === "/")) return null;
-  return (
-    <button onClick={openAssistant} aria-label="Ouvrir l'assistant" className={clsx("press flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white", className)}>
-     <Sparkles size={16} aria-hidden /> {label}
-    </button>
-  );
-}
+export const hasOwnAssistant = (path: string) => path === "/" || path === "/assistant" || path === "/setup";

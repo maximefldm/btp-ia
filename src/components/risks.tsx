@@ -39,7 +39,7 @@ export function RiskList({ rows, now, plan, workers, empty }: { rows: RiskRow[];
               </p>
             )}
             {r.data.length > 0 && (
-              <dl className="mt-3 grid gap-px overflow-hidden rounded-xl bg-line sm:grid-cols-2 lg:grid-cols-3">
+              <dl className="mt-3 grid gap-px overflow-hidden rounded-xl bg-line [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
                 {r.data.map((d) => <div key={d.label} className="bg-soft px-3 py-2"><dt className="text-xs text-ink-2">{d.label}</dt><dd className="font-semibold tabular-nums">{d.href ? <Link href={d.href} className="hover:underline">{d.value}</Link> : d.value}</dd></div>)}
               </dl>
             )}

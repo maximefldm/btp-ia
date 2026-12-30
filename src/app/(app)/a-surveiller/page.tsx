@@ -32,11 +32,11 @@ export default async function WatchPage({ searchParams }: { searchParams: Promis
   if (!control && !risks) notFound();
   const { vue, site, type } = await searchParams;
   const asked = VIEWS.find((v) => v === vue);
-  const view = asked && (asked === "risques" ? risks : asked === "traites" || control) ? asked : control ? "documents" : "risques";
+  const [found, coming] = await Promise.all([control ? listFindings(ctx) : [], risks ? orNotFound(listRisks(ctx, { siteId: site || undefined, rule: type || undefined })) : []]);
+  // Sans choix : la partie qui a quelque chose à montrer.
+  const view = asked && (asked === "risques" ? risks : asked === "traites" || control) ? asked : control && (found.length || !coming.length) ? "documents" : "risques";
   const done = view === "traites";
-  const [found, coming, gaps, sites, team, settled, gone] = await Promise.all([
-    control ? listFindings(ctx) : [],
-    risks ? orNotFound(listRisks(ctx, { siteId: site || undefined, rule: type || undefined })) : [],
+  const [gaps, sites, team, settled, gone] = await Promise.all([
     control && view === "avancement" ? varianceOverview(ctx) : [],
     risks && view === "risques" ? listSites(ctx, {}) : [],
     can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : [],

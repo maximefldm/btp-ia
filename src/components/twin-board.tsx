@@ -114,7 +114,7 @@ export function TwinBoard({ view, initialZone, can }: { view: TwinView; initialZ
           </div>
         )}
       </Card>
-      <div ref={panel} className="min-w-0 scroll-mt-16 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto">
+      <div ref={panel} className="min-w-0 scroll-mt-16 space-y-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto">
         {zone ? <ZonePanel key={zone.id} zone={zone} s={states.get(zone.id)!} live={live} view={view} can={can} onClose={() => pick(null)} />
           : room ? (
             <Card title={room.name}>

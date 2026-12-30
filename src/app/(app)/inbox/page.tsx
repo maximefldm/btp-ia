@@ -1,3 +1,4 @@
+import { ModuleTabs } from "@/components/nav";
 import { Fragment } from "react";
 import Link from "@/components/link";
 import { ChevronLeft, Inbox as InboxIcon, Settings2 } from "lucide-react";
@@ -42,6 +43,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   const back = q({});
   return (
+    <>
+    <ModuleTabs className="mb-4" />
     <div className="chat-shell" data-open={current ? "" : undefined}>
       <div className={clsx("min-h-0 w-full shrink-0 flex-col md:border-line lg:flex lg:w-96 lg:border-r", current ? "hidden" : "flex")}>
         <header className="shrink-0 space-y-3 px-4 pb-3 pt-4 md:px-3.5">
@@ -147,5 +150,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         </section>
       )}
     </div>
+    </>
   );
 }

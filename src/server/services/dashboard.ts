@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { aiPendingActions, auditLogs, automations, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
+import { aiPendingActions, auditLogs, automations, clients, invoiceDueNow, invoiceDueSince, invoiceOverdue, invoices, notifications, purchaseOrders, quotes, siteAssignments, sites, tasks, workers, absences } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { notFound } from "../lib/errors";
 import { read, today } from "./_base";
@@ -48,16 +48,19 @@ export async function overview(ctx: Ctx) {
     const [unpaid, quotesToFollow, [waiting], siteAlerts, pendingActions, pendingOrders, activeAutomations, aiActivity, absentToday, available] = await Promise.all([
       finance
         ? tx
-            .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, clientId: invoices.clientId })
+            .select({ id: invoices.id, number: invoices.number, dueDate: invoiceDueSince, remaining: invoiceDueNow, clientId: invoices.clientId, clientName: clients.name, siteId: invoices.siteId, siteName: sites.name })
             .from(invoices)
+            .leftJoin(clients, eq(clients.id, invoices.clientId))
+            .leftJoin(sites, eq(sites.id, invoices.siteId))
             .where(and(invoiceOverdue, invoiceSites))
             .orderBy(asc(invoiceDueSince))
             .limit(20)
         : [],
       can(ctx, "quotes.send")
         ? tx
-            .select({ id: quotes.id, number: quotes.number, title: quotes.title, sentAt: quotes.sentAt, totalHtCents: quotes.totalHtCents })
+            .select({ id: quotes.id, number: quotes.number, title: quotes.title, sentAt: quotes.sentAt, totalHtCents: quotes.totalHtCents, clientName: clients.name })
             .from(quotes)
+            .leftJoin(clients, eq(clients.id, quotes.clientId))
             .where(and(eq(quotes.status, "sent"), isNull(quotes.deletedAt), sql`${quotes.sentAt} < now() - interval '7 days'`, quoteSites))
             .orderBy(asc(quotes.sentAt))
             .limit(20)

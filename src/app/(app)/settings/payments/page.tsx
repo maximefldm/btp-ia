@@ -26,6 +26,7 @@ export default async function PaymentsPage() {
   const native = await nativeApp();
   // Chargement complet voulu : cette page a ses propres règles de sécurité. Dans l'application, elle s'ouvre dans le navigateur.
   const account = (label: string, main = false) => (
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href="/settings/payments/compte" {...(native && { target: "_blank", rel: "noopener" })} className={`press mt-4 inline-block rounded-lg px-3.5 py-2 text-sm font-medium ${main ? "bg-brand text-white" : "border border-line-2 bg-paper"}`}>{label}</a>
   );
   return (

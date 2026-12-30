@@ -129,6 +129,8 @@
 /* Photo sous un texte blanc : toujours assombrie en bas, dans les deux modes. */
 .photo { overflow: hidden; background: var(--color-night); }
 .photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, #080c18e6); }
+/* Bande de chiffres : un filet entre les cases, quel que soit leur nombre par ligne. */
+.figures > * { box-shadow: 1px 0 0 var(--color-line), 0 1px 0 var(--color-line); }
 .ask-line { background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent-soft) 70%, transparent), transparent); box-shadow: inset 0 0 0 1px var(--color-accent-line); }
 .assistant-dock { left: calc(50% + 7.75rem); transform: translateX(-50%); box-shadow: 0 18px 50px #0009; }
 [data-theme="light"] .assistant-dock { box-shadow: 0 12px 36px #0c0e1626; }
@@ -261,10 +263,10 @@ html.camera-on dialog[open] { visibility: visible !important; }
 @media (max-width: 47.99rem) {
   .chat-shell[data-open] { position: fixed; inset: var(--vv-top, 0px) 0 auto; height: var(--vv-height, 100dvh); z-index: 30; }
   body:has(.chat-shell[data-open]) { overflow: hidden; }
-  .chat-shell:not([data-open]) { margin: -1.25rem -1rem 0; background: none; }
+  .chat-shell:not([data-open]) { margin: 0 -1rem; background: none; }
 }
 @media (min-width: 48rem) {
-  .chat-shell { height: calc(100dvh - 9.5rem - var(--safe-top)); min-height: 26rem; margin-bottom: -7rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
+  .chat-shell { height: calc(100dvh - 7rem - var(--safe-top)); min-height: 26rem; margin-bottom: -7rem; border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: var(--card-shadow); }
 }
 /* Outils de chantier en filigrane, dans la couleur du texte : valable en sombre comme en clair. */
 .chat-wall { position: relative; isolation: isolate; background: var(--color-chat); }

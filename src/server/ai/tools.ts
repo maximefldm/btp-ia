@@ -1305,7 +1305,7 @@ export const TOOLS: ToolDef[] = [
     permission: "quotes.write",
     input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createQuote(ctx, i),
-    summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne(s))`,
+    summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne${i.lines.length > 1 ? "s" : ""})`,
   }),
   tool({
     name: "update_quote",
@@ -1519,7 +1519,7 @@ export const TOOLS: ToolDef[] = [
       const po = await stockSvc.createPurchaseOrder(ctx, i);
       return { ...po, url: `/purchases/${po.id}` };
     },
-    summarize: (i) => `Commander ${i.lines.length} ligne(s) chez le fournisseur`,
+    summarize: (i) => `Commander ${i.lines.length} article${i.lines.length > 1 ? "s" : ""} chez le fournisseur`,
   }),
   tool({
     name: "set_purchase_order_status",
