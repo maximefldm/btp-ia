@@ -28,12 +28,11 @@
 .as h1{font-size:clamp(42px,6.6vw,104px);line-height:1}
 .as-say p{margin-top:18px;font-size:clamp(18px,1.6vw,24px);max-width:36em}
 .as-do{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
-/* Les années d'expérience et la qualité forment un seul bloc à la couleur de l'entreprise, qui monte sur la photo. */
-.as .as-years{position:absolute;z-index:2;right:0;bottom:-1px;display:flex;align-items:flex-end;gap:clamp(12px,1.4vw,22px);padding:clamp(20px,2.2vw,34px) max(4vw,18px) clamp(14px,1.4vw,22px) clamp(22px,2.6vw,42px);background:var(--brand);color:var(--ink-brand);animation:as-rise .9s .25s cubic-bezier(.2,.8,.2,1) both}
-@media(min-width:821px){.as-say:has(+.as-years) p{max-width:min(36em,52vw)}.as-say:has(+.as-years) .as-do{max-width:54vw}}
-@keyframes as-rise{from{translate:0 100%}}
-.as-years b{font-weight:800;font-stretch:112%;font-size:clamp(120px,14.5vw,270px);line-height:.74;letter-spacing:-.06em;font-variant-numeric:lining-nums}
-.as-years span{font-weight:700;font-size:clamp(20px,1.9vw,32px);line-height:1.05}
+/* Années d'expérience : posées sur la photo, à la hauteur des boutons, sans prendre la place du titre. */
+.as .as-years{position:absolute;z-index:1;right:max(4vw,18px);bottom:clamp(40px,6vw,84px);display:flex;align-items:center;gap:14px;min-height:58px;padding-left:22px;border-left:2px solid #ffffff99}
+.as-years b{font-weight:650;font-size:clamp(48px,4vw,64px);line-height:1;letter-spacing:-.035em;font-variant-numeric:lining-nums}
+.as-years span{font-weight:500;font-size:18px;line-height:1.2}
+@media(min-width:821px){.as-say:has(+.as-years) p{max-width:min(36em,62vw)}.as-say:has(+.as-years) .as-do{max-width:66vw}}
 .as-proof{background:var(--brand);color:var(--ink-brand);padding:clamp(48px,6vw,96px) max(4vw,18px) clamp(32px,3vw,48px)}
 /* Réactivité et disponibilité : des mots courts, en grand, juste sous la photo. */
 .as .as-ready{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:clamp(24px,3vw,48px)}
@@ -119,8 +118,9 @@
   .as-hero{min-height:calc(100svh - 64px - 78px)}
   .as-do{display:none}
   .as-hero{flex-direction:column;align-items:stretch;justify-content:flex-end}
-  .as-say{padding-bottom:28px}
-  .as .as-years{position:relative;align-self:flex-start;padding:20px 24px 14px max(4vw,18px)}
+  .as-say{padding-bottom:22px}
+  .as .as-years{position:relative;right:auto;bottom:auto;align-self:flex-start;margin:0 max(4vw,18px) 28px;min-height:44px;padding-left:16px;gap:11px}
+  .as-years b{font-size:42px}.as-years span{font-size:16px}
   .as-quality ul{grid-template-columns:1fr}
   .as-service{top:64px;height:min(74svh,640px)}
   .as-quote,.as-quality,.as-follow,.as-cols,.as-quotes{grid-template-columns:1fr}

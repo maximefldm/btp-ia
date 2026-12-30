@@ -124,7 +124,7 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
 
       <Card title="Expérience et qualité">
         <div className="grid items-end gap-3 sm:grid-cols-2">
-          <Field label="Dans le métier depuis (année)" name="since" type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} placeholder="2002" value={c.since ?? ""} onChange={(e) => set({ since: e.target.value ? Number(e.target.value) : null })} hint="Affiché en très grand sur l'accueil. Gardez de quoi le prouver : diplôme, contrat ou immatriculation." />
+          <Field label="Dans le métier depuis (année)" name="since" type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} placeholder="2002" value={c.since ?? ""} onChange={(e) => set({ since: e.target.value ? Number(e.target.value) : null })} hint="Affiché sur la photo d'accueil. Gardez de quoi le prouver : diplôme, contrat ou immatriculation." />
           {years > 0 && years < 100 && <p className="text-sm sm:pb-6" role="status">Le site affiche <b>{years} {years > 1 ? "ans" : "an"} d&apos;expérience</b> et compte les années tout seul.</p>}
         </div>
         <p className="mb-3 mt-5 text-sm">Votre façon de travailler, {QUALITY_MAX} points au plus. Ajoutez seulement ce qui est vrai à chaque chantier.</p>
