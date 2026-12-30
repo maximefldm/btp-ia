@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { createHmac } from "node:crypto";
+
+// Même clé d'une mise en ligne à l'autre : un formulaire ouvert avant reste accepté après. Sans elle, il est refusé.
+if (!process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY && process.env.APP_SECRET)
+  process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = createHmac("sha256", process.env.APP_SECRET).update("server-actions").digest("base64");
 
 // cacheComponents désactivé : application SaaS authentifiée, quasi tout est dynamique (voir BTP_Project/DECISIONS.md D-003).
 // Sur Vercel, APP_URL prend par défaut l'adresse de production du projet si elle n'est pas fournie.
@@ -10,7 +15,11 @@ const nextConfig: NextConfig = {
   ...(appUrl ? { env: { APP_URL: appUrl } } : {}),
   serverExternalPackages: ["@node-rs/argon2", "pg"],
   // Upload de documents et photos par server action (25 Mo par fichier, contrôlé dans le service).
-  experimental: { serverActions: { bodySizeLimit: "26mb" } },
+  experimental: {
+    serverActions: { bodySizeLimit: "26mb" },
+    // Page revue dans les 30 secondes, ou préparée au survol : affichée tout de suite. Toute action la remet à jour.
+    staleTimes: { dynamic: 30, static: 30 },
+  },
   turbopack: {
     rules: {
       "*.css": {

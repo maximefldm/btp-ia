@@ -1,10 +1,15 @@
 "use client";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import Link from "@/components/link";
+import { isStale, reloadOnce } from "@/lib/fresh";
 
 /** Erreur de rendu (accès refusé, donnée introuvable, panne) : message neutre, sans détail technique. */
-export default function AppError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const path = usePathname();
+  // Page ouverte avant une mise en ligne : elle se recharge seule.
+  useEffect(() => { if (isStale(error)) reloadOnce(); }, [error]);
+  if (isStale(error)) return <p role="status" className="py-16 text-center text-sm">BTP IA vient d&apos;être mise à jour, la page se recharge…</p>;
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       <h1 className="text-lg font-semibold">Page indisponible</h1>
