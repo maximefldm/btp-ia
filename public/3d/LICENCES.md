@@ -17,6 +17,8 @@ Ils viennent de Poly Haven (polyhaven.com), sous licence CC0 : usage commercial 
 | laine*.webp | poly_wool_herringbone |
 | tapis*.webp | curly_teddy_natural |
 | jardin*.webp | pretoria_gardens (couleurs avivées) |
+| tuile*.webp | clay_roof_tiles_03 (tuile-sombre : teinte anthracite faite par nous) |
+| ardoise*.webp | roof_slates_03 (rangées entières gardées) |
 | vase.glb | ceramic_vase_04 |
 | poires.glb, planche.glb, coupe.glb | food_pears_asian_01, wooden_cutting_board, wooden_bowl_01 |
 | plante-basse.glb | potted_plant_02 |
