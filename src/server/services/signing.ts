@@ -14,7 +14,7 @@ import { rateLimit } from "../lib/rate-limit";
 import { sealFingerprint, sealPdf } from "../lib/pdf-seal";
 import { appUrl, getConnection } from "../integrations/connections";
 import { emailReady, sendEmail } from "../integrations/email";
-import { sendSms } from "../integrations/twilio";
+import { sendSms } from "../integrations/phone";
 import { addSignature, renderProof, stamp, type SignatureFacts } from "../pdf/signature-pdf";
 import type { SignBox } from "../pdf/billing-pdf";
 import { followQuote } from "./crm";
@@ -103,7 +103,7 @@ async function channels(r: Found): Promise<{ channel: Channel; to: string }[]> {
   const { client: c, company } = r;
   if (c.email && (await emailReady(company.id))) out.push({ channel: "email", to: c.email });
   const mobile = frenchMobile(c.phone);
-  if (mobile && company.settings.signSms && (await getConnection(company.id, "twilio"))?.status === "connected") out.push({ channel: "sms", to: mobile });
+  if (mobile && company.settings.signSms && (await getConnection(company.id, "phone"))?.status === "connected") out.push({ channel: "sms", to: mobile });
   return out;
 }
 
@@ -176,7 +176,7 @@ export async function sendCode(token: string, channel: string | null, visitor: V
 async function deliverCode(r: Found, way: { channel: Channel; to: string }, code: string): Promise<{ from: string } | { error: string }> {
   if (way.channel === "sms") {
     if (!(await takeDaily("sms", r.company.id))) return { error: "plafond de SMS du jour" };
-    const conn = await getConnection(r.company.id, "twilio");
+    const conn = await getConnection(r.company.id, "phone");
     return sendSms(conn!.externalId!, way.to, `${code} : votre code pour signer le devis ${r.quote.number} de ${r.company.name}. Valable ${CODE_MINUTES} minutes. Ne le donnez à personne.`)
       .then(() => ({ from: "le numéro de l'entreprise" }), (e) => ({ error: String((e as Error).message) }));
   }

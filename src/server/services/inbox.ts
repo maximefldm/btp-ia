@@ -11,7 +11,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import { findByExternalId, getConnection, getEmailConnection, patchConnection, type Connection, type Provider } from "../integrations/connections";
 import { fetchMail, sendMailVia, type MailItem } from "../integrations/mail";
 import { whatsappSend } from "../integrations/whatsapp";
-import { sendSms } from "../integrations/twilio";
+import { sendSms } from "../integrations/phone";
 import { takeDaily, whatsappDefault } from "../lib/limits";
 import { intFr } from "@/lib/format";
 import { mutate, parse, read, zId, zText } from "./_base";
@@ -25,7 +25,9 @@ import { assertCanReply, recordInboundContact } from "./contacts";
  */
 
 export type Channel = "email" | "whatsapp" | "sms" | "call";
-export interface Inbound extends Omit<MailItem, "meta"> { channel: Channel; meta?: Record<string, unknown> }
+export interface Inbound extends Omit<MailItem, "meta"> { channel: Channel; meta?: Record<string, unknown>;
+  /** Appel en cours : enregistré sans prévenir personne, voir closeCall. */
+  quiet?: boolean }
 
 const digits = (s: string) => s.replace(/\D/g, "").replace(/^33/, "0").replace(/^0+/, "0");
 
@@ -72,6 +74,7 @@ export async function ingestInbound(conn: Pick<Connection, "id" | "companyId">, 
       .returning({ id: inboxMessages.id });
     if (!row) return null;
     const kw = await recordInboundContact(tx, conn.companyId, m);
+    if (m.quiet) return row.id;
     await tx.insert(domainEvents).values({ companyId: conn.companyId, type: "inbox.received", entityType: "inbox_message", entityId: row.id, payload: { channel: m.channel, clientId, from: m.fromAddr }, actorKind: "system" });
     const leaders = await companyLeaders(tx, conn.companyId);
     if (m.channel === "whatsapp") await warnWhatsappUsage(tx, conn.companyId, leaders);
@@ -211,7 +214,7 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
     sent = await whatsappSend(conn.externalId!, m.fromAddr, await withStopNotice(ctx, "whatsapp", m.fromAddr, text));
     from = conn.label;
   } else {
-    conn = await need(ctx, "twilio");
+    conn = await need(ctx, "phone");
     await daily(ctx, "sms");
     sent = await sendSms(conn.externalId!, m.fromAddr, await withStopNotice(ctx, "sms", m.fromAddr, text));
     from = conn.externalId;

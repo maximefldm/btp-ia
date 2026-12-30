@@ -1,11 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { parseTelnyxEvent, verifyTelnyxSignature } from "@/server/integrations/whatsapp";
+import { parseSms } from "@/server/integrations/phone";
+import { verifyTelnyxSignature } from "@/server/integrations/telnyx";
+import { parseTelnyxEvent } from "@/server/integrations/whatsapp";
 import { clientIp, tooMany } from "@/server/lib/limits";
+import { incomingSms } from "@/server/services/phone";
 import { handleWhatsappEvent } from "@/server/services/whatsapp";
 
 export const maxDuration = 60;
 
-/** Messages WhatsApp de toutes les entreprises : routage par numéro. Authenticité : signature Ed25519 de Telnyx. */
+/** SMS et messages WhatsApp de toutes les entreprises : routage par numéro. Authenticité : signature Ed25519 de Telnyx. */
 export async function POST(req: NextRequest) {
   const limited = await tooMany(`wh-telnyx:${clientIp(req.headers)}`, 1200);
   if (limited) return limited;
@@ -19,7 +22,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "JSON invalide" }, { status: 400 });
   }
   try {
-    const e = parseTelnyxEvent(json);
+    const sms = parseSms(json);
+    if (sms) await incomingSms(sms);
+    const e = sms ? null : parseTelnyxEvent(json);
     if (e) await handleWhatsappEvent(e);
   } catch (e) {
     console.error("[telnyx-webhook]", e);

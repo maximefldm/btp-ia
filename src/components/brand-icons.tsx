@@ -4,7 +4,7 @@ import { FileCheck2, Mail, Phone } from "lucide-react";
  * Pastilles de marque (couleurs officielles, formes simplifiées) pour reconnaître d'un coup d'œil
  * les services branchés. Purement décoratives : le nom du service est toujours écrit à côté.
  */
-export type Brand = "whatsapp" | "gmail" | "outlook" | "imap" | "twilio" | "einvoice" | "linkedin" | "stripe" | "email" | "sms" | "call" | "meta" | "google" | "leboncoin" | "facebook_group" | "facebook" | "instagram";
+export type Brand = "whatsapp" | "gmail" | "outlook" | "imap" | "einvoice" | "linkedin" | "stripe" | "email" | "sms" | "call" | "meta" | "google" | "leboncoin" | "facebook_group" | "facebook" | "instagram";
 
 const BG: Record<Brand, string> = {
   whatsapp: "#1DA851",
@@ -12,7 +12,6 @@ const BG: Record<Brand, string> = {
   outlook: "#0F6CBD",
   imap: "#6B7280",
   email: "#6B7280",
-  twilio: "#a8443c",
   call: "#a8443c",
   sms: "#5f5a8a",
   einvoice: "#3e6f78",
@@ -62,7 +61,6 @@ function Glyph({ brand, size }: { brand: Brand; size: number }) {
       return <span style={{ fontSize: size * 0.4, fontWeight: 700, color: "white", lineHeight: 1 }}>lbc</span>;
     case "stripe":
       return <span style={{ fontSize: size * 0.52, fontWeight: 700, color: "white", lineHeight: 1 }}>S</span>;
-    case "twilio":
     case "call":
       return <Phone size={s} color="white" strokeWidth={2.2} aria-hidden />;
     case "sms":

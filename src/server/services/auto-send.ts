@@ -8,7 +8,7 @@ import { record } from "../events/record";
 import { notify } from "../events/processor";
 import { emailReady, sendEmail, type EmailResult } from "../integrations/email";
 import { getConnection } from "../integrations/connections";
-import { sendSms } from "../integrations/twilio";
+import { sendSms } from "../integrations/phone";
 import { eachCompany } from "../jobs/each-company";
 import { takeDaily } from "../lib/limits";
 import { companyOpen } from "../lib/trial";
@@ -81,10 +81,10 @@ async function sendOnce(ctx: Ctx, m: Message): Promise<"sent" | "failed" | "alre
 }
 
 async function textTo(ctx: Ctx, to: string, text: string): Promise<EmailResult> {
-  const conn = await getConnection(ctx.companyId, "twilio");
+  const conn = await getConnection(ctx.companyId, "phone");
   if (conn?.status !== "connected" || !conn.externalId) return { sent: false, reason: "Aucun numéro relié" };
   if (!(await takeDaily("sms", ctx.companyId))) return { sent: false, reason: "Plafond de SMS du jour atteint" };
-  return { sent: true, provider: "twilio", ...(await sendSms(conn.externalId, to, text)) };
+  return { sent: true, provider: "telnyx", ...(await sendSms(conn.externalId, to, text)) };
 }
 
 const companyOf = async (ctx: Ctx) => (await read(ctx, (tx) => tx.select({ email: companies.email, phone: companies.phone }).from(companies).where(eq(companies.id, ctx.companyId))))[0];
@@ -189,7 +189,7 @@ async function appointmentRound(ctx: Ctx, o: AutoSend["appointment"]) {
   }
 }
 async function smsAllowed(ctx: Ctx, phone: string) {
-  if ((await getConnection(ctx.companyId, "twilio"))?.status !== "connected") return false;
+  if ((await getConnection(ctx.companyId, "phone"))?.status !== "connected") return false;
   const at = new Date();
   return assertCanReply(ctx.companyId, { channel: "sms", fromAddr: phone, direction: "out", receivedAt: at, createdAt: at }).then(() => true, () => false);
 }

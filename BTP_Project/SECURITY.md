@@ -51,7 +51,7 @@
 - **Boucles** : chaque événement porte la chaîne des automatisations traversées ; une automatisation ne se redéclenche pas elle-même, 5 au maximum en cascade, 500 exécutions par jour puis désactivation. Un seul passage d'arrière-plan à la fois.
 - **Accord et STOP** (`server/services/contacts.ts`) : `contact_permissions` garde la décision, la date et la source, avec une empreinte de l'adresse. Tout nouvel envoi doit passer par `sendEmail` (avec `companyId`) ou `assertCanReply`.
 - **RLS** : toutes les tables à `company_id` sont bornées à l'entreprise. `memberships`, `invitations`, `sessions`, `billing_events` et `companies` le sont aussi dès que l'entreprise est connue (migration 0040) ; hors transaction bornée (connexion, invitation), elles sont lues par jeton ou par personne. `users`, `plans` et `rate_limits` sont communs à toutes les entreprises.
-- **À régler chez les prestataires** : pare-feu Vercel, plafond de dépense Vercel (Pro), plafond mensuel dans la console Anthropic, solde prépayé Twilio sans recharge automatique.
+- **À régler chez les prestataires** : pare-feu Vercel, plafond de dépense Vercel (Pro), plafond mensuel dans la console Anthropic, solde prépayé Telnyx sans recharge automatique.
 
 ## Données personnelles (T-082)
 - Détail, durées et conduite en cas de fuite : RGPD.md.

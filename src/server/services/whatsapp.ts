@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { companyConnections, inboxMessages } from "../db/schema";
 import { notify } from "../events/processor";
@@ -99,9 +99,9 @@ export async function handleWhatsappEvent(e: WaEvent) {
       const [m] = await tx
         .update(inboxMessages)
         .set({ meta: sql`${inboxMessages.meta} || '{"failed":true}'::jsonb` })
-        .where(and(eq(inboxMessages.channel, "whatsapp"), eq(inboxMessages.direction, "out"), eq(inboxMessages.externalId, e.id), sql`${inboxMessages.meta}->>'failed' is null`))
+        .where(and(inArray(inboxMessages.channel, ["whatsapp", "sms"]), eq(inboxMessages.direction, "out"), eq(inboxMessages.externalId, e.id), sql`${inboxMessages.meta}->>'failed' is null`))
         .returning();
-      if (m) await notify(tx, m.companyId, m.createdBy ? [m.createdBy] : await companyLeaders(tx, m.companyId), { type: "inbox.received", title: `WhatsApp non remis à ${m.toAddr}`, body: m.body.slice(0, 300), link: `/inbox?m=${m.id}`, priority: 1 });
+      if (m) await notify(tx, m.companyId, m.createdBy ? [m.createdBy] : await companyLeaders(tx, m.companyId), { type: "inbox.received", title: `${m.channel === "sms" ? "SMS" : "WhatsApp"} non remis à ${m.toAddr}`, body: m.body.slice(0, 300), link: `/inbox?m=${m.id}`, priority: 1 });
     });
     return;
   }

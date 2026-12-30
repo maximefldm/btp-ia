@@ -1,6 +1,7 @@
 import "server-only";
-import { createHmac, createPublicKey, timingSafeEqual, verify } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { AppError } from "../lib/errors";
+import { messagingProfileId, telnyx } from "./telnyx";
 
 /**
  * WhatsApp Business par Telnyx (compte de l'éditeur, une seule facture : Telnyx paie Meta et nous facture).
@@ -8,20 +9,6 @@ import { AppError } from "../lib/errors";
  * elle garde l'application WhatsApp Business sur son téléphone, avec le même numéro.
  * Uniquement l'API officielle, aucune session WhatsApp Web.
  */
-
-const API = "https://api.telnyx.com/v2";
-
-async function telnyx<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`${API}${path}`, {
-    method: init.method ?? (init.body ? "POST" : "GET"),
-    headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY ?? ""}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
-    body: init.body ? JSON.stringify(init.body) : undefined,
-    signal: AbortSignal.timeout(15_000),
-  });
-  const json = (await res.json().catch(() => null)) as { data?: T; errors?: { title?: string; detail?: string }[] } | null;
-  if (!res.ok) throw new AppError(`WhatsApp a refusé la demande : ${String(json?.errors?.[0]?.detail ?? json?.errors?.[0]?.title ?? `HTTP ${res.status}`).slice(0, 300)}`, "invalid");
-  return json?.data as T;
-}
 
 /** Page d'inscription à ouvrir par le patron, valable 24 h. */
 export async function createSignup() {
@@ -48,7 +35,7 @@ export const waNumber = (e164: string) => telnyx<WaNumber>(`/whatsapp/phone_numb
 
 /** Dirige les messages du numéro vers notre profil de messagerie, donc vers /api/webhooks/telnyx. */
 export async function routeNumber(e164: string, wabaId: string, webhookUrl: string) {
-  await telnyx(`/whatsapp/phone_numbers/${encodeURIComponent(e164)}/profile`, { method: "PATCH", body: { profile_id: process.env.TELNYX_MESSAGING_PROFILE_ID } });
+  await telnyx(`/whatsapp/phone_numbers/${encodeURIComponent(e164)}/profile`, { method: "PATCH", body: { profile_id: await messagingProfileId() } });
   // Prévient quand le patron débranche son numéro depuis son téléphone. Sans « messages » : ils arrivent déjà par le profil.
   await telnyx(`/whatsapp/business_accounts/${encodeURIComponent(wabaId)}/settings`, { method: "PATCH", body: { webhook_enabled: true, webhook_url: webhookUrl, webhook_events: ["account_update"] } }).catch((e) => console.warn("[whatsapp] réglages du compte", (e as Error).message));
 }
@@ -58,20 +45,8 @@ export async function routeNumber(e164: string, wabaId: string, webhookUrl: stri
  * qui suivent le dernier message du client ; au-delà, il faut un modèle validé par Meta.
  */
 export async function whatsappSend(from: string, to: string, text: string) {
-  const r = await telnyx<{ id?: string }>("/messages/whatsapp", { body: { from, to, type: "WHATSAPP", messaging_profile_id: process.env.TELNYX_MESSAGING_PROFILE_ID, whatsapp_message: { type: "text", text: { body: text.slice(0, 4096), preview_url: false } } } });
+  const r = await telnyx<{ id?: string }>("/messages/whatsapp", { body: { from, to, type: "WHATSAPP", messaging_profile_id: await messagingProfileId(), whatsapp_message: { type: "text", text: { body: text.slice(0, 4096), preview_url: false } } } });
   return { id: r?.id };
-}
-
-/** Signature Telnyx : Ed25519 sur « horodatage|corps brut », refusée au-delà de 5 minutes. */
-export function verifyTelnyxSignature(raw: string, signature: string | null, timestamp: string | null) {
-  const key = Buffer.from(process.env.TELNYX_PUBLIC_KEY ?? "", "base64");
-  if (key.length !== 32 || !signature || !timestamp || !/^\d{1,12}$/.test(timestamp)) return false;
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
-  const sig = Buffer.from(signature, "base64");
-  if (sig.length !== 64) return false;
-  // Clé brute de 32 octets précédée de l'en-tête DER d'une clé publique Ed25519.
-  const pub = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), key]), format: "der", type: "spki" });
-  return verify(null, Buffer.from(`${timestamp}|${raw}`), pub, sig);
 }
 
 /** Signature X-Hub-Signature-256 calculée avec le secret de l'application Meta sur le corps brut (demandes des publicités). */
@@ -115,7 +90,8 @@ export function parseTelnyxEvent(json: unknown): WaEvent | null {
   const p = d?.payload;
   if (!p) return null;
   if (d.event_type === "whatsapp.account.update") return p.waba_id && p.event ? { kind: "account", wabaId: p.waba_id, event: p.event } : null;
-  if (p.type !== "WHATSAPP") return null;
+  // Un SMS non remis se signale comme un WhatsApp non remis.
+  if (p.type !== "WHATSAPP" && d.event_type !== "message.finalized") return null;
   const to = typeof p.to === "string" ? p.to : p.to?.[0]?.phone_number;
   if (d.event_type === "message.finalized") {
     const status = Array.isArray(p.to) ? p.to[0]?.status : undefined;

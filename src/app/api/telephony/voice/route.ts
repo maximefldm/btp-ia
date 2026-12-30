@@ -1,18 +1,21 @@
-import { incomingCall, readTwilio, xml } from "@/server/integrations/voice-agent";
+import { sayAndHangup, toAssistant } from "@/server/integrations/phone";
+import { readTelnyx } from "@/server/integrations/telnyx";
 import { clientIp, tooMany } from "@/server/lib/limits";
+import { incomingCall } from "@/server/services/phone";
 
 export const maxDuration = 60;
 
-/** Appel entrant sur un numéro d'entreprise (Twilio). Authenticité : signature X-Twilio-Signature. */
+/** Appel entrant sur un numéro d'entreprise. Authenticité : signature Ed25519 de Telnyx. */
 export async function POST(req: Request) {
-  const limited = await tooMany(`wh-twilio:${clientIp(req.headers)}`, 1200);
+  const limited = await tooMany(`wh-tel:${clientIp(req.headers)}`, 1200);
   if (limited) return limited;
-  const p = await readTwilio(req);
-  if (!p) return new Response("Forbidden", { status: 403 });
+  const raw = await readTelnyx(req);
+  if (raw === null) return new Response("Forbidden", { status: 403 });
   try {
-    return xml(await incomingCall(p));
+    const r = await incomingCall(Object.fromEntries(new URLSearchParams(raw)));
+    return "say" in r ? sayAndHangup(r.say) : toAssistant(r.assistantId);
   } catch (e) {
     console.error("[voice]", e);
-    return xml('<?xml version="1.0" encoding="UTF-8"?><Response><Say language="fr-FR">Désolé, une erreur est survenue. Merci de rappeler plus tard.</Say><Hangup/></Response>');
+    return sayAndHangup("Désolé, une erreur est survenue. Merci de rappeler plus tard.");
   }
 }
