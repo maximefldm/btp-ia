@@ -1,6 +1,6 @@
 "use client";
 import { roundCents } from "@/lib/format";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { Trash2 } from "lucide-react";
 import { parseNum } from "@/lib/forms";
@@ -30,6 +30,19 @@ export function QuoteEditor({ initial: given = [], prices, vatExempt = false, de
   const [target, setTarget] = useState("30");
   const blank = (vatRate = defaultVat): EditorLine => ({ label: "", unit: "u", quantity: 1, unitPriceCents: 0, vatRate, priceStatus: "missing" });
   const [rows, setRows] = useState<Row[]>(() => (initial.length ? initial : [blank()]).map((l, i) => toRow(l, i)));
+  // Saisie refusée à l'envoi puis rouverte pour être corrigée (action-form-client.tsx) : les lignes reviennent aussi.
+  const hidden = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const f = hidden.current?.form;
+    const back = (e: Event) => {
+      const l = JSON.parse((e as CustomEvent<{ lines?: string }>).detail.lines ?? "[]") as EditorLine[];
+      if (!l.length) return;
+      nextKey.current = l.length + 1;
+      setRows(l.map((x, i) => toRow(x, i)));
+    };
+    f?.addEventListener("btp:refill", back);
+    return () => f?.removeEventListener("btp:refill", back);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- lignes relues une fois, au retour de la saisie
   const set = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const fromPrice = (p: Price): EditorLine => ({ label: p.label, unit: p.unit, quantity: 1, unitPriceCents: p.salePriceCents, unitCostCents: p.purchasePriceCents, vatRate: p.vatRate, priceItemId: p.id, priceStatus: "confirmed" });
   const kinds = useMemo(() => marginByKind(rows), [rows]);
@@ -77,7 +90,7 @@ export function QuoteEditor({ initial: given = [], prices, vatExempt = false, de
   const unnamed = rows.some((r) => !r.label.trim() && r.unitPriceCents !== 0);
   return (
     <div>
-      <input type="hidden" name="lines" value={JSON.stringify(lines)} />
+      <input ref={hidden} type="hidden" name="lines" value={JSON.stringify(lines)} />
       <datalist id={listId}>
         {prices.map((p) => <option key={p.id} value={p.label}>{`${eur(p.salePriceCents)} / ${p.unit}`}</option>)}
       </datalist>

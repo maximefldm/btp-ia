@@ -56,7 +56,7 @@ export async function listBuildings(ctx: Ctx) {
     return rows.map(({ b, client }) => {
       const mine = kit.filter((e) => (e.siteId ? owner.get(e.siteId) : e.buildingId) === b.id);
       const care = mine.map(nextCare).filter((d): d is string => !!d).sort();
-      return { id: b.id, name: b.name, kind: BUILDING_KINDS[b.kind as BuildingKind] ?? BUILDING_KINDS.other, place: [b.address, b.postalCode, b.city].filter(Boolean).join(" "), client, works: works.filter((w) => w.buildingId === b.id).length, equipment: mine.length, nextCare: care[0] ?? null, overdue: care.filter((d) => d < now).length, shared: !!b.tokenHash && !!b.expiresAt && b.expiresAt > new Date() };
+      return { id: b.id, name: b.name, kind: BUILDING_KINDS[b.kind as BuildingKind] ?? BUILDING_KINDS.other, place: [b.address, b.postalCode, b.city].filter(Boolean).join(" "), client, siteIds: works.filter((w) => w.buildingId === b.id).map((w) => w.id), works: works.filter((w) => w.buildingId === b.id).length, equipment: mine.length, nextCare: care[0] ?? null, overdue: care.filter((d) => d < now).length, shared: !!b.tokenHash && !!b.expiresAt && b.expiresAt > new Date() };
     });
   });
 }

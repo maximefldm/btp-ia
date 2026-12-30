@@ -8,6 +8,7 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { storePrivateFile, type FileInput } from "./documents";
+import { pushWipe } from "./push";
 import { assertAgency } from "./agencies";
 import { dateFr } from "@/lib/format";
 import { mutate, parse, read, zDate, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
@@ -119,7 +120,8 @@ export async function cutAccess(tx: Tx, ctx: Ctx, membershipId: string) {
   if (m.role === "admin" && ctx.role !== "owner") throw forbidden("Seul le patron peut couper l'accès d'un administrateur");
   await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.id, membershipId));
   await tx.delete(sessions).where(and(eq(sessions.companyId, ctx.companyId), eq(sessions.userId, m.userId)));
-  await tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.companyId, ctx.companyId), eq(pushSubscriptions.userId, m.userId)));
+  const subs = await tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.companyId, ctx.companyId), eq(pushSubscriptions.userId, m.userId))).returning();
+  pushWipe(subs); // ce que ses appareils gardaient pour le hors ligne disparaît aussi
   await record(tx, ctx, { type: "member.disabled", entityType: "membership", entityId: membershipId });
 }
 

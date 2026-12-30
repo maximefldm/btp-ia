@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { createHmac } from "node:crypto";
+import { readdirSync } from "node:fs";
 
 // Même clé d'une mise en ligne à l'autre : un formulaire ouvert avant reste accepté après. Sans elle, il est refusé.
 if (!process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY && process.env.APP_SECRET)
@@ -12,7 +13,8 @@ const appUrl = process.env.APP_URL || (vercelUrl ? `https://${vercelUrl}` : unde
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  ...(appUrl ? { env: { APP_URL: appUrl } } : {}),
+  // Meubles et matières de la 3D : l'appareil les garde d'avance pour le hors ligne (lib/offline/prepare.ts).
+  env: { ...(appUrl ? { APP_URL: appUrl } : {}), MODELS_3D: readdirSync("public/3d").filter((f) => /\.(glb|webp)$/.test(f)).join(",") },
   serverExternalPackages: ["@node-rs/argon2", "pg"],
   // Upload de documents et photos par server action (25 Mo par fichier, contrôlé dans le service).
   experimental: {

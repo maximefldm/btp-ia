@@ -4,11 +4,11 @@ import { can } from "@/server/permissions";
 import { AppError } from "@/server/lib/errors";
 import { tooMany } from "@/server/lib/limits";
 import { sameOrigin } from "@/server/lib/same-origin";
-import { transcribe } from "@/server/ai/speech";
+import { SpeechSilent, transcribe } from "@/server/ai/speech";
 
 export const maxDuration = 60;
 
-/** Voix du bouton « Appuyer et parler » : transcrite puis oubliée. Le texte est renvoyé, l'assistant est appelé ensuite. */
+/** Phrase dite à l'assistant : transcrite puis oubliée. Le texte est renvoyé, l'assistant est appelé ensuite. */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });
   const ctx = await getCtx();
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   try {
     return NextResponse.json({ text: await transcribe(ctx, audio) });
   } catch (e) {
-    if (e instanceof AppError) return NextResponse.json({ error: e.message }, { status: e.code === "limit" ? 429 : 400 });
+    if (e instanceof AppError) return NextResponse.json({ error: e.message, silent: e instanceof SpeechSilent }, { status: e.code === "limit" ? 429 : 400 });
     console.error("[ai-voice]", e);
     return NextResponse.json({ error: "La transcription a rencontré une erreur technique" }, { status: 500 });
   }

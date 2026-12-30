@@ -1,8 +1,9 @@
 import Link from "@/components/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
+import { ModuleTabs, PageIcon } from "./nav";
+import { PageHints } from "./topbar";
 import { Back } from "./back";
-import { PageIcon } from "./nav";
 import { cardIcon } from "./card-icon";
 
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
@@ -20,6 +21,8 @@ export function PageHeader({ title, subtitle, actions, stats, back = true }: { t
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
+    <ModuleTabs className="mt-5" />
+    <PageHints />
     {stats && <div className="stats mt-5 grid-cols-2 lg:grid-cols-4">{stats}</div>}
     </header>
   );
@@ -217,8 +220,8 @@ export function Table({ head, children }: { head: string[]; children: React.Reac
       <table className="stack w-full text-sm" style={Object.fromEntries(head.map((h, i) => [`--h${i + 1}`, JSON.stringify(h)])) as React.CSSProperties}>
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
-            {head.map((h) => (
-              <th key={h} className="py-2 pr-3 font-medium">
+            {head.map((h, i) => (
+              <th key={i} className="py-2 pr-3 font-medium">
                 {h}
               </th>
             ))}

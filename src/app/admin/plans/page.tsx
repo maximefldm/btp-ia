@@ -4,7 +4,7 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader } from "@/components/ui";
 import { savePlanAction } from "@/app/_actions/platform";
 import { euros, intFr } from "@/lib/format";
-import { whatsappDefault } from "@/server/lib/limits";
+import { voiceDefault, whatsappDefault } from "@/server/lib/limits";
 import { Check } from "@/components/check";
 import { saveSubscriptionSaleAction } from "@/app/_actions/payments";
 import { paymentReady } from "@/server/services/connect-shop";
@@ -25,6 +25,7 @@ function PlanForm({ p }: { p?: Plan }) {
       <Field label="Stockage max (Mo)" name="maxStorageMb" type="number" min={1} defaultValue={p?.maxStorageMb ?? ""} />
       <Field label="Jetons IA par mois" name="maxAiTokensMonthly" type="number" min={0} defaultValue={p?.maxAiTokensMonthly ?? ""} />
       <Field label="Messages WhatsApp par mois" name="maxWhatsappMonthly" type="number" min={0} defaultValue={p?.maxWhatsappMonthly ?? ""} hint={`Reçus et envoyés. Vide = ${intFr(whatsappDefault())}`} />
+      <Field label="Voix naturelle par mois (min)" name="maxVoiceMinutes" type="number" min={0} defaultValue={p?.maxVoiceMinutes ?? ""} hint={`Temps où l'assistant parle. Vide = ${intFr(voiceDefault())}`} />
       <fieldset className="sm:col-span-3">
         <legend className="mb-1 text-xs font-medium text-ink-2">Modules inclus (aucun coché = tous)</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

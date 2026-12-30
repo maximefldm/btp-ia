@@ -5,9 +5,13 @@ import { orNotFound } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { canDispute, getDispute } from "@/server/services/disputes";
 import { ActionForm } from "@/components/action-form";
+import { EvidenceTag } from "@/components/evidence-icon";
+import { FileInput } from "@/components/file-input";
+import { Modal } from "@/components/modal";
 import { Check } from "@/components/check";
+import { FileUp } from "lucide-react";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, TextArea } from "@/components/ui";
-import { addDisputeItemsAction, addDisputeNoteAction, disputeAiSummaryAction, disputeStatusAction, disputeSummaryAction, removeDisputeItemAction } from "@/app/_actions/followup";
+import { addDisputeItemsAction, addDisputeNoteAction, addDisputePieceAction, disputeAiSummaryAction, disputeStatusAction, disputeSummaryAction, removeDisputeItemAction } from "@/app/_actions/followup";
 import { EVIDENCE_KINDS, EVIDENCE_LIMIT, NATURES } from "@/lib/evidence";
 import { actionLabel, dateFr } from "@/lib/format";
 
@@ -36,9 +40,9 @@ export default async function DisputePage({ params, searchParams }: { params: Pr
                   <li key={i.id} className="grid gap-x-4 gap-y-1 py-3 text-sm first:pt-0 last:pb-0 sm:grid-cols-[6.5rem_1fr]">
                     <time className="font-semibold tabular-nums">{dateFr(i.at)}</time>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">{i.href ? <Link href={i.href} className="font-semibold hover:underline">{i.title}</Link> : <b className="font-semibold">{i.title}</b>}<Badge tone={NATURES[i.nature].tone}>{NATURES[i.nature].label}</Badge>{(i.state === "changed" || i.state === "gone") && <Badge tone={STATE[i.state].tone}>{STATE[i.state].label}</Badge>}</div>
+                      <div className="flex flex-wrap items-center gap-1.5"><EvidenceTag kind={i.kind} />{i.href ? <Link href={i.href} className="font-semibold hover:underline">{i.title}</Link> : <b className="font-semibold">{i.title}</b>}<Badge tone={NATURES[i.nature].tone}>{NATURES[i.nature].label}</Badge>{(i.state === "changed" || i.state === "gone") && <Badge tone={STATE[i.state].tone}>{STATE[i.state].label}</Badge>}</div>
                       {i.excerpt && <p className="mt-1 whitespace-pre-wrap break-words">{i.excerpt}</p>}
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-ink-2">{[EVIDENCE_KINDS[i.kind], i.author, `versé par ${i.addedByName ?? "un compte supprimé"} le ${dateFr(i.addedAt)}`].filter(Boolean).join(" · ")}{open && <ActionForm action={removeDisputeItemAction} hideSubmit><input type="hidden" name="id" value={i.id} /><button className="font-medium text-accent hover:underline">Retirer</button></ActionForm>}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-ink-2">{[i.author, `versé par ${i.addedByName ?? "un compte supprimé"} le ${dateFr(i.addedAt)}`].filter(Boolean).join(" · ")}{open && <ActionForm action={removeDisputeItemAction} hideSubmit><input type="hidden" name="id" value={i.id} /><button className="font-medium text-accent hover:underline">Retirer</button></ActionForm>}</div>
                     </div>
                   </li>
                 ))}
@@ -55,7 +59,7 @@ export default async function DisputePage({ params, searchParams }: { params: Pr
               {v.candidates.length ? (
                 <ActionForm key={v.items.length} action={addDisputeItemsAction} submit="Verser au dossier" className="space-y-3">
                   <input type="hidden" name="id" value={id} />
-                  <ul className="max-h-[32rem] space-y-2.5 overflow-auto rounded-lg border border-line p-3">{v.candidates.map((c) => <li key={`${c.entityType}:${c.entityId}`}><Check name="refs" value={`${c.entityType}:${c.entityId}`} label={<><b className="font-medium">{dateFr(c.at)} · {c.title}</b>{c.close && <> <Badge tone="blue">En rapport</Badge></>}{c.excerpt && <span className="line-clamp-2 text-ink-2">{c.excerpt}</span>}</>} /></li>)}</ul>
+                  <ul className="max-h-[32rem] space-y-2.5 overflow-auto rounded-lg border border-line p-3">{v.candidates.map((c) => <li key={`${c.entityType}:${c.entityId}`}><Check name="refs" value={`${c.entityType}:${c.entityId}`} label={<><span className="mr-1.5 inline-flex align-middle"><EvidenceTag kind={c.kind} /></span><b className="font-medium">{dateFr(c.at)} · {c.title}</b>{c.close && <> <Badge tone="blue">En rapport</Badge></>}{c.excerpt && <span className="line-clamp-2 text-ink-2">{c.excerpt}</span>}</>} /></li>)}</ul>
                 </ActionForm>
               ) : <Empty>Rien à verser avec ces critères.</Empty>}
               {v.total > v.candidates.length && <p className="mt-2 text-sm"><Link href={`/litiges/${id}?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), all: "1" })}`} className="font-medium text-accent hover:underline">Voir les {v.total} éléments</Link></p>}
@@ -63,7 +67,33 @@ export default async function DisputePage({ params, searchParams }: { params: Pr
           )}
         </div>
         <div className="space-y-4">
-          {v.missing.length > 0 && <Card title="Pièces qui manquent" count={v.missing.length}><ul className="space-y-2.5 text-sm">{v.missing.map((m) => <li key={m.title}><b className="font-semibold">{m.title}</b><p className="text-ink-2">{m.detail}</p></li>)}</ul></Card>}
+          {v.missing.length > 0 && (
+            <Card title="Pièces qui manquent" count={v.missing.length}>
+              <ul className="divide-y divide-line text-sm">
+                {v.missing.map((m) => (
+                  <li key={m.key} className="py-3 first:pt-0 last:pb-0">
+                    <b className="font-semibold">{m.title}</b>
+                    <p className="text-ink-2">{m.detail}</p>
+                    {open && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {can(ctx, "documents.write") && (
+                          <Modal label={<><FileUp size={16} aria-hidden />Ajouter</>} title={m.title}>
+                            <ActionForm action={addDisputePieceAction} submit="Ajouter au dossier" className="space-y-3">
+                              <input type="hidden" name="id" value={id} />
+                              <input type="hidden" name="piece" value={m.key} />
+                              <FileInput label="PDF ou photo du document" required multiple />
+                              <p className="text-[13px] text-ink-2">Le fichier est aussi rangé dans les documents {v.siteName ? "du chantier" : "du client"}.</p>
+                            </ActionForm>
+                          </Modal>
+                        )}
+                        {m.prepare && <Link href={m.prepare.href} className="press rounded-lg px-2 py-2 font-medium text-accent hover:underline">{m.prepare.label}</Link>}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="Résumé" actions={d.summaryBy === "ai" ? <Badge tone="blue">Écrit par l&apos;IA, à relire</Badge> : undefined}>
             {open ? (
               <>

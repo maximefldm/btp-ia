@@ -50,5 +50,6 @@ export interface LLMSession {
 export interface LLMProvider {
   name: string;
   model: string;
-  start(opts: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[] }): LLMSession;
+  /** onText : morceaux de texte au fil de l'écriture, quand la réponse est affichée en direct. */
+  start(opts: { system: string; tools: LLMToolSpec[]; history: LLMHistoryItem[]; onText?: (delta: string) => void }): LLMSession;
 }

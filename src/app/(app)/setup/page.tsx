@@ -5,23 +5,33 @@ import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { ActionForm } from "@/components/action-form";
+import { SetupGuide, type SetupKey } from "@/components/setup-guide";
 import { ChatPanel } from "@/components/chat-panel";
 import { Card, Field, PageHeader } from "@/components/ui";
 import { completeOnboardingAction, importCsvAction, saveTradesAction } from "@/app/_actions/onboarding";
 
 export const metadata = { title: "Configuration" };
 
-export default async function SetupPage() {
+export default async function SetupPage({ searchParams }: { searchParams: Promise<{ vue?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   if (!can(ctx, "admin.settings")) redirect("/");
   const st = await onboardingStatus(ctx);
+  if ((await searchParams).vue !== "liste") {
+    const c = st.company, l = ctx.settings.legal ?? {}, alone = ctx.settings.onboarding?.answers?.teamSize === "Juste moi", left = (k: string) => !st.steps.find((x) => x.key === k)?.done;
+    const todo = ([
+      (!c.siret || !c.address) && "identity", (!c.phone || !c.email) && "contact", !(l.legalForm || l.rcs) && "form", !l.insurer && "insurance", !l.iban && "iban",
+      !ctx.settings.laborHourlyCostCents && "cost", !alone && left("team") && can(ctx, "team.write") && "team", left("clients") && can(ctx, "clients.write") && "clients", left("prices") && can(ctx, "quotes.write") && "prices",
+    ] as (SetupKey | false)[]).filter((k): k is SetupKey => !!k);
+    const known = [{ label: "Métiers", value: st.trades.join(", ") }, { label: "SIRET", value: c.siret ?? "" }, { label: "Adresse", value: c.address ?? "" }, { label: "Décennale", value: l.insurer ?? "" }].filter((k) => k.value);
+    return <SetupGuide name={ctx.userName.split(" ")[0]} company={ctx.companyName} todo={todo} known={known} />;
+  }
   const next = st.steps.filter((s) => !s.done);
   return (
     <>
       <PageHeader
         title="Configurer BTP IA"
-        subtitle={`${st.done} étape(s) sur ${st.total}. Rien n'est obligatoire : l'application est utilisable tout de suite, et vous pouvez revenir ici quand vous voulez.`}
+        subtitle={`${st.done} étapes sur ${st.total}. Rien n'est obligatoire.`}
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_420px]">
         <div className="space-y-4">

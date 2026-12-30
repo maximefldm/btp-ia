@@ -4,7 +4,7 @@
 - Isolation des entreprises par RLS PostgreSQL FORCE (48 tables).
 - Permissions vérifiées côté serveur à chaque service ; champs sensibles masqués.
 - Mots de passe argon2id ; sessions par jeton aléatoire stocké haché (SHA-256), cookie httpOnly, SameSite=Lax, Secure en production, durée 14 jours.
-- 2FA TOTP, obligatoire pour patron et administrateur ; secret chiffré AES-256-GCM.
+- Second contrôle obligatoire pour patron et administrateur : code reçu par email sur un nouvel appareil dès que l'envoi d'emails est réglé (D-075), application de codes (TOTP, secret chiffré AES-256-GCM) avant cela ou par choix. Administration SaaS : application de codes toujours.
 - `getCtx` (exports, PDF, documents, assistant) applique la même obligation de second facteur que les pages.
 - Changer de mot de passe déconnecte les autres appareils. Décocher « En activité » sur une fiche coupe l'accès : compte désactivé, sessions, invitations et notifications supprimées ; le retour passe par une nouvelle invitation.
 - Comptes rendus des agents : réservés à la direction, plus les missions que la personne a confiées elle-même.
@@ -76,3 +76,6 @@
 - Une clé étrangère ne suffit pas : PostgreSQL la vérifie sans RLS. Toute fiche citée par son identifiant dans une création ou une modification passe par `assertRefs` (`services/_base.ts`) ou un contrôle équivalent.
 - Droit « finances » limité à ses chantiers : bilan, séries mensuelles, impayés et devis en attente ne comptent que ces chantiers. Simulations, banque et alertes d'entreprise demandent la portée « tous ».
 - Toute lecture de `documents` pour une personne passe par `visibleDocumentScope` (chantiers, partage et montants), ou au moins par `moneyScope`.
+
+## Données gardées sur l'appareil (T-154)
+Chiffrées par compte avec une clé non exportable, limitées aux droits de la personne, effacées après 7 jours sans contact, à la déconnexion, à la coupure d'accès ou après 10 codes faux. Le code de l'appareil est facultatif. Un appareil volé, déverrouillé et sans code reste lisible jusqu'à ce qu'il retrouve du réseau, 7 jours au plus. Détail : `OFFLINE_SYNC.md`.

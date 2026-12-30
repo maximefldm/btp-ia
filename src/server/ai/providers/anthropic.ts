@@ -18,12 +18,12 @@ export function anthropicProvider(o: { model: string; effort: "low" | "medium" |
   return {
     name: "anthropic",
     model,
-    start({ system, tools, history }) {
+    start({ system, tools, history, onText }) {
       const toolDefs = tools.map((t: LLMToolSpec) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema }));
       const messages: Anthropic.Beta.BetaMessageParam[] = history.map((h: LLMHistoryItem) => ({ role: h.role, content: h.content }));
 
       async function call(): Promise<LLMTurn> {
-        const res = await client.beta.messages.create({
+        const params = {
           model,
           max_tokens: 16000,
           ...fallback,
@@ -33,7 +33,8 @@ export function anthropicProvider(o: { model: string; effort: "low" | "medium" |
           system,
           tools: toolDefs,
           messages,
-        } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+        } as Anthropic.Beta.MessageCreateParamsNonStreaming;
+        const res = onText ? await client.beta.messages.stream(params).on("text", (d) => onText(d)).finalMessage() : await client.beta.messages.create(params);
         // Contenu ajouté tel quel (blocs de réflexion et de repli compris).
         messages.push({ role: "assistant", content: res.content as Anthropic.Beta.BetaContentBlockParam[] });
         const text = res.content

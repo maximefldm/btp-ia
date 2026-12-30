@@ -633,7 +633,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
 
           {canDocs && ctx.role !== "subcontractor" && <Tool icon={<FolderCheck size={17} />} title="Dossier de fin de chantier" action={<Link href={`/sites/${s.id}/cloture`} className={toolLink}>Ouvrir</Link>} />}
           {can(ctx, "stock.read") && ctx.role !== "subcontractor" && <Tool icon={<Recycle size={17} />} title="Matériaux et déchets" action={<Link href={`/materiaux?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
-          {canRisks(ctx) && <Tool icon={<ShieldAlert size={17} />} title="Risques à venir" action={<Link href={`/risques?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
+          {canRisks(ctx) && <Tool icon={<ShieldAlert size={17} />} title="Risques à venir" action={<Link href={`/a-surveiller?vue=risques&site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
           {canSource(ctx) && <Tool icon={<Scale size={17} />} title="Comparer les fournisseurs" action={<Link href={`/purchases/comparer?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
           {canDispute(ctx) && <Tool icon={<Gavel size={17} />} title="Litiges et preuves" action={<Link href={`/litiges?site=${s.id}`} className={toolLink}>Ouvrir</Link>} />}
 

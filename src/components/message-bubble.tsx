@@ -8,13 +8,14 @@ import { EmojiText } from "./emoji";
 import { VoicePlayer } from "./voice-note";
 
 /** Message affiché ; `urls` : fichiers encore sur l'appareil, pas encore envoyés. */
-export type Shown = MessageView & { state?: "sending" | "failed"; error?: string; urls?: string[] };
+export type Shown = MessageView & { state?: "sending" | "waiting" | "failed"; error?: string; urls?: string[] };
 export const fileUrl = (m: Shown, i: number) => m.urls?.[i] ?? `/api/documents/${m.attachments[i].documentId}`;
 const whoStyle = (id: string | null) => ({ color: `color-mix(in srgb, ${colorOf(id)} 62%, var(--color-ink))` });
 
 function Ticks({ m }: { m: Shown }) {
   if (m.state === "failed") return <TriangleAlert size={14} className="text-danger" aria-label="Non envoyé" />;
   if (m.state === "sending") return <Clock3 size={13} aria-label="Envoi en cours" />;
+  if (m.state === "waiting") return <Clock3 size={13} aria-label="Partira au retour du réseau" />;
   if (m.seen === "none") return <Check size={15} aria-label="Envoyé" />;
   return <CheckCheck size={16} className={m.seen === "all" ? "text-seen" : undefined} aria-label={m.seen === "all" ? "Vu" : "Vu par une partie des personnes"} />;
 }

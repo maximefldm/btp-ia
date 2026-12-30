@@ -5,10 +5,11 @@ import { aiConfigured } from "@/server/ai/providers";
 import { can } from "@/server/permissions";
 import { contactEmail } from "@/server/services/contact-email";
 import { listGrants, listMyTickets } from "@/server/services/support";
+import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { HelpAssistant } from "@/components/help-assistant";
 import { FileInput } from "@/components/file-input";
-import { Badge, Card, Empty, PageHeader, TextArea } from "@/components/ui";
+import { Badge, Card, Empty, LinkButton, PageHeader, TextArea } from "@/components/ui";
 import { closeTicketAction, createTicketAction, decideGrantAction, replyTicketAction } from "@/app/_actions/support";
 import { dateTimeFr, grantState, TICKET_KINDS, TICKET_STATUS, type TicketKind } from "@/lib/format";
 
@@ -29,16 +30,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
   const first = CHOICES.find(([k]) => k === motif)?.[0] ?? "problem";
   return (
     <>
-      <PageHeader title="Aide et contact" subtitle={ai ? "L'assistant répond tout de suite. L'équipe BTP IA prend le relais si besoin." : "Un problème, une question, une idée : écrivez à l'équipe BTP IA."} />
-      {can(ctx, "ai.use") && (
-        <Card title="Demander à l'assistant IA" className="mb-4">
-          {ai ? <HelpAssistant questions={can(ctx, "quotes.write") ? OFFICE : FIELD} /> : <p className="text-sm">L&apos;assistant n&apos;est pas encore activé. En attendant, écrivez-nous juste en dessous.</p>}
-        </Card>
-      )}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="space-y-4">
-          <Card title="Écrire à l'équipe BTP IA" icon={<Mail size={17} />}>
-            <ActionForm action={createTicketAction} submit="Envoyer">
+      <PageHeader title="Aide et contact" subtitle={ai ? "L'assistant répond tout de suite. L'équipe BTP IA prend le relais si besoin." : "Un problème, une question, une idée : écrivez à l'équipe BTP IA."} actions={<><AddPanel label="Écrire à l'équipe" title="Écrire à l'équipe BTP IA" icon={<Mail size={17} aria-hidden />} defaultOpen={!!motif || !!page}><ActionForm action={createTicketAction} submit="Envoyer">
               <div className="space-y-4">
                 <fieldset>
                   <legend className="sr-only">Votre demande</legend>
@@ -56,7 +48,14 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
               </div>
             </ActionForm>
             <p className="mt-3 text-xs text-muted">Nous recevons aussi votre nom, votre entreprise et le modèle de votre appareil.{!admin && " Le patron de l'entreprise peut lire vos demandes."}</p>
-          </Card>
+</AddPanel><LinkButton href="/decouvrir">Revoir la visite</LinkButton></>} />
+      {can(ctx, "ai.use") && (
+        <Card title="Demander à l'assistant IA" className="mb-4">
+          {ai ? <HelpAssistant questions={can(ctx, "quotes.write") ? OFFICE : FIELD} /> : <p className="text-sm">L&apos;assistant n&apos;est pas encore activé. En attendant, écrivez-nous avec le bouton du haut.</p>}
+        </Card>
+      )}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
           {email && (
             <Card title="Nous contacter par email">
               <p className="text-sm">Écrivez à <a href={`mailto:${email}`} className="font-medium underline underline-offset-4 [overflow-wrap:anywhere]">{email}</a>.</p>

@@ -1,4 +1,3 @@
-"use client";
 import type { ActionState } from "@/lib/forms";
 import { ActionForm } from "./action-form";
 import { Select } from "./ui";
