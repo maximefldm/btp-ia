@@ -6,6 +6,7 @@ import { currentOwner } from "@/lib/offline/owner";
 import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
 import { submitForm } from "@/lib/offline/sync";
 import clsx from "clsx";
+import { useGo } from "@/components/use-go";
 
 /** Formulaire utilisable sans réseau : nom dans `offline-ops.ts`, et de quoi le reconnaître dans la liste des envois. */
 export interface OfflineForm {
@@ -45,7 +46,8 @@ export function ActionForm({
   const [waiting, setWaiting] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const router = useRouter();
-  const pending = sending || saving;
+  const leaving = useGo(state);
+  const pending = sending || saving || leaving;
   const shown = local ?? state;
   useEffect(() => {
     if (state?.ok && !state.error) form.current?.reset();

@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "@/components/link";
 import { getCtx, requireUser } from "@/server/auth/session";
 import { onlyOwnerSomewhere } from "@/server/services/gdpr";
@@ -14,7 +15,8 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   const s = await requireUser();
   const { setup2fa } = await searchParams;
   // Première connexion : une seule chose à faire, le reste de la page attendra.
-  if (setup2fa && !s.u.totpEnabled)
+  // Code juste confirmé : Next.js refait la page dans la réponse, elle doit rester en place jusqu'à l'ouverture de la suite (`useGo`).
+  if (setup2fa && (!s.u.totpEnabled || (await headers()).has("next-action")))
     return (
       <div className="max-w-lg">
         <PageHeader title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour les patrons et administrateurs." />
