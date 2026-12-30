@@ -146,6 +146,7 @@ export const OFFLINE_FORMS: Record<string, [action: FormAction, label: string]> 
   equipment_delete: [followup.deleteEquipmentAction, "Équipement supprimé"],
   dispute_create: [followup.createDisputeAction, "Litige"],
   dispute_items: [followup.addDisputeItemsAction, "Éléments du litige"],
+  dispute_piece: [followup.addDisputePieceAction, "Pièce du litige"],
   dispute_item_remove: [followup.removeDisputeItemAction, "Élément retiré du litige"],
   dispute_state: [followup.disputeStatusAction, "État du litige"],
   lesson_remove: [insights.removeLessonAction, "Expérience retirée"],

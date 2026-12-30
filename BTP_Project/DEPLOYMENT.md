@@ -12,7 +12,7 @@ Deux rôles : un rôle de migration (propriétaire des tables, `DATABASE_MIGRATI
 ## Variables
 Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractères aléatoires), `APP_URL`. IA : `ANTHROPIC_API_KEY` ou `OPENAI_COMPAT_*`. Email : `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`. Ne jamais définir `BTP_ALLOW_NO_MFA` en production.
 
-Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`).
+Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`) et remplacent l'application de codes des patrons par un code envoyé par email sur chaque nouvel appareil (D-075).
 
 Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
 

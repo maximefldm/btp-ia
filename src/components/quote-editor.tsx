@@ -42,7 +42,7 @@ export function QuoteEditor({ initial: given = [], prices, vatExempt = false, de
     };
     f?.addEventListener("btp:refill", back);
     return () => f?.removeEventListener("btp:refill", back);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- lignes relues une fois, au retour de la saisie
   const set = (key: number, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const fromPrice = (p: Price): EditorLine => ({ label: p.label, unit: p.unit, quantity: 1, unitPriceCents: p.salePriceCents, unitCostCents: p.purchasePriceCents, vatRate: p.vatRate, priceItemId: p.id, priceStatus: "confirmed" });
   const kinds = useMemo(() => marginByKind(rows), [rows]);

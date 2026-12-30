@@ -4,7 +4,7 @@
 - Isolation des entreprises par RLS PostgreSQL FORCE (48 tables).
 - Permissions vérifiées côté serveur à chaque service ; champs sensibles masqués.
 - Mots de passe argon2id ; sessions par jeton aléatoire stocké haché (SHA-256), cookie httpOnly, SameSite=Lax, Secure en production, durée 14 jours.
-- 2FA TOTP, obligatoire pour patron et administrateur ; secret chiffré AES-256-GCM.
+- Second contrôle obligatoire pour patron et administrateur : code reçu par email sur un nouvel appareil dès que l'envoi d'emails est réglé (D-075), application de codes (TOTP, secret chiffré AES-256-GCM) avant cela ou par choix. Administration SaaS : application de codes toujours.
 - `getCtx` (exports, PDF, documents, assistant) applique la même obligation de second facteur que les pages.
 - Changer de mot de passe déconnecte les autres appareils. Décocher « En activité » sur une fiche coupe l'accès : compte désactivé, sessions, invitations et notifications supprimées ; le retour passe par une nouvelle invitation.
 - Comptes rendus des agents : réservés à la direction, plus les missions que la personne a confiées elle-même.
