@@ -1,13 +1,15 @@
 import Link from "@/components/link";
 import clsx from "clsx";
 import type { Tone } from "@/lib/format";
+import { Back } from "./back";
 import { PageIcon } from "./nav";
 import { cardIcon } from "./card-icon";
 
 /** En-tête de page. `stats` : les chiffres clés, dans l'en-tête. */
-export function PageHeader({ title, subtitle, actions, stats }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode }) {
+export function PageHeader({ title, subtitle, actions, stats, back = true }: { title: string; subtitle?: React.ReactNode; actions?: React.ReactNode; stats?: React.ReactNode; back?: boolean }) {
   return (
     <header className="page-head">
+    {back && <Back />}
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-start gap-3.5">
         <PageIcon />
