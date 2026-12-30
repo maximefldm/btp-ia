@@ -17,6 +17,10 @@ const png = (svg, size, file, flat) => {
 };
 
 const jobs = [
+  // Application installée depuis le navigateur ou le Microsoft Store (src/app/manifest.ts).
+  png(logo("soft", 1.2), 192, "public/icone-192.png"),
+  png(logo("soft", 1.2), 512, "public/icone-512.png"),
+  png(logo("square"), 512, "public/icone-pleine-512.png"),
   // Apple refuse une icône avec transparence.
   png(logo("square", 1.2), 1024, "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png", BLUE),
   png(logo("square", 1.2), 512, "mobile/store/icone-google-play-512.png", BLUE),

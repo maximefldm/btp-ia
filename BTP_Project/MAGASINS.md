@@ -1,4 +1,4 @@
-# App Store et Google Play
+# App Store, Google Play et Windows
 
 État au 2026-12-28 : applications construites et essayées sur appareils simulés par GitHub Actions. Aucun envoi : les comptes développeur manquent.
 
@@ -160,3 +160,25 @@ Un vrai téléphone, les notifications et la sonnerie de l'iPhone (clés absente
 **À regarder en premier sur un vrai iPhone** : ouvrir le PDF d'un devis. Le lecteur d'Apple s'ouvre mais reste blanc sur le simulateur ; le même fichier s'affiche bien sur Android. Le journal montre des erreurs d'affichage du lecteur d'Apple, pas de notre fichier, sans preuve définitive. Fermer puis rouvrir l'application plusieurs fois : la page est restée vide une fois sur le simulateur (29/12), sans cause trouvée.
 
 GitHub manque souvent de Mac : une tâche « iphone » annulée au bout de 15 minutes avec « not acquired » n'est pas une panne, la relancer plus tard.
+
+## Version Windows (T-135)
+BTP IA s'installe sur Windows depuis Edge ou Chrome : sa fenêtre, son icône dans le menu Démarrer et la barre des tâches, clic droit vers Chantiers, Planning, Messages et Devis, nombre de notifications sur l'icône. Même application que le site, donc à jour toute seule. Réglage : `src/app/manifest.ts`. Bouton : bas du menu de gauche et Paramètres (`components/install-app.tsx`).
+- Ne jamais changer `id` dans le manifeste. Changer de domaine crée une autre application : chacun devra réinstaller.
+- Essai sur un vrai Windows : GitHub, Actions, « Application Windows », Run workflow. L'image de l'écran est jointe au résultat.
+
+### Microsoft Store
+Règles relues le 2026-12-30 (version 7.20) :
+- Inscription gratuite, pour une personne comme pour une société.
+- **Compte de société nécessaire** : règle 10.14, pour « any person acting in relation to their trade or profession », et règle 10.8.3, si l'application demande des informations bancaires (IBAN, banque reliée). Un compte personnel risque le refus. À ouvrir quand le SIRET existe, avec un numéro D-U-N-S (gratuit) ou l'extrait d'immatriculation.
+- 10.1.1 : l'application doit être publiée par le propriétaire du domaine. Choisir le vrai domaine avant l'envoi, l'adresse est écrite dans le paquet.
+- 10.8 : hors jeux, un paiement extérieur (Stripe) est admis sur ordinateur, abonnement compris. Pas d'interdiction de prix ni de lien comme chez Apple. Le déclarer à l'envoi, et indiquer dans la fiche les types d'achats et leurs prix (10.8.4).
+- 11.16 : dire dans la fiche que l'application utilise une IA générative, le cocher à l'envoi, garder « Signaler ».
+- 10.3 : compte de démonstration dans « Notes for certification », le même que pour Apple. 10.5.1 : adresse de `/confidentialite`.
+
+Envoi, une fois le compte ouvert et le domaine choisi :
+1. partner.microsoft.com, Apps and games, New product, « MSIX or PWA app », réserver « BTP IA ».
+2. Product identity : noter Package ID, Publisher ID et Publisher display name.
+3. pwabuilder.com : adresse de l'application, Package For Stores, Windows, coller les trois valeurs, télécharger.
+4. Déposer le `.msixbundle` et le `.classic.appxbundle`, remplir la fiche, envoyer. Réponse annoncée en 1 à 2 jours.
+
+Fiche : même description que l'App Store, à laquelle ajouter « BTP IA utilise une IA générative : ses réponses peuvent contenir des erreurs et se signalent dans l'application. » Sept mots-clés au plus : bâtiment, artisan, devis, facture, chantier, planning, travaux. Images de 1366 × 768 : `public/captures/`. Un changement de nom, d'icône ou de raccourci demande un nouveau paquet ; tout le reste arrive sans envoi.
