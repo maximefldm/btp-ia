@@ -76,3 +76,6 @@
 - Une clé étrangère ne suffit pas : PostgreSQL la vérifie sans RLS. Toute fiche citée par son identifiant dans une création ou une modification passe par `assertRefs` (`services/_base.ts`) ou un contrôle équivalent.
 - Droit « finances » limité à ses chantiers : bilan, séries mensuelles, impayés et devis en attente ne comptent que ces chantiers. Simulations, banque et alertes d'entreprise demandent la portée « tous ».
 - Toute lecture de `documents` pour une personne passe par `visibleDocumentScope` (chantiers, partage et montants), ou au moins par `moneyScope`.
+
+## Données gardées sur l'appareil (T-154)
+Chiffrées par compte avec une clé non exportable, limitées aux droits de la personne, effacées après 7 jours sans contact, à la déconnexion, à la coupure d'accès ou après 10 codes faux. Le code de l'appareil est facultatif. Un appareil volé, déverrouillé et sans code reste lisible jusqu'à ce qu'il retrouve du réseau, 7 jours au plus. Détail : `OFFLINE_SYNC.md`.

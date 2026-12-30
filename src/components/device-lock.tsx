@@ -60,7 +60,7 @@ function Screen({ owner, onOpen }: { owner: string; onOpen: () => void }) {
     else window.location.reload();
   };
   return (
-    <div ref={box} role="dialog" aria-modal="true" aria-labelledby="verrou" className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-bg p-6">
+    <div ref={box} role="dialog" aria-modal="true" aria-labelledby="verrou" className="fixed inset-0 z-[200] flex items-center justify-center overflow-y-auto bg-canvas p-6">
       <form
         className="w-full max-w-xs space-y-4 text-center"
         onSubmit={async (e) => {

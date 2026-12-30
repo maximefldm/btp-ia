@@ -99,7 +99,12 @@ async function unseal(key, res) {
 /** Garde une page si elle porte la marque du compte ouvert : la page d'un autre compte, ou publique, n'est jamais gardée. */
 async function put(cache, path, html, headers, { owner, key }) {
   if (NEVER.test(path) || !html.includes(`data-btp-owner="${owner}"`)) return false;
-  const title = ((/<title>([^<]*)/.exec(html) || [])[1] || path).replace(/&#?\w+;/g, (x) => ENTITIES[x] || " ").replace(" · BTP IA", "");
+  const text = (x) => x.replace(/<!--.*?-->/g, "").replace(/<[^>]*>/g, " ").replace(/&#?\w+;/g, (e) => ENTITIES[e] || " ").replace(/\s+/g, " ").trim();
+  const read = (re) => text((re.exec(html) || [])[1] || "");
+  // Une fiche porte son propre nom (« Rénovation maison Lambert »), avec sa ligne de détail, plutôt que « Chantier ».
+  const one = /\/[0-9a-f-]{36}/.test(path);
+  const name = (one && read(/<h1[^>]*>(.*?)<\/h1>/s)) || read(/<title>([^<]*)/).replace(" · BTP IA", "") || path;
+  const title = [name, one ? read(/<\/h1>\s*<div class="mt-1 text-sm text-muted">(.*?)<\/div>/s).slice(0, 90) : ""].filter(Boolean).join("\n");
   await cache.put(path, await seal(key, te.encode(html), headers, title));
   return true;
 }
@@ -255,7 +260,7 @@ async function offlinePage(url) {
       if (!res) continue;
       const title = td.decode(await vault.decrypt(key, unb64(res.headers.get("x-btp-t"))));
       const s = SECTIONS[u.pathname.split("/")[1]] || "Autres pages";
-      groups.set(s, [...(groups.get(s) || []), `<li><a href="${esc(u.pathname)}">${esc(title)}</a></li>`]);
+      groups.set(s, [...(groups.get(s) || []), `<!--${esc(title)}--><li><a href="${esc(u.pathname)}">${esc(title.split("\n")[0])}${title.includes("\n") ? `<small>${esc(title.split("\n")[1])}</small>` : ""}</a></li>`]);
     }
   }
   const names = [...new Set(Object.values(SECTIONS)), "Autres pages"].filter((s) => groups.has(s));

@@ -141,6 +141,11 @@ function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
     };
   }, [owner]);
 
+  // Terrain d'abord, sans attendre la préparation : on y termine son pointage sans réseau.
+  useEffect(() => {
+    if (ready && navigator.onLine) void keepNow(owner, ["/field"], 2 * 3600_000).catch(() => {});
+  }, [ready, owner]);
+
   // Préparation de fond : page au repos, connexion non comptée.
   useEffect(() => {
     if (!ready || !("serviceWorker" in navigator)) return;
