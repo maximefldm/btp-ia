@@ -91,10 +91,10 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > Creating an account: first screen > "Non, on le crée". The owner of a new company must then turn on two-factor authentication with any authenticator app. The demo accounts below skip this step.
 >
 > Demo account (filled with sample data): demo@btp-pro.fr. Password: see the sign-in fields. No code is needed.
-> Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
+> Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Tout > Paramètres > Sécurité du compte > Supprimer mon compte.
 >
-> Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
-> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
+> Native features: QR scanner (Tout > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Tout > Plans et 3D), PDF viewer and sharing (Tout > Devis > a quote > PDF). "Tout" is the last tab on iPhone; on iPad the menu is always on the left: Terrain is under Équipe, Plans et 3D under Chantiers, Devis under Clients, Appels under Messages.
+> Calls: Tout > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers can be reported with "Signaler". A message is reported with a long press on it, then "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
@@ -134,7 +134,7 @@ Un appel fait sonner le téléphone comme un appel ordinaire, application fermé
 
 - **iPhone** : écran d'appel d'Apple (PushKit et CallKit, `ios/App/App/Calls.swift`). Répondre sur un téléphone verrouillé demande Face ID, puis la conversation s'ouvre dans l'application. L'écran annonce toujours un appel vidéo : c'est ce qui fait ouvrir l'application par iOS. La caméra reste éteinte.
 - **Android** : écran d'appel plein écran (`RingActivity`). On parle sans déverrouiller, et rien de l'entreprise ne se voit. Pendant l'appel, une notification propose de raccrocher.
-- Pour le contrôleur : Menu > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
+- Pour le contrôleur : Tout > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
 
 **À déclarer à Apple** : modes d'arrière-plan `voip` et `audio`, utilisés seulement pour les appels entre membres d'une entreprise. CallKit n'est pas admis en Chine : ne pas y publier.
 

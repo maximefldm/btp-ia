@@ -6,20 +6,12 @@ name: parcours
 - runFlow: connexion.yaml
 # iPad : la maison en 3D occupe tout l'appareil simulé quelques secondes, et un appui peut alors se perdre.
 - runFlow:
-    when: { notVisible: "Menu" }
+    when: { notVisible: "Tout" }
     commands:
       - extendedWaitUntil: { visible: "Visiter à pied", timeout: 60000, optional: true }
 - waitForAnimationToEnd
 - takeScreenshot: 1-accueil
-- runFlow:
-    when: { visible: "Menu" }
-    commands:
-      - tapOn: "Chantiers"
-# Sur iPad, « Chantiers » est d'abord un titre du menu, puis la page.
-- runFlow:
-    when: { notVisible: "Menu" }
-    commands:
-      - tapOn: { text: "Chantiers", index: 1 }
+- tapOn: "Chantiers"
 - extendedWaitUntil: { visible: "Tous les statuts actifs|Filtrer", timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 2-chantiers
@@ -27,7 +19,9 @@ name: parcours
 - extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 3-chantier
-- tapOn: "Planning"
+- runFlow:
+    file: aller.yaml
+    env: { MODULE: "Équipe", PAGE: "Planning" }
 - extendedWaitUntil: { visible: "Cette semaine", timeout: 30000 }
 - takeScreenshot: 4-planning
 - tapOn: "Messages"

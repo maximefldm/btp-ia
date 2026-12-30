@@ -1,0 +1,22 @@
+# Commun aux parcours : ouvre une page depuis le menu. MODULE est l'entrée du menu, PAGE la page dans ce module.
+appId: fr.btpia.app
+---
+# Téléphone : le bouton « Tout » montre toutes les pages. iPad : le menu est toujours affiché, les pages du module sont en onglets.
+- runFlow:
+    when: { visible: "Tout" }
+    commands:
+      - tapOn: "Tout"
+      - extendedWaitUntil: { visible: "Fermer", timeout: 30000 }
+      - waitForAnimationToEnd
+      # Dernière ligne d'un long menu : vingt secondes ne suffisent pas au simulateur Apple.
+      - scrollUntilVisible: { element: "${PAGE}", direction: DOWN, timeout: 90000 }
+      - tapOn: "${PAGE}"
+      - extendedWaitUntil: { notVisible: "Fermer", timeout: 30000 }
+- runFlow:
+    when: { notVisible: "Tout" }
+    commands:
+      - tapOn: "${MODULE}"
+      - extendedWaitUntil: { visible: "${PAGE}", timeout: 30000 }
+      - waitForAnimationToEnd
+      - tapOn: "${PAGE}"
+- waitForAnimationToEnd
