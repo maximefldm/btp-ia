@@ -12,10 +12,14 @@ let buf = "", n = 0;
 const waits = new Map();
 nav.stdio[4].on("data", (d) => {
   buf += d;
-  for (let i; (i = buf.indexOf("\0")) >= 0; buf = buf.slice(i + 1)) {
+  for (let i; (i = buf.indexOf("\0")) >= 0; ) {
     const m = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
     const w = waits.get(m.id);
-    if (w) (waits.delete(m.id), m.error ? w.no(new Error(`${w.method} : ${m.error.message}`)) : w.ok(m.result));
+    if (!w) continue;
+    waits.delete(m.id);
+    if (m.error) w.no(new Error(`${w.method} : ${m.error.message}`));
+    else w.ok(m.result);
   }
 });
 const send = (method, params = {}, sessionId) =>
@@ -41,6 +45,8 @@ try {
   const manifestId = `${base}/field`;
   // Pas « / » : sans compte, elle redirige, et une installation par adresse n'accepte pas de redirection.
   await send("PWA.install", { manifestId, installUrlOrBundleUrl: `${base}/signup` });
+  // Ce que la fenêtre d'installation règle quand une personne clique.
+  await send("PWA.changeAppUserSettings", { manifestId, displayMode: "standalone" });
   console.log("Installée");
   await send("Target.closeTarget", { targetId });
   await send("PWA.launch", { manifestId });
