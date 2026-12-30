@@ -5,8 +5,9 @@ import { savePresignAction } from "@/app/_actions/insights";
 import type { PresignSetup } from "@/server/services/presign";
 import { SCENARIOS, simulatePresign, type PresignInputs, type ScenarioKey } from "@/lib/presign";
 import { dateFr } from "@/lib/format";
+import { addDays } from "@/lib/workdays";
 import { ActionForm } from "./action-form";
-import { DateField, NumField } from "./sim-fields";
+import { Slider } from "./slider";
 import { Badge, Card, Field, KeyPoints } from "./ui";
 
 const eur = (c: number) => `${Math.round(c / 100).toLocaleString("fr-FR").replace("-", "−")} €`;
@@ -18,36 +19,39 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
   const set = (p: Partial<PresignInputs>) => setI((x) => ({ ...x, ...p }));
   const factor = (k: ScenarioKey, p: Partial<{ hours: number; purchases: number }>) => setI((x) => ({ ...x, factors: { ...x.factors, [k]: { ...x.factors[k], ...p } } }));
   const r = useMemo(() => simulatePresign(i, setup.free), [i, setup.free]);
+  // Le curseur de date part du premier des deux : aujourd'hui, ou le début prévu au devis.
+  const [first] = useState(() => { const now = new Date().toISOString().slice(0, 10); return setup.inputs.startDate < now ? setup.inputs.startDate : now; });
+  const weeks = Math.max(Math.round((Date.parse(i.startDate) - Date.parse(first)) / 604_800_000), 0);
+  const money = (label: string, cents: number, max: number, change: (c: number) => void, step = 500) => <Slider label={label} value={cents / 100} max={max} step={step} unit="€" top={100_000_000} onChange={(v) => change(Math.round(v * 100))} />;
   const rows: [string, (s: (typeof r.scenarios)[number]) => string][] = [
     ["Jours ouvrés", (s) => `${s.days} j`], ["Fin", (s) => dateFr(s.end).replace(/\/20(\d\d)$/, "/$1")], ["Heures", (s) => `${Math.round(s.hours).toLocaleString("fr-FR")} h`],
     ["Main-d'œuvre", (s) => eur(s.laborCents)], ["Achats", (s) => eur(s.purchasesCents)], ["Sous-traitance", (s) => eur(s.subcontractCents)], ["Matériel", (s) => eur(s.equipmentCents)], ["Frais généraux", (s) => eur(s.overheadCents)],
     ["Coût total", (s) => eur(s.costCents)], ["Argent à avancer", (s) => eur(s.advanceCents)], ["Une semaine de retard", (s) => `−${eur(s.weekDelayCents)}`],
   ];
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[340px_1fr]">
-      <Card title="Hypothèses">
-        <div className="grid grid-cols-2 gap-3">
-          <NumField label="Prix de vente HT" unit="€" scale={100} value={i.saleCents} onChange={(n) => set({ saleCents: n })} />
-          <NumField label="Heures prévues" unit="h" value={i.laborHours} onChange={(n) => set({ laborHours: n })} />
-          <NumField label="Coût d'une heure" unit="€" scale={100} value={i.hourlyCostCents} onChange={(n) => set({ hourlyCostCents: n })} />
-          <NumField label="Personnes" min={1} max={200} value={i.crew} onChange={(n) => set({ crew: Math.round(n) })} />
-          <NumField label="Achats" unit="€" scale={100} value={i.purchasesCents} onChange={(n) => set({ purchasesCents: n })} />
-          <NumField label="Sous-traitance" unit="€" scale={100} value={i.subcontractCents} onChange={(n) => set({ subcontractCents: n })} />
-          <NumField label="Matériel, location" unit="€" scale={100} value={i.equipmentCents} onChange={(n) => set({ equipmentCents: n })} />
-          <NumField label="Frais généraux" unit="%" max={80} value={i.overheadPercent} onChange={(n) => set({ overheadPercent: n })} />
-          <DateField label="Début" value={i.startDate} onChange={(d) => set({ startDate: d })} />
-          <NumField label="Jours d'attente" max={365} value={i.idleDays} onChange={(n) => set({ idleDays: Math.round(n) })} />
-          <NumField label="Acompte" unit="%" max={100} value={i.depositPercent} onChange={(n) => set({ depositPercent: n })} />
-          <NumField label="Pénalité par jour" unit="€" scale={100} value={i.delayDayCents} onChange={(n) => set({ delayDayCents: n })} />
+    <div className="grid items-start gap-4 lg:grid-cols-[380px_1fr]">
+      <Card title="Vos réglages">
+        <div className="space-y-5">
+          {money("Prix de vente, HT", i.saleCents, 200_000, (c) => set({ saleCents: c }))}
+          <Slider label="Heures prévues" unit="h" max={1000} top={100_000} value={i.laborHours} onChange={(n) => set({ laborHours: n })} />
+          <Slider label="Personnes" min={1} max={12} top={200} value={i.crew} onChange={(n) => set({ crew: Math.round(n) })} />
+          {money("Achats", i.purchasesCents, 100_000, (c) => set({ purchasesCents: c }))}
+          <Slider label="Début" max={40} value={weeks} text={dateFr(i.startDate, { day: "numeric", month: "short" })} onChange={(w) => set({ startDate: addDays(first, w * 7) })} />
         </div>
-        <p className="mt-2 text-xs text-muted">Jours d&apos;attente : séchage, accès, intempéries, autres corps d&apos;état.</p>
-        <details className="mt-3">
-          <summary className="cursor-pointer text-sm font-medium text-accent">Écarts entre scénarios</summary>
-          <div className="mt-2 space-y-2">
+        <details className="mt-5 border-t border-line pt-4">
+          <summary className="cursor-pointer text-[15px] font-semibold">Affiner</summary>
+          <div className="mt-4 space-y-5">
+            {money("Coût d'une heure", i.hourlyCostCents, 80, (c) => set({ hourlyCostCents: c }), 1)}
+            {money("Sous-traitance", i.subcontractCents, 100_000, (c) => set({ subcontractCents: c }))}
+            {money("Matériel, location", i.equipmentCents, 20_000, (c) => set({ equipmentCents: c }), 100)}
+            <Slider label="Frais généraux" unit="%" max={50} top={80} value={i.overheadPercent} onChange={(n) => set({ overheadPercent: n })} />
+            <Slider label="Acompte" unit="%" max={100} top={100} step={5} value={i.depositPercent} onChange={(n) => set({ depositPercent: n })} />
+            <Slider label="Jours d'attente (séchage, intempéries, autres corps d'état)" max={60} top={365} value={i.idleDays} onChange={(n) => set({ idleDays: Math.round(n) })} />
+            {money("Pénalité par jour de retard", i.delayDayCents, 1000, (c) => set({ delayDayCents: c }), 10)}
             {SCENARIOS.map((s) => (
-              <div key={s.key} className="grid grid-cols-2 gap-3">
-                <NumField label={`${s.label} : heures`} unit="%" scale={0.01} min={0.3} max={5} value={i.factors[s.key].hours} onChange={(n) => factor(s.key, { hours: n })} />
-                <NumField label="achats" unit="%" scale={0.01} min={0.3} max={5} value={i.factors[s.key].purchases} onChange={(n) => factor(s.key, { purchases: n })} />
+              <div key={s.key} className="space-y-5 border-t border-line pt-4">
+                <Slider label={`${s.label} : heures`} unit="%" min={30} max={200} top={500} step={5} value={Math.round(i.factors[s.key].hours * 100)} onChange={(n) => factor(s.key, { hours: n / 100 })} />
+                <Slider label={`${s.label} : achats`} unit="%" min={30} max={200} top={500} step={5} value={Math.round(i.factors[s.key].purchases * 100)} onChange={(n) => factor(s.key, { purchases: n / 100 })} />
               </div>
             ))}
           </div>
@@ -55,7 +59,7 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
       </Card>
 
       <div className="space-y-4">
-        <p role="status" className={`rounded-xl border px-4 py-3 text-sm font-semibold ${{ ok: "border-ok-line bg-ok-soft", warn: "border-warn-line bg-warn-soft", bad: "border-danger-line bg-danger-soft" }[r.verdict.tone]}`}>{r.verdict.text}</p>
+        <p role="status" className={`rounded-xl border px-5 py-4 text-lg font-semibold sm:text-xl ${{ ok: "border-ok-line bg-ok-soft", warn: "border-warn-line bg-warn-soft", bad: "border-danger-line bg-danger-soft" }[r.verdict.tone]}`}>{r.verdict.text}</p>
         <Card title="Trois scénarios">
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
             {r.scenarios.map((s, k) => (
@@ -67,14 +71,14 @@ export function PresignSimulator({ setup }: { setup: PresignSetup }) {
               </div>
             ))}
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <details className="mt-4"><summary className="cursor-pointer text-[15px] font-semibold">Voir le détail</summary><div className="mt-2 overflow-x-auto">
             <table className="w-full text-[13px] sm:text-sm">
               <thead className="sr-only"><tr><th>Ligne</th>{SCENARIOS.map((s) => <th key={s.key}>{s.label}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">
                 {rows.map(([label, f]) => <tr key={label}><th scope="row" className="py-2 pr-2 text-left font-normal text-ink-2">{label}</th>{r.scenarios.map((s) => <td key={s.key} className="py-2 pl-2 text-right font-medium tabular-nums">{f(s)}</td>)}</tr>)}
               </tbody>
             </table>
-          </div>
+          </div></details>
         </Card>
         {r.risks.length > 0 && <KeyPoints points={r.risks.map((x) => ({ tone: x.tone, title: x.title, detail: x.detail }))} />}
         {r.bestStart && (

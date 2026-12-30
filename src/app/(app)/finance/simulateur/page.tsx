@@ -13,7 +13,7 @@ export default async function FinanceSimPage() {
   const { base, risks, hireMonthlyCents, configured, assumptions } = await financeBase(ctx);
   return (
     <>
-      <PageHeader title="Simulateur financier" subtitle="Vos vrais chiffres sur 6 à 12 mois. Changez une hypothèse, la courbe suit." actions={<LinkButton href="/finance/cash">Trésorerie</LinkButton>} />
+      <PageHeader title="Simulateur" subtitle="Vos vrais chiffres. Choisissez une question, bougez les curseurs, la courbe répond." actions={<><LinkButton href="/simulations">Simulations gardées</LinkButton><LinkButton href="/finance/cash">Trésorerie</LinkButton></>} />
       <FinanceSimulator base={base} risks={risks} hireMonthlyCents={hireMonthlyCents} configured={configured} assumptions={assumptions} />
     </>
   );

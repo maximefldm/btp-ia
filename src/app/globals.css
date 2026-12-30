@@ -332,3 +332,19 @@ body:has(.assistant-side) .assistant-dock { display: none; }
   optgroup { font-size: 0.75rem; color: var(--color-muted); }
   optgroup option { font-size: 0.9rem; color: var(--color-ink); }
 }
+
+/* Courbe d'argent et curseurs (Trésorerie, Simulateur). */
+:root { --curve-a: #5cc8f2; --curve-b: #8ea0ff; --curve-c: #e59ad6; }
+[data-theme="light"] { --curve-a: #0a7fb0; --curve-b: #4a5de6; --curve-c: #a83592; }
+.curve-stage { background: radial-gradient(90% 120% at 85% 0, color-mix(in srgb, var(--curve-b) 16%, transparent), transparent 70%), var(--color-card-low); }
+.curve-glow { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--curve-b) 75%, transparent)); }
+[data-theme="light"] .curve-glow { filter: drop-shadow(0 5px 6px color-mix(in srgb, var(--curve-b) 28%, transparent)); }
+.curve-main { background: linear-gradient(90deg, var(--curve-a), var(--curve-b), var(--curve-c)); }
+.curve-worse { background: color-mix(in srgb, var(--curve-c) 38%, transparent); }
+.curve-tag { background: color-mix(in srgb, var(--color-card-low) 82%, transparent); }
+.slider { appearance: none; height: 44px; background: transparent; cursor: pointer; touch-action: pan-y; }
+.slider::-webkit-slider-runnable-track { height: 10px; border-radius: 9px; background: linear-gradient(90deg, var(--curve-a), var(--curve-b)) 0 / var(--fill) 100% no-repeat, var(--color-track); }
+.slider::-moz-range-track { height: 10px; border-radius: 9px; background: linear-gradient(90deg, var(--curve-a), var(--curve-b)) 0 / var(--fill) 100% no-repeat, var(--color-track); }
+.slider::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; margin-top: -10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 7px color-mix(in srgb, var(--curve-b) 34%, transparent), 0 1px 4px #0006; }
+.slider::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 7px color-mix(in srgb, var(--curve-b) 34%, transparent), 0 1px 4px #0006; }
+.slider-value:focus { outline: none; border-bottom-color: var(--color-accent); }
