@@ -33,6 +33,10 @@ fi
 failed=0
 # Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
 perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
+# PROVISOIRE : connexions répétées, pour vérifier que l'écran ne reste plus sur « Un instant… ».
+if [ "$who" != android ]; then
+  for n in 1 2 3 4 5; do perl -e 'alarm 300; exec @ARGV' maestro "${dev[@]}" test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out/connexion-$n" mobile/tests/connexion.yaml || { failed=1; echo "CONNEXION $n RATEE"; }; done
+fi
 # Inscription, avant l'essai d'appel qui laisse le téléphone verrouillé.
 # Appel d'un collègue, application fermée : le compte de démonstration est d'abord reconnecté.
 if [ "$who" = android ]; then
