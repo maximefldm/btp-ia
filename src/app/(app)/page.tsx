@@ -4,7 +4,7 @@ import { requireCtx } from "@/server/auth/session";
 import { overview, recentNotifications } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
 import { getProvider } from "@/server/ai/providers";
-import { can } from "@/server/permissions";
+import { can, canScan } from "@/server/permissions";
 import { Avatar, Badge, Card, Empty, Money } from "@/components/ui";
 import { Decisions, HomeHero, type HomeDecision } from "@/components/home-hero";
 import { VoiceCommand } from "@/components/voice-command";
@@ -143,7 +143,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         can={[can(ctx, "quotes.write") && "quotes", can(ctx, "sites.write") && "sites", can(ctx, "tasks.write") && can(ctx, "team.read") && "team", can(ctx, "invoices.read") && can(ctx, "clients.read") && "money", mySite && can(ctx, "messaging.write") && can(ctx, "time.write") && "field"].filter((x) => !!x) as string[]}
       />
 
-      {canAsk && <VoiceCommand />}
+      {canAsk && <VoiceCommand scan={canScan(ctx)} />}
 
       {setup && setup.done < setup.total && (
         <Link href="/setup" className="card mb-4 flex items-center gap-3 px-4 py-3 text-sm hover:bg-soft md:mx-auto md:mb-8 md:max-w-[60rem]">
