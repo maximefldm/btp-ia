@@ -17,7 +17,7 @@ export default async function ComparePage({ params }: { params: Promise<{ id: st
   const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
   return (
     <>
-      <PageHeader title="Comparer les variantes" subtitle={title} actions={<LinkButton href={`/quotes/${id}`}>Retour au devis</LinkButton>} />
+      <PageHeader title="Comparer les variantes" subtitle={title} actions={<LinkButton href={`/quotes/${id}`}>Ouvrir le devis</LinkButton>} />
       <Card className="overflow-x-auto">
         {variants.length < 2 && <p className="mb-3 text-sm text-muted">Une seule version pour l&apos;instant : créez une variante depuis le devis.</p>}
         <table className="w-full text-sm">

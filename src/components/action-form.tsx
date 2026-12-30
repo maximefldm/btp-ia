@@ -7,6 +7,7 @@ import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
 import { submitForm } from "@/lib/offline/sync";
 import clsx from "clsx";
 import { useGo } from "@/components/use-go";
+import { fresh, KEPT_TEXT, useKept } from "@/lib/fresh";
 
 /** Formulaire utilisable sans réseau : nom dans `offline-ops.ts`, et de quoi le reconnaître dans la liste des envois. */
 export interface OfflineForm {
@@ -40,11 +41,12 @@ export function ActionForm({
   hideSubmit?: boolean;
   offline?: OfflineForm;
 }) {
-  const [state, formAction, sending] = useActionState(action, null);
+  const form = useRef<HTMLFormElement>(null);
+  const [state, formAction, sending] = useActionState(fresh(action), null);
+  const kept = useKept(form);
   const [local, setLocal] = useState<ActionState>(null);
   const [saving, setSaving] = useState(false);
   const [waiting, setWaiting] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
   const router = useRouter();
   const leaving = useGo(state);
   const pending = sending || saving || leaving;
@@ -130,7 +132,7 @@ export function ActionForm({
             {shown.error}
           </p>
         )}
-        <p role="status" className="min-w-0 text-sm text-ok [overflow-wrap:anywhere]">{shown?.error ? null : (shown?.ok ?? (waiting ? "Déjà noté, en attente d'envoi." : null))}</p>
+        <p role="status" className="min-w-0 text-sm text-ok [overflow-wrap:anywhere]">{shown?.error ? null : (shown?.ok ?? (waiting ? "Déjà noté, en attente d'envoi." : kept ? KEPT_TEXT : null))}</p>
       </div>
     </form>
   );

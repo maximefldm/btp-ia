@@ -5,6 +5,8 @@ import "./globals.css";
 import { THEME_COLOR, THEME_COOKIE, asTheme } from "@/lib/theme";
 import { nativeApp } from "@/server/lib/native";
 import { NativeShell } from "@/components/native-shell";
+import { Pickers } from "@/components/pickers";
+import { Trail } from "@/components/back";
 import { OfflineBoot } from "@/components/offline-boot";
 
 // Police servie par l'application : aucun appel à un service extérieur.
@@ -25,6 +27,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="min-h-full">
         {children}
         <OfflineBoot />
+        <Trail />
+        <Pickers />
         <NativeShell />
       </body>
     </html>
