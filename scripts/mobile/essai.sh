@@ -31,8 +31,8 @@ else
   dev=(--device "$id")
 fi
 failed=0
-# Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
-perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
+# Trente minutes au plus (macOS n'a pas « timeout »).
+perl -e 'alarm 1800; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
 # Inscription, avant l'essai d'appel qui laisse le téléphone verrouillé.
 # Appel d'un collègue, application fermée : le compte de démonstration est d'abord reconnecté.
 if [ "$who" = android ]; then

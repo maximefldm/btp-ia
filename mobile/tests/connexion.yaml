@@ -28,9 +28,10 @@ appId: fr.btpia.app
 - hideKeyboard:
     optional: true
 - tapOn: "Se connecter"
+# iPad simulé : juste après son premier démarrage, l'écran reste figé plus d'une minute à l'accueil, sans doute la maison en 3D (deux fois le 29/12 ; les cinq parcours suivants passent).
 - extendedWaitUntil:
     visible: "Bon(jour|soir).*Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
-    timeout: 60000
+    timeout: 240000
 - tapOn:
     text: "Plus tard|Not Now"
     optional: true
