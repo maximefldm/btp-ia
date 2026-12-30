@@ -231,8 +231,7 @@ const PHOTOS: Record<string, Omit<Photo, "src">> = {
   "vuzix-m400": { credit: "Vuzix", source: null, scene: true },
   "insta360-x4-air": { credit: "Insta360", source: null },
   "peltor-ws-alert-x": { credit: "3M", source: null },
-  // Petite image, en attendant une plus grande de 3M.
-  "3m-worktunes-connect": { credit: "3M", source: null, scene: true },
+  "3m-worktunes-connect": { credit: "3M", source: null },
   "leica-disto-d2": { credit: "Leica Geosystems", source: null },
   "hikmicro-mini2-plus-v2": { credit: "HIKMICRO", source: null },
   "milesight-at101": { credit: "Milesight", source: TTN },
