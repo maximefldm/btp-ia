@@ -156,6 +156,16 @@ async function docScope(tx: Tx, ctx: Ctx, perm: "documents.read" | "documents.wr
 }
 export const visibleDocumentScope = (tx: Tx, ctx: Ctx) => docScope(tx, ctx, "documents.read");
 
+/** Dernière photo de chaque chantier que la personne a le droit de voir : adresse de sa version légère. */
+export async function siteCovers(ctx: Ctx, siteIds: string[]): Promise<Map<string, string>> {
+  if (!siteIds.length || !can(ctx, "documents.read")) return new Map();
+  const rows = await read(ctx, async (tx) =>
+    tx.selectDistinctOn([documents.siteId], { siteId: documents.siteId, id: documents.id }).from(documents)
+      .where(and(inArray(documents.siteId, siteIds), eq(documents.kind, "photo"), isNull(documents.replacedAt), await visibleDocumentScope(tx, ctx)))
+      .orderBy(documents.siteId, desc(documents.createdAt)));
+  return new Map(rows.map((r) => [r.siteId!, `/api/documents/${r.id}?size=view`]));
+}
+
 export async function listFolders(ctx: Ctx, siteId: string) {
   requirePerm(ctx, "documents.read");
   return read(ctx, async (tx) => {

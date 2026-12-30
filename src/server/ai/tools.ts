@@ -1305,7 +1305,7 @@ export const TOOLS: ToolDef[] = [
     permission: "quotes.write",
     input: z.object({ clientId: zId, siteId: zId.nullish(), title: z.string(), notes: z.string().nullish(), validUntil: zDate.nullish(), parentQuoteId: zId.nullish().describe("Devis d'origine si avenant"), reverseCharge: z.boolean().optional().describe("Vrai seulement si l'entreprise est sous-traitante d'une autre entreprise du bâtiment : TVA autoliquidée"), lines: z.array(lineSchema) }),
     run: (ctx, i) => billing.createQuote(ctx, i),
-    summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne(s))`,
+    summarize: (i) => `Créer le devis « ${i.title} » (${i.lines.length} ligne${i.lines.length > 1 ? "s" : ""})`,
   }),
   tool({
     name: "update_quote",
@@ -1519,7 +1519,7 @@ export const TOOLS: ToolDef[] = [
       const po = await stockSvc.createPurchaseOrder(ctx, i);
       return { ...po, url: `/purchases/${po.id}` };
     },
-    summarize: (i) => `Commander ${i.lines.length} ligne(s) chez le fournisseur`,
+    summarize: (i) => `Commander ${i.lines.length} article${i.lines.length > 1 ? "s" : ""} chez le fournisseur`,
   }),
   tool({
     name: "set_purchase_order_status",
@@ -2378,7 +2378,7 @@ export const TOOLS: ToolDef[] = [
     kind: "read",
     permission: "sites.write",
     input: z.object({ siteId: zId.optional() }),
-    run: async (ctx, i) => (await risksSvc.listRisks(ctx, i)).slice(0, 40).map((r) => ({ id: r.id, title: r.title, certainty: r.certainty === "confirmed" ? "constaté" : "probable", level: r.level, explanation: r.explanation, data: r.data, proposal: r.proposal, site: r.siteName, expectedOn: r.expectedOn, status: r.status, url: "/risques" })),
+    run: async (ctx, i) => (await risksSvc.listRisks(ctx, i)).slice(0, 40).map((r) => ({ id: r.id, title: r.title, certainty: r.certainty === "confirmed" ? "constaté" : "probable", level: r.level, explanation: r.explanation, data: r.data, proposal: r.proposal, site: r.siteName, expectedOn: r.expectedOn, status: r.status, url: "/a-surveiller?vue=risques" })),
   }),
   tool({
     name: "decide_risk",
@@ -2387,7 +2387,7 @@ export const TOOLS: ToolDef[] = [
     kind: "write",
     permission: "sites.write",
     input: z.object({ id: zId, action: z.enum(["accept", "dismiss", "reopen"]), note: z.string().max(1000).nullish() }),
-    run: async (ctx, i) => (await risksSvc.decideRisk(ctx, i), { ok: true, url: "/risques" }),
+    run: async (ctx, i) => (await risksSvc.decideRisk(ctx, i), { ok: true, url: "/a-surveiller?vue=risques" }),
     summarize: (i) => ({ accept: "Prendre en charge un risque", dismiss: "Écarter un risque", reopen: "Rouvrir un risque" })[i.action],
   }),
   tool({
@@ -2413,6 +2413,15 @@ export const TOOLS: ToolDef[] = [
       const native = await nativeApp().catch(() => false);
       return APP_GUIDE.filter((g) => (!g.permission || can(ctx, g.permission)) && !(g.webOnly && native)).map(({ where, href, how }) => ({ where, href, how }));
     },
+  }),
+  tool({
+    name: "fill_open_form",
+    description: "Remplit sous les yeux de la personne le formulaire affiché dans <page_ouverte> (ou un « Formulaire fermé », qui s'ouvre alors). Rien n'est enregistré : elle relit puis appuie elle-même sur le bouton. Libellés exactement comme dans la page ; dates AAAA-MM-JJ ; liste de choix : le texte du choix ; case : oui ou non.",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({ fields: z.array(z.object({ label: z.string().min(1).max(120), value: z.string().max(4000) })).min(1).max(40) }),
+    run: async (_ctx, i) => ({ filled: i.fields.length, saved: false }),
   }),
   tool({
     name: "contact_btp_ia",

@@ -14,7 +14,7 @@ export function MissingMentions({ list, clientId, admin }: { list: Missing[]; cl
         {list.map((m) => (
           <li key={m.text}>
             {m.text}
-            {m.where === "settings" && (admin ? <> · <Link href="/settings#mentions" className="underline">Paramètres</Link></> : " (demandez à la direction)")}
+            {m.where === "settings" && (admin ? <> · <Link href="/settings/mentions" className="underline">Paramètres</Link></> : " (demandez à la direction)")}
             {m.where === "client" && <> · <Link href={`/clients/${clientId}`} className="underline">Fiche client</Link></>}
           </li>
         ))}

@@ -26,6 +26,7 @@ export default async function PaymentsPage() {
   const native = await nativeApp();
   // Chargement complet voulu : cette page a ses propres règles de sécurité. Dans l'application, elle s'ouvre dans le navigateur.
   const account = (label: string, main = false) => (
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href="/settings/payments/compte" {...(native && { target: "_blank", rel: "noopener" })} className={`press mt-4 inline-block rounded-lg px-3.5 py-2 text-sm font-medium ${main ? "bg-brand text-white" : "border border-line-2 bg-paper"}`}>{label}</a>
   );
   return (
@@ -76,7 +77,7 @@ export default async function PaymentsPage() {
             <Field label="Montant maximum par carte (€)" name="maxCard" inputMode="decimal" defaultValue={s.maxCardCents ? String(s.maxCardCents / 100).replace(".", ",") : ""} hint="Au-dessus, seul le virement est proposé, sans frais. Vide : pas de limite." />
             <Check name="enabled" value="1" defaultChecked={s.enabled} label="Proposer le paiement par carte" />
           </ActionForm>
-          <p className="mt-4 text-sm">{s.iban ? "Le virement est aussi proposé, avec l'IBAN de vos factures." : <>Pour proposer aussi le virement, ajoutez votre IBAN dans <Link href="/settings" className="underline">Réglages, mentions légales</Link>.</>}</p>
+          <p className="mt-4 text-sm">{s.iban ? "Le virement est aussi proposé, avec l'IBAN de vos factures." : <>Pour proposer aussi le virement, ajoutez votre IBAN dans <Link href="/settings/mentions" className="underline">Paramètres, mentions des factures</Link>.</>}</p>
         </Card>
       </div>
     </>
