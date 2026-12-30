@@ -19,19 +19,21 @@ export function proxy(request: NextRequest) {
   // Envoi direct des gros fichiers vers le stockage S3.
   const uploads = process.env.STORAGE_DRIVER === "s3" && process.env.S3_ENDPOINT && URL.canParse(process.env.S3_ENDPOINT) ? ` ${new URL(process.env.S3_ENDPOINT).origin}` : "";
   const dev = process.env.NODE_ENV === "development";
+  // Écrans du compte de paiement : fournis par Stripe, sur cette seule page.
+  const pay = request.nextUrl.pathname === "/settings/payments/compte" ? " https://connect-js.stripe.com https://js.stripe.com" : "";
   const csp = [
     "default-src 'self'",
     // wasm-unsafe-eval : lecture des maquettes IFC et des nuages LAZ (WebAssembly servi par l'application).
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${pay}${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
+    `img-src 'self' blob: data:${pay && " https://*.stripe.com"}`,
     // Vidéo choisie sur l'appareil, lue ici pour en tirer des images.
     "media-src 'self' blob:",
     "font-src 'self'",
     `connect-src 'self' blob:${uploads}`,
     "worker-src 'self'",
     "manifest-src 'self'",
-    "frame-src 'self'",
+    `frame-src 'self'${pay}`,
     "object-src 'none'",
     "base-uri 'self'",
     // Stripe : un bouton de paiement touché avant la fin du chargement part en formulaire, redirigé vers sa page.

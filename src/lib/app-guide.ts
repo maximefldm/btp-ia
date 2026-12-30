@@ -37,6 +37,7 @@ export const APP_GUIDE: GuideEntry[] = [
   { where: "Réseaux sociaux", href: "/publications", permission: "prospects.read", how: "Préparer et programmer des publications avec les photos des chantiers." },
   { where: "Mon site web", href: "/site-web", permission: "admin.settings", webOnly: true, how: "Créer et modifier le site internet de l'entreprise." },
   { where: "Automatisations", href: "/automations", permission: "automations.read", how: "Ce qui se fait tout seul : relances, rappels, alertes, messages." },
+  { where: "Paramètres > Paiement des factures (BTP IA Paiements)", href: "/settings/payments", permission: "admin.settings", how: "Réservé au patron. Ouvrir le compte de paiement, voir l'argent encaissé et les versements vers la banque, régler l'acompte à la signature et le paiement en 2 ou 3 fois. 0 % de commission. Sur une facture émise : « Encaisser sur place » montre un QR code que le client scanne pour payer." },
   { where: "Paramètres > Entreprise", href: "/settings", permission: "admin.settings", how: "Nom, SIRET, adresse, TVA, mentions des devis et factures, relances des factures impayées." },
   { where: "Paramètres > Membres et invitations", href: "/settings", permission: "admin.users", how: "Donner accès à l'application à un salarié : « Créer l'invitation » avec son email et son rôle." },
   { where: "Paramètres > Permissions", href: "/settings/permissions", permission: "admin.permissions", how: "Ce que chaque rôle ou chaque personne peut voir et faire." },

@@ -32,6 +32,8 @@ export interface BillingPdfInput {
   reverseCharge?: boolean;
   retentionCents?: number;
   progress?: { number: number; marketHtCents: number; doneHtCents: number } | null;
+  /** Acompte demandé à la signature. wait : contrat signé chez le client, rien avant 7 jours. */
+  deposit?: { percent: number; cents: number; wait: boolean } | null;
   paymentTermsDays: number;
   draft: boolean;
   /** Exemplaire à signer en ligne. */
@@ -260,6 +262,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBo
   if (d.notes) cond.push(d.notes);
   if (d.type === "quote") {
     cond.push(`Devis valable ${d.validUntil ? `jusqu'au ${dateFr(d.validUntil)}` : "30 jours"}. Conditions de paiement : ${d.paymentTermsDays} jours à réception de facture.`);
+    if (d.deposit) cond.push(`Acompte de ${d.deposit.percent} % à la signature, soit ${money(d.deposit.cents)} TTC.${d.deposit.wait ? " Aucun paiement n'est demandé avant la fin du délai légal de 7 jours après la signature." : ""}`);
   } else if (d.type !== "credit_note") {
     cond.push(`Paiement à ${d.paymentTermsDays} jours${d.dueDate ? `, au plus tard le ${dateFr(d.dueDate)}` : ""}. Pas d'escompte pour paiement anticipé.`);
     cond.push(`En cas de retard : pénalités au taux de ${L.latePenaltyRate || "trois fois le taux d'intérêt légal"}, et pour les clients professionnels une indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce).`);

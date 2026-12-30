@@ -133,6 +133,8 @@ export const quoteInput = z.object({
   notes: zOptText(10000),
   reverseCharge: z.boolean().default(false),
   legal: docLegalInput.nullish(),
+  depositPercent: z.number().int().min(0).max(100, "100 % au plus").transform((n) => n || null).nullish(),
+  signingPlace: z.enum(["home", "remote", "urgent"]).nullish(),
   lines: z.array(lineInput).max(1000).default([]),
 });
 
@@ -279,7 +281,7 @@ async function createQuoteTx(tx: Tx, ctx: Ctx, data: Omit<z.infer<typeof quoteIn
   const number = await nextNumber(tx, ctx.companyId, "quote", ctx.settings.quotePrefix ?? "DEV");
   const issueDate = data.issueDate ?? today();
   const validUntil = data.validUntil ?? new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10);
-  const [q] = await tx.insert(quotes).values({ ...data, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
+  const [q] = await tx.insert(quotes).values({ ...data, depositPercent: data.depositPercent === undefined ? ctx.settings.depositPercent || null : data.depositPercent, issueDate, validUntil, number, companyId: ctx.companyId, createdBy: ctx.userId }).returning();
   const totals = await writeQuoteLines(tx, ctx, q.id, lines, q.reverseCharge, known);
   await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents } });
   const flagged = lines.filter((l) => l.priceStatus !== "confirmed").length;
@@ -342,7 +344,7 @@ export async function createQuoteVariant(ctx: Ctx, quoteId: string, label: strin
     const issueDate = today();
     const [q] = await tx
       .insert(quotes)
-      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, legal: src.legal, reverseCharge: src.reverseCharge, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
+      .values({ companyId: ctx.companyId, number, clientId: src.clientId, siteId: src.siteId, parentQuoteId: src.parentQuoteId, title: src.title, notes: src.notes, legal: src.legal, depositPercent: src.depositPercent, signingPlace: src.signingPlace, reverseCharge: src.reverseCharge, variantGroupId: groupId, variantLabel, issueDate, validUntil: new Date(Date.parse(issueDate) + 30 * 86400000).toISOString().slice(0, 10), createdBy: ctx.userId })
       .returning();
     const totals = await writeQuoteLines(tx, ctx, q.id, lines as QuoteLineInput[], q.reverseCharge, lines as QuoteLineInput[]);
     await record(tx, ctx, { type: "quote.created", entityType: "quote", entityId: q.id, payload: { number, clientId: q.clientId, siteId: q.siteId, totalHtCents: totals.totalHtCents, variantOf: src.id, variantLabel } });
@@ -592,8 +594,18 @@ export async function createInvoice(ctx: Ctx, input: z.input<typeof invoiceInput
   });
 }
 
+/** Une ligne d'acompte par taux de TVA, pour une ventilation exacte. */
+function depositLines(q: { number: string }, qLines: { quantity: number; unitPriceCents: number; vatRate: number }[], pct: number): z.infer<typeof lineInput>[] {
+  const byRate = new Map<number, number>();
+  qLines.forEach((l) => byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + roundCents(l.quantity * l.unitPriceCents)));
+  return [...byRate].map(([rate, base]) => ({ label: `Acompte ${pct} % sur devis ${q.number}${byRate.size > 1 ? ` (TVA ${rate} %)` : ""}`, unit: "forfait", quantity: 1, unitPriceCents: roundCents((base * pct) / 100), vatRate: rate, priceStatus: "confirmed" as const, section: null, priceItemId: null, unitCostCents: null }));
+}
+/** Montant TTC de l'acompte prévu au devis, au centime près celui de la future facture. */
+export const depositTotal = (ctx: Ctx, q: { number: string; depositPercent: number | null; reverseCharge: boolean }, qLines: Parameters<typeof depositLines>[1]) =>
+  q.depositPercent ? computeTotals(depositLines(q, qLines, q.depositPercent).map((l) => ({ ...l, vatRate: lineVat(ctx, l.vatRate, q.reverseCharge) }))).totalTtcCents : 0;
+
 /** Transforme un devis en facture : totale, ou acompte en pourcentage. Déduit les acomptes déjà facturés sur la facture finale. */
-export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: "deposit" | "final" | "invoice"; percent?: number }) {
+export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: "deposit" | "final" | "invoice"; percent?: number; /** Rend l'acompte déjà créé au lieu d'en faire un second. */ once?: boolean }) {
   requirePerm(ctx, "invoices.write");
   return mutate(ctx, async (tx) => {
     const [q] = await tx.select().from(quotes).where(and(eq(quotes.id, quoteId), isNull(quotes.deletedAt), await quoteScope(tx, ctx, "invoices.write"))).for("update");
@@ -609,20 +621,18 @@ export async function invoiceFromQuote(ctx: Ctx, quoteId: string, opts: { kind: 
     const full = existing.find((i) => i.kind !== "deposit");
     if (full) throw new AppError(`Ce devis est déjà facturé (${full.number ?? "brouillon en cours"}). Pour corriger, faites un avoir ou supprimez le brouillon.`, "conflict");
     const deposited = existing.filter((i) => i.kind === "deposit");
+    if (opts.once && deposited.length) return deposited[0];
     const pendingDeposit = deposited.find((i) => i.status === "draft");
     if (opts.kind === "invoice" && deposited.length) throw new AppError("Un acompte existe déjà : choisissez « Facture finale », qui le déduit.", "conflict");
     if (opts.kind === "final" && pendingDeposit) throw new AppError("Un acompte est encore en brouillon : émettez-le ou supprimez-le avant la facture finale.", "conflict");
     let lines: z.infer<typeof lineInput>[];
     let title: string;
     if (opts.kind === "deposit") {
-      const pct = opts.percent ?? 30;
+      const pct = opts.percent ?? q.depositPercent ?? 30;
       if (!(pct > 0 && pct <= 100)) throw new AppError("Pourcentage d'acompte invalide");
       const already = deposited.reduce((s, i) => s + i.totalTtcCents - credited(i.id), 0);
       if (already + Math.round((q.totalTtcCents * pct) / 100) > q.totalTtcCents + 1) throw new AppError(`Les acomptes dépasseraient le montant du devis (déjà ${(already / 100).toFixed(2).replace(".", ",")} € demandés)`, "invalid");
-      // Un acompte par taux de TVA pour une ventilation exacte.
-      const byRate = new Map<number, number>();
-      qLines.forEach((l) => byRate.set(l.vatRate, (byRate.get(l.vatRate) ?? 0) + roundCents(l.quantity * l.unitPriceCents)));
-      lines = [...byRate].map(([rate, base]) => ({ label: `Acompte ${pct} % sur devis ${q.number}${byRate.size > 1 ? ` (TVA ${rate} %)` : ""}`, unit: "forfait", quantity: 1, unitPriceCents: roundCents((base * pct) / 100), vatRate: rate, priceStatus: "confirmed" as const, section: null, priceItemId: null, unitCostCents: null }));
+      lines = depositLines(q, qLines, pct);
       title = `Acompte ${pct} % – ${q.title}`;
     } else {
       lines = qLines.map((l) => ({ label: l.label, unit: l.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents, vatRate: l.vatRate, priceStatus: "confirmed" as const, section: l.section, priceItemId: l.priceItemId, unitCostCents: null }));

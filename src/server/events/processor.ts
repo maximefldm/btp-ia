@@ -307,7 +307,7 @@ async function builtInReactions(tx: Tx, ev: Event) {
       await resolveAlerts(tx, c, [`quote_followup:${ev.entityId}`, `quote_renewal:${ev.entityId}`]);
       break;
     case "quote.withdrawn":
-      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} : le client se rétracte`, body: "Ne commencez pas les travaux, ou arrêtez-les. Les sommes déjà versées sont à rembourser sous 14 jours.", link: `/quotes/${ev.entityId}`, priority: 1 });
+      await notify(tx, c, await usersByRoles(tx, c, ["owner", "admin"]), { type: "quote_refused", title: `Devis ${p.number} : le client se rétracte`, body: "Ne commencez pas les travaux, ou arrêtez-les. Les sommes déjà versées sont à rembourser sous 14 jours : faites un avoir sur la facture d'acompte, puis « Rendre ».", link: `/quotes/${ev.entityId}`, priority: 1 });
       break;
     case "payment.received":
       // Paiement partiel fait en ligne par le client : personne ne l'a saisi, le patron ne le saurait pas.

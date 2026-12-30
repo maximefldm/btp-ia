@@ -35,6 +35,7 @@ plans, subscriptions, support_tickets, support_access_grants (accès support lim
 - `connect_settings` : une ligne, marge générale, vendeur, ouverture du paiement ; plateforme seule.
 - `connect_sales` : une ligne par paiement Stripe, avec notre achat réel ; plateforme seule, gardée si l'entreprise ferme son compte.
 - `payment_settings` : compte Stripe, logo et réglages d'encaissement d'une entreprise ; `online_payments` : un paiement ouvert par un client sur une facture, avec trop-perçu, remboursement et contestation. Aucune donnée de carte.
+- `payment_plans` : facture payée en 2 ou 3 fois, dates et montants acceptés par le client, prochaine échéance ; la carte reste chez Stripe, on n'en garde que l'identifiant. `quotes.deposit_percent`, `signing_place`, `deposit_asked_at` : acompte à la signature ; `invoices.max_times` : nombre de paiements proposé pour une facture
 - `connect_photos` : table globale (0038), une photo WebP par produit envoyée par l'administration ; servie par `/api/connect/photos/[key]`.
 
 ## Fonctions IA prioritaires (T-103, migration 0034)

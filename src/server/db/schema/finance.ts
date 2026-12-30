@@ -94,6 +94,9 @@ export const quotes = pgTable(
     refusalReason: text("refusal_reason"),
     // Acceptation en ligne par le client (portail) : nom saisi, horodatage, contexte technique
     legal: jsonb("legal").$type<DocLegal>(),
+    depositPercent: integer("deposit_percent"), // acompte demandé à la signature ; vide = aucun
+    signingPlace: text("signing_place"), // home | remote | urgent : fixe la date du premier paiement d'un particulier ; vide = home
+    depositAskedAt: ts("deposit_asked_at"), // le client a reçu le lien de l'acompte
     signedByName: text("signed_by_name"),
     signatureMeta: jsonb("signature_meta").$type<{ ip?: string | null; userAgent?: string | null; membershipId?: string; pdfSha256?: string; signatureId?: string }>(),
     createdBy: uuid("created_by"),
@@ -247,6 +250,7 @@ export const invoices = pgTable(
     retentionDueDate: date("retention_due_date"),
     // Mentions propres à la facture ; vide = celles du devis. Figées à l'émission.
     legal: jsonb("legal").$type<DocLegal>(),
+    maxTimes: integer("max_times"), // paiement en 1, 2 ou 3 fois ; vide = réglage de l'entreprise
     issuedAt: ts("issued_at"),
     remindersSent: integer("reminders_sent").notNull().default(0),
     // Relances suspendues : le client a répondu (email, WhatsApp, SMS, appel) ; reprise manuelle.
@@ -456,6 +460,8 @@ export const paymentSettings = pgTable("payment_settings", {
   ready: boolean("ready").notNull().default(false), // le prestataire accepte les cartes pour ce compte
   enabled: boolean("enabled").notNull().default(true), // choix de l'entreprise
   maxCardCents: integer("max_card_cents"), // au-dessus, virement seulement
+  maxTimes: integer("max_times").notNull().default(1), // paiement étalé par l'entreprise elle-même, sans crédit : 1 (non), 2 ou 3 fois
+  klarna: boolean("klarna").notNull().default(false), // paiement en 3 fois par Klarna, si l'offre est ouverte
   logo: bytes("logo"), // WebP réduit, montré au client
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -469,7 +475,9 @@ export const onlinePayments = pgTable(
     companyId: companyId(),
     invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
     accountId: text("account_id").notNull(),
-    checkoutId: text("checkout_id").notNull().unique(),
+    checkoutId: text("checkout_id").notNull().unique(), // cs_… (page de paiement) ou pi_… (échéance débitée)
+    planId: uuid("plan_id"), // paiement en plusieurs fois
+    method: text("method").notNull().default("card"), // card | klarna
     paymentIntent: text("payment_intent"),
     amountCents: integer("amount_cents").notNull(),
     status: text("status").notNull().default("open"), // open | processing | paid | failed | expired
@@ -480,4 +488,31 @@ export const onlinePayments = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("online_payments_invoice_idx").on(t.invoiceId, t.createdAt), index("online_payments_open_idx").on(t.createdAt).where(sql`status in ('open', 'processing')`)],
+);
+
+/**
+ * Facture payée en 2 ou 3 fois, délai accordé par l'entreprise elle-même : ni frais, ni intérêts, ni prêteur.
+ * Le premier paiement enregistre la carte chez Stripe, jamais ici.
+ */
+export const paymentPlans = pgTable(
+  "payment_plans",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
+    accountId: text("account_id").notNull(),
+    status: text("status").notNull().default("open"), // open (pas encore payé) | active | done | stopped
+    parts: jsonb("parts").$type<{ on: string; cents: number }[]>().notNull(), // la première est payée tout de suite
+    next: integer("next").notNull().default(1), // échéance à débiter
+    nextOn: date("next_on"), // jour du prochain essai
+    tries: integer("tries").notNull().default(0),
+    noticed: integer("noticed").notNull().default(0), // dernière échéance annoncée au client
+    customerId: text("customer_id"),
+    paymentMethodId: text("payment_method_id"),
+    acceptedAt: ts("accepted_at").notNull().defaultNow(),
+    acceptedIp: text("accepted_ip"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("payment_plans_invoice_idx").on(t.invoiceId, t.createdAt), uniqueIndex("payment_plans_active_uq").on(t.invoiceId).where(sql`status = 'active'`), index("payment_plans_due_idx").on(t.nextOn).where(sql`status = 'active'`)],
 );

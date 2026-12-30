@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { quoteExpired, dateFr, euros } from "@/lib/format";
+import { depositFrom } from "@/lib/signing";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clients, memberships, paymentSchedules, priceItems, quoteLines, quotes, sites } from "../db/schema";
 import { record } from "../events/record";
@@ -60,11 +61,11 @@ export async function createSiteFromQuote(ctx: Ctx, quoteId: string) {
   }
 
   // Échéances financières : acompte à la commande, solde à la réception (modifiable ensuite).
-  const depositRate = Math.min(Math.max(Number(ctx.settings.depositPercent ?? 30), 0), 100);
+  const depositRate = Math.min(Math.max(Number(quote.depositPercent ?? ctx.settings.depositPercent ?? 30), 0), 100);
   const ttc = quote.totalTtcCents ?? 0;
   const schedule = depositRate > 0 && depositRate < 100
     ? [
-        { label: `Acompte ${depositRate} % à la commande`, percent: depositRate, amountCents: Math.round((ttc * depositRate) / 100), dueDate: new Date().toISOString().slice(0, 10) },
+        { label: `Acompte ${depositRate} % à la commande`, percent: depositRate, amountCents: Math.round((ttc * depositRate) / 100), dueDate: depositFrom(quote, client?.kind ?? "company") },
         { label: `Solde ${100 - depositRate} % à la réception des travaux`, percent: 100 - depositRate, amountCents: ttc - Math.round((ttc * depositRate) / 100), dueDate: null },
       ]
     : [{ label: "Paiement à la réception des travaux", percent: 100, amountCents: ttc, dueDate: null }];

@@ -4,6 +4,7 @@ import type { SigningView } from "@/server/services/signing";
 import { refuseQuoteAction, renewQuoteAction, sendCodeAction, signQuoteAction, withdrawQuoteAction } from "@/app/_actions/signing";
 import type { ActionState } from "@/lib/forms";
 import { dateFr, dateTimeFr, euros } from "@/lib/format";
+import { payDepositAction } from "@/app/_actions/payments";
 import { ActionForm } from "./action-form";
 import { SignaturePad } from "./signature-pad";
 import { Button, Card, Field, TextArea } from "./ui";
@@ -63,7 +64,18 @@ export function QuoteSigning({ view: v, token }: { view: SigningView; token: str
       </>
     );
   }
-  const s = v.signed;
+  const s = v.signed, d = v.deposit;
+  const deposit = d && (
+    <Card title={d.paid ? "Acompte réglé" : `Acompte de ${d.percent} %`}>
+      {d.paid ? <p className="text-sm">Merci, votre acompte de <strong>{euros(d.cents)}</strong> est bien reçu.</p> : (
+        <>
+          <p className="text-3xl font-semibold tabular-nums">{euros(d.cents)}</p>
+          {d.from ? <p className="mt-2 text-sm">À payer à partir du <strong>{dateFr(d.from)}</strong>. La loi vous laisse 7 jours avant tout paiement : vous recevrez le lien par email ce jour-là.</p>
+            : <ActionForm action={payDepositAction} submit={`Payer ${euros(d.cents)}`} className="mt-3">{hidden}<p className="text-sm">Par carte ou par virement, sans frais en plus. La facture d&apos;acompte vous est remise.</p></ActionForm>}
+        </>
+      )}
+    </Card>
+  );
   if (s?.status === "withdrawn")
     return (
       <Card title="Contrat annulé">
@@ -78,6 +90,7 @@ export function QuoteSigning({ view: v, token }: { view: SigningView; token: str
           <p className="text-sm">Signé le <strong>{dateTimeFr(s.at)}</strong> par <strong>{s.name}</strong>. L&apos;entreprise est prévenue.{s.copySent && " Votre exemplaire vous a été envoyé par email."}</p>
           <a href={`/api/devis/${token}?download=1`} className="press mt-3 inline-block rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Télécharger mon exemplaire</a>
         </Card>
+        {deposit}
         {s.withdrawalUntil && (
           <Card title="Changer d'avis">
             {s.canWithdraw ? (
@@ -101,12 +114,15 @@ export function QuoteSigning({ view: v, token }: { view: SigningView; token: str
       </>
     );
   return (
+    <>
     <Card>
       <p className="text-sm">
         {v.quote.status === "accepted" ? `Devis accepté le ${dateTimeFr(v.quote.acceptedAt)}.` : v.quote.status === "refused" ? `Devis refusé le ${dateTimeFr(v.quote.refusedAt)}.` : "Ce devis n'attend plus de réponse."}
         {contact && ` Une question ? Contactez l'entreprise : ${contact}.`}
       </p>
     </Card>
+    {deposit}
+    </>
   );
 }
 

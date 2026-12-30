@@ -23,6 +23,8 @@ import { refreshJobAds } from "../services/job-ads";
 import { refreshReviews } from "../services/reviews";
 import { sendDueSocialPosts } from "../services/social";
 import { sweepPayments } from "../services/invoice-payments";
+import { runPaymentPlans } from "../services/payment-plans";
+import { askDeposits } from "../services/deposits";
 import { runAutoSend } from "../services/auto-send";
 import { remindTrials } from "../services/trials";
 import { tidyRenders } from "../services/renders";
@@ -67,6 +69,8 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "job-ads", every: 29 * MIN, run: refreshJobAds },
   { name: "reviews", every: 14 * MIN, run: refreshReviews },
   { name: "payments", every: 9 * MIN, run: sweepPayments },
+  { name: "payment-plans", every: 9 * MIN, run: () => runPaymentPlans() },
+  { name: "deposits", every: 14 * MIN, run: () => askDeposits() },
   { name: "trials", every: 59 * MIN, run: remindTrials },
   { name: "ads", every: 29 * MIN, run: refreshAds },
   {

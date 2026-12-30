@@ -19,7 +19,8 @@ import { delaysOf } from "@/server/services/reminders";
 import { today } from "@/server/services/_base";
 import { invoiceEmailText } from "@/server/services/flows";
 import { invoicePayments } from "@/server/services/invoice-payments";
-import { refundCreditNoteAction, refundExcessAction } from "@/app/_actions/payments";
+import { PartList } from "@/components/pay-parts";
+import { invoiceTimesAction, refundCreditNoteAction, refundExcessAction, stopPlanAction } from "@/app/_actions/payments";
 import { CopyButton } from "@/components/copy-button";
 import { creditNoteAction, deleteDraftInvoiceAction, issueInvoiceAction, paymentAction, resumeRemindersAction, sendInvoiceAction } from "@/app/_actions/billing";
 
@@ -110,11 +111,26 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <>
                   <p className="text-sm">Votre client paie par carte ou par virement depuis ce lien. Il est déjà dans votre email et dans les relances.</p>
                   <div className="mt-3 flex flex-wrap gap-2"><CopyButton text={online.link} label="Copier le lien" /><a href={online.link} target="_blank" rel="noopener" className="press rounded-lg border border-line bg-paper px-3 py-1.5 text-sm">Voir la page</a></div>
+                  {can(ctx, "payments.write") && <LinkButton href={`/invoices/${i.id}/encaisser`} variant="primary" className="mt-3 w-full">Encaisser sur place</LinkButton>}
                 </>
+              )}
+              {online.plan && now.cents > 0 && (
+                <div className="mt-3 space-y-2 border-t border-line pt-3 text-sm">
+                  <p className="font-medium">Payée en {online.plan.parts.length} fois</p>
+                  <PartList parts={online.plan.parts} paid={online.plan.next} />
+                  <p>{online.plan.tries ? `La carte a été refusée. Nouvel essai le ${dateFr(online.plan.nextOn)}.` : `Prochain débit le ${dateFr(online.plan.nextOn)}, tout seul.`}</p>
+                  {can(ctx, "payments.write") && <ActionForm action={stopPlanAction} submit="Arrêter les débits" variant="secondary"><input type="hidden" name="id" value={i.id} /></ActionForm>}
+                </div>
+              )}
+              {!online.plan && online.link && online.times && can(ctx, "payments.write") && (
+                <ActionForm action={invoiceTimesAction} submit="Valider" variant="secondary" className="mt-3 space-y-2 border-t border-line pt-3">
+                  <input type="hidden" name="id" value={i.id} />
+                  <Select key={online.times} label="Ce client peut payer" name="times" defaultValue={String(online.times)} options={[{ value: "1", label: "En une fois" }, { value: "2", label: "En 1 ou 2 fois" }, { value: "3", label: "En 1, 2 ou 3 fois" }]} />
+                </ActionForm>
               )}
               {online.rows.map((p) => (
                 <div key={p.id} className="mt-3 border-t border-line pt-3 text-sm">
-                  <div className="flex items-center justify-between gap-2"><span>{dateFr(p.at)}, {euros(p.amountCents)}</span><Badge tone={p.dispute === "open" || p.dispute === "lost" ? "red" : p.status === "paid" ? "green" : "amber"}>{p.dispute === "open" ? "Contesté" : p.dispute === "lost" ? "Contestation perdue" : p.status === "paid" ? "Payé" : "En vérification"}</Badge></div>
+                  <div className="flex items-center justify-between gap-2"><span>{dateFr(p.at)}, {euros(p.amountCents)}{p.klarna && " par Klarna"}</span><Badge tone={p.dispute === "open" || p.dispute === "lost" ? "red" : p.status === "paid" ? "green" : "amber"}>{p.dispute === "open" ? "Contesté" : p.dispute === "lost" ? "Contestation perdue" : p.status === "paid" ? "Payé" : "En vérification"}</Badge></div>
                   {p.excessCents > 0 && can(ctx, "payments.write") && (
                     <ActionForm action={refundExcessAction} submit={`Rendre ${euros(p.excessCents)} payés en trop`} variant="secondary"><input type="hidden" name="id" value={p.id} /></ActionForm>
                   )}
