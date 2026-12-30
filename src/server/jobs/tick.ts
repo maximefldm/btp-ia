@@ -16,6 +16,7 @@ import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
 import { closeStaleCalls } from "../services/calls";
 import { syncAllMailboxes } from "../services/inbox";
+import { advanceWhatsappLinks } from "../services/whatsapp";
 import { refreshAds } from "../services/ads";
 import { refreshJobAds } from "../services/job-ads";
 import { refreshReviews } from "../services/reviews";
@@ -48,6 +49,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "push", every: 0, run: () => deliverPendingPush() },
   { name: "emails", every: 0, run: () => deliverPendingEmails() },
   { name: "mailboxes", every: 4 * MIN, run: syncAllMailboxes },
+  { name: "whatsapp", every: 4 * MIN, run: advanceWhatsappLinks },
   { name: "messages", every: 4 * MIN, run: analyzeMessages },
   { name: "photos", every: 4 * MIN, run: inspectNewPhotos },
   { name: "agents", every: 4 * MIN, run: orchestrateAlerts },

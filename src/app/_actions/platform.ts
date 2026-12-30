@@ -46,6 +46,7 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
       maxStorageMb: num(fd, "maxStorageMb"),
       quote: str(fd, "quote") === "1",
       maxAiTokensMonthly: num(fd, "maxAiTokensMonthly"),
+      maxWhatsappMonthly: num(fd, "maxWhatsappMonthly"),
       active: str(fd, "active") === "1",
     });
     return "Formule enregistrée";

@@ -1,11 +1,22 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { parseLeadgenWebhook } from "@/server/integrations/meta-ads";
 import { verifyMetaSignature } from "@/server/integrations/whatsapp";
 import { clientIp, tooMany } from "@/server/lib/limits";
 import { ingestMetaLead } from "@/server/services/leads";
 
-export { GET } from "../whatsapp/route";
 export const maxDuration = 60;
+
+/** Vérification de l'abonnement par Meta (jeton défini dans l'application Meta et META_WEBHOOK_VERIFY_TOKEN). */
+export async function GET(req: NextRequest) {
+  const sp = req.nextUrl.searchParams;
+  const expected = Buffer.from(process.env.META_WEBHOOK_VERIFY_TOKEN ?? "");
+  const got = Buffer.from(sp.get("hub.verify_token") ?? "");
+  if (sp.get("hub.mode") === "subscribe" && expected.length > 0 && expected.length === got.length && timingSafeEqual(expected, got)) {
+    return new NextResponse(sp.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
+  }
+  return new NextResponse("Forbidden", { status: 403 });
+}
 
 /** Demandes déposées sur les formulaires Facebook et Instagram, toutes entreprises confondues : routage par page. */
 export async function POST(req: NextRequest) {

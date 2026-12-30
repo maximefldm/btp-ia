@@ -37,6 +37,8 @@ Base Supabase « BTP IA dev » (eu-west-1) préparée le 2026-12-20 : schéma id
 
 Particularité Supabase : RLS est activée d'office sur toute nouvelle table. Les tables globales (non cloisonnées par entreprise) ont donc une règle `app_access` réservée à `btp_app`. Toute nouvelle table globale ajoutée par une migration doit recevoir la même règle, sinon l'application ne la voit pas.
 
+Ordre à respecter : appliquer une migration sur Supabase avant de pousser la branche. La construction d’aperçu de Vercel lance `db:seed` sur cette base et échoue si une colonne manque.
+
 1. Mot de passe du rôle (éditeur SQL Supabase) : `ALTER ROLE btp_app WITH PASSWORD '<lettres et chiffres uniquement>';`
 2. Vercel, projet importé depuis GitHub, variables :
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
@@ -52,7 +54,7 @@ Limites de la démo : fichiers déposés stockés dans `/tmp` (perdus au redéma
 Variables listées dans `.env.example` (section « Branchements par entreprise »). Adresses à déclarer chez les fournisseurs, avec APP_URL = adresse publique :
 - Google : `APP_URL/api/integrations/oauth/gmail/callback` (scopes gmail.readonly, gmail.send ; validation Google requise pour les scopes restreints avant ouverture au public).
 - Microsoft : `APP_URL/api/integrations/oauth/outlook/callback` (Mail.Read, Mail.Send, offline_access).
-- Meta : redirection `APP_URL/api/integrations/oauth/whatsapp/callback`, webhook `APP_URL/api/webhooks/whatsapp` (champ messages). Statut Tech Provider et vérification d'entreprise Meta requis.
+- WhatsApp (Telnyx, D-070) : application Meta approuvée comme Tech Provider (entreprise vérifiée), en mode « Live », reliée au compte Telnyx par leur support (`GET /v2/whatsapp/foreign_apps` doit la montrer `enabled`). Créer un profil de messagerie Telnyx dont le webhook est `APP_URL/api/webhooks/telnyx`, puis remplir `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `TELNYX_MESSAGING_PROFILE_ID` et `META_APP_ID`. Mettre un plafond de dépense chez Telnyx.
 - Meta Ads : redirection `APP_URL/api/integrations/oauth/meta_ads/callback`, webhook objet Page (champ leadgen) `APP_URL/api/webhooks/meta-leads`, configuration Facebook Login for Business dans META_ADS_CONFIG_ID. Validation de l'application par Meta requise pour servir d'autres entreprises.
 - Google Ads : redirection `APP_URL/api/integrations/oauth/google_ads/callback`, API Google Ads activée dans le projet Google Cloud, accès Basic (vérification de la marque), puis GOOGLE_ADS_ENABLED=1.
 - Avis Google : redirection `APP_URL/api/integrations/oauth/google_business/callback`, portée `business.manage`. Dans le projet Google Cloud, demander l'accès aux API Business Profile (https://support.google.com/business/contact/api_default, « Application for Basic API Access ») avec l'adresse propriétaire ou gestionnaire d'une fiche validée depuis plus de 60 jours et dotée d'un site web. Une fois le quota passé de 0 à 300, activer Google My Business API, My Business Account Management API et My Business Business Information API, puis GOOGLE_BUSINESS_ENABLED=1. L'écran d'autorisation Google doit aussi être vérifié avant d'ouvrir au public.

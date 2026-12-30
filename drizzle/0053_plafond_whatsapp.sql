@@ -1,0 +1,1 @@
+ALTER TABLE "plans" ADD COLUMN "max_whatsapp_monthly" integer;
