@@ -44,7 +44,7 @@ export const APP_GUIDE: GuideEntry[] = [
   { where: "Paramètres > Connexions", href: "/settings/connections", permission: "admin.settings", how: "Relier sa boîte mail, WhatsApp et un numéro de téléphone." },
   { where: "Paramètres > Notifications", href: "/settings/notifications", how: "Choisir les alertes reçues dans l'application, par email ou sur le téléphone." },
   { where: "Paramètres > Assistant", href: "/settings/assistant", permission: "ai.use", how: "Ce que l'assistant fait seul ou après accord." },
-  { where: "Paramètres > Sécurité du compte", href: "/settings/security", how: "Mot de passe, double authentification, données personnelles, suppression du compte." },
+  { where: "Paramètres > Sécurité du compte", href: "/settings/security", how: "Mot de passe, double authentification, données personnelles, suppression du compte. Mot de passe oublié : le lien est sous le formulaire de connexion, un code arrive par email." },
   { where: "Bas du menu", href: "/aide", how: "Passer l'écran en clair ou en sombre, se déconnecter." },
   { where: "Aide et contact", href: "/aide", how: "Écrire à l'équipe BTP IA, signaler un problème avec une photo, suivre la réponse." },
 ];

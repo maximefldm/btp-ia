@@ -18,7 +18,7 @@ import { TRUST_KEYS } from "@/lib/assistant-trust";
 import type { Theme } from "@/lib/theme";
 import { readProfile, TEAM_SIZES } from "@/lib/signup";
 
-const password = z.string().min(10, "10 caractères minimum").max(200);
+export const password = z.string().min(10, "10 caractères minimum").max(200);
 export const signupInput = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -130,9 +130,12 @@ export async function changePassword(userId: string, current: string, next: stri
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
     await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
   });
-  // Et ne sonnent plus. L'application se réinscrit seule à sa prochaine ouverture, si elle est encore connectée.
-  await withSystem((tx) => tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), or(...["voip:%", "fcm:%", "apns:%"].map((k) => like(pushSubscriptions.endpoint, k))))));
+  await silenceDevices(userId);
 }
+
+/** Les appareils déconnectés ne sonnent plus. L'application se réinscrit seule à sa prochaine ouverture, si elle est encore connectée. */
+export const silenceDevices = (userId: string) =>
+  withSystem((tx) => tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), or(...["voip:%", "fcm:%", "apns:%"].map((k) => like(pushSubscriptions.endpoint, k))))));
 
 // ---------- Invitations (multi-entreprises) ----------
 

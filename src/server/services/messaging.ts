@@ -10,7 +10,7 @@ import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { mutate, parse, read, zId, zOptText, zText } from "./_base";
 import { geocode, unambiguous } from "../lib/geocode";
-import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, visibilityScope } from "./documents";
+import { CHAT, storeDocument, type FileInput, AUDIO_MIMES, moneyScope, visibilityScope } from "./documents";
 import { VOICE_BARS, VOICE_MAX_SECONDS, isEmoji, summary, type MessageAttachment, type MessageView } from "@/lib/messages";
 
 /**
@@ -279,7 +279,7 @@ export async function postMessage(ctx: Ctx, input: z.input<typeof messageInput>,
     let attachments: MessageAttachment[] = [];
     if (d.documentIds.length) {
       // Hors chantier, joindre un fichier l'ouvre aux membres : on ne joint que ses propres envois.
-      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), channel.siteId ? visibilityScope(ctx) : and(eq(documents.visibility, CHAT), eq(documents.uploadedBy, ctx.userId))));
+      const docs = await tx.select().from(documents).where(and(inArray(documents.id, d.documentIds), isNull(documents.deletedAt), channel.siteId ? and(visibilityScope(ctx), await moneyScope(tx, ctx)) : and(eq(documents.visibility, CHAT), eq(documents.uploadedBy, ctx.userId))));
       if (docs.length !== d.documentIds.length || docs.some((x) => x.siteId !== channel.siteId)) throw forbidden("Pièce jointe invalide pour cette conversation");
       attachments = d.documentIds.map((id) => docs.find((x) => x.id === id)!).map((x) => ({ documentId: x.id, name: x.name, mimeType: x.mimeType, ...voice }));
     }
