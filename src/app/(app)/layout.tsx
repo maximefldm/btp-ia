@@ -24,7 +24,6 @@ import { AssistantDock, BellLink } from "@/components/topbar";
 import { listConversations } from "@/server/ai/assistant";
 import { canWebsite } from "@/server/services/websites";
 import { canConnect } from "@/server/services/connect";
-import { activeSiteNames } from "@/server/services/sites";
 import { canCall } from "@/server/services/calls";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
@@ -42,14 +41,13 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, sites, talks] = await Promise.all([
+  const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, talks] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
     unreadTotal(ctx).catch(() => 0),
     unreadInboxCount(ctx).catch(() => 0),
     highRiskCount(ctx).catch(() => 0),
     pendingAbsenceCount(ctx).catch(() => 0),
-    ctx.role !== "subcontractor" && can(ctx, "sites.read") ? activeSiteNames(ctx) : Promise.resolve([]),
     can(ctx, "ai.use") ? listConversations(ctx, 6).catch(() => []) : Promise.resolve([]),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.

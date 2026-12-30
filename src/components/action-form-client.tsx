@@ -6,6 +6,7 @@ import type { ActionFormProps } from "./action-form";
 import { currentOwner, seenAt } from "@/lib/offline/owner";
 import { kvGet, kvSet, QUEUE_EVENT, queueAll, type Refill } from "@/lib/offline/store";
 import { KEPT, submitAction, submitClock, submitForm } from "@/lib/offline/sync";
+import { OPEN_PANEL } from "@/lib/assistant";
 import clsx from "clsx";
 import { useGo } from "@/components/use-go";
 import { fresh, KEPT_TEXT, setBox, useKept } from "@/lib/fresh";
@@ -90,6 +91,7 @@ export function ActionFormClient({ action, children, className, submit = "Enregi
       el.dispatchEvent(new CustomEvent("btp:refill", { detail: Object.fromEntries(r.fields) }));
       setTimeout(fill, 60); // champs apparus avec un choix (nouveau client)
       el.closest("details")?.setAttribute("open", "");
+      el.dispatchEvent(new CustomEvent(OPEN_PANEL, { bubbles: true }));
       setTimeout(() => { el.scrollIntoView({ block: "center" }); setLocal({ ok: "Votre saisie est revenue. Corrigez-la, puis envoyez-la à nouveau." }); }, 100);
     }, 500);
     return () => clearTimeout(t);
