@@ -10,6 +10,8 @@ import { ActionForm } from "@/components/action-form";
 import { BrandIcon, CHANNEL_BRAND } from "@/components/brand-icons";
 import { ChatAvatar } from "@/components/chat-parts";
 import { InboxReply, ThreadEnd } from "@/components/inbox-reply";
+import { VoicePlayer } from "@/components/voice-note";
+import { voiceOf } from "@/server/services/inbox-voice";
 import { Empty } from "@/components/ui";
 import { EmojiText } from "@/components/emoji";
 import { dayFr, hourFr, sameDay, splitLinks, whenFr } from "@/lib/messages";
@@ -78,7 +80,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                           <span className={clsx("shrink-0 text-xs tabular-nums", fresh ? "font-semibold text-accent" : "text-muted")}>{whenFr(m.receivedAt)}</span>
                         </span>
                         <span className="mt-0.5 flex items-center gap-2">
-                          <span className={clsx("min-w-0 flex-1 truncate text-sm", fresh ? "text-ink" : "text-muted")}><EmojiText>{m.subject || m.body.slice(0, 140)}</EmojiText></span>
+                          <span className={clsx("min-w-0 flex-1 truncate text-sm", fresh ? "text-ink" : "text-muted")}><EmojiText>{m.subject || m.body.replace(/^\[Message vocal\]/, "Message vocal :").replace(/ :$/, "").slice(0, 140)}</EmojiText></span>
                           {fresh && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand"><span className="sr-only">Nouveau</span></span>}
                         </span>
                         {clientName && clientName !== name && <span className="mt-0.5 block truncate text-xs text-ok">Client : {clientName}</span>}
@@ -120,6 +122,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               {current.thread.map((t, i) => {
                 const prev = current.thread[i - 1], out = t.direction === "out";
                 const at = t.receivedAt.toISOString(), day = !prev || !sameDay(prev.receivedAt.toISOString(), at), first = day || prev.direction !== t.direction;
+                const vocal = voiceOf(t.meta), said = vocal ? t.body.replace(/^\[Message vocal\]\s*/, "") : t.body;
                 const turns = (t.meta as { turns?: { role: string; text: string }[] }).turns;
                 return (
                   <Fragment key={t.id}>
@@ -127,7 +130,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                     <li className={clsx("flex", out ? "justify-end" : "justify-start", first ? "mt-2.5" : "mt-0.5")}>
                       <div className={clsx("bubble max-w-[86%] md:max-w-[76%]", out ? "bubble-out" : "bubble-in", first && "bubble-tail")}>
                         {t.subject && t.subject !== prev?.subject && <p className="mb-1 font-semibold">{t.subject}</p>}
-                        <p className="whitespace-pre-wrap">{splitLinks(t.body).map((x, n) => x.href ? <a key={n} href={x.href} {...(x.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", x.href.startsWith("tel:") && "whitespace-nowrap")}>{x.text}</a> : <Fragment key={n}><EmojiText>{x.text}</EmojiText></Fragment>)}</p>
+                        {vocal && <VoicePlayer src={`/api/inbox/${t.id}/voice`} seconds={vocal.seconds} peaks={vocal.peaks} mine={out} />}
+                        {said && <p className={clsx("whitespace-pre-wrap", vocal && "text-[14px] text-ink-2")}>{splitLinks(said).map((x, n) => x.href ? <a key={n} href={x.href} {...(x.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", x.href.startsWith("tel:") && "whitespace-nowrap")}>{x.text}</a> : <Fragment key={n}><EmojiText>{x.text}</EmojiText></Fragment>)}</p>}
                         {Array.isArray(turns) && (
                           <details className="mt-2 text-[13px]">
                             <summary className="cursor-pointer font-medium">Conversation avec l&apos;agent vocal</summary>
@@ -142,7 +146,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               })}
               <ThreadEnd />
             </ol>
-            {can(ctx, "inbox.write") && current.message.fromAddr && <InboxReply key={current.message.id} id={current.message.id} placeholder={current.message.channel === "call" ? "Répondre par SMS" : `Répondre par ${CHANNEL_LABEL[current.message.channel] === "Email" ? "email" : CHANNEL_LABEL[current.message.channel]}`} />}
+            {can(ctx, "inbox.write") && current.message.fromAddr && <InboxReply key={current.message.id} id={current.message.id} voice={current.message.channel === "whatsapp"} placeholder={current.message.channel === "call" ? "Répondre par SMS, ou dictez" : `Répondre par ${CHANNEL_LABEL[current.message.channel] === "Email" ? "email" : CHANNEL_LABEL[current.message.channel]}${current.message.channel === "whatsapp" ? "" : ", ou dictez"}`} />}
           </div>
         </section>
       )}

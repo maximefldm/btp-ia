@@ -14,6 +14,9 @@ import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
 import { unreadTotal } from "@/server/services/messaging";
 import { trustGroups } from "@/server/ai/executor";
+import { aiConfigured } from "@/server/ai/providers";
+import { speechConfigured } from "@/server/ai/speech";
+import { voiceConfigured } from "@/server/ai/voice";
 import { unreadInboxCount } from "@/server/services/inbox";
 import { notifications } from "@/server/db/schema";
 import { LogOut } from "lucide-react";
@@ -21,6 +24,7 @@ import { Nav, type NavItem } from "@/components/nav";
 import { pendingAbsenceCount } from "@/server/services/workers";
 import { Avatar } from "@/components/ui";
 import { AssistantButton, ChatPanel } from "@/components/chat-panel";
+import { VoiceTalk } from "@/components/voice-talk";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BellLink, TopBar } from "@/components/topbar";
 import { canWebsite } from "@/server/services/websites";
@@ -132,7 +136,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen" data-speech={speechConfigured() && can(ctx, "ai.use") ? "" : undefined}>
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-on-ink">Aller au contenu</a>
       <aside className="border-r border-line bg-side sticky top-0 hidden h-screen w-59 shrink-0 self-start flex-col px-3 pb-4 pt-[calc(1rem+var(--safe-top))] md:flex">
         <div className="mb-4 flex items-center gap-2.5 px-1.5">
@@ -178,6 +182,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <AppBadge count={unread.n} />
       {canCall(ctx) && <CallCenter />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
+      {can(ctx, "ai.use") && ctx.role !== "client" && <VoiceTalk ready={aiConfigured()} server={speechConfigured()} natural={voiceConfigured()} leader={ctx.role === "owner"} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
     </div>
   );

@@ -22,7 +22,7 @@ export async function prepareNextTester() {
   // Formule fermée à la vente. 0 € et inactive : jamais proposée à une vraie entreprise.
   await db
     .insert(plans)
-    .values({ code: TESTER_PLAN, name: "Testeurs", priceMonthlyCents: 0, maxUsers: 5, maxStorageMb: 200, maxAiTokensMonthly: 200_000, active: false })
+    .values({ code: TESTER_PLAN, name: "Testeurs", priceMonthlyCents: 0, maxUsers: 5, maxStorageMb: 200, maxAiTokensMonthly: 200_000, maxVoiceMinutes: 20, active: false })
     .onConflictDoNothing({ target: plans.code });
 
   const userId = await createDemo({ email: `preparation-${randomUUID()}@btpia.example`, password, plan: TESTER_PLAN });

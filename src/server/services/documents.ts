@@ -4,7 +4,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { absences, auditLogs, clients, documentComments, documents, folders, sites, users, supportTickets, workerCertifications } from "../db/schema";
+import { absences, auditLogs, clients, documentComments, documents, folders, inboxMessages, sites, users, supportTickets, workerCertifications } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, isLeader, requirePerm, siteFilter, type Ctx } from "../permissions";
 import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
@@ -560,6 +560,9 @@ export async function addDocumentComment(ctx: Ctx, input: unknown) {
   });
 }
 
+/** Son d'un message vocal reçu ou envoyé (services/inbox-voice.ts). */
+export const inboxVoiceKey = sql<string>`${inboxMessages.meta}->'voice'->>'key'`;
+
 /**
  * Purge planifiée (worker) :
  * - documents supprimés depuis plus de DOCUMENT_RETENTION_DAYS jours (30 par défaut) : fichier et fiche effacés ;
@@ -587,6 +590,7 @@ export async function purgeDocuments(limit = 2000) {
       ...(await tx.select({ key: absences.proofKey }).from(absences).where(inArray(absences.proofKey, batch))),
       ...(await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(inArray(workerCertifications.fileKey, batch))),
       ...(await tx.select({ key: supportTickets.fileKey }).from(supportTickets).where(inArray(supportTickets.fileKey, batch))),
+      ...(await tx.select({ key: inboxVoiceKey }).from(inboxMessages).where(inArray(inboxVoiceKey, batch))),
     ])).map((r) => r.key));
     for (const key of batch) if (!known.has(key)) {
       await storage().remove(key);

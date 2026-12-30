@@ -1,3 +1,5 @@
+import type { AssistantAction } from "@/components/assistant-actions";
+
 /** Lien entre les écrans et l'assistant (navigateur uniquement). */
 const EVENT = "btp:assistant";
 
@@ -15,6 +17,23 @@ export const openAssistant = () => window.dispatchEvent(new Event(OPEN));
 export function onOpenAssistant(fn: () => void) {
   window.addEventListener(OPEN, fn);
   return () => window.removeEventListener(OPEN, fn);
+}
+
+/** Conversation à voix haute (components/voice-talk.tsx). À appeler directement dans l'appui sur un bouton : le son en dépend sur iPhone. */
+const TALK = "btp:voix", TALKED = "btp:voix-finie";
+export const openVoiceTalk = (conversationId?: string | null) => window.dispatchEvent(new CustomEvent(TALK, { detail: conversationId ?? null }));
+export function onOpenVoiceTalk(fn: (conversationId: string | null) => void) {
+  const h = (e: Event) => fn((e as CustomEvent<string | null>).detail);
+  window.addEventListener(TALK, h);
+  return () => window.removeEventListener(TALK, h);
+}
+/** Ce qui a été dit, pour que l'écran de conversation l'affiche. Déjà enregistré dans la conversation. */
+export type SpokenTurn = { role: "user" | "assistant"; content: string; actions?: AssistantAction[] };
+export const voiceTalkClosed = (conversationId: string, turns: SpokenTurn[]) => window.dispatchEvent(new CustomEvent(TALKED, { detail: { conversationId, turns } }));
+export function onVoiceTalkClosed(fn: (conversationId: string, turns: SpokenTurn[]) => void) {
+  const h = (e: Event) => { const d = (e as CustomEvent<{ conversationId: string; turns: SpokenTurn[] }>).detail; fn(d.conversationId, d.turns); };
+  window.addEventListener(TALKED, h);
+  return () => window.removeEventListener(TALKED, h);
 }
 
 export const PAGE_TEXT_MAX = 12_000;

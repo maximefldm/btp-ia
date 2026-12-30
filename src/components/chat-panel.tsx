@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
-import { onAskAssistant, onOpenAssistant, openAssistant, pageStarters, readPage } from "@/lib/assistant";
+import { onAskAssistant, onOpenAssistant, onVoiceTalkClosed, openAssistant, pageStarters, readPage } from "@/lib/assistant";
 import { isNative } from "@/lib/native";
 import { reportContentAction } from "@/app/_actions/support";
 import { ActionForm } from "./action-form";
 import { VoiceButton } from "./voice-button";
+import { TalkButton } from "./voice-talk";
 import { AssistantActions, type AssistantAction } from "./assistant-actions";
 import { AssistantTrustForm } from "./assistant-trust";
 import type { AssistantTrust, TrustKey } from "@/lib/assistant-trust";
@@ -69,6 +70,12 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
     opener.current = document.activeElement;
     setOpen(true);
   })), [inline]);
+
+  // Conversation à voix haute terminée : elle continue ici par écrit.
+  useEffect(() => onVoiceTalkClosed((id, turns) => {
+    setConversationId(id);
+    setMsgs((m) => [...m, ...turns]);
+  }), []);
 
   async function send(e?: React.FormEvent, direct?: string) {
     e?.preventDefault();
@@ -200,9 +207,11 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
             aria-label="Message à l'assistant"
           />
           <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
-          <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-brand p-1.5 text-white disabled:opacity-40">
-            <ArrowUp size={16} />
-          </button>
+          {!input.trim() && !attached.length && !busy ? <TalkButton conversationId={conversationId} /> : (
+            <button type="submit" disabled={busy || uploading || mustChoose || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-brand p-1.5 text-white disabled:opacity-40">
+              <ArrowUp size={16} />
+            </button>
+          )}
         </div>
       </form>
     </div>

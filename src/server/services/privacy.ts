@@ -14,6 +14,7 @@ import { storage } from "../lib/storage";
 import { loadCtx, requirePerm, type Ctx } from "../permissions";
 import { CLOSURE_DAYS, HISTORY_DAYS, LOG_DAYS, LOG_IP_DAYS, RETENTION, RETENTION_KEYS, retentionDays, type RetentionKey } from "@/lib/privacy";
 import { parse, zId } from "./_base";
+import { inboxVoiceKey } from "./documents";
 import { forgetGrants } from "./contacts";
 
 /**
@@ -247,6 +248,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
     for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });
     for (const c of await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(and(eq(workerCertifications.companyId, companyId), isNotNull(workerCertifications.fileKey)))) files.push({ key: c.key! });
     for (const t of await tx.select({ key: supportTickets.fileKey }).from(supportTickets).where(and(eq(supportTickets.companyId, companyId), isNotNull(supportTickets.fileKey)))) files.push({ key: t.key! });
+    for (const m of await tx.select({ key: inboxVoiceKey }).from(inboxMessages).where(and(eq(inboxMessages.companyId, companyId), isNotNull(inboxVoiceKey)))) files.push({ key: m.key });
     const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
     // Ordre imposé par les clés étrangères : on repasse sur les tables encore retenues par une autre.
     let left = tenantTables();
@@ -275,7 +277,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
 }
 
 /** Fournisseurs d'IA branchés, tels qu'annoncés à la personne avant de demander son accord. */
-export const aiRecipients = () => dataRecipients().filter((r) => r.active && ["Anthropic (Claude)", "Passerelle IA", "Mistral AI", "Google (Gemini)"].includes(r.name)).map((r) => ({ name: r.name, use: r.role.replace(/^./, (l) => l.toLowerCase()) }));
+export const aiRecipients = () => dataRecipients().filter((r) => r.active && ["Anthropic (Claude)", "Passerelle IA", "Mistral AI", "ElevenLabs", "Google (Gemini)"].includes(r.name)).map((r) => ({ name: r.name, use: r.role.replace(/^./, (l) => l.toLowerCase()) }));
 
 /* ---------- Où vont les données ---------- */
 
@@ -292,7 +294,8 @@ export function dataRecipients() {
     { name: "Stockage de fichiers", role: "Photos, plans, PDF", data: "Tous les documents déposés", place: e.STORAGE_DRIVER === "s3" ? e.S3_REGION || "Voir l'hébergeur" : "Serveur de l'application", active: true },
     { name: "Anthropic (Claude)", role: "Assistant, agents, lecture de plans et de photos", data: "La demande et les données utiles pour y répondre", place: "États-Unis et autres pays ; pas d'entraînement sur vos données", active: !!e.ANTHROPIC_API_KEY },
     { name: "Passerelle IA", role: "Tâches simples de l'IA", data: "Messages de chantier à trier, relances", place: "Selon la passerelle", active: gateway && !!e.OPENAI_COMPAT_BASE_URL },
-    { name: "Mistral AI", role: "Transcription de la voix du bouton « Appuyer et parler »", data: "La voix enregistrée, les noms de l'équipe et des chantiers", place: e.SPEECH_API_URL ? "Selon le serveur choisi" : "Europe (UE et AELE)", active: !!e.MISTRAL_API_KEY },
+    { name: "ElevenLabs", role: e.MISTRAL_API_KEY ? "Voix naturelle de l'assistant" : "Voix naturelle de l'assistant et transcription de la voix", data: `Le texte des réponses lues à voix haute${e.MISTRAL_API_KEY ? "" : ", votre voix quand vous parlez à l'assistant, les messages vocaux des clients"}`, place: "États-Unis", active: !!e.ELEVENLABS_API_KEY },
+    { name: "Mistral AI", role: "Transcription de la voix", data: "Votre voix quand vous parlez à l'assistant, les messages vocaux des clients, les noms de l'équipe et des chantiers", place: e.SPEECH_API_URL ? "Selon le serveur choisi" : "Europe (UE et AELE)", active: !!e.MISTRAL_API_KEY },
     { name: "Google (Gemini)", role: "Projections du projet fini", data: "La photo choisie, sans position GPS, et la description des travaux", place: "Tous pays où Google est présent", active: !!e.GEMINI_API_KEY },
     { name: "Telnyx", role: "Téléphone, agent vocal et SMS", data: "Numéros, paroles des appelants (ni enregistrées ni gardées par lui), SMS, documents fournis pour obtenir le numéro", place: "Hors Union européenne possible", active: !!e.TELNYX_API_KEY },
     { name: "Telnyx et Meta (WhatsApp)", role: "Messages WhatsApp", data: "Numéros et contenu des messages WhatsApp reçus et envoyés", place: "Hors Union européenne possible", active: !!e.TELNYX_API_KEY && !!e.META_APP_ID },

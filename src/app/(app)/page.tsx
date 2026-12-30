@@ -3,9 +3,6 @@ import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { overview, recentNotifications } from "@/server/services/dashboard";
 import { onboardingStatus } from "@/server/services/onboarding";
-import { getProvider } from "@/server/ai/providers";
-import { speechConfigured } from "@/server/ai/speech";
-import { trustGroups } from "@/server/ai/executor";
 import { can } from "@/server/permissions";
 import { Avatar, Badge, Card, Empty, Money, Stat } from "@/components/ui";
 import { AskButton, HomeHero } from "@/components/home-hero";
@@ -62,7 +59,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const prev = series?.at(-2);
   const hour = Number(parisParts(new Date()).time.slice(0, 2));
   const canAsk = can(ctx, "ai.use");
-  const voice = canAsk ? { ready: !!getProvider(), server: speechConfigured(), leader: ctx.role === "owner", confidence: { groups: trustGroups(ctx), trust: ctx.trust } } : null;
 
   // Un chantier est en retard s'il l'est déjà, ou si son rythme actuel le fait finir après la date prévue.
   const lateDays = new Map(forecasts.filter((f) => ["late", "both"].includes(f.risk)).map((f) => [f.siteId, f.lateDays]));
@@ -151,7 +147,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         view3d={canPlans ? (plan ? `${planHref}?vue=3d` : planHref) : undefined}
       />
 
-      {voice && <VoiceCommand {...voice} />}
+      {canAsk && <VoiceCommand />}
 
       {setup && setup.done < setup.total && (
         <Link href="/setup" className="card mb-4 flex items-center gap-3 px-4 py-3 text-sm hover:bg-soft">

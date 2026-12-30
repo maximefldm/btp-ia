@@ -13,7 +13,7 @@ function toBars(levels: number[]) {
 }
 
 /** Barre d'enregistrement : prend la place de la saisie tant que la personne parle. */
-export function VoiceRecorder({ onSend, onClose }: { onSend: (c: VoiceClip) => void; onClose: (error?: string) => void }) {
+export function VoiceRecorder({ onSend, onClose, bitrate }: { bitrate?: number; onSend: (c: VoiceClip) => void; onClose: (error?: string) => void }) {
   const [seconds, setSeconds] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const finish = useRef<(send: boolean) => void>(() => {});
@@ -31,14 +31,14 @@ export function VoiceRecorder({ onSend, onClose }: { onSend: (c: VoiceClip) => v
     void (async () => {
       if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices) return cb.current.onClose("Cet appareil n'enregistre pas la voix.");
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
       } catch {
         return gone ? undefined : cb.current.onClose("Micro indisponible ou refusé. Autorisez-le dans les réglages.");
       }
       if (gone) return release();
       const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
       const bits: Blob[] = [], heard: number[] = [], start = performance.now();
-      rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), ...(bitrate ? { audioBitsPerSecond: bitrate } : {}) });
       audio = new AudioContext();
       const ear = audio.createAnalyser(), wave = new Uint8Array(1024);
       ear.fftSize = 1024;
