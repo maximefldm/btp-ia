@@ -1,3 +1,4 @@
+
 /** Lien entre les écrans et l'assistant (navigateur uniquement). */
 const EVENT = "btp:assistant";
 
@@ -15,6 +16,22 @@ export const openAssistant = () => window.dispatchEvent(new Event(OPEN));
 export function onOpenAssistant(fn: () => void) {
   window.addEventListener(OPEN, fn);
   return () => window.removeEventListener(OPEN, fn);
+}
+
+/** Conversation à voix haute (components/voice-talk.tsx). À appeler directement dans l'appui sur un bouton : le son en dépend sur iPhone. */
+const TALK = "btp:voix", TALKED = "btp:voix-finie";
+export const openVoiceTalk = (conversationId?: string | null) => window.dispatchEvent(new CustomEvent(TALK, { detail: conversationId ?? null }));
+export function onOpenVoiceTalk(fn: (conversationId: string | null) => void) {
+  const h = (e: Event) => fn((e as CustomEvent<string | null>).detail);
+  window.addEventListener(TALK, h);
+  return () => window.removeEventListener(TALK, h);
+}
+/** Fin de la conversation à voix haute : elle est déjà enregistrée. `write` : la personne veut la continuer par écrit. */
+export const voiceTalkClosed = (conversationId: string, write: boolean) => window.dispatchEvent(new CustomEvent(TALKED, { detail: { conversationId, write } }));
+export function onVoiceTalkClosed(fn: (conversationId: string, write: boolean) => void) {
+  const h = (e: Event) => { const d = (e as CustomEvent<{ conversationId: string; write: boolean }>).detail; fn(d.conversationId, d.write); };
+  window.addEventListener(TALKED, h);
+  return () => window.removeEventListener(TALKED, h);
 }
 
 /** Demande écrite sur l'accueil : gardée le temps d'ouvrir la page de conversation, qui l'envoie. */

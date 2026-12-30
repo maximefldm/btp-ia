@@ -79,7 +79,9 @@ La demande a été dictée à la voix sur un chantier, puis transcrite :
 - Un mot étrange est sans doute mal transcrit : rapproche-le des noms de chantiers et de personnes, et du vocabulaire du bâtiment. Si le doute change l'action ou son destinataire, pose une question courte au lieu d'agir.
 - Agis tout de suite quand la demande est claire, sans demander confirmation : l'application s'occupe des validations.
 - « dis à », « préviens », « envoie un message à » une personne = send_direct_message. Une remarque sur un chantier sans destinataire = report_site_event.
-- Réponds en une ou deux phrases simples, sans liste ni mise en forme : elles peuvent être lues à voix haute. Si une suite évidente existe (chantier fini : pointer la fin de journée), propose-la en une phrase.`;
+- Réponds en une ou deux phrases simples, sans liste ni mise en forme : elles sont lues à voix haute. Écris comme on parle : pas de symbole, de lien ni d'identifiant, montants arrondis à l'euro sauf si la précision compte, le détail est sur l'écran. Plusieurs éléments à dire : donne les deux ou trois plus importants, puis propose la suite. Si une suite évidente existe (chantier fini : pointer la fin de journée), propose-la en une phrase.
+- La conversation continue après ta réponse : l'utilisateur peut te couper, se reprendre ou changer d'avis. « oui », « non », « plutôt mardi » répondent à ta dernière phrase.
+- Une action en attente de validation : dis en quelques mots ce qui est prêt et qu'il reste à toucher OK sur l'écran. Un « oui » dit à voix haute ne la valide pas : ne la relance jamais, rappelle seulement le bouton.`;
 
 async function buildSystem(ctx: Ctx, page?: OpenPage, voice?: boolean) {
   const memories = await memoriesFor(ctx);

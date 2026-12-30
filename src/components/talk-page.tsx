@@ -4,12 +4,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { MessagesSquare, Plus, Send, SquarePen } from "lucide-react";
 import Link from "@/components/link";
 import type { ShownCard } from "@/lib/assistant-cards";
-import { takeDemand, type Demand } from "@/lib/assistant";
+import { onVoiceTalkClosed, takeDemand, type Demand } from "@/lib/assistant";
 import { euros } from "@/lib/format";
 import { DEFAULT_STARTERS, TEAM_STARTERS, TrustFirst, type TrustProps } from "./chat-panel";
 import { ChatMessages } from "./chat-messages";
 import { Composer } from "./composer";
 import { useAssistant } from "./use-assistant";
+import { TalkButton } from "./voice-talk";
 
 /** L'assistant en pleine page : une conversation, ses fiches, et le document en cours à droite sur grand écran. */
 export function TalkPage({ name, company, talks, team, confidence }: { name: string; company: string; talks: { id: string; title: string; when: string }[]; team: boolean; confidence: TrustProps }) {
@@ -46,6 +47,13 @@ export function TalkPage({ name, company, talks, team, confidence }: { name: str
     }
     router.refresh();
   }, [busy, conversationId, router]);
+  // Conversation à voix haute terminée : on la relit ici.
+  useEffect(() => onVoiceTalkClosed((id) => {
+    opened.current = id;
+    void load(id);
+    router.replace(`/assistant?c=${id}`, { scroll: false });
+    router.refresh();
+  }), [load, router]);
   // Demande écrite sur l'accueil.
   useEffect(() => { const d = takeDemand(); if (d) askNow.current(d); }, []);
   useEffect(() => { if (msgs.length) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs]);
@@ -81,7 +89,7 @@ export function TalkPage({ name, company, talks, team, confidence }: { name: str
               <ChatMessages msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
             </div>
           )}
-          <Composer big={empty} onSend={(d) => { setPast(false); ask(d); }} busy={busy || loading} blocked={mustChoose} draft={draft} autoFocus={!!draft} placeholder={empty ? "Dites ce qu'il faut faire" : "Continuez la conversation"} />
+          <Composer talk={<TalkButton conversationId={conversationId} />} big={empty} onSend={(d) => { setPast(false); ask(d); }} busy={busy || loading} blocked={mustChoose} draft={draft} autoFocus={!!draft} placeholder={empty ? "Dites ce qu'il faut faire" : "Continuez la conversation"} />
           <p className="mt-2 text-center text-xs text-muted">L&apos;assistant peut se tromper. Relisez avant d&apos;envoyer.</p>
         </div>
         {doc && <Sheet card={doc} company={company} onAsk={busy ? undefined : (text) => ask({ text, files: [] })} />}

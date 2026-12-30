@@ -13,6 +13,7 @@ export const plans = pgTable("plans", {
   maxStorageMb: integer("max_storage_mb"),
   maxAiTokensMonthly: integer("max_ai_tokens_monthly"),
   maxWhatsappMonthly: integer("max_whatsapp_monthly"), // vide = plafond par défaut (lib/limits)
+  maxVoiceMinutes: integer("max_voice_minutes"), // voix naturelle de l'assistant, par mois ; vide = plafond par défaut
   features: jsonb("features").$type<Record<string, boolean>>().notNull().default({}),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),

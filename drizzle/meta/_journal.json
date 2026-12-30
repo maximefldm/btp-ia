@@ -400,6 +400,13 @@
       "when": 1798656657209,
       "tag": "0056_equipe_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798659907162,
+      "tag": "0057_voix_naturelle",
+      "breakpoints": true
     }
   ]
 }

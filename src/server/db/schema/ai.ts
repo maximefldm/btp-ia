@@ -253,6 +253,8 @@ export const aiUsage = pgTable(
     tokensOut: integer("tokens_out").notNull().default(0),
     // Coût estimé en millionièmes de dollar (cache compris) : sert au plafond de dépense.
     costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
+    // Durée parlée par la voix naturelle : sert aux minutes comprises dans la formule.
+    voiceSeconds: integer("voice_seconds").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
