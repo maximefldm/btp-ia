@@ -37,7 +37,7 @@ export default async function SiteControlPage({ params, searchParams }: { params
   const url = `/sites/${id}/controle`;
   return (
     <>
-      <PageHeader title="Contrôle du chantier" subtitle={v.site.name} actions={<LinkButton href={`/sites/${id}`}>Retour au chantier</LinkButton>} />
+      <PageHeader title="Contrôle du chantier" subtitle={v.site.name} actions={<LinkButton href={`/sites/${id}`}>Fiche du chantier</LinkButton>} />
       <Tabs label="Contrôle du chantier" current={tab} items={[
         { key: "points", href: url, label: "Incohérences", count: points.length },
         { key: "travaux", href: `${url}?tab=travaux`, label: "Travaux en plus", count: extra.length },
