@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { saveWebsiteAction, writeWebsiteAction } from "@/app/_actions/website";
 import { isStock, JOBS, STOCK, stock, type StockKey } from "@/components/artisan-site/data";
-import { PARTS, type WebsiteContent } from "@/lib/website";
+import { PARTS, QUALITY, QUALITY_MAX, yearsSince, type WebsiteContent } from "@/lib/website";
 import { Button, Card, Field, TextArea } from "./ui";
 
 type Photo = { id: string; name: string; siteName: string | null };
@@ -32,6 +32,8 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
   const set = (v: Partial<WebsiteContent>) => { setC((o) => ({ ...o, ...v })); setDirty(true); setNote({}); };
   const text = (k: "headline" | "intro" | "city" | "area" | "phone" | "email" | "publisher" | "mediator" | "wantedDomain") => ({ name: k, value: c[k] ?? "", onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value }) });
   const service = (i: number, v: Partial<WebsiteContent["services"][number]>) => set({ services: c.services.map((s, j) => (j === i ? { ...s, ...v } : s)) });
+  const quality = c.quality ?? [], years = yearsSince(c.since);
+  const promise = (i: number, v: Partial<(typeof quality)[number]>) => set({ quality: quality.map((q, j) => (j === i ? { ...q, ...v } : q)) });
   const photo = (i: number, v: Partial<WebsiteContent["photos"][number]>) => set({ photos: c.photos.map((p, j) => (j === i ? { ...p, ...v } : p)) });
   const move = <T,>(l: T[], i: number, d: number) => { const n = [...l]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; };
   const used = new Set(c.photos.flatMap((p) => [p.id, p.beforeId]));
@@ -106,6 +108,30 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
             <label className="flex items-center gap-2 text-sm"><input type="color" value={c.brand} onChange={(e) => set({ brand: e.target.value })} className="h-10 w-12 rounded-lg border border-line-2 bg-paper p-1" />Autre couleur</label>
           </div>
         </fieldset>
+      </Card>
+
+      <Card title="Expérience et qualité">
+        <div className="grid items-end gap-3 sm:grid-cols-2">
+          <Field label="Dans le métier depuis (année)" name="since" type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} placeholder="2002" value={c.since ?? ""} onChange={(e) => set({ since: e.target.value ? Number(e.target.value) : null })} hint="Affiché en très grand sur l'accueil. Gardez de quoi le prouver : diplôme, contrat ou immatriculation." />
+          {years > 0 && years < 100 && <p className="text-sm sm:pb-6" role="status">Le site affiche <b>{years} {years > 1 ? "ans" : "an"} d&apos;expérience</b> et compte les années tout seul.</p>}
+        </div>
+        <p className="mb-3 mt-5 text-sm">Votre façon de travailler, {QUALITY_MAX} points au plus. Ajoutez seulement ce qui est vrai à chaque chantier.</p>
+        {quality.length > 0 && (
+          <ol className="mb-3 divide-y divide-line">
+            {quality.map((q, i) => (
+              <li key={i} className="grid items-start gap-3 py-3 first:pt-0 sm:grid-cols-[1fr_2fr_auto]">
+                <Field label="Engagement" name={`quality${i}`} maxLength={60} value={q.title} onChange={(e) => promise(i, { title: e.target.value })} />
+                <Field label="En une phrase" name={`qualityText${i}`} maxLength={160} value={q.text} onChange={(e) => promise(i, { text: e.target.value })} />
+                <div className="sm:pt-6"><Tool label="Retirer cet engagement" onClick={() => set({ quality: quality.filter((_, j) => j !== i) })}><Trash2 size={18} aria-hidden /></Tool></div>
+              </li>
+            ))}
+          </ol>
+        )}
+        {quality.length < QUALITY_MAX && (
+          <div className="flex flex-wrap gap-2">
+            {[...QUALITY.filter((q) => !quality.some((x) => x.title === q.title)), { title: "", text: "" }].map((q) => <Button key={q.title} type="button" variant="secondary" onClick={() => set({ quality: [...quality, q] })}><Plus size={16} aria-hidden /> {q.title || "Écrire le mien"}</Button>)}
+          </div>
+        )}
       </Card>
 
       <Card title="Services">
