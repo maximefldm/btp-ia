@@ -37,6 +37,8 @@ Base Supabase « BTP IA dev » (eu-west-1) préparée le 2026-12-20 : schéma id
 
 Particularité Supabase : RLS est activée d'office sur toute nouvelle table. Les tables globales (non cloisonnées par entreprise) ont donc une règle `app_access` réservée à `btp_app`. Toute nouvelle table globale ajoutée par une migration doit recevoir la même règle, sinon l'application ne la voit pas.
 
+Ordre à respecter : appliquer une migration sur Supabase avant de pousser la branche. La construction d’aperçu de Vercel lance `db:seed` sur cette base et échoue si une colonne manque.
+
 1. Mot de passe du rôle (éditeur SQL Supabase) : `ALTER ROLE btp_app WITH PASSWORD '<lettres et chiffres uniquement>';`
 2. Vercel, projet importé depuis GitHub, variables :
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
