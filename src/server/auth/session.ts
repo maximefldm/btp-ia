@@ -9,6 +9,7 @@ import { memberships, sessions, users } from "../db/schema";
 import { randomToken, sha256 } from "../lib/crypto";
 import { loadCtx, type Ctx } from "../permissions";
 import { AppError } from "../lib/errors";
+import { emailBlocked } from "../services/email-confirm";
 import { THEME_COOKIE, asTheme, type Theme } from "@/lib/theme";
 import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
 
@@ -101,6 +102,7 @@ async function resolveCtx(evenLocked: boolean): Promise<Ctx> {
   const s = await getSession();
   if (!s) redirect(await entry());
   if (!s.s.mfaPassed && s.u.totpEnabled) redirect(await backTo("/login/2fa"));
+  if (emailBlocked(s.u)) redirect(await backTo("/signup/code"));
   let companyId = s.s.companyId;
   if (!companyId) {
     const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, s.u.id), eq(memberships.status, "active"))).limit(1);
@@ -131,7 +133,7 @@ export async function requireUser() {
 /** Pour les Route Handlers : contexte ou null, sans redirection. */
 export async function getCtx(opts: { evenLocked?: boolean } = {}): Promise<Ctx | null> {
   const s = await getSession();
-  if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || !s.s.companyId) return null;
+  if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || emailBlocked(s.u) || !s.s.companyId) return null;
   try {
     const ctx = await loadCtx(s.u.id, s.s.companyId, opts);
     return mfaMissing(ctx, s.u) ? null : ctx;

@@ -386,6 +386,13 @@
       "when": 1798640625118,
       "tag": "0054_paiements_dans_app",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798643881941,
+      "tag": "0055_verification_email",
+      "breakpoints": true
     }
   ]
 }
