@@ -104,7 +104,7 @@ export default async function AgentsPage() {
               {AGENT_KEYS.map((k) => (
                 <li key={k} className="text-sm">
                   <p className="font-medium">
-                    {AGENTS[k].label} <span className="text-xs font-normal text-muted">· {TOOLS.filter((t) => t.agent === k && t.kind !== "read").length} actions</span>
+                    {AGENTS[k].label} <span className="text-xs font-normal text-muted">· {TOOLS.filter((t) => t.agent === k && t.kind !== "read" && !t.chatOnly).length} actions</span>
                   </p>
                   <p className="text-xs text-muted">{AGENTS[k].mission}</p>
                 </li>

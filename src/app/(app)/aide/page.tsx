@@ -1,9 +1,12 @@
 import { redirect } from "next/navigation";
+import { Mail } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
+import { aiConfigured } from "@/server/ai/providers";
 import { can } from "@/server/permissions";
 import { contactEmail } from "@/server/services/contact-email";
 import { listGrants, listMyTickets } from "@/server/services/support";
 import { ActionForm } from "@/components/action-form";
+import { HelpAssistant } from "@/components/help-assistant";
 import { FileInput } from "@/components/file-input";
 import { Badge, Card, Empty, PageHeader, TextArea } from "@/components/ui";
 import { closeTicketAction, createTicketAction, decideGrantAction, replyTicketAction } from "@/app/_actions/support";
@@ -13,19 +16,28 @@ export const metadata = { title: "Aide et contact" };
 
 const CHOICES: [TicketKind, string][] = [["problem", "Signaler un problème"], ["question", "Poser une question"], ["idea", "Proposer une idée"]];
 
-/** Écrire à l'équipe BTP IA et suivre la réponse : toute l'équipe de l'entreprise, ouvriers compris. */
+const FIELD = ["Comment pointer mes heures ?", "J'ai oublié de pointer, que faire ?", "Comment demander une absence ?", "Comment envoyer des photos du chantier ?"];
+const OFFICE = ["Comment envoyer un devis à signer ?", "Comment donner accès à un salarié ?", "Comment relier ma boîte mail ?", "Comment corriger une facture émise ?"];
+
+/** Demander à l'assistant, écrire à l'équipe BTP IA et suivre la réponse : toute l'équipe de l'entreprise, ouvriers compris. */
 export default async function HelpPage({ searchParams }: { searchParams: Promise<{ motif?: string; page?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   const { motif, page } = await searchParams, admin = can(ctx, "admin.settings"), isOwner = ctx.role === "owner";
   const [tickets, grants, email] = await Promise.all([listMyTickets(ctx), admin ? listGrants(ctx) : [], contactEmail()]);
+  const ai = can(ctx, "ai.use") && aiConfigured();
   const first = CHOICES.find(([k]) => k === motif)?.[0] ?? "problem";
   return (
     <>
-      <PageHeader title="Aide et contact" subtitle="Un problème, une question, une idée : écrivez à l'équipe BTP IA." />
+      <PageHeader title="Aide et contact" subtitle={ai ? "L'assistant répond tout de suite. L'équipe BTP IA prend le relais si besoin." : "Un problème, une question, une idée : écrivez à l'équipe BTP IA."} />
+      {can(ctx, "ai.use") && (
+        <Card title="Demander à l'assistant IA" className="mb-4">
+          {ai ? <HelpAssistant questions={can(ctx, "quotes.write") ? OFFICE : FIELD} /> : <p className="text-sm">L&apos;assistant n&apos;est pas encore activé. En attendant, écrivez-nous juste en dessous.</p>}
+        </Card>
+      )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
-          <Card title="Nous écrire">
+          <Card title="Écrire à l'équipe BTP IA" icon={<Mail size={17} />}>
             <ActionForm action={createTicketAction} submit="Envoyer">
               <div className="space-y-4">
                 <fieldset>

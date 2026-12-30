@@ -32,7 +32,7 @@ export default async function EditAutomationPage({ searchParams }: { searchParam
   const existing = id ? (await listAutomations(ctx)).find((a) => a.id === id) : undefined;
   const used = new Set((existing?.steps ?? []).map((s) => (s.type === "action" ? s.tool : "")));
   const tools: ToolOption[] = [...toolsFor(ctx), ...TOOLS.filter((t) => t.internal && used.has(t.name))]
-    .filter((t) => (t.kind !== "read" || AUTOMATION_READS.includes(t.name)) && t.name !== "create_automation")
+    .filter((t) => !t.chatOnly && (t.kind !== "read" || AUTOMATION_READS.includes(t.name)) && t.name !== "create_automation")
     .map((t) => ({ name: t.name, description: t.description, fields: fieldsOf(t.input) }))
     .sort((a, b) => a.description.localeCompare(b.description, "fr"));
   const initial: AutomationDraft = existing
