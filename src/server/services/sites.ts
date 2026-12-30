@@ -32,7 +32,7 @@ import { workerFor } from "./workers";
 import { accessibleSiteIds, assertSiteAccess, can, redact, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { openAlerts } from "./alerts";
-import { visibilityScope } from "./documents";
+import { visibleDocumentScope } from "./documents";
 import { audienceFilter, siteKindsFor } from "./messaging";
 import { assertAgency } from "./agencies";
 import { expiredCertifications } from "./certifications";
@@ -142,7 +142,7 @@ export async function getSite360(ctx: Ctx, id: string) {
         canInvoices ? tx.select().from(invoices).where(eq(invoices.siteId, id)).orderBy(desc(invoices.createdAt)) : [],
         canExpenses ? tx.select().from(expenses).where(eq(expenses.siteId, id)).orderBy(desc(expenses.spentOn)) : [],
         can(ctx, "documents.read")
-          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.deletedAt), isNull(documents.replacedAt), visibilityScope(ctx))).orderBy(desc(documents.createdAt)).limit(100)
+          ? tx.select().from(documents).where(and(eq(documents.siteId, id), isNull(documents.replacedAt), await visibleDocumentScope(tx, ctx))).orderBy(desc(documents.createdAt)).limit(100)
           : [],
         tx.select().from(siteEvents).where(eq(siteEvents.siteId, id)).orderBy(desc(siteEvents.createdAt)).limit(100),
         tx.select().from(appointments).where(eq(appointments.siteId, id)).orderBy(asc(appointments.startsAt)),

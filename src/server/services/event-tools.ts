@@ -12,7 +12,7 @@ import { dateFr, euros, periodFr } from "@/lib/format";
 import { addDays, nextWorkday } from "@/lib/workdays";
 import { alike, words } from "@/lib/findings";
 import { mutate, parse, read, today, zId } from "./_base";
-import { autoFolder } from "./documents";
+import { autoFolder, moneyScope } from "./documents";
 import { leaders } from "./auto-send";
 import { createPurchaseOrder, sendPurchaseOrder } from "./stock";
 import { availability, impactOfAbsence } from "./workers";
@@ -73,7 +73,7 @@ export async function absenceReplacements(ctx: Ctx, i: { workerId: string; start
 export async function planChangeImpact(ctx: Ctx, documentId: string) {
   requirePerm(ctx, "documents.read");
   return read(ctx, async (tx) => {
-    const [d] = await tx.select().from(documents).where(and(eq(documents.id, parse(zId, documentId)), isNull(documents.deletedAt)));
+    const [d] = await tx.select().from(documents).where(and(eq(documents.id, parse(zId, documentId)), isNull(documents.deletedAt), await moneyScope(tx, ctx)));
     if (!d) throw notFound("Document");
     if (d.siteId) await assertSiteAccess(tx, ctx, "documents.read", d.siteId);
     if (d.kind !== "plan" || !d.versionGroupId) return { isPlan: false, count: 0, items: [], summary: `« ${d.name} » a une nouvelle version.` };
@@ -187,7 +187,7 @@ export async function documentMatch(ctx: Ctx, documentId: string) {
   requirePerm(ctx, "documents.read");
   return read(ctx, async (tx) => {
     const ids = await accessibleSiteIds(tx, ctx, "documents.read");
-    const [d] = await tx.select().from(documents).where(and(eq(documents.id, parse(zId, documentId)), isNull(documents.deletedAt), ne(documents.visibility, "chat"), ids === null ? undefined : or(isNull(documents.siteId), siteFilter(documents.siteId, ids))));
+    const [d] = await tx.select().from(documents).where(and(eq(documents.id, parse(zId, documentId)), isNull(documents.deletedAt), await moneyScope(tx, ctx), ne(documents.visibility, "chat"), ids === null ? undefined : or(isNull(documents.siteId), siteFilter(documents.siteId, ids))));
     const none = (summary: string) => ({ matched: false, documentId, siteId: null, folderId: null, siteName: null, summary });
     if (!d) return none("Document introuvable ou privé.");
     if (d.siteId) return none(`« ${d.name} » est déjà classé.`);
@@ -209,7 +209,7 @@ export async function fileDocument(ctx: Ctx, input: z.input<typeof fileDocumentI
   requirePerm(ctx, "documents.write");
   const d = parse(fileDocumentInput, input);
   return mutate(ctx, async (tx) => {
-    const [doc] = await tx.select().from(documents).where(and(eq(documents.id, d.documentId), isNull(documents.deletedAt), ne(documents.visibility, "chat"))).for("update");
+    const [doc] = await tx.select().from(documents).where(and(eq(documents.id, d.documentId), isNull(documents.deletedAt), ne(documents.visibility, "chat"), await moneyScope(tx, ctx))).for("update");
     if (!doc) throw notFound("Document");
     if (doc.siteId) await assertSiteAccess(tx, ctx, "documents.write", doc.siteId);
     if (d.siteId) await assertSiteAccess(tx, ctx, "documents.write", d.siteId);

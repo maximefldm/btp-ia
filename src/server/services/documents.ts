@@ -5,7 +5,8 @@ import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { absences, auditLogs, clients, documentComments, documents, folders, sites, users, supportTickets, workerCertifications } from "../db/schema";
-import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
+import { accessibleSiteIds, assertSiteAccess, can, isLeader, requirePerm, siteFilter, type Ctx } from "../permissions";
+import type { Permission } from "../permissions/catalog";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { storage } from "../lib/storage";
@@ -95,6 +96,43 @@ export function visibilityScope(ctx: Ctx) {
   return undefined;
 }
 
+/**
+ * Un document qui porte des montants suit le droit du module qui l'a produit, en plus du droit « documents ».
+ * PDF de facture ou de devis : sans exception. Fichiers des dossiers Factures, Devis et Contrats, contrats, justificatifs de dépense :
+ * restent ouverts à leur auteur, à ceux qui ont la tâche ou la conversation où ils ont été envoyés, et au sous-traitant avec qui l'entreprise les partage.
+ */
+export async function moneyScope(tx: Tx, ctx: Ctx) {
+  const sees = async (perm: Permission) => {
+    if (!can(ctx, perm)) return sql`false`;
+    const ids = await accessibleSiteIds(tx, ctx, perm);
+    return ids === null ? null : sql`coalesce(${siteFilter(documents.siteId, ids)}, false)`;
+  };
+  const [bills, offers, spent] = [await sees("invoices.read"), await sees("quotes.read"), await sees("expenses.read")];
+  const strict = and(bills ? or(ne(documents.kind, "invoice_pdf"), bills) : undefined, offers ? or(ne(documents.kind, "quote_pdf"), offers) : undefined);
+  // Le client ne voit que ce qu'on lui a ouvert exprès.
+  if (ctx.role === "client") return strict;
+  const inFolder = (...names: string[]) => sql`coalesce(${documents.folderId} in (select f.id from folders f where lower(f.name) in (${sql.join(names.map((n) => sql`${n}`), sql`, `)})), false)`;
+  const closed = [
+    offers && and(or(eq(documents.kind, "contract"), inFolder("devis", "contrats")), sql`not ${offers}`),
+    // Client ou fournisseur : le dossier Factures reçoit les deux.
+    bills && spent && and(inFolder("factures"), sql`not ${bills}`, sql`not ${spent}`),
+    spent && and(sql`${documents.id} in (select e.document_id from expenses e where e.document_id is not null)`, sql`not ${spent}`),
+  ].filter((x) => !!x);
+  if (!closed.length) return strict;
+  const sub = ctx.role === "subcontractor";
+  const given = or(
+    eq(documents.uploadedBy, ctx.userId),
+    sql`${documents.taskId} is not null`,
+    sub ? sql`(${documents.visibility} = 'shared' and not exists (select 1 from memberships m where m.company_id = ${ctx.companyId} and m.user_id = ${documents.uploadedBy} and m.role = 'subcontractor'))` : undefined,
+    sql`exists (select 1 from channels c join messages m on m.channel_id = c.id and m.deleted_at is null
+      where c.site_id = ${documents.siteId} and c.kind in (${sub ? sql`'subcontractors'` : sql`'site', 'subcontractors', 'client'`}, 'topic')
+        and (${isLeader(ctx)} or (c.audience = '[]'::jsonb and c.kind <> 'topic') or c.audience @> ${JSON.stringify([ctx.role])}::jsonb)
+        and m.attachments @> jsonb_build_array(jsonb_build_object('documentId', ${documents.id})))`,
+  );
+  // « case » : la recherche dans les conversations ne se fait que pour un document fermé.
+  return and(strict, sql`case when ${or(...closed)} then ${given} else true end`);
+}
+
 /** Fichier envoyé hors chantier, dans une conversation directe, un groupe ou un sujet : visible seulement de ceux qui la lisent. */
 export const CHAT = "chat";
 const inMyChats = (ctx: Ctx) =>
@@ -114,7 +152,7 @@ async function docScope(tx: Tx, ctx: Ctx, perm: "documents.read" | "documents.wr
   const normal = and(siteFilter(documents.siteId, ids), visibilityScope(ctx), ne(documents.visibility, CHAT));
   // Pièces d'une tâche : lisibles par ceux à qui la tâche est confiée.
   const task = perm === "documents.read" && ctx.workerId && normal ? sql`${documents.taskId} in (select task_id from task_assignees where worker_id = ${ctx.workerId})` : undefined;
-  return and(isNull(documents.deletedAt), task ? or(normal, task) : normal);
+  return and(isNull(documents.deletedAt), task ? or(normal, task) : normal, await moneyScope(tx, ctx));
 }
 export const visibleDocumentScope = (tx: Tx, ctx: Ctx) => docScope(tx, ctx, "documents.read");
 

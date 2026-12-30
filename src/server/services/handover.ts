@@ -13,7 +13,7 @@ import { renderReportPdf, type ReportInput } from "../pdf/report-pdf";
 import { dateFr, periodFr, qtyFr } from "@/lib/format";
 import { HANDOVER_SECTIONS, MAY_BE_EMPTY, SECTION_KEYS, legalWarranties, monthsAfter, type HandoverSection } from "@/lib/handover";
 import { mutate, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
-import { storeDocument } from "./documents";
+import { storeDocument, visibleDocumentScope } from "./documents";
 import { loadSiteFile } from "./site-check";
 
 /** Lien remis au client : un an, révocable. */
@@ -123,6 +123,11 @@ export async function handoverView(ctx: Ctx, siteId: string) {
     await assertSiteAccess(tx, ctx, "sites.read", siteId);
     await assertSiteAccess(tx, ctx, "documents.read", siteId);
     const { file, handover, ...rest } = await buildHandover(tx, siteId);
+    // Le dossier est commun, mais chacun n'y lit que les documents auxquels il a droit.
+    const ids = rest.docs.map((d) => d.id);
+    const seen = new Set(ids.length ? (await tx.select({ id: documents.id }).from(documents).where(and(inArray(documents.id, ids), await visibleDocumentScope(tx, ctx)))).map((d) => d.id) : []);
+    rest.docs = rest.docs.filter((d) => seen.has(d.id));
+    rest.sections = rest.sections.map((s) => ({ ...s, items: s.items.filter((i) => !i.documentId || seen.has(i.documentId)) }));
     return { ...rest, site: { id: file.site.id, name: file.site.name, status: file.site.status, endDate: file.site.actualEndDate ?? file.site.endDate }, client: file.client, handover: handover && { ...handover, tokenHash: undefined, linked: !!handover.tokenHash && !!handover.expiresAt && handover.expiresAt > new Date() } };
   });
 }

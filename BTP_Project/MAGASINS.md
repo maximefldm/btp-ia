@@ -4,7 +4,7 @@
 
 ## Identité
 - Nom : **BTP IA**. Identifiant : `fr.btpia.app`, **définitif dès le premier envoi**.
-- L'adresse du serveur est écrite dans l'application (`CAP_SERVER_URL`). Changer de domaine demande une nouvelle version. Adresse choisie : `https://app.btpia.eu` (D-074), à mettre dans la variable une fois la bascule faite (DEPLOYMENT.md).
+- L'adresse du serveur est écrite dans l'application (`CAP_SERVER_URL`). Changer de domaine demande une nouvelle version. Adresse choisie : `https://app.btpia.eu` (D-080), à mettre dans la variable une fois la bascule faite (DEPLOYMENT.md).
 - Marque du navigateur : `BTPIA-App/1.0`, avec ` push` si les notifications sont construites. Le serveur la lit (`src/server/lib/native.ts`).
 
 ## Construire

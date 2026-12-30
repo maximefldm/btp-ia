@@ -12,11 +12,11 @@ Deux rôles : un rôle de migration (propriétaire des tables, `DATABASE_MIGRATI
 ## Variables
 Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractères aléatoires), `APP_URL`. IA : `ANTHROPIC_API_KEY` ou `OPENAI_COMPAT_*`. Email : `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`. Ne jamais définir `BTP_ALLOW_NO_MFA` en production.
 
-Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073).
+Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`).
 
 Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
 
-## Adresse de l'application : app.btpia.eu (D-074)
+## Adresse de l'application : app.btpia.eu (D-080)
 Bascule préparée, à faire dans cet ordre. `https://btp-pro-liard.vercel.app` reste branchée et continue de marcher : même application, mêmes données, liens et QR codes déjà envoyés compris.
 1. Vercel, projet btp-pro, Settings, Environment Variables : ajouter `APP_URL` = `https://btp-pro-liard.vercel.app`, Production seulement, puis redéployer. **Avant tout ajout de domaine** : sans `APP_URL`, le déploiement suivant prend seul le domaine le plus court, donc une adresse peut-être pas encore prête.
 2. Déployer le code qui reconnaît `btpia.eu` (`src/lib/own-domain.ts`). Avant lui, app.btpia.eu serait pris pour le site d'un artisan.

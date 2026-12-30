@@ -10,6 +10,7 @@ import { AppError, notFound } from "../lib/errors";
 import { randomToken, sha256 } from "../lib/crypto";
 import { storage } from "../lib/storage";
 import { sendEmail } from "../integrations/email";
+import { visibleDocumentScope } from "./documents";
 import { mutate, parse, read, zId, zText } from "./_base";
 
 /**
@@ -53,7 +54,7 @@ export async function sendToExpert(ctx: Ctx, raw: z.input<typeof input>) {
     await assertSiteAccess(tx, ctx, "documents.read", d.siteId);
     const [site] = await tx.select({ name: sites.name }).from(sites).where(and(eq(sites.id, d.siteId), isNull(sites.deletedAt)));
     if (!site) throw notFound("Chantier");
-    const docs = ids.length ? await tx.select({ id: documents.id, kind: documents.kind }).from(documents).where(and(inArray(documents.id, ids), eq(documents.siteId, d.siteId), isNull(documents.deletedAt))) : [];
+    const docs = ids.length ? await tx.select({ id: documents.id, kind: documents.kind }).from(documents).where(and(inArray(documents.id, ids), eq(documents.siteId, d.siteId), await visibleDocumentScope(tx, ctx))) : [];
     if (docs.length !== ids.length) throw new AppError("Un des documents n'appartient pas à ce chantier", "invalid");
     const [row] = await tx.insert(expertRequests).values({ ...d, documentIds: ids, companyId: ctx.companyId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + DAYS * 86_400_000), createdBy: ctx.userId }).returning();
     await record(tx, ctx, { type: "expert.prepared", entityType: "site", entityId: d.siteId, payload: { kind: d.kind, recipient: d.recipientName, documents: ids.length } });

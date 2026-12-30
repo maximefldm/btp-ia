@@ -83,7 +83,9 @@ async function backTo(page: string) {
  * d'Apple et de Google, qui ne peuvent pas recevoir de code (BTP_NO_MFA_EMAILS),
  * ou fausse entreprise d'un testeur (TESTERS_PASSWORD). Jamais un compte réel.
  */
-const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase()) || isTesterEmail(email);
+const mfaExempt = (email: string) => process.env.BTP_ALLOW_NO_MFA === "1" || sharedAccount(email);
+/** Compte prêté (contrôleurs, testeurs) : son mot de passe vient des réglages, personne ne le change par email. */
+export const sharedAccount = (email: string) => (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase()) || isTesterEmail(email);
 
 const mfaMissing = (ctx: Ctx, u: { email: string; totpEnabled: boolean }) => MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !u.totpEnabled && !mfaExempt(u.email);
 

@@ -42,6 +42,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             <Field label="Mot de passe actuel" name="current" type="password" autoComplete="current-password" required />
             <Field label="Nouveau mot de passe" name="next" type="password" autoComplete="new-password" minLength={10} required />
           </ActionForm>
+          <p className="mt-3 text-sm"><Link href="/login/oubli" className="text-accent">Mot de passe actuel oublié ?</Link></p>
         </Card>
         <Card title="Mes données">
           <p className="mb-3 text-sm text-muted">Téléchargez toutes les données personnelles liées à votre compte (profil, entreprises, pointages, messages, conversations avec l&apos;assistant, connexions).</p>

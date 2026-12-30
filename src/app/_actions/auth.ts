@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createSession, destroySession, getSession, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
 import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
 import { askEmailCode, confirmEmail, correctEmail, resendEmailCode } from "@/server/services/email-confirm";
+import { finishReset, forgetReset, startReset } from "@/server/services/password-reset";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { list, safeNext, str, type ActionState } from "@/lib/forms";
@@ -23,13 +24,42 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   const r = await authenticate(email, str(fd, "password") ?? "");
   if (r === "locked") return { error: "Compte verrouillé temporairement après plusieurs échecs. Réessayez dans 15 minutes." };
   if (!r) return { error: "Email ou mot de passe incorrect" };
-  const u = r;
+  await askEmailCode(r);
+  return enter(r, safeNext(str(fd, "next")));
+}
+
+/** Identité prouvée : ouvre la session, puis demande le second facteur s'il existe. */
+async function enter(u: typeof users.$inferSelect, next: string): Promise<ActionState> {
   const list = await companiesOf(u.id);
   const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
   await createSession(u.id, companyId, !u.totpEnabled);
-  await askEmailCode(u);
-  const next = safeNext(str(fd, "next"));
   return { go: u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next };
+}
+
+/** Mot de passe oublié : demande d'un code (`do=send`), autre adresse (`do=other`), ou code et nouveau mot de passe. */
+export async function forgotPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
+  const what = str(fd, "do");
+  let u: typeof users.$inferSelect;
+  try {
+    if (what === "other") {
+      await forgetReset();
+      refresh();
+      return null;
+    }
+    if (what === "send") {
+      if (!(await rateLimit(`reset-ip:${ip}`, 20, 60 * 60_000))) return { error: "Trop de demandes. Réessayez dans une heure." };
+      await startReset(str(fd, "email") ?? "");
+      refresh();
+      return { ok: "Un code vient d'être demandé." };
+    }
+    if (!(await rateLimit(`reset-try-ip:${ip}`, 40, 15 * 60_000))) return { error: "Trop de tentatives. Réessayez dans 15 minutes." };
+    u = await finishReset(str(fd, "code") ?? "", str(fd, "password") ?? "");
+  } catch (e) {
+    if (e instanceof AppError) return { error: e.message };
+    throw e;
+  }
+  return enter(u, "/");
 }
 
 export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {
