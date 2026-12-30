@@ -6,12 +6,13 @@ import type { Eye } from "./scene-file";
 import type { DrawingData } from "@/lib/drawing";
 import { renderViewAction } from "@/app/_actions/trades";
 import { isNative } from "@/lib/native";
+import { allItems, allRooms, storeys } from "@/lib/levels";
 
 const button = "press rounded-md border border-line bg-paper px-3 py-1.5 text-sm disabled:opacity-40";
 const save = (href: string, name: string) => Object.assign(document.createElement("a"), { href, download: name }).click();
 
 /** Photo de la vue, image réaliste par IA et réalité augmentée. */
-export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders, server, evening, onEvening }: { /** Lampes allumées, nuit dehors. */ evening: boolean; onEvening: (on: boolean) => void; /** Serveur d'images relié. */ server: boolean; photo: TakePhoto; eye: () => Eye | null; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
+export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders, server, evening, onEvening, level, onLevel, walking }: { /** Niveau regardé, ou null pour la maison entière. */ level: number | null; onLevel: (k: number | null) => void; walking: boolean; /** Lampes allumées, nuit dehors. */ evening: boolean; onEvening: (on: boolean) => void; /** Serveur d'images relié. */ server: boolean; photo: TakePhoto; eye: () => Eye | null; data: DrawingData; roomId: string | null; name: string; drawingId: string; renders: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
@@ -41,8 +42,15 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
     if (r.image) setMade(`data:image/png;base64,${r.image}`);
     else setError(r.error ?? "Image impossible");
   });
+  const floors = storeys(data);
   return (
     <>
+      {!walking && (
+        <select aria-label="Partie de la maison à voir" className={button} value={level ?? "maison"} onChange={(e) => onLevel(e.target.value === "maison" ? null : Number(e.target.value))}>
+          <option value="maison">{floors.length > 1 ? "Maison entière" : "Avec le toit"}</option>
+          {[...floors].reverse().map((f) => <option key={f.index} value={f.index}>{floors.length > 1 ? f.name : "Sans le toit"}</option>)}
+        </select>
+      )}
       <div role="group" aria-label="Lumière" className="flex overflow-hidden rounded-md border border-line text-sm">
         {([[false, "Jour"], [true, "Soir"]] as const).map(([on, label]) => <button key={label} type="button" aria-pressed={evening === on} onClick={() => onEvening(on)} className={`press px-3 py-1.5 ${evening === on ? "bg-brand text-white" : "bg-paper"}`}>{label}</button>)}
       </div>
@@ -52,7 +60,7 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
       <button type="button" onClick={() => toggle("ar")} aria-expanded={panel === "ar"} className={button}>Voir chez vous</button>
       {error && <p role="alert" className="order-last w-full text-right text-sm text-danger"><span className="inline-block rounded-md bg-paper px-3 py-1.5">{error}</span></p>}
       {panel === "ar" && <Reality data={data} roomId={roomId} />}
-      {panel === "server" && <RenderPanel evening={evening} data={data} eye={eye} drawingId={drawingId} name={name} />}
+      {panel === "server" && <RenderPanel level={level} evening={evening} data={data} eye={eye} drawingId={drawingId} name={name} />}
       {made && (
         <div role="dialog" aria-label="Image réaliste" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night/80 p-4 pt-[calc(1rem+var(--safe-top))]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -66,7 +74,8 @@ export function HouseTools({ photo, eye, data, roomId, name, drawingId, renders,
 }
 
 function Reality({ data, roomId }: { data: DrawingData; roomId: string | null }) {
-  const full = data.rooms.filter((r) => data.items.some((i) => i.roomId === r.id));
+  const many = storeys(data).length > 1;
+  const full = allRooms(data).filter((r) => allItems(data).some((i) => i.roomId === r.id));
   const [what, setWhat] = useState(full.some((r) => r.id === roomId) ? roomId! : full[0]?.id ?? "");
   const [how, setHow] = useState<"file" | "live" | null | "wait">("wait");
   const [qr, setQr] = useState<string | null>(null);
@@ -109,13 +118,14 @@ function Reality({ data, roomId }: { data: DrawingData; roomId: string | null })
       <label className="block"><span className="mb-1 block text-xs text-muted">Ce que vous voulez voir</span>
         <select value={what} onChange={(e) => setWhat(e.target.value)} className="w-full rounded-md border border-line bg-paper px-2 py-1.5">
           {full.map((r) => <option key={r.id} value={r.id}>{r.name} : meubles à taille réelle</option>)}
-          <option value="">Toute la maison, en maquette sur une table</option>
+          <option value="">{many ? "Dernier étage ouvert" : "Toute la maison"}, en maquette sur une table</option>
+          {data.roof && <option value="toit">Maison avec son toit, en maquette sur une table</option>}
         </select>
       </label>
       {how === "file" && (file?.of === what
         // Quick Look n'ouvre le modèle que si le lien contient une image.
         // eslint-disable-next-line @next/next/no-img-element
-        ? <a rel="ar" href={`${file.url}#allowsContentScaling=${what ? 0 : 1}`} className={`${button} flex items-center justify-center gap-2`}><img src="/icon.svg" alt="" className="h-4 w-4" />Ouvrir avec la caméra</a>
+        ? <a rel="ar" href={`${file.url}#allowsContentScaling=${what && what !== "toit" ? 0 : 1}`} className={`${button} flex items-center justify-center gap-2`}><img src="/icon.svg" alt="" className="h-4 w-4" />Ouvrir avec la caméra</a>
         : <button type="button" onClick={prepare} disabled={state === "busy"} className={`${button} w-full`}>{state === "busy" ? "Préparation…" : "Préparer"}</button>)}
       {how === "live" && <button type="button" onClick={live} disabled={state === "busy"} className={`${button} w-full`}>{state === "busy" ? "Ouverture…" : "Ouvrir avec la caméra"}</button>}
       {how === null && (qr

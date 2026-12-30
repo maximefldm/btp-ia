@@ -1,5 +1,5 @@
 import { LIMITS, cm, drawingIssues, type DrawingData, type Opening, type Room, type Side } from "./drawing";
-import { refurnish } from "./furniture";
+import { keepIn, refurnish, type Item } from "./furniture";
 
 /** Ce que l'IA relève sur un niveau d'un plan. Dimensions intérieures en mètres, position du coin haut gauche de chaque pièce. */
 export interface ReadLevel {
@@ -8,8 +8,10 @@ export interface ReadLevel {
   wall?: number;
   rooms: { name: string; x: number; y: number; width: number; depth: number; /** Pièce voisine sans mur entre les deux. */ openTo?: string; source?: string }[];
   openings?: { room: string; kind: "door" | "window"; side: Side; offset: number; width?: number; height?: number; sill?: number }[];
+  /** Escaliers qui montent de ce niveau au suivant. */
+  stairs?: { x: number; y: number; width: number; depth: number; up: Side; turn?: boolean }[];
 }
-export interface BuiltLevel { name: string; data: DrawingData; notes: string[] }
+export interface BuiltLevel { name: string; data: DrawingData; notes: string[]; /** Coin haut gauche du niveau dans le repère du plan lu. */ at: [number, number] }
 
 const num = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null);
 const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0);
@@ -58,6 +60,20 @@ export function buildLevel(read: ReadLevel, index = 0): BuiltLevel | null {
   const x0 = Math.min(...rooms.map((r) => r.x)), y0 = Math.min(...rooms.map((r) => r.y));
   for (const r of rooms) { r.x = cm(r.x - x0); r.y = cm(r.y - y0); }
 
+  // Escaliers : posés dans la pièce qui les contient, à leur taille lue.
+  const items: Item[] = [];
+  for (const s of (Array.isArray(read.stairs) ? read.stairs : []).slice(0, 4)) {
+    const x = num(s?.x, -200, 200), y = num(s?.y, -200, 200), w = num(s?.width, 0.6, 8), d = num(s?.depth, 0.6, 8);
+    if (x == null || y == null || w == null || d == null || !["n", "s", "w", "e"].includes(s.up)) continue;
+    const cx = x + w / 2 - x0, cy = y + d / 2 - y0, room = rooms.find((r) => cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.d);
+    if (!room) { notes.push("Escalier hors des pièces relevées : à placer à la main"); continue; }
+    const kind = s.turn ? "stairs2" : "stairs", flat = s.up === "e" || s.up === "w";
+    // Sens de montée : vers la droite pour l'escalier droit, vers le fond pour le demi-tour.
+    const angle = (kind === "stairs" ? { e: 0, s: 90, w: 180, n: 270 } : { n: 0, e: 90, s: 180, w: 270 })[s.up] as Item["angle"], long = flat ? w : d, wide = flat ? d : w, [lw, ld] = kind === "stairs" ? [long, wide] : [wide, long];
+    items.push(keepIn(room, { id: `escalier-${items.length + 1}`, roomId: room.id, kind, x: cm(cx - room.x), y: cm(cy - room.y), angle, w: cm(lw), d: cm(ld) }));
+    notes.push(`Escalier dans ${room.name} : sens de montée et dimensions à vérifier`);
+  }
+
   const openings: Opening[] = [];
   let skipped = 0;
   for (const o of (Array.isArray(read.openings) ? read.openings : []).slice(0, LIMITS.openings)) {
@@ -75,7 +91,7 @@ export function buildLevel(read: ReadLevel, index = 0): BuiltLevel | null {
   if (skipped) notes.push(`${skipped} ouverture(s) mal placée(s) non reprise(s), à ajouter à la main`);
   if (openings.some((o) => o.kind === "window")) notes.push("Hauteurs et allèges des fenêtres à vérifier : un plan vu de dessus les donne rarement");
 
-  const data = refurnish({ height, wall, rooms: rooms.map(({ openTo: _, ...r }) => (void _, r)), openings, networks: [], items: [] });
+  const data = refurnish({ height, wall, rooms: rooms.map(({ openTo: _, ...r }) => (void _, r)), openings, networks: [], items });
   notes.unshift(...drawingIssues(data));
-  return { name: String(read.name ?? "").trim().slice(0, 80) || `Niveau ${index + 1}`, data, notes: [...new Set(notes)].slice(0, 60) };
+  return { name: String(read.name ?? "").trim().slice(0, 80) || `Niveau ${index + 1}`, data, notes: [...new Set(notes)].slice(0, 60), at: [x0, y0] };
 }

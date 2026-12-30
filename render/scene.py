@@ -35,6 +35,10 @@ PHOTO = {
     "parquet": dict(file="parquet", size=1.7, relief=0.6, gloss=0.85),
     "oak": dict(file="chene", size=1, turn=True, relief=0.4, gloss=0.9, bevel=0.0012),
     "walnut": dict(file="chene", size=1, turn=True, tint="#8a6249", relief=0.4, gloss=0.9, bevel=0.0012),
+    # Couvertures : `high` est la hauteur réelle de la photo quand elle n'est pas carrée.
+    "clay": dict(file="tuile", size=2.6, tint="#e6cc9c", relief=1.0, rough=0.85),
+    "dark": dict(file="tuile-sombre", like="tuile", size=2.6, relief=1.0, rough=0.6),
+    "slate": dict(file="ardoise", size=3, high=2.275, tint="#a9b4c4", relief=0.9, rough=0.6),
     "marble": dict(file="marbre", size=1.7, rough=0.09, bevel=0.0015),
     "deck": dict(file="terrasse", size=1.8, relief=1, gloss=0.9, gain=1.9, sat=0.45),
     "concrete": dict(file="beton", size=2, tint="#f2f4f8", relief=0.4, rough=0.7),
@@ -154,13 +158,13 @@ class Matters:
             file = o["file"] if o else "mur"
             size = o["size"] if o else 2.2
             uv, place = t.nodes.new("ShaderNodeTexCoord"), t.nodes.new("ShaderNodeMapping")
-            place.inputs["Scale"].default_value = (1 / size, 1 / size, 1)
+            place.inputs["Scale"].default_value = (1 / size, 1 / (o or {}).get("high", size), 1)
             if o and o.get("turn"):
                 place.inputs["Rotation"].default_value = (0, 0, math.pi / 2)
             link(uv.outputs["UV"], place.inputs["Vector"])
             bump = None
             if not o or "relief" in o:
-                relief = self.image(t, file + "-relief.jpg", False)
+                relief = self.image(t, (o or {}).get("like", file) + "-relief.jpg", False)
                 link(place.outputs[0], relief.inputs["Vector"])
                 bump = node("ShaderNodeNormalMap", Strength=o["relief"] if o else 0.28)
                 link(relief.outputs[0], bump.inputs["Color"])
@@ -243,6 +247,10 @@ def read(path):
     raw = gzip.open(path, "rb").read(300 << 20)
     n = struct.unpack_from("<I", raw)[0]
     head, at = json.loads(raw[4:4 + n]), 4 + n
+    if head.get("version", 1) < 2:
+        # Fichier d'avant les étages : une seule hauteur, posée au sol.
+        head["rooms"] = [[*r, 0, head["height"]] for r in head["rooms"]]
+        head["rugs"] = [[*r, 0] for r in head.get("rugs", [])]
     for m in head["meshes"]:
         m["data"] = []
         for k in (3, 3, 2):
@@ -310,7 +318,7 @@ def build(head, assets, sewn):
 
 def fibres(rug, seed, group, tint):
     """Tapis à poils courts : des fibres une par une."""
-    x, y, w, d, angle = rug
+    x, y, w, d, angle, floor = rug
     rng, n = np.random.default_rng(seed), int(min(900_000, w * d * 150_000))
     u, v = rng.uniform(-w / 2, w / 2, n), rng.uniform(-d / 2, d / 2, n)
     a = math.radians(angle)
@@ -321,7 +329,7 @@ def fibres(rug, seed, group, tint):
     high = rng.uniform(0.010, 0.0145, n)
     pts = np.empty((n, 3, 3), dtype=np.float32)
     for i, (k, z) in enumerate(((0, 0), (0.4, 0.62), (1, 1))):
-        pts[:, i] = np.stack([px + lean[0] * k, -py + lean[1] * k, 0.006 + high * z], 1)
+        pts[:, i] = np.stack([px + lean[0] * k, -py + lean[1] * k, floor + 0.006 + high * z], 1)
     c = bpy.data.hair_curves.new(f"tapis-{seed}")
     c.add_curves([3] * n)
     c.position_data.foreach_set("vector", pts.ravel())
@@ -425,6 +433,17 @@ def garden(s, head, assets):
             faces.append((a, a + turns, b + turns, b))
     me = bpy.data.meshes.new("jardin")
     me.from_pydata(verts, [], faces)
+    if head.get("holes"):
+        # Sous-sol : la pelouse s'arrête au bord de la maison, sinon elle le traverse.
+        b = bmesh.new()
+        b.from_mesh(me)
+        for hx0, hy0, hx1, hy1 in head["holes"][:240]:
+            for at, normal in (((hx0, 0, 0), (1, 0, 0)), ((hx1, 0, 0), (1, 0, 0)), ((0, -hy0, 0), (0, 1, 0)), ((0, -hy1, 0), (0, 1, 0))):
+                bmesh.ops.bisect_plane(b, geom=b.verts[:] + b.edges[:] + b.faces[:], plane_co=at, plane_no=normal)
+            inside = [f for f in b.faces if f.calc_center_median().z < 0.5 and hx0 < f.calc_center_median().x < hx1 and -hy1 < f.calc_center_median().y < -hy0]
+            bmesh.ops.delete(b, geom=inside, context="FACES")
+        b.to_mesh(me)
+        b.free()
     m = bpy.data.materials.new("jardin")
     m.use_nodes = True
     t = m.node_tree
@@ -581,10 +600,12 @@ def aim(cam, position, look, lens=False):
 
 def hour(head, position, look):
     """Le photographe choisit son heure : le soleil entre de biais par la plus grande fenêtre de la pièce, vers ce qu'on regarde."""
-    x, _, y = position
-    room = next((r for r in head["rooms"] if r[0] - 0.05 <= x <= r[2] + 0.05 and r[1] - 0.05 <= y <= r[3] + 0.05), None)
+    x, up, y = position
+    room = next((r for r in head["rooms"] if r[4] <= up <= r[5] and r[0] - 0.05 <= x <= r[2] + 0.05 and r[1] - 0.05 <= y <= r[3] + 0.05), None)
     best = None
     for x0, y0, x1, y1, z0, z1, side in head["windows"] if room else []:
+        if not room[4] <= (z0 + z1) / 2 <= room[5]:
+            continue
         line, a0, a1 = ((y1, x0, x1), (y0, x0, x1), (x1, y0, y1), (x0, y0, y1))[side]
         wall = (room[1], room[3], room[0], room[2])[side]
         lo, hi = (room[0], room[2]) if side < 2 else (room[1], room[3])
@@ -676,6 +697,8 @@ def main():
     if evening:
         # Entre le blanc des lampes et le bleu du dehors, comme une photo d'intérieur prise à la tombée du jour.
         s.view_settings.white_balance_temperature = 5100
+    # Maison fermée, avec son toit : elle se regarde dans son jardin, pas sur un fond de studio.
+    closed = head.get("closed", False)
     level, night = 0.15 if evening else 0.28, 0
     r = s.render
     r.image_settings.file_format, r.image_settings.quality = "JPEG", 94
@@ -686,8 +709,9 @@ def main():
         ground.hide_render = inside
         world(s, a.assets, inside, evening)
 
-    def expose_for(room):
-        s.view_settings.exposure = expose(s, level) - night if room else (2.5 if evening else 0.1)
+    def expose_for(room, sunny=False):
+        # Façade au soleil : un photographe expose pour elle, pas pour l'ombre des arbres.
+        s.view_settings.exposure = expose(s, 0.13 if sunny and not evening else level) - night if room else (2.5 if evening else 0.1)
         for g in glows:
             g.default_value = 3.4 / 2 ** s.view_settings.exposure
 
@@ -704,14 +728,18 @@ def main():
         e = head["eye"]
         scene_for(e["inside"], e["position"], e["look"])
         cam.data.angle = math.radians(e["fov"])
-        x, _, y = e["position"]
-        if evening and not any(r[0] - 0.3 <= x <= r[2] + 0.3 and r[1] - 0.3 <= y <= r[3] + 0.3 for r in head["rooms"]):
-            night = 1.1  # Du jardin, la nuit reste la nuit : ce sont les fenêtres qui éclairent.
+        x, up, y = e["position"]
+        within = any(r[0] - 0.3 <= x <= r[2] + 0.3 and r[1] - 0.3 <= y <= r[3] + 0.3 and r[4] - 0.1 <= up <= r[5] + 0.1 for r in head["rooms"])
+        if evening and not within:
+            if closed:
+                s.view_settings.white_balance_temperature = 7200
+            night = 1.6 if closed else 1.1  # Du jardin, la nuit reste la nuit : ce sont les fenêtres qui éclairent.
         w = a.width or q["w"]
         # Format 3:2 ou 2:3, celui de la vue la plus proche.
         r.resolution_x, r.resolution_y = (w, round(w * 2 / 3)) if e["aspect"] >= 1 else (round(w * 2 / 3), w)
-        aim(cam, e["position"], e["look"], e["inside"])
-        expose_for(e["inside"])
+        # Vue du ciel : pas de décentrement, il couperait le bas de la maison.
+        aim(cam, e["position"], e["look"], e["inside"] and (within or up < 4.5))
+        expose_for(e["inside"], closed and not within)
         shoot("image.jpg", 1 if e["inside"] else None)
     elif kind == "visit":
         scene_for(True)
@@ -736,10 +764,13 @@ def main():
             k += n
             if not mine:
                 continue
-            scene_for(room, shot["from"], shot["lookFrom"])
+            scene_for(room or closed, shot["from"], shot["lookFrom"])
+            if evening and closed:
+                s.view_settings.white_balance_temperature = 5100 if room else 7200
+            night = 1.6 if evening and closed and not room else 0
             cam.data.angle = math.radians(shot["fov"])
             aim(cam, shot["from"], shot["lookFrom"], room)
-            expose_for(room)
+            expose_for(room or closed, closed and not room)
             cam.animation_data_clear()
             for f in range(n):
                 follow(cam, shot, f / (n - 1), f / q["fps"], room)

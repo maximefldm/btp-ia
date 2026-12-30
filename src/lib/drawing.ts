@@ -31,7 +31,18 @@ export interface Network {
 }
 /** Plan relevé sur un document : lien vers l'original, et points à contrôler tant qu'une personne ne les a pas confirmés. */
 export interface Origin { documentId: string; document: string; /** Niveau lu, quand le document en contient plusieurs. */ level?: string; notes: string[]; checked?: boolean }
-export interface DrawingData { height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind; /** La vue 3D s'ouvre le soir, lampes allumées ; absent : de jour. */ evening?: boolean; origin?: Origin }
+/** Toit de la maison. Absent : toit plat. `along` : sens du faîtage, sinon dans la longueur. */
+export type RoofKind = "gable" | "hip";
+export type CoverKind = "clay" | "slate" | "dark";
+export interface Roof { kind: RoofKind; /** Pente en degrés. */ pitch: number; cover: CoverKind; along?: "x" | "y" }
+export const ROOFS: Record<RoofKind, string> = { gable: "Deux pans", hip: "Quatre pans" };
+export const COVERS: Record<CoverKind, string> = { clay: "Tuiles terre cuite", slate: "Ardoise", dark: "Tuiles anthracite" };
+/** Niveau au-dessus du premier, dans le même repère : un mur porteur garde la même position d'un étage à l'autre. */
+export interface Level { name: string; height: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[] }
+/** Vide laissé dans un plancher par l'escalier du niveau du dessous. `exit` : place à garder libre à l'arrivée ; `open` : bord par lequel on arrive. */
+export interface Well { id: string; x0: number; y0: number; x1: number; y1: number; exit: { x0: number; y0: number; x1: number; y1: number }; open: { side: Side; a0: number; a1: number } }
+/** Un plan contient son niveau le plus bas, puis les autres dans `upper` (voir lib/levels.ts). */
+export interface DrawingData { levelName?: string; upper?: Level[]; /** Nombre de niveaux enterrés, en partant du bas. */ buried?: number; roof?: Roof; /** Calculé pour un niveau seul, jamais enregistré. */ wells?: Well[]; height: number; wall: number; rooms: Room[]; openings: Opening[]; networks: Network[]; items: Item[]; /** Style des meubles ; absent : contemporain. */ style?: StyleKind; /** La vue 3D s'ouvre le soir, lampes allumées ; absent : de jour. */ evening?: boolean; origin?: Origin }
 
 export const EMPTY_DRAWING: DrawingData = { height: 2.5, wall: 0.2, rooms: [], openings: [], networks: [], items: [] };
 const door = (id: string, roomId: string, side: Side, offset: number, width = 0.83): Opening => ({ id, roomId, kind: "door", side, offset, width, height: 2.04, sill: 0 });
@@ -44,25 +55,25 @@ export const EXAMPLE_HOUSE: DrawingData = {
   style: "metal",
   evening: true,
   rooms: [
-    { id: "vie", name: "Séjour et cuisine", x: 0, y: 4.25, w: 10, d: 6.2, floor: "parquet", paint: "warm" },
+    { id: "vie", name: "Séjour et cuisine", x: 0, y: 4.25, w: 11.6, d: 6.2, floor: "parquet", paint: "warm" },
     { id: "suite", name: "Suite parentale", x: 0, y: 0, w: 4.6, d: 4, paint: "warm" },
-    { id: "entree", name: "Entrée", x: 4.85, y: 0, w: 1.7, d: 4, auto: true, floor: "parquet" },
-    { id: "bain", name: "Salle de bains", x: 6.8, y: 0, w: 3.2, d: 4, auto: true },
+    { id: "entree", name: "Entrée", x: 4.85, y: 0, w: 3.3, d: 4, auto: true, floor: "parquet" },
+    { id: "bain", name: "Salle de bains", x: 8.4, y: 0, w: 3.2, d: 4, auto: true },
   ],
   openings: [
     door("porte", "entree", "n", 0.35, 0.93), door("p1", "entree", "w", 2.7), door("p2", "entree", "e", 2.7), door("p3", "entree", "s", 0.4),
-    bay("b1", "vie", "s", 0.6, 2.8), bay("b2", "vie", "s", 3.9, 2.4), bay("b3", "vie", "s", 6.9, 2.6), bay("b4", "vie", "e", 3, 2.4), bay("b5", "suite", "w", 0.8, 2.4), bay("b6", "bain", "n", 0.9, 1.2, 1.1),
+    bay("b1", "vie", "s", 0.6, 2.8), bay("b2", "vie", "s", 4.4, 2.8), bay("b3", "vie", "s", 8.2, 2.8), bay("b4", "vie", "e", 3, 2.4), bay("b5", "suite", "w", 0.8, 2.4), bay("b6", "bain", "n", 0.9, 1.2, 1.1),
   ],
   networks: [],
   items: [
     ...put("vie", [
-      ["fridge", 6.6, 0.33, 0, 0.6, 0.66], ["base", 7.2, 0.31, 0, 0.6, 0.62], ["sink", 7.9, 0.31, 0, 0.8, 0.62], ["dishwasher", 8.6, 0.31, 0, 0.6, 0.62], ["hob", 9.2, 0.31, 0, 0.6, 0.62], ["base", 9.75, 0.31, 0, 0.5, 0.62],
-      ["upper", 7.2, 0.175, 0, 0.6, 0.35], ["upper", 7.9, 0.175, 0, 0.8, 0.35], ["upper", 8.6, 0.175, 0, 0.6, 0.35], ["hood", 9.2, 0.225, 0, 0.6, 0.45],
-      ["island", 8.1, 2.15, 0, 2.4, 1], ["table6", 8, 4.6, 0, 2, 1.8],
+      ["fridge", 8.2, 0.33, 0, 0.6, 0.66], ["base", 8.8, 0.31, 0, 0.6, 0.62], ["sink", 9.5, 0.31, 0, 0.8, 0.62], ["dishwasher", 10.2, 0.31, 0, 0.6, 0.62], ["hob", 10.8, 0.31, 0, 0.6, 0.62], ["base", 11.35, 0.31, 0, 0.5, 0.62],
+      ["upper", 8.8, 0.175, 0, 0.6, 0.35], ["upper", 9.5, 0.175, 0, 0.8, 0.35], ["upper", 10.2, 0.175, 0, 0.6, 0.35], ["hood", 10.8, 0.225, 0, 0.6, 0.45],
+      ["island", 9.7, 2.15, 0, 2.4, 1], ["table6", 9.6, 4.6, 0, 2, 1.8],
       ["rug", 2.45, 3.1, 90, 3.3, 2.6], ["corner", 3.7, 3.1, 90, 2.8, 1.75], ["coffee", 1.95, 2.95, 90, 1.15, 0.65], ["armchair", 1.75, 1.2, 0, 0.85, 0.88], ["tv", 0.21, 3.1, 270, 1.7, 0.42],
-      ["floorlamp", 2.65, 0.75, 0, 0.35, 0.35], ["plant", 0.42, 0.45, 0, 0.6, 0.6], ["sideboard", 4, 0.26, 0, 1.6, 0.5], ["art", 4, 0.02, 0, 0.58, 0.04], ["plant", 9.6, 5.8, 0, 0.5, 0.5],
-      ["art", 1.5, 0.02, 0, 1.2, 0.04], ["art", 9.98, 1.75, 90, 1.2, 0.04], ["pouf", 1.85, 4.3, 0, 0.65, 0.65], ["basket", 0.18, 4.6, 270, 0.75, 0.36],
-      ...[[1, 1.4], [2.6, 1.4], [4.2, 1.4], [1, 4.9], [2.6, 4.9], [4.2, 4.9], [6.9, 1.15], [8.1, 1.15], [9.3, 1.15]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
+      ["floorlamp", 2.65, 0.75, 0, 0.35, 0.35], ["plant", 0.42, 0.45, 0, 0.6, 0.6], ["sideboard", 4, 0.26, 0, 1.6, 0.5], ["art", 4, 0.02, 0, 0.58, 0.04], ["plant", 11.2, 5.8, 0, 0.5, 0.5],
+      ["art", 1.5, 0.02, 0, 1.2, 0.04], ["art", 11.58, 1.75, 90, 1.2, 0.04], ["pouf", 1.85, 4.3, 0, 0.65, 0.65], ["basket", 0.18, 4.6, 270, 0.75, 0.36],
+      ...[[1, 1.4], [2.6, 1.4], [4.2, 1.4], [1, 4.9], [2.6, 4.9], [4.2, 4.9], [8.5, 1.15], [9.7, 1.15], [10.9, 1.15]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
     ]),
     ...put("suite", [
       ["rug", 2.3, 1.95, 90, 1.8, 2.9], ["bed", 2.3, 1.09, 0, 1.7, 2.17], ["bedside", 1.1, 0.23, 0, 0.5, 0.44], ["bedside", 3.5, 0.23, 0, 0.5, 0.44], ["art", 2.3, 0.02, 0, 1.2, 0.04],
@@ -70,7 +81,38 @@ export const EXAMPLE_HOUSE: DrawingData = {
       ["mirror", 4.58, 1.75, 90, 0.7, 0.04], ["basket", 3.35, 3.82, 180, 0.75, 0.36],
       ...[[1.1, 2.9], [3.5, 2.9]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
     ]),
+    { id: "escalier", roomId: "entree", kind: "stairs2", x: 2.32, y: 1.3, angle: 0, w: 1.95, d: 2.6 },
   ],
+  upper: [{
+    name: "Étage 1",
+    height: 2.5,
+    rooms: [
+      { id: "palier", name: "Palier", x: 4.85, y: 0, w: 3.3, d: 4, auto: true, floor: "parquet", paint: "warm" },
+      { id: "chambre2", name: "Chambre 2", x: 0, y: 0, w: 4.6, d: 4, auto: true, floor: "parquet" },
+      { id: "chambre3", name: "Chambre 3", x: 0, y: 4.25, w: 6.4, d: 6.2, floor: "parquet", paint: "warm" },
+      { id: "bureau", name: "Bureau", x: 6.65, y: 4.25, w: 4.95, d: 6.2, floor: "parquet", paint: "warm" },
+      { id: "bain2", name: "Salle de bains 2", x: 8.4, y: 0, w: 3.2, d: 4, auto: true },
+    ],
+    openings: [
+      door("e1", "palier", "w", 2.8), door("e2", "palier", "e", 2.8), door("e3", "palier", "s", 0.4), door("e4", "palier", "s", 2.1), bay("e5", "palier", "n", 0.2, 0.9, 1),
+      bay("e6", "chambre2", "w", 1, 1.8, 0.9), bay("e7", "chambre3", "s", 0.8, 1.8, 0.4), bay("e8", "chambre3", "s", 3.8, 1.8, 0.4), bay("e9", "bureau", "s", 1.6, 2.2, 0.4), bay("e10", "bureau", "e", 2.6, 1.8, 0.9), bay("e11", "bain2", "n", 1, 1.2, 1.1),
+    ],
+    networks: [],
+    items: [
+      ...put("chambre3", [
+        ["rug", 2.1, 3.1, 0, 2.2, 3], ["bed", 1.09, 3.1, 270, 1.7, 2.17], ["bedside", 0.23, 1.95, 270, 0.5, 0.44], ["bedside", 0.23, 4.25, 270, 0.5, 0.44], ["art", 0.02, 3.1, 270, 1.2, 0.04],
+        ["wardrobe", 1.6, 0.3, 0, 2.6, 0.6], ["dresser", 4, 0.24, 0, 1.2, 0.45], ["mirror", 4, 0.02, 0, 0.7, 0.04],
+        ["rug", 5, 3.5, 90, 2.6, 1.9], ["sofa", 5.9, 3.5, 90, 2.1, 0.92], ["coffee", 4.75, 3.5, 90, 1.1, 0.6], ["art", 6.38, 3.5, 90, 1.2, 0.04], ["floorlamp", 6.05, 5, 0, 0.35, 0.35], ["plant", 0.42, 5.75, 0, 0.6, 0.6], ["pouf", 3.2, 5.6, 0, 0.65, 0.65],
+        ...[[1.2, 1.4], [3.2, 1.4], [5.2, 1.4], [1.2, 4.9], [3.2, 4.9], [5.2, 4.9]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
+      ]),
+      ...put("bureau", [
+        ["shelf", 0.17, 2.6, 270, 1, 0.34], ["shelf", 0.17, 3.6, 270, 1, 0.34], ["shelf", 0.17, 4.6, 270, 1, 0.34], ["desk", 4.4, 5.1, 90, 1.5, 1.1],
+        ["rug", 2.6, 1.7, 0, 2.8, 2], ["sofa", 2.8, 0.48, 0, 2.1, 0.92], ["coffee", 2.8, 1.75, 0, 1.1, 0.6], ["armchair", 4.35, 1.6, 90, 0.85, 0.88], ["art", 2.8, 0.02, 0, 1.2, 0.04], ["floorlamp", 4.55, 0.4, 0, 0.35, 0.35], ["plant", 0.45, 5.7, 0, 0.6, 0.6], ["pouf", 1.35, 5.4, 0, 0.65, 0.65],
+        ...[[1.2, 1.4], [3.6, 1.4], [1.2, 4.6], [3.6, 4.6]].map(([x, y]): ["spot", number, number, 0, number, number] => ["spot", x, y, 0, 0.09, 0.09]),
+      ]),
+    ],
+  }],
+  roof: { kind: "gable", pitch: 35, cover: "clay" },
 };
 export const SIDES: Record<Side, string> = { n: "Haut", s: "Bas", w: "Gauche", e: "Droite" };
 export const NETWORKS: Record<NetworkKind, { label: string; source: string; color: string }> = {
@@ -81,7 +123,7 @@ export const NETWORKS: Record<NetworkKind, { label: string; source: string; colo
   heating: { label: "Chauffage", source: "Chaudière ou collecteur", color: "#a21caf" },
   vent: { label: "Ventilation", source: "Caisson de VMC", color: "#15803d" },
 };
-export const LIMITS = { rooms: 40, openings: 120, networks: 12, points: 40, items: 400, size: 200 };
+export const LIMITS = { rooms: 40, openings: 120, networks: 12, points: 40, items: 400, size: 200, levels: 6 };
 
 const EPS = 0.001;
 export const cm = (n: number) => Math.round(n * 100) / 100;
@@ -105,19 +147,6 @@ export function openingRect(d: DrawingData, o: Opening): Rect | null {
 }
 
 export interface Box extends Rect { z0: number; z1: number }
-/** Emprise du toit : pièces couvertes, murs compris, avec un débord. En blocs qui ne se chevauchent pas. */
-export function roofRects(d: DrawingData, covered: (r: Room) => boolean, over = 0.4): Rect[] {
-  const all = d.rooms.filter(covered).map((r) => roomRect(r, d.wall + over));
-  const xs = uniq(all.flatMap((r) => [r.x0, r.x1])), ys = uniq(all.flatMap((r) => [r.y0, r.y1])), out: Rect[] = [];
-  for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
-    if (!all.some((r) => inside(r, (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2))) continue;
-    const last = out.at(-1);
-    if (last && last.y0 === ys[j] && last.x1 === xs[i]) last.x1 = xs[i + 1];
-    else out.push({ x0: xs[i], x1: xs[i + 1], y0: ys[j], y1: ys[j + 1] });
-  }
-  return out;
-}
-
 /** Murs découpés en blocs, ouvertures comprises (allège dessous, linteau dessus). */
 export function wallBoxes(d: DrawingData): Box[] {
   const holes = d.openings.flatMap((o) => {
@@ -366,7 +395,7 @@ export function drawingTakeoff(d: DrawingData): TakeoffItem[] {
   const add = (i: Omit<TakeoffItem, "id">) => void items.push({ id: `dessin-${items.length + 1}`, ...i });
   for (const r of d.rooms) {
     const q = roomQuantities(d, r);
-    add({ kind: "floor", label: `Sol ${r.name}`.slice(0, 200), values: { length: r.w, width: r.d, waste: 10 } });
+    add({ kind: "floor", label: `Sol ${r.name}`.slice(0, 200), values: { length: r.w, width: r.d, waste: 10 }, ...(d.wells?.some((w) => w.x0 < r.x + r.w && w.x1 > r.x && w.y0 < r.y + r.d && w.y1 > r.y) && { check: "Vide de l'escalier compris dans la surface : à déduire" }) });
     if (q.wallLength > 0) add({ kind: "wall", label: `Murs ${r.name}`.slice(0, 200), values: { length: q.wallLength, height: d.height, deduct: q.openings, faces: 1, waste: 0 } });
   }
   const groups = new Map<string, number>();

@@ -1,7 +1,8 @@
 import "server-only";
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { NETWORKS, bounds, drawingIssues, openingRect, roomQuantities, routeNetwork, wallBoxes, type DrawingData } from "@/lib/drawing";
 import { byLayer, doorSwings, labelSpot, symbol, turn } from "@/lib/furniture";
+import { storeys } from "@/lib/levels";
 
 const MM = 72 / 25.4;
 const A3 = [420 * MM, 297 * MM] as const;
@@ -11,13 +12,18 @@ const hex = (c: string) => rgb(...([1, 3, 5].map((i) => parseInt(c.slice(i, i + 
 const latin = (s: string) => s.replace(/[\u202f\u00a0]/g, " ").replace(/[^\x20-\x7e\u00a1-\u00ff€’–œŒ…]/g, "?");
 const m = (n: number) => n.toFixed(2).replace(".", ",");
 
-/** Plan coté sur une page A3, à la plus grande échelle usuelle qui tient. */
-export async function renderDrawingPdf(d: DrawingData, info: { title: string; company: string }) {
+/** Plan coté sur une page A3 par niveau, à la plus grande échelle usuelle qui tient. */
+export async function renderDrawingPdf(house: DrawingData, info: { title: string; company: string }) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(info.title);
-  const page: PDFPage = pdf.addPage([A3[0], A3[1]]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const floors = storeys(house).filter((l) => l.data.rooms.length);
+  for (const l of floors) drawPage(pdf.addPage([A3[0], A3[1]]), l.data, { ...info, title: floors.length > 1 ? `${info.title} · ${l.name}` : info.title }, font, bold);
+  return pdf.save();
+}
+
+function drawPage(page: PDFPage, d: DrawingData, info: { title: string; company: string }, font: PDFFont, bold: PDFFont) {
   const b = bounds(d);
   const pad = 1; // place des cotes extérieures, en mètres
   const area = { x: 12 * MM, y: 32 * MM, w: 396 * MM, h: 253 * MM };
@@ -41,6 +47,10 @@ export async function renderDrawingPdf(d: DrawingData, info: { title: string; co
       const mid = flat ? (r.y0 + r.y1) / 2 : (r.x0 + r.x1) / 2;
       page.drawLine(flat ? { start: { x: X(r.x0), y: Y(mid) }, end: { x: X(r.x1), y: Y(mid) }, thickness: 0.6, color: ink } : { start: { x: X(mid), y: Y(r.y0) }, end: { x: X(mid), y: Y(r.y1) }, thickness: 0.6, color: ink });
     }
+  }
+  for (const w of d.wells ?? []) {
+    page.drawRectangle({ x: X(w.x0), y: Y(w.y1), width: (w.x1 - w.x0) * k, height: (w.y1 - w.y0) * k, borderColor: grey, borderWidth: 0.5 });
+    for (const [a, z] of [[w.y0, w.y1], [w.y1, w.y0]]) page.drawLine({ start: { x: X(w.x0), y: Y(a) }, end: { x: X(w.x1), y: Y(z) }, thickness: 0.3, color: grey });
   }
   // Meubles et sens d'ouverture des portes.
   const thin = rgb(0.45, 0.48, 0.53), white = rgb(1, 1, 1);
@@ -103,5 +113,4 @@ export async function renderDrawingPdf(d: DrawingData, info: { title: string; co
   text(info.title, area.x, 16 * MM, 12, bold, false);
   text(`${info.company} · échelle 1/${scale} sur A3 · hauteur sous plafond ${m(d.height)} m · cotes intérieures en mètres`, area.x, 11 * MM, 8, font, false, grey);
   text(`Plan de principe, à vérifier sur place. Ne vaut ni plan d'exécution ni étude de structure.${drawingIssues(d).length ? " Attention : ce plan contient des incohérences signalées dans l'application." : ""}`, area.x, 7 * MM, 7, font, false, grey);
-  return pdf.save();
 }
