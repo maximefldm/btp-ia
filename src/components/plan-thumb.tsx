@@ -1,8 +1,10 @@
 import { bounds, openingRect, wallBoxes, type DrawingData } from "@/lib/drawing";
 import { FLOOR_TINT, finishes, itemPath } from "@/lib/furniture";
+import { levelData, storeys } from "@/lib/levels";
 
 /** Vignette d'un plan : murs, meubles et ouvertures, sans texte. */
-export function PlanThumb({ data }: { data: DrawingData }) {
+export function PlanThumb({ data: house }: { data: DrawingData }) {
+  const data = [levelData(house, house.buried ?? 0), ...storeys(house).map((l) => l.data)].find((d) => d.rooms.length) ?? house;
   if (!data.rooms.length) return <div className="h-32" />;
   const b = bounds(data);
   return (

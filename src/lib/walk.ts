@@ -20,7 +20,7 @@ export interface Walk {
   /** Regard vers le haut (positif) ou le bas, 0 par défaut. */
   pitch?: number;
   /** Nom du lieu, affiché pendant la visite. */
-  where?: (x: number, z: number) => string | null;
+  where?: (x: number, z: number, y: number) => string | null;
 }
 
 export class WalkWorld {

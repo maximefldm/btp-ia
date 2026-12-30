@@ -46,7 +46,7 @@ export default async function DrawingsPage({ searchParams }: { searchParams: Pro
                     <Link href={`/sites/drawings/${r.id}`} aria-label={`Ouvrir ${r.name}`} className="block bg-canvas p-4 hover:bg-soft"><PlanThumb data={r.data} /></Link>
                     <div className="border-t border-line p-3">
                       <div className="truncate text-sm font-medium">{r.name}</div>
-                      <div className="truncate text-xs text-muted">{r.rooms} pièce(s) · {r.siteName ?? dateFr(r.updatedAt)}</div>
+                      <div className="truncate text-xs text-muted">{r.levels > 1 && `${r.levels} niveaux · `}{r.rooms} pièce(s) · {r.siteName ?? dateFr(r.updatedAt)}</div>
                       <div className="mt-2.5 flex gap-2"><LinkButton href={`/sites/drawings/${r.id}?vue=3d`} variant="primary">Voir en 3D</LinkButton><LinkButton href={`/sites/drawings/${r.id}`}>Plan</LinkButton></div>
                     </div>
                   </li>

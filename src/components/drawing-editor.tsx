@@ -2,14 +2,16 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/link";
 import clsx from "clsx";
-import type { Hour } from "./house-3d";
+import type { Sight } from "./house-3d";
+import { LevelsPanel } from "./levels-panel";
 import { ThreeView, type View3D } from "./three-view";
 import { HouseTools } from "./house-tools";
 import { ModelCredit } from "./model-credit";
 import { PlanItem, Swings } from "./plan-items";
 import { saveDrawingAction } from "@/app/_actions/trades";
-import { LIMITS, NETWORKS, SIDES, bounds, cm, drawingIssues, openingRect, placeRoom, roomQuantities, routeNetwork, snapRoom, wallBoxes, type DrawingData, type Network, type NetworkKind, type Opening, type Room, type Side } from "@/lib/drawing";
-import { FLOORS, FLOOR_TINT, GROUPS, ITEMS, STYLES, WALLS, addItem, byLayer, def, finishes, furnitureNotes, keepIn, labelSpot, moveItem, refurnish, resizeItems, rotateItem, type FloorKind, type Item, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
+import { LIMITS, NETWORKS, SIDES, bounds, cm, openingRect, placeRoom, roomQuantities, routeNetwork, snapRoom, wallBoxes, type DrawingData, type Network, type NetworkKind, type Opening, type Room, type Side } from "@/lib/drawing";
+import { FLOORS, FLOOR_TINT, GROUPS, ITEMS, STYLES, WALLS, addItem, byLayer, def, finishes, isStairs, keepIn, labelSpot, moveItem, resizeItems, rotateItem, type FloorKind, type Item, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
+import { houseIssues, houseNotes, levelCount, levelData, placeStairs, putLevel, startLevel, storeys, tidy, withoutItems } from "@/lib/levels";
 
 const box = "w-full rounded-md border border-line bg-paper px-2 py-1.5 text-sm";
 const button = "press rounded-md border border-line bg-paper px-2.5 py-1.5 text-sm disabled:opacity-40";
@@ -40,18 +42,22 @@ function Num({ label, value, min = 0, max = 100, unit = "m", onChange, disabled 
   );
 }
 
-type Tab = "rooms" | "items" | "openings" | "networks";
+type Tab = "rooms" | "items" | "openings" | "networks" | "levels";
 type Tool = { net: string; what: "source" | "point" } | null;
 
-export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, server = false, start3d = false, source, levels = [], children }: { /** Document sur lequel le plan a été lu, si la personne y a accès. */ source?: { id: string; name: string } | null; /** Autres niveaux lus sur le même document. */ levels?: { id: string; name: string }[]; /** Images réalistes par IA activées. */ renders?: boolean; /** Serveur d'images relié. */ server?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
-  const [data, setData] = useState(initial);
+export function DrawingEditor({ id, name: initialName, siteId, version: initialVersion, initial, sites, canWrite, renders = false, server = false, start3d = false, source, levels = [], plans = [], children }: { /** Autres plans, à réunir avec celui-ci. */ plans?: { id: string; name: string }[]; /** Document sur lequel le plan a été lu, si la personne y a accès. */ source?: { id: string; name: string } | null; /** Autres niveaux lus sur le même document. */ levels?: { id: string; name: string }[]; /** Images réalistes par IA activées. */ renders?: boolean; /** Serveur d'images relié. */ server?: boolean; start3d?: boolean; id: string; name: string; siteId: string | null; version: number; initial: DrawingData; sites: { id: string; name: string }[]; canWrite: boolean; children?: React.ReactNode }) {
+  const [house, setHouse] = useState(initial);
+  const [picked, setLevel] = useState(initial.buried ?? 0);
+  const count = levelCount(house), level = Math.min(picked, count - 1), floors = useMemo(() => storeys(house), [house]);
+  // Tout l'éditeur travaille sur un niveau à la fois.
+  const data = useMemo(() => levelData(house, level), [house, level]);
   const [name, setName] = useState(initialName);
   const [site, setSite] = useState(siteId ?? "");
   const [version, setVersion] = useState(initialVersion);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<Tab>("rooms");
   const [mode, setMode] = useState<"2d" | "3d">(start3d ? "3d" : "2d");
-  const [sel, setSel] = useState<string | null>(initial.rooms[0]?.id ?? null);
+  const [sel, setSel] = useState<string | null>(levelData(initial, initial.buried ?? 0).rooms[0]?.id ?? null);
   const [tool, setTool] = useState<Tool>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [furnished, setFurnished] = useState(true);
@@ -62,27 +68,25 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   const drag = useRef<{ id: string; item: boolean; dx: number; dy: number; moved: boolean } | null>(null);
   const [view, setView] = useState<ReturnType<typeof bounds> | null>(null);
   const hatch = useId();
-  const latest = useRef(data);
+  const latest = useRef(house);
   useEffect(() => {
-    latest.current = data;
-  }, [data]);
+    latest.current = house;
+  }, [house]);
 
   /** `quiet` : suite d'un même geste, une seule étape à annuler et pas de nouvel ameublement en chemin. */
-  const change = (fn: (d: DrawingData) => DrawingData, quiet = false) => {
+  const changeHouse = (fn: (d: DrawingData) => DrawingData, quiet = false) => {
     if (!canWrite) return;
-    if (!quiet) setPast((l) => [...l.slice(-49), data]);
-    setData((d) => {
-      const n = fn(d);
-      return quiet || (n.rooms === d.rooms && n.openings === d.openings) ? n : refurnish(n);
-    });
+    if (!quiet) setPast((l) => [...l.slice(-49), house]);
+    setHouse((d) => (quiet ? fn(d) : tidy(fn(d))));
     setDirty(true);
     setMsg(null);
   };
+  const change = (fn: (d: DrawingData) => DrawingData, quiet = false) => changeHouse((h) => putLevel(h, level, fn(levelData(h, level))), quiet);
   const undo = () => {
     const last = past[past.length - 1];
     if (!last) return;
     setPast(past.slice(0, -1));
-    setData(last);
+    setHouse(last);
     setDirty(true);
     setMsg(null);
   };
@@ -94,7 +98,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   }, [dirty]);
   const save = () =>
     start(async () => {
-      const sent = data;
+      const sent = house;
       const r = await saveDrawingAction({ id, version, name, siteId: site || null, data: sent });
       setMsg(r);
       if (r.version) {
@@ -112,24 +116,25 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
     return { ...d, rooms: d.rooms.map((r) => (r === old ? next : r)), items: resizeItems(old, next, d.items) };
   }, quiet);
   // Toucher à un meuble arrête l'ameublement automatique de sa pièce : ce que la personne a placé ne bouge plus.
-  const setItems = (rooms: string[], fn: (items: Item[]) => Item[], quiet = false) => change((d) => ({ ...d, rooms: d.rooms.some((r) => r.auto && rooms.includes(r.id)) ? d.rooms.map((r) => (rooms.includes(r.id) ? { ...r, auto: false } : r)) : d.rooms, items: fn(d.items) }), quiet);
+  const setItems = (rooms: string[], fn: (items: Item[]) => Item[], quiet = false, keep = false) => change((d) => ({ ...d, rooms: !keep && d.rooms.some((r) => r.auto && rooms.includes(r.id)) ? d.rooms.map((r) => (rooms.includes(r.id) ? { ...r, auto: false } : r)) : d.rooms, items: fn(d.items) }), quiet);
   const setItem = (next: Item, quiet = false) => {
     const old = data.items.find((i) => i.id === next.id);
-    if (old) setItems([old.roomId, next.roomId], (l) => l.map((i) => (i.id === next.id ? next : i)), quiet);
+    if (old) setItems([old.roomId, next.roomId], (l) => l.map((i) => (i.id === next.id ? next : i)), quiet, isStairs(next.kind));
   };
-  const removeItem = (i: Item) => { setItems([i.roomId], (l) => l.filter((x) => x.id !== i.id)); setPick(null); };
+  const removeItem = (i: Item) => { setItems([i.roomId], (l) => l.filter((x) => x.id !== i.id), false, isStairs(i.kind)); setPick(null); };
   const furnish = (ids: string[]) => { change((d) => ({ ...d, rooms: d.rooms.map((r) => (ids.includes(r.id) ? { ...r, auto: true } : r)) })); setPick(null); setFurnished(true); };
   const setOpening = (oid: string, patch: Partial<Opening>) => change((d) => ({ ...d, openings: d.openings.map((o) => (o.id === oid ? { ...o, ...patch } : o)) }));
   const setNet = (nid: string, patch: Partial<Network>) => change((d) => ({ ...d, networks: d.networks.map((n) => (n.id === nid ? { ...n, ...patch } : n)) }));
 
   const chosen = data.items.find((i) => i.id === pick);
-  const shown = useMemo(() => (furnished ? byLayer(data.items) : []), [data.items, furnished]);
-  const notes = useMemo(() => furnitureNotes(data), [data]);
+  const shown = useMemo(() => byLayer(furnished ? data.items : data.items.filter((i) => isStairs(i.kind))), [data.items, furnished]);
+  const notes = useMemo(() => houseNotes(house, level), [house, level]);
   const walls = useMemo(() => wallBoxes({ ...data, openings: [] }), [data]);
-  const issues = useMemo(() => drawingIssues(data), [data]);
+  const issues = useMemo(() => houseIssues(house), [house]);
   const rooms = useMemo(() => data.rooms.map((r) => roomQuantities(data, r)), [data]);
   const routes = useMemo(() => data.networks.map((n) => ({ n, tree: routeNetwork(data, n, "tree"), star: routeNetwork(data, n, "star") })), [data]);
-  const b = view ?? bounds(data);
+  const low = useMemo(() => (level > 0 ? levelData(house, level - 1) : null), [house, level]);
+  const b = view ?? bounds(data.rooms.length || !low ? data : low);
   const pad = 0.9;
   const vb = { x: b.x0 - pad, y: b.y0 - pad, w: b.x1 - b.x0 + 2 * pad, h: b.y1 - b.y0 + 2 * pad };
   const unit = Math.max(vb.w, vb.h * 1.4) / 100; // taille des textes et repères, quelle que soit l'échelle
@@ -147,7 +152,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   };
   const drop = () => {
     // Une pièce déplacée peut avoir gagné ou perdu une porte : les pièces automatiques se rangent à nouveau.
-    if (drag.current?.moved && !drag.current.item) setData(refurnish);
+    if (drag.current?.moved) setHouse(tidy);
     drag.current = null;
     setView(null);
   };
@@ -177,9 +182,21 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   useEffect(() => { startRoom.current = sel; }, [sel]);
   // Jour ou soir : la vue change de lumière sans être reconstruite.
   const [evening, setEvening] = useState(!!initial.evening);
-  const hour = useRef<Hour>({ evening });
-  const light = (on: boolean) => { setEvening(on); hour.current.evening = on; hour.current.changed?.(); };
-  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? data : { ...data, items: [] }, () => startRoom.current, hour.current), [data, furnished]);
+  const [seen, setSeen] = useState(startLevel(initial));
+  const sight = useRef<Sight>({ evening, level: seen });
+  const look = (to: Partial<Sight>) => { Object.assign(sight.current, to); sight.current.changed?.(); };
+  const light = (on: boolean) => { setEvening(on); look({ evening: on }); };
+  /** Niveau à modifier, et à regarder dans la vue 3D. */
+  const goTo = (k: number) => {
+    setLevel(k);
+    setSel(levelData(house, k).rooms[0]?.id ?? null);
+    setPick(null);
+    setTool(null);
+    setSeen(k);
+    look({ level: k });
+  };
+  const onLevel = (k: number | null) => { if (k != null) return goTo(k); setSeen(null); look({ level: null }); };
+  const build = useCallback(async (v: View3D) => (await import("./house-3d")).buildHouse(v, furnished ? house : withoutItems(house), () => startRoom.current, sight.current), [house, furnished]);
   const total = (k: "floor" | "walls") => rooms.reduce((s, r) => s + r[k], 0);
 
   return (
@@ -193,6 +210,11 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
           {canWrite && <button type="button" onClick={undo} disabled={!past.length} className={button}>Annuler</button>}
           <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={furnished} onChange={(e) => setFurnished(e.target.checked)} />Meubles</label>
           <label className="flex items-center gap-1.5 text-sm">Style<select className="rounded-md border border-line bg-paper px-2 py-1.5 text-sm" value={data.style ?? "modern"} disabled={!canWrite} onChange={(e) => change((d) => ({ ...d, style: e.target.value as StyleKind }))}>{Object.entries(STYLES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          {count > 1 && (
+            <div role="group" aria-label="Niveau" className="flex max-w-full overflow-x-auto rounded-md border border-line text-sm">
+              {floors.map((l) => <button key={l.index} type="button" aria-pressed={level === l.index} onClick={() => goTo(l.index)} className={clsx("shrink-0 px-3 py-1.5", level === l.index ? "bg-brand text-white" : "bg-paper")}>{l.name}</button>)}
+            </div>
+          )}
           <p role="status" className={clsx("text-sm", msg?.error ? "text-danger" : "text-muted")}>{msg?.error ?? (dirty ? "Modifications non enregistrées" : msg?.ok ?? "")}</p>
         </div>
         {data.origin && (
@@ -210,7 +232,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
         )}
         {tool && mode === "2d" && <p role="status" className="text-sm text-accent">{tool.what === "source" ? `Touchez le plan à l'endroit du départ : ${NETWORKS[data.networks.find((n) => n.id === tool.net)?.kind ?? "drain"].source.toLowerCase()}.` : "Touchez le plan pour ajouter chaque appareil à raccorder."} <button type="button" onClick={() => setTool(null)} className="underline">Terminer</button></p>}
         {mode === "3d" ? (
-          data.rooms.length ? <><ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye) => <HouseTools evening={evening} onEvening={light} photo={photo} eye={eye} data={furnished ? data : { ...data, items: [] }} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} />{furnished && <p className="mt-1 text-xs text-muted"><ModelCredit /></p>}</> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
+          floors.some((l) => l.data.rooms.length) ? <><ThreeView build={build} label={`Vue 3D du plan ${name}`} className="h-[70vh]" tools={(photo, eye, walking) => <HouseTools walking={walking} level={seen} onLevel={onLevel} evening={evening} onEvening={light} photo={photo} eye={eye} data={furnished ? house : withoutItems(house)} roomId={sel} name={name} drawingId={id} renders={renders} server={server} />} />{furnished && <p className="mt-1 text-xs text-muted"><ModelCredit /></p>}</> : <p className="rounded-lg border border-dashed border-line p-8 text-center text-sm text-muted">Ajoutez une pièce pour voir le volume.</p>
         ) : (
           <svg
             ref={svg}
@@ -249,6 +271,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
           >
             <defs><pattern id={hatch} width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#ececef" strokeWidth={unit / 12} /></pattern></defs>
             <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill={`url(#${hatch})`} />
+            {low && <g className="pointer-events-none" fill="none" stroke="#9aa1b2" strokeWidth={unit / 6} strokeDasharray={`${unit * 0.8} ${unit * 0.6}`}>{low.rooms.map((r) => <rect key={r.id} x={r.x} y={r.y} width={r.w} height={r.d} />)}</g>}
             {data.rooms.map((r) => (
               <g
                 key={r.id}
@@ -291,6 +314,13 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
                   </g>
                 );
               })}
+              {data.wells?.map((w) => (
+                <g key={w.id} stroke="#6b7280" strokeWidth={unit / 8}>
+                  <rect x={w.x0} y={w.y0} width={w.x1 - w.x0} height={w.y1 - w.y0} fill="#fff" />
+                  <path d={`M${w.x0} ${w.y0}L${w.x1} ${w.y1}M${w.x1} ${w.y0}L${w.x0} ${w.y1}`} />
+                  <text x={(w.x0 + w.x1) / 2} y={w.y1 - 0.2} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(unit * 1.4, 0.32)} fill="#4b5563" stroke="#fff" strokeWidth={unit / 3} paintOrder="stroke">Vide sur escalier</text>
+                </g>
+              ))}
               {shown.length > 0 && <Swings data={data} />}
             </g>
             {shown.map((i) => {
@@ -363,7 +393,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
           <table className="w-full min-w-[420px] text-sm">
             <thead><tr className="text-left text-xs text-muted"><th className="font-medium">Pièce</th><th className="text-right font-medium">Sol</th><th className="text-right font-medium">Murs</th><th className="text-right font-medium">Surface des murs</th></tr></thead>
             <tbody>{rooms.map((r) => <tr key={r.id} className="border-t border-line"><td className="py-1">{r.name}</td><td className="text-right tabular-nums">{f(r.floor)} m²</td><td className="text-right tabular-nums">{f(r.wallLength)} ml</td><td className="text-right tabular-nums">{f(r.walls)} m²</td></tr>)}</tbody>
-            <tfoot><tr className="border-t border-line font-semibold"><td className="py-1">Total</td><td className="text-right tabular-nums">{f(total("floor"))} m²</td><td /><td className="text-right tabular-nums">{f(total("walls"))} m²</td></tr></tfoot>
+            <tfoot><tr className="border-t border-line font-semibold"><td className="py-1">{count > 1 ? `Total ${floors[level].name}` : "Total"}</td><td className="text-right tabular-nums">{f(total("floor"))} m²</td><td /><td className="text-right tabular-nums">{f(total("walls"))} m²</td></tr>{count > 1 && <tr className="font-semibold"><td className="py-1">Toute la maison</td><td className="text-right tabular-nums">{f(floors.reduce((s, l) => s + l.data.rooms.reduce((t, r) => t + r.w * r.d, 0), 0))} m²</td><td /><td className="text-right tabular-nums">{f(floors.reduce((s, l) => s + l.data.rooms.reduce((t, r) => t + roomQuantities(l.data, r).walls, 0), 0))} m²</td></tr>}</tfoot>
           </table>
           <p className="mt-1 text-xs text-muted">Surfaces intérieures, portes et fenêtres déduites des murs.</p>
         </div>
@@ -372,10 +402,10 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
       <div className="space-y-4">
         <fieldset disabled={!canWrite} className="space-y-3 card p-4">
           <div role="group" aria-label="Que modifier" className="flex overflow-hidden rounded-md border border-line text-sm">
-            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-1 px-1.5 py-1.5", tab === k ? "bg-brand text-white" : "bg-paper")}>{l}</button>)}
+            {([["rooms", "Pièces"], ["items", "Meubles"], ["openings", "Ouvertures"], ["networks", "Réseaux"], ["levels", "Étages"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setTool(null); }} className={clsx("flex-auto px-1 py-1.5", tab === k ? "bg-brand text-white" : "bg-paper")}>{l}</button>)}
           </div>
 
-          {tab !== "networks" && data.rooms.length > 0 && (
+          {tab !== "networks" && tab !== "levels" && data.rooms.length > 0 && (
             <label className="block"><span className="mb-1 block text-xs text-muted">Pièce choisie</span>
               <select className={box} value={room?.id ?? ""} onChange={(e) => setSel(e.target.value)}>
                 {!room && <option value="">Choisir…</option>}
@@ -411,8 +441,8 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
             <>
               <label className="block"><span className="mb-1 block text-xs text-muted">Ajouter</span>
                 <select className={box} value="" disabled={data.items.length >= LIMITS.items} onChange={(e) => {
-                  const i = addItem(data, room, e.target.value as ItemKind, crypto.randomUUID());
-                  setItems([room.id], (l) => [...l, i]);
+                  const kind = e.target.value as ItemKind, i = (isStairs(kind) && placeStairs(house, level, crypto.randomUUID(), { roomId: room.id, kind })) || addItem(data, room, kind, crypto.randomUUID());
+                  setItems([room.id], (l) => [...l, i], false, isStairs(kind));
                   setPick(i.id);
                   setFurnished(true);
                 }}><option value="">Choisir un meuble ou un équipement…</option>{Object.entries(GROUPS).map(([g, l]) => <optgroup key={g} label={l}>{Object.entries(ITEMS).filter(([, v]) => v.group === g).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</optgroup>)}</select>
@@ -438,7 +468,7 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={button} onClick={() => furnish([room.id])}>Meubler la pièce</button>
                 <button type="button" className={button} onClick={() => furnish(data.rooms.map((r) => r.id))}>Tout meubler</button>
-                <button type="button" className={button} onClick={() => { setItems([room.id], (l) => l.filter((i) => i.roomId !== room.id)); setPick(null); }}>Vider la pièce</button>
+                <button type="button" className={button} onClick={() => { setItems([room.id], (l) => l.filter((i) => i.roomId !== room.id || isStairs(i.kind))); setPick(null); }}>Vider la pièce</button>
               </div>
               <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
                 <label className="block"><span className="mb-1 block text-xs text-muted">Sol</span><select className={box} value={finishes(room).floor} onChange={(e) => setRoom(room.id, { floor: e.target.value as FloorKind })}>{Object.entries(FLOORS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -469,6 +499,8 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
               <p className="text-xs text-muted">Une porte entre deux pièces ne se crée qu&apos;une fois : elle est déduite des deux côtés.</p>
             </>
           ) : <p className="text-sm text-muted">Ajoutez d&apos;abord une pièce.</p>)}
+
+          {tab === "levels" && <LevelsPanel id={id} house={house} level={level} plans={plans} name={name} change={changeHouse} goTo={goTo} onAdded={(k) => { setLevel(k); setPick(null); setSel(null); onLevel(null); }} />}
 
           {tab === "networks" && (
             <>

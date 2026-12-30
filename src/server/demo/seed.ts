@@ -25,7 +25,7 @@ import { declareProgress, saveMaterial, zoneChoices, zonesFromDrawing } from "..
 import { addBuildingEvent, passportForSite, saveBuilding, saveBuildingEquipment } from "../services/passport";
 import { saveDrawing } from "../services/drawings";
 import { EXAMPLE_HOUSE } from "@/lib/drawing";
-import { refurnish } from "@/lib/furniture";
+import { tidy } from "@/lib/levels";
 import { recordTime } from "../services/time";
 import { ensureSiteChannel, postMessage } from "../services/messaging";
 
@@ -333,8 +333,8 @@ async function seedDemoTwin(userId: string) {
   if (karim) await assignWorkers(ctx, site.id, { workerIds: [karim.id] });
   // Deux versions du plan : la salle de bains est agrandie pendant les travaux.
   const small = { ...EXAMPLE_HOUSE, rooms: EXAMPLE_HOUSE.rooms.map((r) => (r.id === "bain" ? { ...r, w: 2.6 } : r)) };
-  const plan = await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: refurnish(small) });
-  await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: refurnish(EXAMPLE_HOUSE) }, plan.id);
+  const plan = await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: tidy(small) });
+  await saveDrawing(ctx, { name: "Maison Lambert", siteId: site.id, data: tidy(EXAMPLE_HOUSE) }, plan.id);
   await zonesFromDrawing(ctx, { drawingId: plan.id });
   const zones = await zoneChoices(ctx, [site.id]);
   const zone = (name: string) => zones.find((z) => z.name === name)!.id;

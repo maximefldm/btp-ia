@@ -64,8 +64,9 @@ export function buildTwin(v: View3D, levels: { id: string; data: DrawingData }[]
   const livePin = new T.MeshStandardMaterial({ color: css("--color-accent"), emissive: css("--color-accent"), emissiveIntensity: 0.4 });
   let y = 0;
   for (const level of levels) {
-    const d = level.data, b = bounds(d);
-    // Chaque niveau est centré : le dessin ne dit pas comment les étages se superposent réellement.
+    const d = level.data, b = bounds(d), mates = levels.filter((l) => l.id === level.id).map((l) => bounds(l.data));
+    // Deux plans séparés ne disent pas comment ils se superposent : chacun est centré. Les niveaux d'un même plan gardent leur place.
+    b.x0 = Math.min(...mates.map((m) => m.x0)); b.x1 = Math.max(...mates.map((m) => m.x1)); b.y0 = Math.min(...mates.map((m) => m.y0)); b.y1 = Math.max(...mates.map((m) => m.y1));
     const ox = -(b.x0 + b.x1) / 2, oz = -(b.y0 + b.y1) / 2;
     const top = Math.min(CUT, d.height);
     const walls = wallBoxes(d).filter((w) => w.z0 < top);
