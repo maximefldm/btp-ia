@@ -7,7 +7,8 @@ import { saveAiConsentAction } from "@/app/_actions/ai";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader } from "@/components/ui";
 import { TotpSetup } from "@/components/totp-setup";
-import { changePasswordAction, deleteAccountAction } from "@/app/_actions/auth";
+import { loginCodeReady } from "@/server/services/login-code";
+import { changePasswordAction, deleteAccountAction, logoutAction, emailInsteadOfAppAction } from "@/app/_actions/auth";
 
 export const metadata = { title: "Sécurité" };
 
@@ -19,7 +20,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   if (setup2fa && (!s.u.totpEnabled || (await headers()).has("next-action")))
     return (
       <div className="max-w-lg">
-        <PageHeader title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour les patrons et administrateurs." />
+        <PageHeader back={false} title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour les patrons et administrateurs." />
         <Card>
           <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm">
             <li>Installez une application de codes sur votre téléphone, par exemple Google Authenticator ou Microsoft Authenticator (gratuites).</li>
@@ -29,14 +30,33 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
           <TotpSetup next="/signup/pret" />
         </Card>
         <p className="mt-3 text-sm text-muted">Ce code vous sera demandé à chaque connexion. Même avec votre mot de passe, personne d&apos;autre ne pourra entrer.</p>
+        <form action={logoutAction} className="mt-4"><button className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Se déconnecter</button></form>
       </div>
     );
+  const byEmail = loginCodeReady();
   const [ctx, onlyOwner] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id)]);
   return (
     <>
       <PageHeader title="Sécurité du compte" subtitle={s.u.email} />
       <div className="grid max-w-4xl gap-4 md:grid-cols-2">
-        <Card title="Double authentification (TOTP)">{s.u.totpEnabled ? <p className="text-sm text-ok">Active.</p> : <TotpSetup />}</Card>
+        <Card title="Double authentification">
+          {s.u.totpEnabled ? (
+            <>
+              <p className="text-sm text-ok">Active, avec votre application de codes.</p>
+              {byEmail && (
+                <ActionForm action={emailInsteadOfAppAction} submit="Recevoir plutôt le code par email" variant="secondary" className="mt-3 space-y-2">
+                  <p className="text-sm text-muted">Plus simple : un code par email, seulement quand vous utilisez un nouvel appareil.</p>
+                  <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
+                </ActionForm>
+              )}
+            </>
+          ) : (
+            <>
+              {byEmail && <p className="mb-3 text-sm">Patrons et administrateurs reçoivent un code par email sur chaque nouvel appareil. Vous pouvez préférer une application de codes :</p>}
+              <TotpSetup />
+            </>
+          )}
+        </Card>
         <Card title="Mot de passe">
           <ActionForm action={changePasswordAction} submit="Modifier" className="space-y-2">
             <Field label="Mot de passe actuel" name="current" type="password" autoComplete="current-password" required />

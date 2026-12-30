@@ -164,6 +164,14 @@ export async function addDisputeItemsAction(_: ActionState, fd: FormData): Promi
   const ctx = await requireCtx();
   return run(async () => `${n(await disputes.addDisputeItems(ctx, { disputeId: id(fd), refs: list(fd, "refs") }), "élément versé", "éléments versés")} au dossier`);
 }
+export async function addDisputePieceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+    const title = await disputes.addDisputePiece(ctx, { disputeId: id(fd), piece: id(fd, "piece"), files: await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))) });
+    return `${title} : ajouté et versé au dossier`;
+  });
+}
 export async function addDisputeNoteAction(_: ActionState, fd: FormData): Promise<ActionState> {
   return form("dispute_note", fd);
 }

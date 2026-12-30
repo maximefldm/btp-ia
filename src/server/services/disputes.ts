@@ -15,6 +15,7 @@ import { renderReportPdf } from "../pdf/report-pdf";
 import { words } from "@/lib/findings";
 import { EVIDENCE_KINDS, EVIDENCE_LIMIT, NATURES, type EvidenceKind } from "@/lib/evidence";
 import { DEFECT_STATUS, HISTORY_LABEL, actionLabel, dateFr, euros } from "@/lib/format";
+import { uploadDocument, type FileInput } from "./documents";
 import { mutate, nextNumber, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
 
 /**
@@ -137,19 +138,55 @@ export async function listDisputes(ctx: Ctx, siteId?: string) {
   });
 }
 
+/** Pièces que l'on peut déposer depuis le dossier. Le nom donné au fichier fait reconnaître la pièce ensuite. */
+const PIECES = {
+  quote: { title: "Devis signé", kind: "contract" },
+  reception: { title: "Procès-verbal de réception", kind: "contract" },
+  photos: { title: "Photos datées", kind: "photo" },
+  amendment: { title: "Avenant signé", kind: "contract" },
+  notice: { title: "Mise en demeure", kind: "contract" },
+  report: { title: "Compte rendu", kind: "report" },
+  start: { title: "Ordre de service", kind: "contract" },
+} as const;
+export type PieceKey = keyof typeof PIECES;
+export interface MissingPiece { key: PieceKey; title: string; detail: string; /** Page où la préparer dans BTP IA. */ prepare?: { href: string; label: string } }
+
 /** Pièces habituelles absentes : règles écrites sur ce qui est enregistré. Le document peut exister sur papier. */
-function missingPieces(list: Candidate[], d: { siteId: string | null }) {
+function missingPieces(list: Candidate[], d: { siteId: string | null; clientId: string | null }): MissingPiece[] {
   const has = (f: (c: Candidate) => boolean) => list.some(f);
   const name = (r: RegExp) => has((c) => ["document", "contract", "report"].includes(c.kind) && r.test(c.title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
-  const out: { title: string; detail: string }[] = [];
-  if (!has((c) => c.entityType === "quote_accepted")) out.push({ title: "Devis signé", detail: "Aucun devis accepté : sans lui, ce qui a été convenu est difficile à montrer." });
-  if (d.siteId && !name(/reception|proces[ -]verbal|\bpv\b/)) out.push({ title: "Procès-verbal de réception", detail: "Il fixe la fin des travaux, les réserves et le départ des garanties." });
-  if (d.siteId && !has((c) => c.kind === "photo")) out.push({ title: "Photos datées", detail: "Aucune photo du chantier." });
-  if (has((c) => c.entityType === "site_event" && c.title.startsWith("Demande du client")) && !has((c) => c.entityType === "quote_accepted" && c.title.startsWith("Avenant"))) out.push({ title: "Avenant signé", detail: "Le client a demandé un changement, aucun avenant n'est signé." });
-  if (has((c) => c.kind === "invoice") && !has((c) => c.kind === "payment") && !has((c) => c.title.startsWith("Mise en demeure"))) out.push({ title: "Mise en demeure", detail: "Facture sans paiement ni mise en demeure enregistrée." });
-  if (d.siteId && !has((c) => c.kind === "report")) out.push({ title: "Comptes rendus", detail: "Aucun compte rendu de visite ou de réunion." });
-  if (d.siteId && !name(/ouverture de chantier|ordre de service|\bdoc\b/)) out.push({ title: "Date de début écrite", detail: "Ni ordre de service, ni déclaration d'ouverture de chantier." });
+  const out: MissingPiece[] = [];
+  const s = d.siteId;
+  const newQuote = `/quotes/new?${new URLSearchParams({ ...(s && { siteId: s }), ...(d.clientId && { clientId: d.clientId }) })}`;
+  if (!has((c) => c.entityType === "quote_accepted") && !name(/devis signe/)) {
+    const sent = list.findLast((c) => c.entityType === "quote_sent");
+    out.push({ key: "quote", title: "Devis signé", detail: "Aucun devis accepté : sans lui, ce qui a été convenu est difficile à montrer.", prepare: sent?.href ? { href: sent.href, label: "Faire signer le devis" } : { href: newQuote, label: "Préparer un devis" } });
+  }
+  if (s && !name(/reception|proces[ -]verbal|\bpv\b/)) out.push({ key: "reception", title: "Procès-verbal de réception", detail: "Il fixe la fin des travaux, les réserves et le départ des garanties.", prepare: { href: `/sites/${s}/cloture`, label: "Préparer la réception" } });
+  if (s && !has((c) => c.kind === "photo")) out.push({ key: "photos", title: "Photos datées", detail: "Aucune photo du chantier.", prepare: { href: `/sites/${s}/photos`, label: "Prendre des photos" } });
+  if (has((c) => c.entityType === "site_event" && c.title.startsWith("Demande du client")) && !has((c) => c.entityType === "quote_accepted" && c.title.startsWith("Avenant")) && !name(/avenant signe/)) out.push({ key: "amendment", title: "Avenant signé", detail: "Le client a demandé un changement, aucun avenant n'est signé.", prepare: { href: list.findLast((c) => c.entityType === "quote_accepted")?.href ?? newQuote, label: "Préparer l'avenant" } });
+  if (has((c) => c.kind === "invoice") && !has((c) => c.kind === "payment") && !has((c) => c.title.startsWith("Mise en demeure")) && !name(/mise en demeure/)) out.push({ key: "notice", title: "Mise en demeure", detail: "Facture sans paiement ni mise en demeure enregistrée.", prepare: { href: `${list.findLast((c) => c.kind === "invoice")!.href}/notice`, label: "Préparer la lettre" } });
+  if (s && !has((c) => c.kind === "report")) out.push({ key: "report", title: "Comptes rendus", detail: "Aucun compte rendu de visite ou de réunion.", prepare: { href: `/sites/${s}`, label: "Écrire un compte rendu" } });
+  if (s && !name(/ouverture de chantier|ordre de service|\bdoc\b/)) out.push({ key: "start", title: "Date de début écrite", detail: "Ni ordre de service, ni déclaration d'ouverture de chantier." });
   return out;
+}
+
+/** Dépose une pièce manquante : rangée dans les documents du chantier ou du client, puis versée au dossier. */
+export async function addDisputePiece(ctx: Ctx, input: { disputeId: string; piece: string; files: FileInput[] }) {
+  guard(ctx);
+  const p = parse(z.object({ disputeId: zId, piece: z.enum(Object.keys(PIECES) as [PieceKey, ...PieceKey[]]) }), input);
+  if (!input.files.length) throw new AppError("Choisissez un fichier", "invalid");
+  const { d } = await read(ctx, (tx) => load(tx, ctx, p.disputeId));
+  if (d.status !== "open") throw new AppError("Ce dossier est clos : rouvrez-le", "conflict");
+  const { title, kind } = PIECES[p.piece];
+  const refs: string[] = [];
+  for (const f of input.files) {
+    const ext = /\.[a-z0-9]{2,5}$/i.exec(f.name)?.[0].toLowerCase() ?? "";
+    const doc = await uploadDocument(ctx, { siteId: d.siteId, clientId: d.clientId, kind }, { name: kind === "photo" ? f.name : `${title}${ext}`, bytes: f.bytes });
+    refs.push(`document:${doc.id}`);
+  }
+  await addDisputeItems(ctx, { disputeId: d.id, refs });
+  return title;
 }
 
 export interface DisputeFilter { q?: string; kind?: string; all?: boolean }
