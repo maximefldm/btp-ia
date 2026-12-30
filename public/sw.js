@@ -238,7 +238,7 @@ async function network(req) {
   return fetch(req);
 }
 
-const SECTIONS = { "": "Accueil", field: "Terrain", sites: "Chantiers", planning: "Planning", team: "Équipe", time: "Pointage", messages: "Messages", inbox: "Messages reçus", clients: "Clients", quotes: "Devis", invoices: "Factures", documents: "Documents", stock: "Stock", purchases: "Achats", materiaux: "Matériaux", finance: "Argent", connect: "Matériel connecté", controle: "Contrôle", risques: "Risques", litiges: "Litiges", passeports: "Passeports", capture: "Montrer et dire", settings: "Paramètres" };
+const SECTIONS = { "": "Accueil", field: "Terrain", sites: "Chantiers", planning: "Planning", team: "Équipe", time: "Pointage", messages: "Messages", inbox: "Messages reçus", clients: "Clients", quotes: "Devis", invoices: "Factures", documents: "Documents", stock: "Stock", purchases: "Achats", materiaux: "Matériaux", finance: "Argent", connect: "Matériel connecté", "a-surveiller": "À surveiller", controle: "Contrôle", risques: "Risques", litiges: "Litiges", passeports: "Passeports", capture: "Montrer et dire", settings: "Paramètres" };
 
 async function offlinePage(url) {
   const { key } = await openKey();

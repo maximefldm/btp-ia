@@ -22,7 +22,7 @@ type Step = "trust" | "listening" | "transcribing" | "working" | "done" | "stopp
 type Recorder = { stop: () => void; cancel: () => void };
 
 /**
- * Gros bouton en haut de l'accueil sur téléphone, juste sous le bonjour, qui reste visible quand on fait défiler : on appuie, on parle, on appuie de nouveau, l'assistant agit.
+ * Gros bouton de l'accueil sur téléphone, sous le pouce, toujours visible au-dessus des onglets : on appuie, on parle, on appuie de nouveau, l'assistant agit.
  * Plein écran pendant l'échange, avec de grandes cibles pour des doigts gantés.
  */
 export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) {
@@ -129,7 +129,7 @@ export function VoiceCommand({ ready, server, leader, confidence }: VoiceProps) 
 
   const busy = step === "transcribing" || step === "working";
   return (
-    <div className="sticky top-[calc(3.5rem+var(--safe-top))] z-10 -mx-4 mb-3 px-4 py-2 backdrop-blur-md md:hidden">
+    <div className="fixed inset-x-0 bottom-[calc(3.75rem+var(--safe-bottom))] z-10 border-t border-line bg-side px-4 pb-1 pt-3 md:hidden">
       <div className="flex gap-2">
         <button type="button" onClick={open} className="press flex h-15 flex-1 items-center justify-center gap-3 rounded-[18px] brand-fill text-lg font-semibold">
           <Mic size={26} aria-hidden /> Appuyer et parler

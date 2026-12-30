@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { ModuleTabs } from "@/components/nav";
 import Link from "@/components/link";
 import { ChevronLeft, HardHat } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
@@ -37,6 +38,8 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const about = other ? ROLE_LABELS[other.role as keyof typeof ROLE_LABELS] : channel.kind === "group" ? people.map((p) => (p.membershipId === ctx.membershipId ? "Vous" : p.name.split(" ")[0])).join(", ") : channel.readOnly ? "Annonces" : ABOUT[channel.kind];
 
   return (
+    <>
+    <ModuleTabs className="mb-4" />
     <div className="chat-shell" data-open="">
       <LiveRefresh seconds={30} />
       <ChatPane ctx={ctx} rows={rows} activeId={id} className="hidden lg:flex" />
@@ -55,5 +58,6 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
         <Conversation key={id} channelId={id} messages={conv.messages} more={conv.more} group={!direct} canWrite={can(ctx, "messaging.write") && canPost(ctx, channel)} canModerate={ctx.role === "owner" || ctx.role === "admin"} native={native} readBefore={conv.readBefore?.toISOString() ?? null} closed={channel.readOnly ? "Annonces : seuls les responsables écrivent ici." : "Vous pouvez lire cette conversation, pas y écrire."} />
       </section>
     </div>
+    </>
   );
 }

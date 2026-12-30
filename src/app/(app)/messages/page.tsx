@@ -1,3 +1,4 @@
+import { ModuleTabs } from "@/components/nav";
 import { MessagesSquare } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
@@ -14,6 +15,8 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const q = (await searchParams).q?.trim().slice(0, 100) ?? "";
   const rows = await listChannels(ctx);
   return (
+    <>
+    <ModuleTabs className="mb-4" />
     <div className="chat-shell">
       <LiveRefresh seconds={60} />
       <ChatPane ctx={ctx} rows={rows} q={q} />
@@ -23,5 +26,6 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
         <p className="max-w-xs text-sm text-muted">Chantiers, équipe et collègues : tout ce qui s&apos;est dit reste ici.</p>
       </div>
     </div>
+    </>
   );
 }

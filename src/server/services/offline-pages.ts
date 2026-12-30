@@ -91,8 +91,9 @@ export async function offlinePages(ctx: Ctx): Promise<{ owner: string; pages: Of
   hot(can(ctx, "quotes.write"), "/quotes/new", "/quotes/prices");
   hot(can(ctx, "invoices.write"), "/invoices/new");
   hot(canCapture(ctx), "/capture");
-  hot(canControl(ctx), "/controle", "/controle?tab=travaux", "/controle?tab=ecarts");
-  hot(canRisks(ctx), "/risques");
+  hot(canControl(ctx) || canRisks(ctx), "/a-surveiller");
+  hot(canControl(ctx), "/a-surveiller?vue=documents", "/a-surveiller?vue=avancement");
+  hot(canRisks(ctx), "/a-surveiller?vue=risques");
   hot(staff && can(ctx, "sites.read"), "/memoire");
   hot(staff && can(ctx, "documents.read"), "/sites/drawings");
   hot(can(ctx, "inbox.read"), "/inbox");
