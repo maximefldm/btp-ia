@@ -47,7 +47,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Activité et métiers",
       done: company.trades.length > 0,
       detail: company.trades.length ? company.trades.join(", ") : "Métiers non renseignés",
-      href: "/setup",
+      href: "/setup?vue=liste",
       ask: "Demande-moi quels métiers et types de travaux fait mon entreprise, puis enregistre-les.",
     },
     {
@@ -63,7 +63,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Salariés et sous-traitants",
       done: n.workers > 0,
       detail: `${n.workers} fiche(s)`,
-      href: "/setup#import",
+      href: "/setup?vue=liste#import",
       ask: "Aide-moi à créer les fiches de mes salariés et sous-traitants : demande-moi leurs noms, métiers et coûts horaires.",
     },
     {
@@ -71,7 +71,7 @@ export async function onboardingStatus(ctx: Ctx) {
       label: "Clients",
       done: n.clients > 0,
       detail: `${n.clients} client(s)`,
-      href: "/setup#import",
+      href: "/setup?vue=liste#import",
       ask: "Aide-moi à enregistrer mes clients actuels.",
     },
     {
@@ -107,7 +107,7 @@ export async function onboardingStatus(ctx: Ctx) {
       ask: "Quelles automatisations me conseilles-tu pour une entreprise comme la mienne ? Propose-les, je validerai.",
     },
   ];
-  return { steps, done: steps.filter((s) => s.done).length, total: steps.length, completed: !!company.settings.onboarding?.completed, trades: company.trades };
+  return { steps, done: steps.filter((s) => s.done).length, total: steps.length, completed: !!company.settings.onboarding?.completed, trades: company.trades, company: { siret: company.siret, address: company.address, phone: company.phone, email: company.email } };
 }
 
 export async function completeOnboarding(ctx: Ctx, completed = true) {

@@ -19,6 +19,11 @@ export function LinkIcon({ href, size = 18 }: { href: string; size?: number }) {
   const Icon = ICONS[PAGES.find(([p]) => href === p || href.startsWith(`${p}/`) || href.startsWith(`${p}?`))?.[1] ?? "bell"];
   return <Icon size={size} strokeWidth={1.8} aria-hidden />;
 }
+/** Icône d'un des sept modules. */
+export function ModuleIcon({ module, size = 22 }: { module: string; size?: number }) {
+  const Icon = ICONS[MODULES.find((m) => m.key === module)?.icon ?? "settings"];
+  return <Icon size={size} strokeWidth={1.8} aria-hidden />;
+}
 /** Icône du module à côté du titre de chaque page. */
 export function PageIcon() {
   const path = usePathname();

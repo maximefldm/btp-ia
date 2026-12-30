@@ -52,6 +52,8 @@ export const APP_GUIDE: GuideEntry[] = [
   { where: "Paramètres > Notifications", href: "/settings/notifications", how: "Choisir les alertes reçues dans l'application, par email ou sur le téléphone." },
   { where: "Paramètres > Mon assistant", href: "/settings/assistant", permission: "ai.use", how: "Ce que l'assistant fait seul ou après accord, et ce qu'il a retenu : chaque souvenir peut être effacé." },
   { where: "Paramètres > Sécurité du compte", href: "/settings/security", how: "Mot de passe, double authentification (application de codes, ou code par email sur un nouvel appareil quand l'envoi d'emails est en service), données personnelles, suppression du compte. Mot de passe oublié : le lien est sous le formulaire de connexion, un code arrive par email." },
+  { where: "Visite de l'application", href: "/decouvrir", how: "Ce que fait chaque module, un écran chacun. Aussi dans Aide, bouton « Revoir la visite »." },
+  { where: "Configuration guidée", href: "/setup", permission: "admin.settings", how: "Les questions utiles pour les devis, les factures et le planning, une par une. Tout peut être passé." },
   { where: "Bas du menu", href: "/aide", how: "Passer l'écran en clair ou en sombre, se déconnecter." },
   { where: "Aide et contact", href: "/aide", how: "Écrire à l'équipe BTP IA, signaler un problème avec une photo, suivre la réponse." },
 ];

@@ -21,7 +21,6 @@ const CHIPS = [
   { label: "Relancer un client", ask: "Qui faut-il relancer ? Prépare les messages, je les relis avant l'envoi.", icon: BellRing, module: "argent", need: "money" },
   { label: "Prévenir le patron", ask: "Je veux prévenir le patron. Demande-moi quoi lui dire.", icon: Send, module: "messages", need: "field" },
   { label: "Compléter mes heures", ask: "J'ai oublié de pointer. Demande-moi le jour et les heures.", icon: Clock, module: "equipe", need: "field" },
-  { label: "Que sais-tu faire ?", ask: "Que sais-tu faire ? Montre-moi avec des exemples pour mon entreprise.", icon: Compass, module: "assistant", need: null },
 ];
 
 /** Haut de l'accueil : bonjour, la situation en une phrase, et la zone où tout se demande. */
@@ -35,9 +34,10 @@ export function HomeHero({ greeting, name, brief, assistant, can }: { greeting: 
         <div className="hidden md:block">
           <div className="mt-7 text-left"><Composer big onSend={ask} placeholder="Demandez, dictez, ou joignez une photo" /></div>
           <ul className="mt-4 flex flex-wrap justify-center gap-2">
-            {CHIPS.filter((c) => !c.need || can.includes(c.need)).map((c) => (
+            {CHIPS.filter((c) => can.includes(c.need)).map((c) => (
               <li key={c.label}><button type="button" data-module={c.module} onClick={() => ask({ text: c.ask, files: [] })} className="press flex h-11 items-center gap-2 rounded-2xl border border-line-2 bg-paper/60 px-4 text-[15px] font-medium hover:bg-soft"><c.icon size={18} aria-hidden className="text-module" />{c.label}</button></li>
             ))}
+            <li><Link href="/decouvrir" className="press flex h-11 items-center gap-2 rounded-2xl border border-line-2 bg-paper/60 px-4 text-[15px] font-medium hover:bg-soft"><Compass size={18} aria-hidden className="text-accent" />Que sais-tu faire ?</Link></li>
           </ul>
         </div>
       )}

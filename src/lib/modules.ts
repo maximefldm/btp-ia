@@ -18,7 +18,7 @@ const PATHS: [string, ModuleKey][] = [
   ["/clients", "clients"], ["/quotes", "clients"], ["/invoices", "clients"], ["/prospects", "clients"], ["/avis", "clients"], ["/publications", "clients"], ["/site-web", "clients"],
   ["/finance", "argent"], ["/simulations", "argent"],
   ["/connect", "materiel"], ["/stock", "materiel"], ["/purchases", "materiel"], ["/materiaux", "materiel"],
-  ["/settings", "reglages"], ["/setup", "reglages"], ["/automations", "reglages"], ["/agents", "reglages"], ["/memoire", "reglages"], ["/vigie", "reglages"], ["/aide", "reglages"], ["/notifications", "reglages"],
+  ["/settings", "reglages"], ["/setup", "assistant"], ["/automations", "reglages"], ["/agents", "reglages"], ["/memoire", "reglages"], ["/vigie", "reglages"], ["/aide", "reglages"], ["/notifications", "reglages"],
 ];
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 export const moduleOf = (path: string): ModuleKey => PATHS.find(([p]) => under(path, p))?.[1] ?? "assistant";

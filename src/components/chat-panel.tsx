@@ -98,4 +98,4 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
 }
 
 /** Ces pages affichent déjà l'assistant : pas de second bouton. */
-export const hasOwnAssistant = (path: string) => path === "/" || path === "/assistant" || path === "/setup";
+export const hasOwnAssistant = (path: string) => path === "/" || path === "/assistant" || path === "/setup" || path === "/decouvrir";

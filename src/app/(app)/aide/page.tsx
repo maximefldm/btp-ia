@@ -8,7 +8,7 @@ import { listGrants, listMyTickets } from "@/server/services/support";
 import { ActionForm } from "@/components/action-form";
 import { HelpAssistant } from "@/components/help-assistant";
 import { FileInput } from "@/components/file-input";
-import { Badge, Card, Empty, PageHeader, TextArea } from "@/components/ui";
+import { Badge, Card, Empty, LinkButton, PageHeader, TextArea } from "@/components/ui";
 import { closeTicketAction, createTicketAction, decideGrantAction, replyTicketAction } from "@/app/_actions/support";
 import { dateTimeFr, grantState, TICKET_KINDS, TICKET_STATUS, type TicketKind } from "@/lib/format";
 
@@ -29,7 +29,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
   const first = CHOICES.find(([k]) => k === motif)?.[0] ?? "problem";
   return (
     <>
-      <PageHeader title="Aide et contact" subtitle={ai ? "L'assistant répond tout de suite. L'équipe BTP IA prend le relais si besoin." : "Un problème, une question, une idée : écrivez à l'équipe BTP IA."} />
+      <PageHeader title="Aide et contact" subtitle={ai ? "L'assistant répond tout de suite. L'équipe BTP IA prend le relais si besoin." : "Un problème, une question, une idée : écrivez à l'équipe BTP IA."} actions={<LinkButton href="/decouvrir">Revoir la visite</LinkButton>} />
       {can(ctx, "ai.use") && (
         <Card title="Demander à l'assistant IA" className="mb-4">
           {ai ? <HelpAssistant questions={can(ctx, "quotes.write") ? OFFICE : FIELD} /> : <p className="text-sm">L&apos;assistant n&apos;est pas encore activé. En attendant, écrivez-nous juste en dessous.</p>}
