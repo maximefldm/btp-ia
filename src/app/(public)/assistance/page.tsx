@@ -21,7 +21,7 @@ export default function HelpPage() {
       </section>
       <section>
         <h2>L&apos;appareil photo, le micro ou la position ne marchent pas</h2>
-        <p>Ouvrez les réglages du téléphone, cherchez BTP IA, puis autorisez ce qui manque. La position sert seulement au pointage, et elle est facultative.</p>
+        <p>Ouvrez les réglages du téléphone, cherchez BTP IA, puis autorisez ce qui manque.</p>
       </section>
     </PublicPage>
   );

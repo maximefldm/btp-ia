@@ -1,9 +1,8 @@
 import Link from "@/components/link";
-import { Phone } from "lucide-react";
 import type { Ctx } from "@/server/permissions";
 import { can } from "@/server/permissions";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
-import { canCall } from "@/server/services/calls";
+import { canCall, listCallable } from "@/server/services/calls";
 import { channelTitle, listColleagues, searchMessages, type listChannels } from "@/server/services/messaging";
 import { activeSiteNames } from "@/server/services/sites";
 import { createTopicAction, newConversationAction } from "@/app/_actions/messaging";
@@ -12,6 +11,7 @@ import { ActionForm } from "./action-form";
 import { ChannelList } from "./channel-list";
 import { AudiencePicker } from "./channel-settings";
 import { Check, PickList } from "./check";
+import { QuickCall } from "./quick-call";
 import { NewChat } from "./new-chat";
 import { EmojiText } from "./emoji";
 import { Field, Select } from "./ui";
@@ -19,7 +19,8 @@ import { Field, Select } from "./ui";
 /** Colonne des conversations : seule à l'écran sur téléphone, à gauche de la conversation ouverte sur ordinateur. */
 export async function ChatPane({ ctx, rows, activeId, q = "", className }: { ctx: Ctx; rows: Awaited<ReturnType<typeof listChannels>>; activeId?: string; q?: string; className?: string }) {
   const canCreate = can(ctx, "messaging.channels") && ctx.role !== "client" && ctx.role !== "subcontractor";
-  const [colleagues, sites, hits] = await Promise.all([
+  const [callable, colleagues, sites, hits] = await Promise.all([
+    canCall(ctx) ? listCallable(ctx) : [],
     canCreate ? listColleagues(ctx) : [],
     canCreate && can(ctx, "sites.read") ? activeSiteNames(ctx) : [],
     q.length >= 2 ? searchMessages(ctx, q) : null,
@@ -28,7 +29,7 @@ export async function ChatPane({ ctx, rows, activeId, q = "", className }: { ctx
     <div className={`flex min-h-0 w-full shrink-0 flex-col md:border-line lg:w-88 lg:border-r ${className ?? ""}`}>
       <header className="flex shrink-0 items-center gap-2 px-4 pb-3 pt-4 md:px-3.5">
         <h1 className="min-w-0 flex-1 text-2xl font-bold">Messages</h1>
-        {canCall(ctx) && <Link href="/messages/appels" aria-label="Appels" title="Appels" className="press flex h-10 w-10 items-center justify-center rounded-full bg-soft"><Phone size={18} aria-hidden /></Link>}
+        {canCall(ctx) && <QuickCall label="Appeler" className="press flex h-10 items-center gap-1.5 rounded-full bg-soft px-3.5 text-sm font-medium" people={callable.map((p) => ({ membershipId: p.membershipId, name: p.name, job: p.job || ROLE_LABELS[p.role as keyof typeof ROLE_LABELS] }))} />}
         {canCreate && (
           <NewChat
             people={colleagues.length > 0 && (

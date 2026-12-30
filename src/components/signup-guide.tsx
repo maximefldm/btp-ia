@@ -206,7 +206,14 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
                   <Link href="/login" className={clsx(choice, "flex items-center justify-center border-line-2 bg-paper text-lg")}>Oui, je me connecte</Link>
                 </div>
                 <button type="button" onClick={() => setInvited(!invited)} aria-expanded={invited} className="mt-5 min-h-11! text-left text-base text-accent">Mon entreprise utilise déjà BTP IA</button>
-                {invited && <p className="mt-1 text-base text-ink-2">Demandez un lien d&apos;invitation à votre patron. En l&apos;ouvrant, vous rejoignez directement son espace.</p>}
+                {invited && (
+                  <form className="mt-1 max-w-md" onSubmit={(e) => { e.preventDefault(); const c = String(new FormData(e.currentTarget).get("code")).replace(/[^a-z0-9]/gi, ""); if (c.length !== 10) return setError("Le code a 10 signes, par exemple K7QMR-4TXPB."); window.location.assign(`/invite/${c}`); }}>
+                    <p className="mb-2 text-base text-ink-2">Votre patron vous a donné un code ? Tapez-le ici. S&apos;il vous a envoyé un lien, ouvrez-le simplement.</p>
+                    <input name="code" autoFocus aria-label="Code d'invitation" placeholder="Code à 10 signes" autoComplete="off" autoCapitalize="characters" maxLength={14} onChange={() => setError(null)} className={clsx(field, "uppercase tracking-widest placeholder:normal-case placeholder:tracking-normal")} />
+                    <Problem text={error} />
+                    <Next label="Rejoindre mon entreprise" />
+                  </form>
+                )}
               </>
             )}
             {step === "nom" && (

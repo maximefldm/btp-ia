@@ -9,7 +9,7 @@ import { finishReset, forgetReset, startReset } from "@/server/services/password
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
 import { list, safeNext, str, type ActionState } from "@/lib/forms";
-import { TEAM_SIZES, type FoundCompany } from "@/lib/signup";
+import { isEmail, TEAM_SIZES, type FoundCompany } from "@/lib/signup";
 import { searchCompanies } from "@/server/integrations/company-search";
 import { asTheme } from "@/lib/theme";
 import { db } from "@/server/db";
@@ -182,18 +182,24 @@ export async function registerInvitedAction(_: ActionState, fd: FormData): Promi
   const { getInvitation } = await import("@/server/services/accounts");
   const { hashPassword } = await import("@/server/auth/password");
   const token = str(fd, "token") ?? "";
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
+  if (!(await rateLimit(`invite:${ip}`, 30, 10 * 60_000))) return { error: "Trop d'essais. Réessayez dans 10 minutes." };
   const inv = await getInvitation(token);
   if (!inv) return { error: "Invitation invalide ou expirée" };
   const pwd = str(fd, "password") ?? "";
   if (pwd.length < 10) return { error: "Mot de passe : 10 caractères minimum" };
   const name = str(fd, "name");
   if (!name) return { error: "Indiquez votre nom" };
-  const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, inv.inv.email));
+  const email = inv.inv.email ?? (str(fd, "email") ?? "").toLowerCase();
+  if (!isEmail(email)) return { error: "Cette adresse email semble incomplète. Exemple : vous@exemple.fr" };
+  const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (exists) return { error: "Un compte existe déjà pour cet email : connectez-vous pour accepter l'invitation" };
-  const [u] = await db.insert(users).values({ email: inv.inv.email, name, passwordHash: await hashPassword(pwd) }).returning();
+  const [u] = await db.insert(users).values({ email, name, passwordHash: await hashPassword(pwd), emailToConfirm: !inv.inv.email }).returning();
   const { companyId } = await acceptInvitation(token, u.id);
   await createSession(u.id, companyId, true);
-  redirect("/");
+  // Adresse donnée par la personne elle-même : un code la confirme, si l'envoi d'emails est en service.
+  await askEmailCode(u);
+  return { go: "/" };
 }
 
 export async function createCompanyAction(_: ActionState, fd: FormData): Promise<ActionState> {

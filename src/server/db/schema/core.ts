@@ -131,6 +131,7 @@ export const workers = pgTable(
     lastName: text("last_name").notNull().default(""),
     companyName: text("company_name"), // sous-traitant
     jobTitle: text("job_title"),
+    contract: text("contract"), // cdi | cdd | apprentice | temp | intern (salariés seulement)
     trade: text("trade"),
     skills: jsonb("skills").$type<string[]>().notNull().default([]),
     email: text("email"),

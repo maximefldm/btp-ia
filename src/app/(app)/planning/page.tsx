@@ -3,7 +3,8 @@ import { requireCtx } from "@/server/auth/session";
 import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { listTasks } from "@/server/services/tasks";
-import { listAbsences, listWorkers } from "@/server/services/workers";
+import { listAppointments, parisParts } from "@/server/services/appointments";
+import { assignmentsBetween, listAbsences, listWorkers } from "@/server/services/workers";
 import { listSites } from "@/server/services/sites";
 import { ActionForm } from "@/components/action-form";
 import { Check, PickList } from "@/components/check";
@@ -30,14 +31,16 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
   const days = Array.from({ length: 7 }, (_, i) => iso(new Date(start.getTime() + i * 86400000)));
   const [from, to] = [days[0], days[6]];
   const onlyMine = mine === "1" || !can(ctx, "team.read");
-  const [tasks, workers, absences, sites] = await Promise.all([
+  const [tasks, workers, absences, sites, meetings, assignments] = await Promise.all([
     listTasks(ctx, { from, to, mine: onlyMine }),
     can(ctx, "team.read") ? listWorkers(ctx, { activeOnly: true }) : Promise.resolve([]),
     can(ctx, "absences.read") ? listAbsences(ctx, { from, to }) : Promise.resolve([]),
     listSites(ctx, {}),
+    listAppointments(ctx, { from, to }),
+    can(ctx, "team.read") ? assignmentsBetween(ctx, from, to) : Promise.resolve([]),
   ]);
   const covers = (t: { startDate: string | null; dueDate: string | null }, d: string) => (t.startDate ?? t.dueDate ?? "") <= d && (t.dueDate ?? t.startDate ?? "") >= d;
-  const rows = onlyMine ? [{ id: ctx.workerId ?? "", name: "Mes tâches" }] : [...workers.map((wk) => ({ id: wk.id, name: `${wk.firstName} ${wk.lastName}`.trim() })), { id: "", name: "Non affectées" }];
+  const rows = onlyMine ? [{ id: ctx.workerId ?? "", name: "Mes tâches" }] : [...workers.map((wk) => ({ id: wk.id, name: `${wk.firstName} ${wk.lastName}`.trim(), me: wk.id === ctx.workerId })).sort((a, b) => Number(b.me) - Number(a.me)), { id: "", name: "Non affectées" }];
   const prev = iso(new Date(start.getTime() - 7 * 86400000));
   const next = iso(new Date(start.getTime() + 7 * 86400000));
 
@@ -69,6 +72,8 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
           days={days}
           today={iso(new Date())}
           onlyMine={onlyMine}
+          meetings={meetings.map(({ a, siteName }) => ({ id: a.id, title: a.title, day: parisParts(a.startsAt).day, time: parisParts(a.startsAt).time, siteName, workerIds: a.workerIds.length || a.createdBy !== ctx.userId || !ctx.workerId ? a.workerIds : [ctx.workerId] }))}
+          assignments={onlyMine ? assignments.filter((a) => a.workerId === ctx.workerId) : assignments}
           canMove={can(ctx, "tasks.write")}
           tasks={tasks.map((t) => ({ id: t.id, title: t.title, siteId: t.canOpenSite ? t.siteId : null, siteName: t.siteName, status: t.status, startDate: t.startDate, dueDate: t.dueDate, assigneeIds: t.assignees.map((a) => a.id) }))}
           absences={absences.filter((a) => a.a.status !== "rejected").map((a) => ({ workerId: a.a.workerId, startDate: a.a.startDate, endDate: a.a.endDate, requested: a.a.status === "requested" }))}

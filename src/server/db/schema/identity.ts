@@ -171,7 +171,9 @@ export const invitations = pgTable(
   {
     id: id(),
     companyId: companyId(),
-    email: text("email").notNull(),
+    // Sans adresse : lien, code ou QR remis à la personne, qui donne son email en s'inscrivant.
+    email: text("email"),
+    workerId: uuid("worker_id"),
     role: roleEnum("role").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: uuid("invited_by").notNull(),
