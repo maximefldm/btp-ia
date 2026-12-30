@@ -17,4 +17,5 @@ export const cents = (fd: FormData, k: string) => {
   return n == null ? null : Math.round(n * 100);
 };
 export const list = (fd: FormData, k: string) => fd.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
-export type ActionState = { error?: string; ok?: string } | null;
+/** `go` : page à ouvrir par un vrai chargement, après une connexion (voir `useGo`). */
+export type ActionState = { error?: string; ok?: string; go?: string } | null;

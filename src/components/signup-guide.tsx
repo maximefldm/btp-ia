@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Building2, Check, Eye, EyeOff, Pencil, Sparkles 
 import clsx from "clsx";
 import Link from "@/components/link";
 import { VoiceButton } from "@/components/voice-button";
+import { useGo } from "@/components/use-go";
 import { findCompanyAction, signupAction } from "@/app/_actions/auth";
 import { cleanCompany, cleanName, isEmail, SIGNUP_TRADES, TEAM_SIZES, tradeOfNaf, type FoundCompany } from "@/lib/signup";
 
@@ -65,7 +66,9 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
   const [error, setError] = useState<string | null>(null);
   // Retour sur une réponse déjà donnée : on revient ensuite à la question en cours.
   const [backTo, setBackTo] = useState<Step | null>(null);
-  const [state, create, sending] = useActionState(signupAction, null);
+  const [state, create, creating] = useActionState(signupAction, null);
+  const leaving = useGo(state);
+  const sending = creating || leaving;
   const title = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const live = useRef({ a, step });

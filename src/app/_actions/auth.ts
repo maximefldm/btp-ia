@@ -28,7 +28,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
   await createSession(u.id, companyId, !u.totpEnabled);
   const next = safeNext(str(fd, "next"));
-  redirect(u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next);
+  return { go: u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next };
 }
 
 export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -37,7 +37,7 @@ export async function totpLoginAction(_: ActionState, fd: FormData): Promise<Act
   if (!(await rateLimit(`totp:${s.u.id}`, 6, 15 * 60_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? ""))) return { error: "Code invalide" };
   await updateSession({ mfaPassed: true });
-  redirect(safeNext(str(fd, "next")));
+  return { go: safeNext(str(fd, "next")) };
 }
 
 export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -55,7 +55,7 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
     throw e;
   }
   // requireCtx impose la 2FA avant cette page quand elle est obligatoire.
-  redirect("/signup/pret");
+  return { go: "/signup/pret" };
 }
 
 /** Pendant l'inscription, donc sans compte : débit limité par adresse, données publiques de l'État seulement. */
@@ -101,7 +101,7 @@ export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<A
   const s = await requireUser();
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? "", true))) return { error: "Code invalide, réessayez" };
   await updateSession({ mfaPassed: true });
-  redirect(str(fd, "next") === "/signup/pret" ? "/signup/pret" : "/");
+  return { go: str(fd, "next") === "/signup/pret" ? "/signup/pret" : "/" };
 }
 
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
