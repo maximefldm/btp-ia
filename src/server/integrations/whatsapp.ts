@@ -64,8 +64,8 @@ export interface WaVoice { url?: string; id?: string; mime?: string; number: str
 export async function whatsappMedia(m: WaVoice, max: number): Promise<Uint8Array> {
   const get = (url: string, headers?: HeadersInit) => fetch(url, { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   let res = m.url?.startsWith("https://") ? await get(m.url) : null;
-  // L'adresse expire : l'identifiant reste valable plus longtemps.
-  if (!res?.ok && m.id) res = await get(`https://api.telnyx.com/v2/whatsapp/media/${encodeURIComponent(m.number)}/${encodeURIComponent(m.id)}`, { Authorization: `Bearer ${process.env.TELNYX_API_KEY ?? ""}` });
+  // L'adresse expire, parfois avec une page d'erreur à la place du son : l'identifiant reste valable plus longtemps.
+  if ((!res?.ok || /json|html|xml/.test(res.headers.get("content-type") ?? "")) && m.id) res = await get(`https://api.telnyx.com/v2/whatsapp/media/${encodeURIComponent(m.number)}/${encodeURIComponent(m.id)}`, { Authorization: `Bearer ${process.env.TELNYX_API_KEY ?? ""}` });
   if (!res?.ok) throw new AppError("Ce message vocal n'est plus disponible chez WhatsApp. Écoutez-le sur votre téléphone.", "not_found");
   if (Number(res.headers.get("content-length")) > max) throw new AppError("Message vocal trop long", "limit");
   const bytes = new Uint8Array(await res.arrayBuffer());
