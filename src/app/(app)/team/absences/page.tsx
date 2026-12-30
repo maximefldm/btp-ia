@@ -5,7 +5,7 @@ import { requirePage } from "@/server/lib/page";
 import { can } from "@/server/permissions";
 import { today } from "@/server/services/_base";
 import { listAbsences, listWorkers, pendingAbsences, sickLeaves } from "@/server/services/workers";
-import { AbsenceFields, ProofInput } from "@/components/absence-fields";
+import { AbsenceAsks, AbsenceFields, ProofInput } from "@/components/absence-fields";
 import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select } from "@/components/ui";
@@ -48,10 +48,9 @@ export default async function AbsencesPage() {
   const boss = ctx.role === "owner" || ctx.role === "admin";
   return (
     <>
-      <PageHeader title="Absences" subtitle={manage ? `${pending.length ? `${pending.length} demande${pending.length > 1 ? "s" : ""} en attente de réponse` : "Aucune demande en attente"}${unseen ? `, ${unseen} arrêt${unseen > 1 ? "s" : ""} maladie à voir` : ""}` : "Vos demandes et leurs réponses"} actions={(ctx.workerId || workers.length > 0) && <AddPanel label={workers.length ? "Enregistrer une absence" : "Demander une absence"}><ActionForm action={createAbsenceAction} submit={workers.length ? "Enregistrer" : "Envoyer"} className="space-y-4">
-              {workers.length > 0 && <Select label="Intervenant" name="workerId" defaultValue={workers.some((w) => w.id === ctx.workerId) ? ctx.workerId! : undefined} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />}
-              <AbsenceFields mine={!boss && workers.length === 0} />
-              {!boss && workers.length > 0 && <p className="text-xs text-muted">Votre propre absence passe par un autre responsable.</p>}
+      <PageHeader title="Absences" subtitle={manage ? `${pending.length ? `${pending.length} demande${pending.length > 1 ? "s" : ""} en attente de réponse` : "Aucune demande en attente"}${unseen ? `, ${unseen} arrêt${unseen > 1 ? "s" : ""} maladie à voir` : ""}` : "Vos demandes et leurs réponses"} actions={(ctx.workerId || workers.length > 0) && <AddPanel label={workers.length ? "Enregistrer une absence" : "Demander une absence"}><ActionForm action={createAbsenceAction} hideSubmit>
+              <AbsenceAsks mine={!boss && workers.length === 0} submit={workers.length ? "Enregistrer" : "Envoyer"} me={workers.some((w) => w.id === ctx.workerId) ? ctx.workerId! : undefined} people={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
+              {!boss && workers.length > 0 && <p className="mt-3 text-sm text-ink-2">Votre propre absence passe par un autre responsable.</p>}
             </ActionForm></AddPanel>} />
         <div className="grid items-start gap-4 xl:grid-cols-2">
           {sick.length > 0 && (

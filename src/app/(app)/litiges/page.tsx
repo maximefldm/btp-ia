@@ -9,6 +9,8 @@ import { listClients } from "@/server/services/clients";
 import { AddPanel } from "@/components/add-panel";
 import { PhotoIntro } from "@/components/photo-card";
 import { photoFor } from "@/lib/modules";
+import { Asks } from "@/components/asks";
+import { firstOf } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { createDisputeAction } from "@/app/_actions/followup";
@@ -25,12 +27,13 @@ export default async function DisputesPage({ searchParams }: { searchParams: Pro
   const [rows, sites, clients] = await Promise.all([orNotFound(listDisputes(ctx, site || undefined)), listSites(ctx, {}), allSites && can(ctx, "clients.read") ? listClients(ctx, {}) : []]);
   const create = (
     <AddPanel label="Ouvrir un dossier" intro="Quelques mots suffisent. Les preuves déjà dans BTP IA sont cherchées toutes seules.">
-      <ActionForm action={createDisputeAction} submit="Ouvrir le dossier" className="space-y-4">
-        <Field label="Titre" name="title" required maxLength={200} placeholder="Retard contesté, malfaçon…" />
-        <Select label="Chantier" name="siteId" defaultValue={site ?? ""} options={[...(allSites ? [{ value: "", label: "Aucun" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-        {clients.length > 0 && <Select label="Ou client" name="clientId" options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
-        <TextArea label="Ce qui est contesté" name="subject" rows={4} maxLength={4000} />
-        <div className="grid grid-cols-2 gap-3"><Field label="Du" name="fromDate" type="date" /><Field label="Au" name="toDate" type="date" /></div>
+      <ActionForm action={createDisputeAction} hideSubmit>
+        <Asks submit="Ouvrir le dossier" asks={[
+          { q: "Que s'est-il passé ?", bare: true, quick: [{ name: "title", options: ["Facture non payée", "Retard contesté", "Malfaçon reprochée", "Travaux en plus refusés", "Dégât sur le chantier"].map((x) => ({ value: x, label: x })), go: true }], fields: <Field label="Titre" name="title" required maxLength={200} placeholder="Retard contesté, malfaçon…" /> },
+          { q: "Sur quel chantier ?", any: { in: "[name=siteId], [name=clientId]", say: clients.length > 0 ? "Choisissez un chantier ou un client." : "Choisissez un chantier." }, why: clients.length > 0 ? "Sans chantier, choisissez le client." : undefined, quick: site ? undefined : [{ name: "siteId", options: firstOf(sites.map((s) => ({ value: s.id, label: s.name }))), go: true }], fields: <><Select label="Chantier" name="siteId" defaultValue={site ?? ""} options={[...(allSites ? [{ value: "", label: "Aucun" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />{clients.length > 0 && <Select label="Ou client" name="clientId" options={[{ value: "", label: "Aucun" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}</> },
+          { q: "Racontez avec vos mots", why: "Ce que l'autre conteste, et ce que vous répondez.", bare: true, fields: <TextArea label="Ce qui est contesté" name="subject" rows={5} maxLength={4000} /> },
+          { q: "Entre quelles dates ?", why: "Je chercherai les photos, messages et documents de cette période. Sans date, je prends tout le chantier.", fields: <><Field label="Du" name="fromDate" type="date" /><Field label="Au" name="toDate" type="date" /></> },
+        ]} />
       </ActionForm>
     </AddPanel>
   );

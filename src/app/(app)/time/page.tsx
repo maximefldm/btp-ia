@@ -7,6 +7,8 @@ import { MAX_SHIFT_HOURS, currentEntry, listTime, parisDay, timeToConfirm, total
 import { listSites } from "@/server/services/sites";
 import { listWorkers } from "@/server/services/workers";
 import { AddPanel } from "@/components/add-panel";
+import { Asks } from "@/components/asks";
+import { asButtons } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { ShiftTimes } from "@/components/shift-times";
 import { ClockInForm } from "@/components/clock-in";
@@ -57,14 +59,12 @@ export default async function TimePage({ searchParams }: { searchParams: Promise
         subtitle={`Semaine du ${dateFr(from)} au ${dateFr(to)}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            {can(ctx, "time.write") && activeSites.length > 0 && (ctx.workerId || workers.length > 0) && <AddPanel label="Saisir des heures"><ActionForm action={recordTimeAction} className="space-y-4">
-                {workers.length > 0 && (
-                  <Select label="Personne" name="workerId" defaultValue={ctx.workerId ?? ""} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} />
-                )}
-                <Select label="Chantier" name="siteId" options={activeSites.map((s) => ({ value: s.id, label: s.name }))} />
-                <Field label="Date du début" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} />
-                <ShiftTimes max={MAX_SHIFT_HOURS} />
-                <Field label="Note" name="note" maxLength={500} />
+            {can(ctx, "time.write") && activeSites.length > 0 && (ctx.workerId || workers.length > 0) && <AddPanel label="Saisir des heures"><ActionForm action={recordTimeAction} hideSubmit>
+                <Asks submit="Enregistrer" asks={[
+                  ...(workers.length > 0 ? [{ q: "Pour qui ?", bare: true, quick: [asButtons("workerId", workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() })))], fields: <Select label="Personne" name="workerId" defaultValue={ctx.workerId ?? ""} options={workers.map((w) => ({ value: w.id, label: `${w.firstName} ${w.lastName}`.trim() }))} /> }] : []),
+                  { q: "Sur quel chantier ?", bare: true, quick: [asButtons("siteId", activeSites.map((s) => ({ value: s.id, label: s.name })), 6)], fields: <Select label="Chantier" name="siteId" options={activeSites.map((s) => ({ value: s.id, label: s.name }))} /> },
+                  { q: "Quel jour, de quand à quand ?", why: "Une journée habituelle est déjà écrite.", fields: <div className="space-y-3 sm:col-span-2"><Field label="Date du début" name="date" type="date" required defaultValue={format(new Date(), "yyyy-MM-dd")} /><ShiftTimes max={MAX_SHIFT_HOURS} /><Field label="Note" name="note" maxLength={500} /></div> },
+                ]} />
               </ActionForm></AddPanel>}
             <Link href={week(-1)} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine précédente">
               ←

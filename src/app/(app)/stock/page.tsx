@@ -2,6 +2,7 @@ import Link from "@/components/link";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listStock, listSuppliers } from "@/server/services/stock";
+import { Asks } from "@/components/asks";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Empty, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 import { saveStockItemAction } from "@/app/_actions/stock";
@@ -30,19 +31,15 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
         actions={
           <>
             {manager && (
-              <AddPanel label="Ajouter un article" intro="Seul le nom est obligatoire.">
-                <ActionForm action={saveStockItemAction} className="space-y-4">
-                  <Select label="Type" name="kind" options={[{ value: "consumable", label: "Consommable" }, { value: "equipment", label: "Outil ou machine (avec QR code)" }]} />
-                  <Field label="Nom" name="name" required maxLength={200} />
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Référence" name="sku" maxLength={60} />
-                    <Field label="Unité" name="unit" defaultValue="u" maxLength={20} />
-                    <Field label="Quantité initiale" name="quantity" inputMode="decimal" placeholder="0" />
-                    <Field label="Prévenir en dessous de" name="minQuantity" inputMode="decimal" />
-                    <Field label="Coût unitaire HT (€)" name="unitCost" inputMode="decimal" />
-                    <Field label="Emplacement" name="location" maxLength={120} />
-                  </div>
-                  {suppliers.length > 0 && <Select label="Fournisseur" name="supplierId" options={[{ value: "", label: "Aucun" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} />}
+              <AddPanel label="Ajouter un article">
+                <ActionForm action={saveStockItemAction} hideSubmit>
+                  <Asks submit="Ajouter" asks={[
+                    { q: "Une fourniture ou un outil ?", bare: true, quick: [{ name: "kind", options: [{ value: "consumable", label: "Une fourniture" }, { value: "equipment", label: "Un outil ou une machine" }], only: true, go: true }], fields: <Select label="Type" name="kind" options={[{ value: "consumable", label: "Consommable" }, { value: "equipment", label: "Outil ou machine (avec QR code)" }]} /> },
+                    { q: "Comment ça s'appelle ?", bare: true, fields: <Field label="Nom" name="name" required maxLength={200} placeholder="Vis inox 5 x 50" /> },
+                    { q: "Combien en avez-vous ?", quick: [{ name: "unit", options: ["u", "boîte", "sac", "m", "m²", "kg", "L"].map((x) => ({ value: x, label: x })) }], fields: <><Field label="Quantité initiale" name="quantity" inputMode="decimal" placeholder="0" /><Field label="Unité" name="unit" defaultValue="u" maxLength={20} /></> },
+                    { q: "Je vous préviens à partir de combien ?", why: "En dessous, je prépare la commande.", bare: true, fields: <Field label="Prévenir en dessous de" name="minQuantity" inputMode="decimal" placeholder="10" /> },
+                    { q: "Autre chose à noter ?", why: "Rien n'est obligatoire.", fields: <><Field label="Emplacement" name="location" maxLength={120} /><Field label="Coût unitaire HT (€)" name="unitCost" inputMode="decimal" /><Field label="Référence" name="sku" maxLength={60} />{suppliers.length > 0 && <Select label="Fournisseur" name="supplierId" options={[{ value: "", label: "Aucun" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} />}</> },
+                  ]} />
                 </ActionForm>
               </AddPanel>
             )}

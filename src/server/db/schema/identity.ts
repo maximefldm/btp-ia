@@ -118,9 +118,11 @@ export interface CompanySettings {
 export interface CashSettings {
   balanceCents: number;
   balanceOn: string; // AAAA-MM-JJ
-  payrollCents?: number | null; // salaires et cotisations par mois ; vide = estimé d'après les pointages
+  payrollCents?: number | null; // salaires et cotisations par mois ; vide = estimé d'après l'équipe ou les pointages
   fixed: { label: string; cents: number; day: number }[]; // charges fixes mensuelles TTC
   vat: "monthly" | "quarterly" | "none";
+  /** Rempli par l'application d'après le relevé : à confirmer par le patron. */
+  auto?: boolean;
 }
 
 export interface JobSearch {

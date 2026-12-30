@@ -75,6 +75,12 @@ export async function clientChoices(ctx: Ctx) {
   return read(ctx, async (tx) => tx.select({ id: clients.id, name: clients.name }).from(clients).where(and(isNull(clients.deletedAt), await clientScope(tx, ctx))).orderBy(sql`lower(${clients.name})`).limit(5000));
 }
 
+/** Derniers clients avec leur adresse : un nouveau chantier la reprend. */
+export async function clientPlaces(ctx: Ctx) {
+  requirePerm(ctx, "clients.read");
+  return read(ctx, async (tx) => tx.select({ id: clients.id, name: clients.name, address: clients.address, postalCode: clients.postalCode, city: clients.city }).from(clients).where(and(isNull(clients.deletedAt), await clientScope(tx, ctx))).orderBy(desc(clients.createdAt)).limit(300));
+}
+
 /** Fiche client avec navigation : chantiers, devis, factures. */
 export async function getClient(ctx: Ctx, id: string) {
   requirePerm(ctx, "clients.read");

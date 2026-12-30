@@ -4,6 +4,8 @@ import { can } from "@/server/permissions";
 import { canSource } from "@/server/services/sourcing";
 import { listPurchaseOrders, listStock, listSuppliers } from "@/server/services/stock";
 import { listSites } from "@/server/services/sites";
+import { Asks } from "@/components/asks";
+import { asButtons, dayChoices } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Table, Td, TextArea, LinkButton } from "@/components/ui";
 import { createPurchaseOrderAction, saveSupplierAction } from "@/app/_actions/stock";
@@ -67,21 +69,13 @@ export default async function PurchasesPage({ searchParams }: { searchParams: Pr
           </Card>
           {canRequest && suppliers.length > 0 && (
             <div id="nouvelle" className="scroll-mt-24"><Card title="Nouvelle commande">
-              <ActionForm action={createPurchaseOrderAction} submit={can(ctx, "purchasing.approve") ? "Créer la commande" : "Envoyer la demande"} className="space-y-3">
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Select label="Fournisseur" name="supplierId" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} />
-                  <Select label="Chantier" name="siteId" defaultValue={site} options={[...(ctx.grants.get("purchasing.request")?.scope === "all" ? [{ value: "", label: "Dépôt" }] : []), ...siteOpts]} />
-                  <Field label="Livraison souhaitée" name="expectedDate" type="date" />
-                </div>
-                <fieldset className="space-y-2">
-                  <legend className="text-xs font-medium text-ink-2">Lignes (laissez vides celles qui ne servent pas)</legend>
-                  {[0, 1, 2].map(orderLine)}
-                  <details>
-                    <summary className="cursor-pointer text-sm text-accent">Plus de lignes</summary>
-                    <div className="mt-2 space-y-2">{[3, 4, 5, 6, 7].map(orderLine)}</div>
-                  </details>
-                </fieldset>
-                <TextArea label="Notes pour le fournisseur" name="notes" rows={2} maxLength={2000} />
+              <ActionForm action={createPurchaseOrderAction} hideSubmit>
+                <Asks submit={can(ctx, "purchasing.approve") ? "Créer la commande" : "Envoyer la demande"} asks={[
+                  { q: "Chez quel fournisseur ?", bare: true, quick: [asButtons("supplierId", suppliers.map((s) => ({ value: s.id, label: s.name })), 6)], fields: <Select label="Fournisseur" name="supplierId" options={suppliers.map((s) => ({ value: s.id, label: s.name }))} /> },
+                  { q: "Que faut-il commander ?", any: { in: "[name$='_item'], [name$='_label']", say: "Écrivez au moins un produit." }, why: "Laissez vides les lignes qui ne servent pas.", fields: <div className="space-y-2 sm:col-span-2">{[0, 1, 2].map(orderLine)}<details><summary className="cursor-pointer text-[15px] text-accent">Plus de lignes</summary><div className="mt-2 space-y-2">{[3, 4, 5, 6, 7].map(orderLine)}</div></details></div> },
+                  { q: "Où et quand le livrer ?", quick: [{ name: "expectedDate", options: dayChoices().slice(1) }], fields: <><Select label="Chantier" name="siteId" defaultValue={site} options={[...(ctx.grants.get("purchasing.request")?.scope === "all" ? [{ value: "", label: "Dépôt" }] : []), ...siteOpts]} /><Field label="Livraison souhaitée" name="expectedDate" type="date" /></> },
+                  { q: "Un mot pour le fournisseur ?", why: "Rien n'est obligatoire.", bare: true, fields: <TextArea label="Notes pour le fournisseur" name="notes" rows={2} maxLength={2000} /> },
+                ]} />
               </ActionForm>
             </Card></div>
           )}

@@ -7,6 +7,8 @@ import { listTasks } from "@/server/services/tasks";
 import { listSites } from "@/server/services/sites";
 import { listClients } from "@/server/services/clients";
 import { listWorkers } from "@/server/services/workers";
+import { Asks } from "@/components/asks";
+import { dayChoices } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Check } from "@/components/check";
 import { autoSendOf } from "@/lib/auto-send";
@@ -119,20 +121,13 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
             </Card>
             <Card title="Nouveau rendez-vous">
               <div id="nouveau" />
-              <ActionForm action={createAppointmentAction} className="space-y-2">
-                <Field label="Objet" name="title" required maxLength={200} placeholder="Visite technique, réunion de chantier…" />
-                <Field label="Jour" name="day" type="date" required defaultValue={ok(p.day) ?? today} />
-                <div className="grid grid-cols-2 gap-2">
-                  <Field label="Début" name="start" type="time" required defaultValue={hh(p.start) ?? "09:00"} />
-                  <Field label="Fin" name="end" type="time" required defaultValue={hh(p.end) ?? "10:00"} />
-                </div>
-                {siteOpts.length > 0 && <Select label="Chantier" name="siteId" defaultValue={p.site ?? ""} options={[{ value: "", label: "—" }, ...siteOpts]} />}
-                {clients.length > 0 && <Select label="Client" name="clientId" defaultValue="" options={[{ value: "", label: "Celui du chantier" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}
-                {workerOpts.length > 0 && <Select label="Intervenants" name="workerIds" multiple defaultValue={chosen} options={workerOpts} />}
-                <Field label="Lieu" name="location" maxLength={300} />
-                <Field label="Notes" name="notes" maxLength={2000} />
-                <Check name="remindClient" label="Prévenir le client avant le rendez-vous" />
-                <p className="text-xs text-muted">{reminding ? "Il verra l'objet, l'heure et le lieu, jamais les notes." : "Aucun rappel ne part pour l'instant : la direction doit l'activer dans Automatisations."}</p>
+              <ActionForm action={createAppointmentAction} hideSubmit>
+                <Asks key={`${p.day}${p.start}`} submit="Créer le rendez-vous" asks={[
+                  { q: "Quel rendez-vous ?", bare: true, quick: [{ name: "title", options: ["Visite technique", "Réunion de chantier", "Remise du devis", "Réception des travaux"].map((x) => ({ value: x, label: x })), go: true }], fields: <Field label="Objet" name="title" required maxLength={200} placeholder="Visite technique…" /> },
+                  { q: "Quand ?", quick: [{ name: "day", options: dayChoices(today) }], fields: <><Field label="Jour" name="day" type="date" required defaultValue={ok(p.day) ?? today} className="sm:col-span-2" /><Field label="Début" name="start" type="time" required defaultValue={hh(p.start) ?? "09:00"} /><Field label="Fin" name="end" type="time" required defaultValue={hh(p.end) ?? "10:00"} /></> },
+                  { q: "Avec qui ?", fields: <div className="space-y-3 sm:col-span-2">{siteOpts.length > 0 && <Select label="Chantier" name="siteId" defaultValue={p.site ?? ""} options={[{ value: "", label: "Aucun" }, ...siteOpts]} />}{clients.length > 0 && <Select label="Client" name="clientId" defaultValue="" options={[{ value: "", label: "Celui du chantier" }, ...clients.map((c) => ({ value: c.id, label: c.name }))]} />}{workerOpts.length > 0 && <Select label="Intervenants" name="workerIds" multiple defaultValue={chosen} options={workerOpts} />}</div> },
+                  { q: "Où, et que faut-il savoir ?", why: "Rien n'est obligatoire.", fields: <div className="space-y-3 sm:col-span-2"><Field label="Lieu" name="location" maxLength={300} /><Field label="Notes" name="notes" maxLength={2000} /><Check name="remindClient" label="Prévenir le client avant le rendez-vous" /><p className="text-sm text-ink-2">{reminding ? "Il verra l'objet, l'heure et le lieu, jamais les notes." : "Aucun rappel ne part pour l'instant : la direction doit l'activer dans Automatisations."}</p></div> },
+                ]} />
               </ActionForm>
             </Card>
           </div>

@@ -7,6 +7,7 @@ import { can } from "@/server/permissions";
 import { clientChoices } from "@/server/services/clients";
 import { listSites } from "@/server/services/sites";
 import { searchPrices } from "@/server/services/billing";
+import { Asks } from "@/components/asks";
 import { ActionForm } from "@/components/action-form";
 import { ClientPicker } from "@/components/client-picker";
 import { ReverseCharge } from "@/components/reverse-charge";
@@ -34,18 +35,15 @@ export default async function NewQuote({ searchParams }: { searchParams: Promise
         </nav>
       )}
       <Card key={t?.id}>
-        <ActionForm action={createQuoteAction} submit="Créer le devis" className="space-y-4">
+        <ActionForm action={createQuoteAction} hideSubmit>
           {t && <input type="hidden" name="templateId" value={t.id} />}
           {opportunity && <input type="hidden" name="opportunityId" value={opportunity.id} />}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Objet" name="title" defaultValue={opportunity?.title ?? t?.title ?? undefined} placeholder="Rénovation de la salle de bains" required className="sm:col-span-3" />
-            <ClientPicker clients={clients.map((c) => ({ id: c.id, name: c.name }))} defaultValue={clientId ?? sites.find((s) => s.id === siteId)?.clientId ?? undefined} canCreate={can(ctx, "clients.write")} />
-            <Select label="Chantier" name="siteId" defaultValue={siteId ?? ""} options={[{ value: "", label: "— Aucun —" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-            <Field label="Valable jusqu'au" name="validUntil" type="date" hint="30 jours si vide" />
-          </div>
-          <QuoteEditor initial={t?.lines} showCosts={can(ctx, "field.site.budget")} prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />
-          {!ctx.settings.legal?.vatExempt && <ReverseCharge />}
-          <TextArea label="Conditions / notes" name="notes" defaultValue={t?.notes ?? undefined} />
+          <Asks submit="Créer le devis" asks={[
+            { q: "C'est pour quel client ?", quick: [{ name: "clientId", options: clients.slice(0, 5).map((c) => ({ value: c.id, label: c.name })), go: true }, ...(can(ctx, "clients.write") ? [{ name: "clientId", options: [{ value: "new", label: "Nouveau client" }] }] : [])], fields: <ClientPicker clients={clients.map((c) => ({ id: c.id, name: c.name }))} defaultValue={clientId ?? sites.find((s) => s.id === siteId)?.clientId ?? undefined} canCreate={can(ctx, "clients.write")} /> },
+            { q: "Pour faire quoi ?", bare: true, quick: [{ name: "title", options: ["Rénovation de la salle de bains", "Rénovation de la cuisine", "Peinture", "Réfection de la toiture", "Mise aux normes électriques"].map((x) => ({ value: x, label: x })), go: true }], fields: <Field label="Objet" name="title" defaultValue={opportunity?.title ?? t?.title ?? undefined} placeholder="Rénovation de la salle de bains" required /> },
+            { q: "Que comprend-il ?", why: "Tapez les premières lettres : vos prix se remplissent tout seuls.", fields: <div className="space-y-4 sm:col-span-2"><QuoteEditor initial={t?.lines} showCosts={can(ctx, "field.site.budget")} prices={prices} vatExempt={!!ctx.settings.legal?.vatExempt} defaultVat={ctx.settings.defaultVatRate ?? 20} />{!ctx.settings.legal?.vatExempt && <ReverseCharge />}</div> },
+            { q: "Autre chose à préciser ?", why: "Rien n'est obligatoire. Sans date, le devis est valable 30 jours.", fields: <><Select label="Chantier" name="siteId" defaultValue={siteId ?? ""} options={[{ value: "", label: "Se créera à la signature" }, ...sites.map((s) => ({ value: s.id, label: s.name }))]} /><Field label="Valable jusqu'au" name="validUntil" type="date" /><TextArea label="Conditions / notes" name="notes" defaultValue={t?.notes ?? undefined} className="sm:col-span-2" /></> },
+          ]} />
         </ActionForm>
       </Card>
     </>

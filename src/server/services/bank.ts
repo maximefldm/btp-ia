@@ -7,6 +7,7 @@ import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read } from "./_base";
 import { paymentInput, recordPaymentTx } from "./billing";
+import { cashFromStatement } from "./cash";
 import { mapColumns, norm, parseCsv } from "./onboarding";
 
 /**
@@ -99,7 +100,36 @@ function parseBankCsv(text: string, skipped: { line: number; reason: string }[])
   return out;
 }
 
-export interface BankImportReport { imported: number; duplicates: number; skipped: { line: number; reason: string }[]; autoMatched: number }
+/** Solde écrit dans le fichier : balise du relevé OFX, ligne d'en-tête (« Solde au 30/12/2026 ; 12 500,00 ») ou colonne « Solde » d'un CSV. */
+export function statementBalance(text: string): { cents: number; on: string } | null {
+  const ofx = text.split(/<LEDGERBAL>/i)[1];
+  if (ofx) {
+    const cents = parseSignedCents(ofx.match(/<BALAMT>([^<\r\n]*)/i)?.[1]?.trim()), on = parseBankDate(ofx.match(/<DTASOF>([^<\r\n]*)/i)?.[1]);
+    return cents != null && on ? { cents, on } : null;
+  }
+  const rows = parseCsv(text);
+  const at = rows.findIndex((r) => { const c = mapColumns(r, COLS); return c.date !== undefined && c.label !== undefined; });
+  if (at < 0) return null;
+  const dates = rows.slice(at + 1).map((r) => parseBankDate(r[mapColumns(rows[at], COLS).date]));
+  const end = dates.reduce<string>((a, d) => (d && d > a ? d : a), "");
+  const col = rows[at].findIndex((h) => /^solde/.test(norm(h)));
+  if (col >= 0 && end) {
+    // Relevé du plus récent au plus ancien, ou l'inverse : la dernière opération du dernier jour.
+    const first = dates.find((d) => d), i = first === end && dates.filter((d) => d).at(-1) !== end ? dates.indexOf(end) : dates.lastIndexOf(end);
+    const cents = parseSignedCents(rows[at + 1 + i][col]);
+    if (cents != null) return { cents, on: end };
+  }
+  for (const r of rows.slice(0, at)) {
+    const line = r.join(" ");
+    if (!/solde/i.test(line) || /initial|ancien|debut|début|précédent|precedent/i.test(line)) continue;
+    const on = parseBankDate(line.match(/\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}/)?.[0]) ?? end;
+    const cents = r.map((c) => (/[/]/.test(c) || /\d{4}-\d{2}/.test(c) ? null : parseSignedCents(c))).find((c) => c != null) ?? parseSignedCents(line.match(/-?\d[\d\s.\u00a0\u202f]*,\d{2}(?=\s*(?:€|EUR)?\s*$)/i)?.[0]);
+    if (cents != null && on) return { cents, on };
+  }
+  return null;
+}
+
+export interface BankImportReport { /** Solde lu dans le relevé et repris par la trésorerie. */ balance: { cents: number; on: string } | null; imported: number; duplicates: number; skipped: { line: number; reason: string }[]; autoMatched: number }
 
 /** Importe un relevé. Réimporter le même fichier (ou un relevé qui chevauche) n'ajoute pas de doublons. */
 export async function importStatement(ctx: Ctx, text: string): Promise<BankImportReport> {
@@ -126,7 +156,9 @@ export async function importStatement(ctx: Ctx, text: string): Promise<BankImpor
     return count;
   });
   const autoMatched = inserted ? (await autoMatch(ctx)).matched : 0;
-  return { imported: inserted, duplicates: values.length - inserted, skipped: skipped.slice(0, 50), autoMatched };
+  const found = statementBalance(text);
+  const balance = found && (await cashFromStatement(ctx, found)) ? found : null;
+  return { balance, imported: inserted, duplicates: values.length - inserted, skipped: skipped.slice(0, 50), autoMatched };
 }
 
 type OpenInvoice = { id: string; number: string | null; title: string; clientName: string; remaining: number; now: number; dueDate: string | null };
