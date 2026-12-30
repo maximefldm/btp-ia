@@ -6,6 +6,7 @@ export const WEBSITE_SALE = "website" as const;
 
 /** `photo` : une photo fournie (clé de STOCK) ou une photo de l'entreprise (id du document). */
 export interface WebsiteService { photo: string; title: string; text: string }
+export interface WebsiteQuality { title: string; text: string }
 export interface WebsitePhoto { id: string; beforeId?: string | null; title: string; note?: string | null }
 export interface WebsiteContent {
   brand: string;
@@ -18,6 +19,10 @@ export interface WebsiteContent {
   /** Grande photo d'accueil, même règle que les services. */
   hero: string;
   services: WebsiteService[];
+  /** Première année dans le métier, donnée par l'artisan : le site compte les années tout seul. */
+  since?: number | null;
+  /** Façon de travailler, choisie ou écrite par l'artisan. Jamais remplie à sa place. */
+  quality?: WebsiteQuality[];
   jobs: Part[];
   photos: WebsitePhoto[];
   /** L'entreprise a l'accord des clients dont on montre le logement. */
@@ -31,6 +36,18 @@ export interface WebsiteContent {
   mediator?: string | null;
   wantedDomain?: string | null;
 }
+
+/** Engagements proposés dans l'éditeur : l'artisan ajoute ceux qui sont vrais chez lui. */
+export const QUALITY: WebsiteQuality[] = [
+  { title: "Chantier propre", text: "Sols et meubles protégés, nettoyage avant de partir." },
+  { title: "Devis détaillé", text: "Fournitures et main-d'œuvre écrites avant de commencer." },
+  { title: "Un seul interlocuteur", text: "La même personne vous suit du devis à la fin des travaux." },
+  { title: "Finitions vérifiées avec vous", text: "Nous faisons le tour du chantier ensemble à la fin." },
+  { title: "Photos à chaque étape", text: "Vous voyez aussi ce qui sera caché derrière un mur." },
+  { title: "Dates annoncées", text: "Vous connaissez le jour du début et la durée des travaux." },
+];
+export const QUALITY_MAX = 4;
+export const yearsSince = (since?: number | null) => (since ? Math.max(0, new Date().getFullYear() - since) : 0);
 
 export const PARTS = ["toit", "charpente", "murs", "fenetres", "eau", "electricite", "jardin"] as const satisfies readonly Part[];
 

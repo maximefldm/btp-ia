@@ -16,7 +16,7 @@ const common = {
 
 export const EXAMPLES: Record<string, SiteData> = {
   plomberie: {
-    ...common, name: "Lesage Plomberie", trade: "Plombier chauffagiste", city: "Annecy", area: "Annecy et 30 km autour", phone: "04 65 71 45 08", email: "contact@lesage.example", brand: "#0b5cad",
+    ...common, name: "Lesage Plomberie", years: 24, quality: [{ title: "Chantier propre", text: "Sols et meubles protégés, nettoyage avant de partir." }, { title: "Devis détaillé", text: "Fournitures et main-d'œuvre écrites avant de commencer." }, { title: "Un seul interlocuteur", text: "La même personne vous suit du devis à la fin des travaux." }, { title: "Finitions vérifiées avec vous", text: "Nous faisons le tour du chantier ensemble à la fin." }], trade: "Plombier chauffagiste", city: "Annecy", area: "Annecy et 30 km autour", phone: "04 65 71 45 08", email: "contact@lesage.example", brand: "#0b5cad",
     headline: "Votre plombier à Annecy", intro: "Dépannage, salle de bains et chauffage à Annecy et dans les environs.", hero: stock("plomberie"), jobs: ["eau"],
     facts: facts("Annecy et 30 km autour"),
     services: [
@@ -28,7 +28,7 @@ export const EXAMPLES: Record<string, SiteData> = {
     works: [work("douche", "Douche à l'italienne, Seynod"), work("salle-de-bains", "Salle de bains, Annecy-le-Vieux"), work("chauffage", "Salle d'eau, Cran-Gevrier")],
   },
   couverture: {
-    ...common, name: "Tavernel Couverture", trade: "Couvreur zingueur", city: "Rennes", area: "Rennes et 40 km autour", phone: "02 61 91 30 22", email: "contact@tavernel.example", brand: "#a63a1e",
+    ...common, name: "Tavernel Couverture", years: 31, quality: [{ title: "Photos du toit", text: "Vous voyez l'état du toit avant et après, sans monter." }, { title: "Devis détaillé", text: "Fournitures et main-d'œuvre écrites avant de commencer." }, { title: "Chantier protégé", text: "Bâche chaque soir tant que le toit est ouvert." }, { title: "Finitions vérifiées avec vous", text: "Nous faisons le tour du chantier ensemble à la fin." }], trade: "Couvreur zingueur", city: "Rennes", area: "Rennes et 40 km autour", phone: "02 61 91 30 22", email: "contact@tavernel.example", brand: "#a63a1e",
     headline: "Votre couvreur à Rennes", intro: "Toiture, charpente et zinguerie à Rennes et dans les environs.", hero: stock("toit"), jobs: ["toit", "charpente", "fenetres"],
     facts: facts("Rennes et 40 km autour"),
     services: [
@@ -40,7 +40,7 @@ export const EXAMPLES: Record<string, SiteData> = {
     works: [work("toit", "Toiture en tuiles, Cesson-Sévigné"), work("charpentiers", "Charpente neuve, Bruz"), work("cheminee", "Cheminée, Saint-Grégoire")],
   },
   electricite: {
-    ...common, name: "Watteau Électricité", trade: "Électricien", city: "Lille", area: "Lille et sa métropole", phone: "03 53 01 62 19", email: "contact@watteau.example", brand: "#f2b01e",
+    ...common, name: "Watteau Électricité", years: 17, quality: [{ title: "Installation testée", text: "Chaque circuit est contrôlé devant vous avant de partir." }, { title: "Chantier propre", text: "Sols et meubles protégés, nettoyage avant de partir." }, { title: "Devis détaillé", text: "Fournitures et main-d'œuvre écrites avant de commencer." }, { title: "Photos à chaque étape", text: "Vous voyez aussi ce qui sera caché derrière un mur." }], trade: "Électricien", city: "Lille", area: "Lille et sa métropole", phone: "03 53 01 62 19", email: "contact@watteau.example", brand: "#f2b01e",
     headline: "Votre électricien à Lille", intro: "Dépannage, installation et mise aux normes à Lille et dans les environs.", hero: stock("electricien"), jobs: ["electricite", "toit"],
     facts: facts("Lille et sa métropole"),
     services: [
@@ -52,7 +52,7 @@ export const EXAMPLES: Record<string, SiteData> = {
     works: [work("borne", "Borne de recharge, Marcq-en-Barœul"), work("solaire", "Panneaux solaires, Lambersart"), work("cuisine", "Éclairage de cuisine, Lille")],
   },
   construction: {
-    ...common, name: "Brévane Construction", trade: "Construction et rénovation", city: "Nantes", area: "Nantes et 50 km autour", phone: "02 61 91 20 14", email: "contact@brevane.example", brand: "#1d4ed8",
+    ...common, name: "Brévane Construction", years: 38, quality: [{ title: "Un seul interlocuteur", text: "La même personne vous suit du devis à la fin des travaux." }, { title: "Photos à chaque étape", text: "Vous voyez aussi ce qui sera caché derrière un mur." }, { title: "Devis détaillé", text: "Fournitures et main-d'œuvre écrites avant de commencer." }, { title: "Finitions vérifiées avec vous", text: "Nous faisons le tour du chantier ensemble à la fin." }], trade: "Construction et rénovation", city: "Nantes", area: "Nantes et 50 km autour", phone: "02 61 91 20 14", email: "contact@brevane.example", brand: "#1d4ed8",
     headline: "Construction et rénovation à Nantes", intro: "Maison neuve, extension et rénovation à Nantes et dans les environs.", hero: stock("chantier-bois"), jobs: ["murs", "charpente", "toit", "fenetres", "eau", "electricite", "jardin"],
     facts: facts("Nantes et 50 km autour"),
     services: [

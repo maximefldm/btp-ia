@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { inkOn, JOBS, type Part, type Picture, type SiteData } from "./data";
 import "./site.css";
 
@@ -8,24 +8,13 @@ export type QuoteRequest = { jobs: string[]; details: string; name: string; phon
 type Send = (r: QuoteRequest) => Promise<{ ok: boolean; message: string }>;
 
 export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
-  const root = useRef<HTMLDivElement>(null);
   const [jobs, setJobs] = useState<Part[]>([]);
   const toggle = useCallback((p: Part) => { if (site.jobs.includes(p)) setJobs((l) => (l.includes(p) ? l.filter((x) => x !== p) : [...l, p])); }, [site.jobs]);
   const tel = `tel:${site.phone.replace(/[^+\d]/g, "")}`;
   const ink = inkOn(site.brand);
 
-  // Les photos se découvrent en arrivant à l'écran. Sans JavaScript, elles sont là tout de suite.
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    el.dataset.js = "";
-    const seen = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { (e.target as HTMLElement).dataset.in = ""; seen.unobserve(e.target); } }), { threshold: 0.2 });
-    el.querySelectorAll(".as-service").forEach((n) => seen.observe(n));
-    return () => seen.disconnect();
-  }, []);
-
   return (
-    <div ref={root} className="as" data-ink={ink === "#ffffff" ? "light" : "dark"} style={{ "--brand": site.brand, "--ink-brand": ink } as CSSProperties}>
+    <div className="as" data-ink={ink === "#ffffff" ? "light" : "dark"} style={{ "--brand": site.brand, "--ink-brand": ink } as CSSProperties}>
       <header className="as-top">
         <a href="#as-debut" className="as-name">{site.name}{site.trade && <small>{site.trade}{site.city && `, ${site.city}`}</small>}</a>
         <nav aria-label="Le site"><a href="#as-services">Services</a>{site.works.length > 0 && <a href="#as-realisations">Réalisations</a>}{site.reviews.length > 0 && <a href="#as-avis">Avis</a>}<a href="#as-devis">Contact</a></nav>
@@ -35,23 +24,31 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
 
       <main>
         <section className="as-hero" id="as-debut">
-          <Photo picture={site.hero} sizes="100vw" first />
+          <Photo picture={site.hero} first />
           <div className="as-say">
             <h1>{site.headline}</h1>
             <p>{site.intro}</p>
             <div className="as-do"><a className="as-btn" href="#as-devis">Demander un devis</a><a className="as-btn as-white" href={tel}>Appeler le {site.phone}</a></div>
           </div>
+          {!!site.years && <p className="as-years"><b>{site.years}</b><span>{site.years > 1 ? "ans" : "an"}<br />d&apos;expérience</span></p>}
         </section>
-        {site.facts.length > 0 && <dl className="as-facts">{site.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>}
+        <section className="as-proof">
+          {site.quality.length > 0 && (
+            <div className="as-quality">
+              <h2>La qualité du travail</h2>
+              <ul>{site.quality.map((q) => <li key={q.title}><h3>{q.title}</h3><p>{q.text}</p></li>)}</ul>
+            </div>
+          )}
+          {site.facts.length > 0 && <dl className="as-facts">{site.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>}
+        </section>
 
-        <section className="as-band" id="as-services">
+        <section className="as-band as-jobs" id="as-services">
           <h2>Nos services</h2>
           <div className="as-services">
             {site.services.map((s, i) => (
               <article className="as-service" key={i}>
-                <div className="as-frame"><Photo picture={s.picture} sizes="(max-width:820px) 100vw, 50vw" /></div>
-                <h3>{s.title}</h3>
-                <p>{s.text}</p>
+                <Photo picture={s.picture} />
+                <div><h3>{s.title}</h3><p>{s.text}</p><a href="#as-devis">Demander un devis</a></div>
               </article>
             ))}
           </div>
@@ -114,8 +111,9 @@ export function ArtisanSite({ site, send }: { site: SiteData; send: Send }) {
   );
 }
 
-function Photo({ picture, sizes, first }: { picture: Picture; sizes: string; first?: boolean }) {
-  return <img src={picture.src} srcSet={picture.small && `${picture.small} 800w, ${picture.src} ${first ? 2200 : 1300}w`} sizes={sizes} alt={picture.alt} loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" />;
+/** Photo qui remplit l'écran. Sur un téléphone, elle est coupée sur les côtés : il en faut une plus large que l'écran. */
+function Photo({ picture, first }: { picture: Picture; first?: boolean }) {
+  return <img src={picture.src} srcSet={picture.small && `${picture.small} 800w, ${picture.src} 2000w`} sizes="(max-width:820px) 160vw, 100vw" alt={picture.alt} loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" />;
 }
 
 function Compare({ before, after, title, note }: { before: string; after: string; title: string; note: string }) {

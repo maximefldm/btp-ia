@@ -15,7 +15,7 @@ import { photoVersion } from "../lib/photo-versions";
 import { rateLimit } from "../lib/rate-limit";
 import { storage } from "../lib/storage";
 import { isTestCompany } from "../lib/testers";
-import { cityOf, introFor, PARTS, slugify, starterFor, upToDate, WEBSITE_PRICE_HT, WEBSITE_SALE, type WebsiteContent } from "@/lib/website";
+import { cityOf, introFor, PARTS, QUALITY_MAX, slugify, starterFor, upToDate, WEBSITE_PRICE_HT, WEBSITE_SALE, yearsSince, type WebsiteContent } from "@/lib/website";
 import { isStock, stock, type Picture, type SiteData } from "@/components/artisan-site/data";
 import { dateFr, euros } from "@/lib/format";
 import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
@@ -64,6 +64,8 @@ const contentInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   hero: zPhoto,
   services: z.array(z.object({ photo: zPhoto, title: zText(80), text: zText(400) })).min(1, "Gardez au moins un service").max(8),
+  since: z.number().int().min(1900, "Année à vérifier").refine((y) => y <= new Date().getFullYear(), "Année à vérifier").nullish(),
+  quality: z.array(z.object({ title: zText(60), text: zText(160) })).max(QUALITY_MAX, `Gardez ${QUALITY_MAX} engagements au plus`).optional(),
   jobs: z.array(z.enum(PARTS)).min(1, "Choisissez au moins un type de travaux"),
   photos: z.array(z.object({ id: zId, beforeId: zId.nullish(), title: zText(80), note: zOptText(160) })).max(12),
   photosAllowed: z.boolean(),
@@ -154,6 +156,7 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
   return {
     name: c.name, trade: c.trades.join(", "), city: k.city, area: k.area, phone: k.phone, email: k.email, address: c.address ?? undefined, brand: k.brand,
     headline: k.headline, intro: k.intro, hero: picture(k.hero, c.name), services: k.services.map((s) => ({ title: s.title, text: s.text, picture: picture(s.photo, s.title) })), jobs: k.jobs, follow: k.follow, payUrl,
+    years: yearsSince(k.since) || undefined, quality: k.quality ?? [],
     works: k.photos.map((p) => ({ title: p.title, note: p.note ?? "", image: photo(p.id), before: p.beforeId ? photo(p.beforeId) : undefined })),
     pictureNote: [k.hero, ...k.services.map((s) => s.photo)].some(isStock) ? "Photos d'illustration." : undefined,
     reviews, reviewNote: "Avis publiés sur Google, les plus récents d'abord, bons ou mauvais. Nous ne vérifions pas que leurs auteurs ont été clients.",
@@ -255,7 +258,7 @@ export async function buyWebsite(ctx: Ctx, terms: boolean) {
       allowed_payment_method_types: ["card"],
       client_reference_id: ctx.companyId,
       ...(sub?.customer ? { customer: sub.customer, customer_update: { name: "auto" as const, address: "auto" as const } } : { customer_email: u.email, customer_creation: "always" as const }),
-      line_items: [{ quantity: 1, tax_rates: [s.taxRateId], price_data: { currency: "eur", unit_amount: WEBSITE_PRICE_HT, tax_behavior: "exclusive", product_data: { name: "Site web en 3D, payé une seule fois" } } }],
+      line_items: [{ quantity: 1, tax_rates: [s.taxRateId], price_data: { currency: "eur", unit_amount: WEBSITE_PRICE_HT, tax_behavior: "exclusive", product_data: { name: "Site web, payé une seule fois" } } }],
       invoice_creation: { enabled: true },
       metadata: { kind: "website", websiteId: w.id, companyId: ctx.companyId },
       tax_id_collection: { enabled: true },
