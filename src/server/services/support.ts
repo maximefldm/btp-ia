@@ -5,19 +5,33 @@ import { db, withSystem, withTenant, type Tx } from "../db";
 import { aiUsage, companies, documents, invitations, memberships, messages, plans, supportAccessGrants, supportTicketMessages, supportTickets, users } from "../db/schema";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
-import { requirePerm, type Ctx } from "../permissions";
+import { can, requirePerm, type Ctx } from "../permissions";
+import { appUrl } from "../integrations/connections";
+import { sendEmail } from "../integrations/email";
+import { storage } from "../lib/storage";
+import { contactEmail } from "./contact-email";
+import { storePrivateFile, type FileInput } from "./documents";
 import { parse, read, zId, zText } from "./_base";
+import { TICKET_KINDS, type TicketKind } from "@/lib/format";
 
 /**
  * Côté entreprise : tickets vers l'équipe BTP IA et décisions sur les demandes d'accès support.
  * Requêtes bornées à l'entreprise par la RLS (read) et par un filtre explicite.
  */
 
-const ticketInput = z.object({ subject: zText(150), body: zText(5000) });
+const ticketInput = z.object({ kind: z.enum(Object.keys(TICKET_KINDS) as [TicketKind, ...TicketKind[]]), body: zText(5000), context: z.string().trim().max(500).optional() });
+
+/** Ouvert à toute l'équipe. L'espace client écrit à son entreprise, pas à BTP IA. */
+function assertStaff(ctx: Ctx) {
+  if (ctx.role === "client") throw forbidden("Pour toute question, écrivez à l'entreprise qui suit vos travaux");
+}
+/** Chacun suit ses demandes ; ceux qui gèrent les réglages voient celles de toute l'entreprise. */
+const mine = (ctx: Ctx) => and(eq(supportTickets.companyId, ctx.companyId), can(ctx, "admin.settings") ? undefined : eq(supportTickets.userId, ctx.userId));
 
 export async function listMyTickets(ctx: Ctx) {
-  requirePerm(ctx, "admin.settings");
-  const tickets = await read(ctx, (tx) => tx.select().from(supportTickets).where(eq(supportTickets.companyId, ctx.companyId)).orderBy(desc(supportTickets.updatedAt)).limit(50));
+  assertStaff(ctx);
+  const rows = await read(ctx, (tx) => tx.select({ t: supportTickets, authorName: users.name }).from(supportTickets).leftJoin(users, eq(users.id, supportTickets.userId)).where(mine(ctx)).orderBy(desc(supportTickets.updatedAt)).limit(50));
+  const tickets = rows.map((r) => ({ ...r.t, authorName: r.authorName }));
   if (!tickets.length) return [];
   const msgs = await read(ctx, (tx) => tx
     .select({ m: supportTicketMessages, authorName: users.name })
@@ -33,12 +47,38 @@ export async function listMyTickets(ctx: Ctx) {
   return tickets.map((t) => ({ ...t, thread: msgs.filter((x) => x.m.ticketId === t.id) }));
 }
 
-export async function createTicket(ctx: Ctx, input: z.input<typeof ticketInput>) {
-  requirePerm(ctx, "admin.settings");
+export async function createTicket(ctx: Ctx, input: z.input<typeof ticketInput>, file?: FileInput | null) {
+  assertStaff(ctx);
   const d = parse(ticketInput, input);
-  const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: d.subject, body: d.body }).returning());
-  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject: d.subject } }));
+  const line = d.body.split("\n")[0].trim(), subject = line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+  const stored = file ? await storePrivateFile(ctx, file) : null;
+  const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, kind: d.kind, subject, body: d.body, context: d.context || null, fileKey: stored?.key, fileMime: stored?.mime }).returning());
+  await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject } }));
   return t;
+}
+
+/** Prévient l'équipe BTP IA par email. La demande est déjà enregistrée : sans adresse ni service d'envoi, elle attend dans l'administration. */
+export async function emailTeam(ctx: Ctx, ticketId: string, text: string) {
+  const to = await contactEmail();
+  if (!to) return;
+  const [row] = await read(ctx, (tx) => tx.select({ t: supportTickets, email: users.email }).from(supportTickets).innerJoin(users, eq(users.id, ctx.userId)).where(and(eq(supportTickets.id, ticketId), mine(ctx))));
+  if (!row) return;
+  const { t, email } = row;
+  const r = await sendEmail({
+    to,
+    replyTo: email,
+    onBehalfOf: ctx.companyId,
+    subject: `[${TICKET_KINDS[t.kind as TicketKind] ?? "Demande"}] ${t.subject}`,
+    text: [`${ctx.userName} (${ctx.companyName}) a écrit :`, "", text, "", t.fileKey ? "Une photo est jointe à la demande." : "", t.context ?? "", "", `Répondre dans l'application : ${appUrl()}/admin/tickets/${t.id}`].filter((l, i, all) => l || all[i - 1]).join("\n"),
+  });
+  if (!r.sent) console.warn("[support] email à l'équipe non envoyé :", r.reason);
+}
+
+/** Photo jointe : l'auteur, ou ceux qui gèrent les réglages de l'entreprise. */
+export async function readTicketFile(ctx: Ctx, ticketId: string) {
+  const t = await ownTicket(ctx, ticketId);
+  if (!t.fileKey) throw notFound("Photo");
+  return { mime: t.fileMime ?? "application/octet-stream", bytes: await storage().get(t.fileKey) };
 }
 
 const reportInput = z.object({ kind: z.enum(["ai", "message"]), id: z.uuid().optional(), text: z.string().trim().max(4000).optional() });
@@ -47,7 +87,7 @@ const reportInput = z.object({ kind: z.enum(["ai", "message"]), id: z.uuid().opt
 export async function reportContent(ctx: Ctx, input: z.input<typeof reportInput>) {
   const d = parse(reportInput, input);
   if (d.kind === "ai") {
-    const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, subject: "Réponse de l'IA signalée", body: d.text || "(réponse non jointe)" }).returning());
+    const [t] = await read(ctx, (tx) => tx.insert(supportTickets).values({ companyId: ctx.companyId, userId: ctx.userId, kind: "problem", subject: "Réponse de l'IA signalée", body: d.text || "(réponse non jointe)" }).returning());
     await withTenant(ctx.companyId, (tx) => record(tx, ctx, { type: "support.ticket_created", entityType: "support_ticket", entityId: t.id, payload: { subject: t.subject } }));
     return;
   }
@@ -64,21 +104,21 @@ export async function reportContent(ctx: Ctx, input: z.input<typeof reportInput>
 }
 
 async function ownTicket(ctx: Ctx, ticketId: string) {
-  const [t] = await read(ctx, (tx) => tx.select().from(supportTickets).where(and(eq(supportTickets.id, parse(zId, ticketId)), eq(supportTickets.companyId, ctx.companyId))));
+  assertStaff(ctx);
+  const [t] = await read(ctx, (tx) => tx.select().from(supportTickets).where(and(eq(supportTickets.id, parse(zId, ticketId)), mine(ctx))));
   if (!t) throw notFound("Ticket");
   return t;
 }
 
 export async function replyMyTicket(ctx: Ctx, ticketId: string, body: string) {
-  requirePerm(ctx, "admin.settings");
   const t = await ownTicket(ctx, ticketId);
   const text = parse(zText(5000), body);
   await read(ctx, (tx) => tx.insert(supportTicketMessages).values({ ticketId: t.id, authorUserId: ctx.userId, body: text }));
   await read(ctx, (tx) => tx.update(supportTickets).set({ status: "open", updatedAt: new Date() }).where(eq(supportTickets.id, t.id)));
+  return { id: t.id, text };
 }
 
 export async function closeMyTicket(ctx: Ctx, ticketId: string) {
-  requirePerm(ctx, "admin.settings");
   const t = await ownTicket(ctx, ticketId);
   await read(ctx, (tx) => tx.update(supportTickets).set({ status: "closed", updatedAt: new Date() }).where(eq(supportTickets.id, t.id)));
 }

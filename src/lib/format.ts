@@ -94,6 +94,8 @@ export const SUB_STATUS: Record<string, { label: string; tone: Tone }> = {
   past_due: { label: "Impayé", tone: "amber" },
   cancelled: { label: "Résiliée", tone: "gray" },
 };
+export const TICKET_KINDS = { problem: "Problème", question: "Question", idea: "Idée" } as const;
+export type TicketKind = keyof typeof TICKET_KINDS;
 export const TICKET_STATUS: Record<string, { label: string; tone: Tone }> = {
   open: { label: "Ouvert", tone: "amber" },
   answered: { label: "Répondu", tone: "blue" },

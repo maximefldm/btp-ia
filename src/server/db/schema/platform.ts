@@ -51,6 +51,12 @@ export const supportTickets = pgTable(
     body: text("body").notNull(),
     status: text("status").notNull().default("open"), // open | answered | closed
     priority: integer("priority").notNull().default(2),
+    kind: text("kind").notNull().default("question"), // question | problem | idea
+    /** Page et appareil d'où part la demande, relevés à l'envoi. */
+    context: text("context"),
+    /** Photo ou capture jointe. */
+    fileKey: text("file_key"),
+    fileMime: text("file_mime"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

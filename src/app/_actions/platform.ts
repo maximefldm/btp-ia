@@ -2,7 +2,13 @@
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { replyTicketAdmin, requestSupportAccess, savePlan, sendSubscriptionLink, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin, setTrialEnd } from "@/server/services/platform";
 import { cents, list, num, str, type ActionState } from "@/lib/forms";
+import { saveContactEmail } from "@/server/services/contact-email";
 import { run } from "./run";
+
+export async function saveContactEmailAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => ((await saveContactEmail(admin, str(fd, "email") ?? null)) ? "Adresse enregistrée" : "Adresse retirée"));
+}
 
 /** Actions de l'administration SaaS : chaque appel revérifie le statut d'admin plateforme. */
 

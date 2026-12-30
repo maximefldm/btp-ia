@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
 import { cutAccess } from "./workers";
-import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, autoMessages, calls, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, autoMessages, calls, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, supportTickets, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -246,6 +246,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
     const files: { key: string; preview?: string | null; thumb?: string | null }[] = await tx.select({ key: documents.storageKey, preview: documents.previewKey, thumb: documents.thumbKey }).from(documents).where(eq(documents.companyId, companyId));
     for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });
     for (const c of await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(and(eq(workerCertifications.companyId, companyId), isNotNull(workerCertifications.fileKey)))) files.push({ key: c.key! });
+    for (const t of await tx.select({ key: supportTickets.fileKey }).from(supportTickets).where(and(eq(supportTickets.companyId, companyId), isNotNull(supportTickets.fileKey)))) files.push({ key: t.key! });
     const members = (await tx.select({ id: memberships.userId }).from(memberships).where(eq(memberships.companyId, companyId))).map((m) => m.id);
     // Ordre imposé par les clés étrangères : on repasse sur les tables encore retenues par une autre.
     let left = tenantTables();

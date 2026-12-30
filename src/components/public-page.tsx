@@ -1,5 +1,6 @@
 import Link from "@/components/link";
 import { publisher } from "@/lib/publisher";
+import { contactEmail } from "@/server/services/contact-email";
 
 /** Page publique de texte (confidentialité, assistance, suppression) : lisible sans compte. */
 export function PublicPage({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
@@ -19,12 +20,12 @@ export function PublicPage({ title, intro, children }: { title: string; intro?: 
   );
 }
 
-export function PublisherContact() {
-  const p = publisher();
+export async function PublisherContact() {
+  const p = publisher(), email = await contactEmail();
   return (
     <>
       {p.name && <p>{[p.name, p.address, p.siret && `SIRET ${p.siret}`].filter(Boolean).join(", ")}</p>}
-      {p.email && <p>Écrivez à <a href={`mailto:${p.email}`} className="text-accent underline">{p.email}</a>.</p>}
+      {email && <p>Écrivez à <a href={`mailto:${email}`} className="text-accent underline">{email}</a>.</p>}
     </>
   );
 }

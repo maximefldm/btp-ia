@@ -8,7 +8,7 @@ export default function HelpPage() {
     <PublicPage title="Assistance BTP IA" intro="BTP IA est l'outil de travail des entreprises du bâtiment : chantiers, équipes, devis et factures.">
       <section>
         <h2>Nous écrire</h2>
-        <p>Patron ou administrateur : dans l&apos;application, ouvrez Paramètres puis Support. Vous suivez la réponse au même endroit.</p>
+        <p>Dans l&apos;application, ouvrez le menu puis Aide et contact. Toute l&apos;équipe peut poser une question ou signaler un problème, photo à l&apos;appui, et suivre la réponse au même endroit.</p>
         <PublisherContact />
       </section>
       <section>

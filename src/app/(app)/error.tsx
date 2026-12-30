@@ -1,8 +1,10 @@
 "use client";
+import { usePathname } from "next/navigation";
 import Link from "@/components/link";
 
 /** Erreur de rendu (accès refusé, donnée introuvable, panne) : message neutre, sans détail technique. */
 export default function AppError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const path = usePathname();
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       <h1 className="text-lg font-semibold">Page indisponible</h1>
@@ -15,6 +17,7 @@ export default function AppError({ reset }: { error: Error & { digest?: string }
           Accueil
         </Link>
       </div>
+      <Link href={`/aide?motif=problem&page=${encodeURIComponent(path)}`} className="mt-5 inline-block py-2 text-sm underline underline-offset-4">Signaler ce problème</Link>
     </div>
   );
 }
