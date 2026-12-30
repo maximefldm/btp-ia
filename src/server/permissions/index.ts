@@ -204,3 +204,6 @@ export async function isShared(tx: Tx, ctx: Ctx, type: string, resourceId: strin
     .limit(1);
   return rows.length > 0;
 }
+
+/** Page « Scanner » : au moins une chose à y faire (pièce ou photo, ticket, étiquette). */
+export const canScan = (ctx: Ctx) => ctx.role !== "subcontractor" && (["documents.write", "expenses.write", "stock.read"] as const).some((p) => can(ctx, p));

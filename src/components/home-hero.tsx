@@ -62,7 +62,7 @@ export function Decisions({ items, total }: { items: HomeDecision[]; total: numb
         <h2 className="text-lg font-semibold md:text-2xl">À décider</h2>
         {total > 3 && <button type="button" onClick={() => setAll(!all)} aria-expanded={all} className="press hidden rounded-lg px-2 py-1 text-[15px] text-ink-2 hover:text-ink md:block">{all ? "Voir moins" : `Voir les ${total}`}</button>}
       </div>
-      <ul ref={row} onScroll={(e) => { const el = e.currentTarget; setAt(Math.round(el.scrollLeft / (el.scrollWidth / items.length))); }} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 lg:grid-cols-3">
+      <ul ref={row} onScroll={(e) => { const el = e.currentTarget; setAt(Math.round(el.scrollLeft / (el.scrollWidth / items.length))); }} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 xl:grid-cols-3">
         {items.map((d, i) => <li key={d.key} className={clsx("w-[calc(100vw-3.25rem)] shrink-0 snap-center md:w-auto", items.length === 1 && "w-full!", i > 2 && !all && "md:hidden")}><DecisionCard d={d} /></li>)}
       </ul>
       {items.length > 1 && <div aria-hidden className="mt-3 flex justify-center gap-1.5 md:hidden">{items.map((d, i) => <span key={d.key} className={clsx("h-1.5 rounded-full", i === at ? "w-6 bg-ink" : "w-1.5 bg-muted/60")} />)}</div>}
@@ -97,7 +97,7 @@ function DecisionCard({ d }: { d: HomeDecision }) {
         <h3 className="flex gap-2.5 text-[17px] font-semibold leading-snug tracking-normal"><span role="img" aria-label={d.tone === "red" ? "Urgent" : "À voir"} className={clsx("mt-[0.45rem] h-2.5 w-2.5 shrink-0 rounded-full", d.tone === "red" ? "bg-danger" : "bg-warn")} /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{d.title}</span></h3>
         {d.detail && <p className="mt-1.5 line-clamp-2 text-[15px] text-ink-2">{d.detail}</p>}
         {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-        <div className="mt-auto flex gap-2.5 pt-4">
+        <div className="mt-auto flex flex-wrap gap-2.5 pt-4 [&>*]:whitespace-nowrap">
           {done ? <p role="status" className="flex h-12 items-center font-semibold text-ok">{done}</p> : d.pending ? (
             <><button type="button" disabled={busy} onClick={() => decide(true)} className={main}>{busy ? "Un instant…" : "Valider"}</button><button type="button" disabled={busy} onClick={() => decide(false)} className={soft}>Refuser</button></>
           ) : (
