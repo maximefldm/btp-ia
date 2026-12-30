@@ -32,8 +32,6 @@ export function parisDay(d: Date) {
 }
 
 const zTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "heure attendue HH:MM");
-const zLat = z.number().min(-90).max(90).nullish();
-const zLng = z.number().min(-180).max(180).nullish();
 
 async function workerRow(tx: Tx, id: string) {
   const [w] = await tx.select().from(workers).where(and(eq(workers.id, id), isNull(workers.deletedAt)));
@@ -110,9 +108,19 @@ function shiftEnd(start: Date, date: string, startTime: string, endTime: string)
   return end;
 }
 
+const spell = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${p2(min % 60)}` : ""}`);
+const p2 = (n: number) => String(n).padStart(2, "0");
+/** La pause fait partie de la présence : elle est toujours plus courte. Le message donne la durée et le maximum. */
 function checkBreak(start: Date, end: Date, breakMinutes: number) {
-  if ((end.getTime() - start.getTime()) / 60000 <= breakMinutes) throw new AppError("La pause dépasse la durée travaillée", "invalid");
+  const present = Math.floor((end.getTime() - start.getTime()) / 60_000);
+  if (breakMinutes === 0 || breakMinutes < present) return;
+  const since = `Vous avez commencé à ${parisDay(start).time.replace(":", " h ")}, soit ${present < 1 ? "moins d'une minute" : spell(present)} de présence.`;
+  throw new AppError(`${since} Une pause de ${spell(breakMinutes)} est donc trop longue : ${present > 1 ? `mettez ${spell(present - 1)} au maximum, ou 0` : "mettez 0"}.`, "invalid");
 }
+
+/** Patron et administrateur : personne ne valide leurs propres heures, elles le sont d'office (comme leurs absences). */
+const isBoss = (ctx: Ctx) => ctx.role === "owner" || ctx.role === "admin";
+const reviewed = (ctx: Ctx, workerId: string) => (isBoss(ctx) && workerId === ctx.workerId ? { status: "validated", validatedBy: ctx.userId } : { status: "pending" });
 
 /** Heure réelle de fin d'un pointage arrêté automatiquement, donnée par la personne ou par son responsable. */
 export async function confirmTime(ctx: Ctx, input: unknown) {
@@ -132,7 +140,7 @@ export async function confirmTime(ctx: Ctx, input: unknown) {
     if (end.getTime() > Date.now() + 60_000) throw new AppError("L'heure de fin est dans le futur", "invalid");
     checkBreak(e.startedAt, end, d.breakMinutes);
     if (await overlaps(tx, e.workerId, e.startedAt, end, e.id)) throw new AppError("Ces heures chevauchent un autre pointage", "conflict");
-    const [out] = await tx.update(timeEntries).set({ endedAt: end, breakMinutes: d.breakMinutes, status: "pending", updatedAt: new Date() }).where(eq(timeEntries.id, e.id)).returning();
+    const [out] = await tx.update(timeEntries).set({ endedAt: end, breakMinutes: d.breakMinutes, ...reviewed(ctx, e.workerId), updatedAt: new Date() }).where(eq(timeEntries.id, e.id)).returning();
     await record(tx, ctx, { type: "time.confirmed", entityType: "time_entry", entityId: e.id, payload: { workerId: e.workerId, siteId: e.siteId, hours: hoursOf(out) } });
     return out;
   });
@@ -178,7 +186,7 @@ const zOfflineAt = z.iso
   .refine((d) => !d || (d.getTime() <= Date.now() + 120_000 && d.getTime() >= Date.now() - 72 * 3600_000), "heure hors ligne invalide (72 h maximum)");
 
 export async function clockIn(ctx: Ctx, input: unknown) {
-  const d = parse(z.object({ siteId: zId, taskId: zId.nullish(), latitude: zLat, longitude: zLng, note: zOptText(500), at: zOfflineAt }), input);
+  const d = parse(z.object({ siteId: zId, taskId: zId.nullish(), note: zOptText(500), at: zOfflineAt }), input);
   if (!ctx.workerId) throw new AppError("Votre compte n'est pas relié à une fiche salarié : demandez à votre responsable", "invalid");
   return mutate(ctx, async (tx) => {
     await assertCanWriteFor(tx, ctx, ctx.workerId!, d.siteId);
@@ -196,7 +204,7 @@ export async function clockIn(ctx: Ctx, input: unknown) {
     const w = await workerRow(tx, ctx.workerId!);
     const [e] = await tx
       .insert(timeEntries)
-      .values({ companyId: ctx.companyId, workerId: w.id, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: d.at ?? new Date(), hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null, latitude: d.latitude ?? null, longitude: d.longitude ?? null, note: d.note })
+      .values({ companyId: ctx.companyId, workerId: w.id, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: d.at ?? new Date(), hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null, note: d.note })
       .returning();
     await record(tx, ctx, { type: "time.clocked_in", entityType: "time_entry", entityId: e.id, payload: { workerId: w.id, siteId: d.siteId, offline: !!d.at }, audit: false });
     return e;
@@ -215,7 +223,7 @@ export async function clockOut(ctx: Ctx, input: unknown) {
       if (auto && !tooLong(auto.startedAt, end)) {
         checkBreak(auto.startedAt, end, d.breakMinutes);
         if (await overlaps(tx, auto.workerId, auto.startedAt, end, auto.id)) throw new AppError("Ces heures chevauchent un autre pointage", "conflict");
-        const [e] = await tx.update(timeEntries).set({ endedAt: end, breakMinutes: d.breakMinutes, note: d.note ?? auto.note, status: "pending", updatedAt: new Date() }).where(eq(timeEntries.id, auto.id)).returning();
+        const [e] = await tx.update(timeEntries).set({ endedAt: end, breakMinutes: d.breakMinutes, note: d.note ?? auto.note, ...reviewed(ctx, auto.workerId), updatedAt: new Date() }).where(eq(timeEntries.id, auto.id)).returning();
         await record(tx, ctx, { type: "time.confirmed", entityType: "time_entry", entityId: e.id, payload: { workerId: e.workerId, siteId: e.siteId, hours: hoursOf(e) } });
         return e;
       }
@@ -230,7 +238,7 @@ export async function clockOut(ctx: Ctx, input: unknown) {
     checkBreak(open.startedAt, end, d.breakMinutes);
     const [e] = await tx
       .update(timeEntries)
-      .set({ endedAt: end, breakMinutes: d.breakMinutes, note: d.note ?? open.note, updatedAt: new Date() })
+      .set({ endedAt: end, breakMinutes: d.breakMinutes, note: d.note ?? open.note, ...reviewed(ctx, open.workerId), updatedAt: new Date() })
       .where(eq(timeEntries.id, open.id))
       .returning();
     await record(tx, ctx, { type: "time.clocked_out", entityType: "time_entry", entityId: e.id, payload: { workerId: e.workerId, siteId: e.siteId, hours: hoursOf(e) } });
@@ -267,7 +275,7 @@ export async function recordTime(ctx: Ctx, input: z.input<typeof timeInput>) {
     if (await overlaps(tx, workerId, start, end)) throw new AppError("Ces heures chevauchent un autre pointage", "conflict");
     const [e] = await tx
       .insert(timeEntries)
-      .values({ companyId: ctx.companyId, workerId, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: start, endedAt: end, breakMinutes: d.breakMinutes, note: d.note, hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null })
+      .values({ companyId: ctx.companyId, workerId, siteId: d.siteId, taskId: d.taskId ?? null, startedAt: start, endedAt: end, breakMinutes: d.breakMinutes, note: d.note, ...reviewed(ctx, workerId), hourlyCostCents: w.hourlyCostCents ?? ctx.settings.laborHourlyCostCents ?? null })
       .returning();
     await record(tx, ctx, { type: "time.recorded", entityType: "time_entry", entityId: e.id, payload: { workerId, siteId: d.siteId, hours: hoursOf(e) } });
     return e;
@@ -280,7 +288,7 @@ export async function deleteTimeEntry(ctx: Ctx, id: string) {
     const [e] = await tx.select().from(timeEntries).where(eq(timeEntries.id, id));
     if (!e) throw notFound("Pointage");
     await assertCanWriteFor(tx, ctx, e.workerId, e.siteId);
-    if (!["pending", "to_confirm"].includes(e.status)) throw new AppError("Heures déjà traitées : demandez une correction à votre responsable", "conflict");
+    if (!["pending", "to_confirm"].includes(e.status) && !(e.status === "validated" && isBoss(ctx) && e.workerId === ctx.workerId)) throw new AppError("Heures déjà traitées : demandez une correction à votre responsable", "conflict");
     await tx.delete(timeEntries).where(eq(timeEntries.id, id));
     await record(tx, ctx, { type: "time.deleted", entityType: "time_entry", entityId: id, payload: { workerId: e.workerId, siteId: e.siteId } });
     return { ok: true };

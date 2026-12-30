@@ -47,7 +47,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
             <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
             {about && <p className="truncate text-[13px] text-muted">{about}</p>}
           </div>
-          {channel.siteId && <Link href={ctx.role === "client" ? "/portal" : `/sites/${channel.siteId}`} aria-label="Fiche du chantier" title="Fiche du chantier" className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-soft"><HardHat size={18} aria-hidden /></Link>}
+          {channel.siteId && <Link href={ctx.role === "client" ? "/portal" : `/sites/${channel.siteId}`} aria-label="Voir le chantier" className="press flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-soft text-sm font-medium sm:px-3.5"><HardHat size={18} aria-hidden /><span className="hidden sm:inline">Voir le chantier</span></Link>}
           {callee && <CallButtons to={callee.membershipId} name={callee.name} compact />}
           {(people.length > 0 || manage) && !direct && <ChannelSettings channel={channel} people={people} others={others} manage={manage} me={ctx.membershipId} />}
         </header>

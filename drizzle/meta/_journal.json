@@ -393,6 +393,13 @@
       "when": 1798643881941,
       "tag": "0055_verification_email",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798656657209,
+      "tag": "0056_equipe_invitations",
+      "breakpoints": true
     }
   ]
 }

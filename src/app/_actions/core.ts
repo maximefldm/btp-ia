@@ -172,6 +172,7 @@ export async function createWorkerAction(_: ActionState, fd: FormData): Promise<
       companyName: str(fd, "companyName"),
       jobTitle: str(fd, "jobTitle"),
       trade: str(fd, "trade"),
+      contract: (str(fd, "contract") || null) as "cdi" | null,
       skills: (str(fd, "skills") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
       email: str(fd, "email"),
       phone: str(fd, "phone"),
@@ -234,6 +235,15 @@ export async function sickProofAction(_: ActionState, fd: FormData): Promise<Act
     if (!(f instanceof File) || !f.size) throw new AppError("Choisissez une photo ou un PDF", "invalid");
     await workers.addSickProof(ctx, str(fd, "id") ?? "", { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
     return "Justificatif envoyé";
+  });
+}
+
+export async function updateAbsenceAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const start = str(fd, "startDate") ?? "";
+    const r = await workers.updateAbsence(ctx, str(fd, "id") ?? "", { type: str(fd, "type") ?? "absence", startDate: start, endDate: str(fd, "endDate") ?? start, reason: str(fd, "reason") });
+    return r.impacted.sites.length ? `Absence modifiée. Chantiers touchés : ${r.impacted.sites.map((s) => s.name).join(", ")}` : "Absence modifiée";
   });
 }
 
