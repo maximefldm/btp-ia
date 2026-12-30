@@ -4,7 +4,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { absences, auditLogs, clients, documentComments, documents, folders, sites, users, workerCertifications } from "../db/schema";
+import { absences, auditLogs, clients, documentComments, documents, folders, sites, users, supportTickets, workerCertifications } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -548,6 +548,7 @@ export async function purgeDocuments(limit = 2000) {
       ...(await tx.select({ key: documents.thumbKey }).from(documents).where(inArray(documents.thumbKey, batch))),
       ...(await tx.select({ key: absences.proofKey }).from(absences).where(inArray(absences.proofKey, batch))),
       ...(await tx.select({ key: workerCertifications.fileKey }).from(workerCertifications).where(inArray(workerCertifications.fileKey, batch))),
+      ...(await tx.select({ key: supportTickets.fileKey }).from(supportTickets).where(inArray(supportTickets.fileKey, batch))),
     ])).map((r) => r.key));
     for (const key of batch) if (!known.has(key)) {
       await storage().remove(key);

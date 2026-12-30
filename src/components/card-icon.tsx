@@ -46,7 +46,7 @@ const RULES: [RegExp, LucideIcon][] = [
   [/historique|dernier|registre|durée/i, History],
   [/conversation|commentaire|écrit|résultats/i, MessageSquare],
   [/notification/i, Bell],
-  [/support|demande/i, Mail],
+  [/support|demande|écrire|contact/i, Mail],
   [/exception|accord|accès|sécurité|données/i, ShieldCheck],
   [/portail|connex/i, Link2],
   [/document|fichier/i, FolderOpen],

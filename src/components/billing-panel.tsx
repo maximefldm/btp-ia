@@ -48,7 +48,7 @@ export async function BillingPanel({ ctx, paiement }: { ctx: Ctx; paiement?: str
                   <li>{p.modules.length ? `${p.modules.length} modules` : "Tous les modules, IA comprise"}</li>
                 </ul>
                 {b.plan?.id === p.id && onlineActive ? <div><Badge tone="green">Votre formule</Badge></div>
-                  : p.features.quote ? <LinkButton href="/settings/support">Demander un devis</LinkButton>
+                  : p.features.quote ? <LinkButton href="/aide">Demander un devis</LinkButton>
                     : !sellable(p) || !b.offer.open ? null
                       : canChange ? (
                         <ActionForm action={changePlanAction} submit="Passer à cette formule" variant="secondary">

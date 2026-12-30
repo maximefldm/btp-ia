@@ -11,7 +11,7 @@ import { photoOf, PRODUCT_MAP, PRODUCTS, type Photo, type SalePrice, type ShopPr
  */
 export const VAT_BP = 2000;
 export type Settings = typeof connectSettings.$inferSelect;
-const DEFAULTS: Settings = { id: "main", marginBp: 1500, salesOpen: false, sellerName: null, sellerSiret: null, sellerVat: null, termsUrl: null, taxRateId: null, updatedAt: new Date(0) };
+const DEFAULTS: Settings = { id: "main", marginBp: 1500, salesOpen: false, sellerName: null, sellerSiret: null, sellerVat: null, termsUrl: null, taxRateId: null, contactEmail: null, updatedAt: new Date(0) };
 
 export const paymentReady = () => !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET;
 export const withVat = (htCents: number) => htCents + Math.round((htCents * VAT_BP) / 10_000);

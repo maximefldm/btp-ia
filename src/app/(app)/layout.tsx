@@ -95,6 +95,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     canWatch(ctx) && { group: "Gestion", href: "/vigie", label: "Vigie réglementaire", icon: "law" },
     can(ctx, "ai.use") && { group: "Gestion", href: "/agents", label: "Agents IA", icon: "sparkles" },
     { group: "Gestion", href: "/settings", label: "Paramètres", icon: "settings" },
+    { group: "Gestion", href: "/aide", label: "Aide et contact", icon: "help" },
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
 

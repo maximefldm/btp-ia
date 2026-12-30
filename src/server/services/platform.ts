@@ -26,6 +26,7 @@ import { notify } from "../events/processor";
 import { sendEmail } from "../integrations/email";
 import { AppError, notFound } from "../lib/errors";
 import { rateLimit } from "../lib/rate-limit";
+import { storage } from "../lib/storage";
 import { MODULES } from "../permissions/catalog";
 import { parse, zId, zOptText, zText } from "./_base";
 import { offerOf } from "./sale-settings";
@@ -317,7 +318,7 @@ export async function replyTicketAdmin(admin: PlatformAdmin, input: z.input<type
     await tx.insert(supportTicketMessages).values({ ticketId: t.id, authorUserId: admin.userId, fromPlatform: true, body: d.body });
     await tx.update(supportTickets).set({ status: d.close ? "closed" : "answered", updatedAt: new Date() }).where(eq(supportTickets.id, t.id));
     if (t.companyId && t.userId) {
-      await notify(tx, t.companyId, [t.userId], { type: "support_reply", title: `Réponse du support : ${t.subject}`, link: `/settings/support#ticket-${t.id}` });
+      await notify(tx, t.companyId, [t.userId], { type: "support_reply", title: `Réponse du support : ${t.subject}`, link: `/aide#ticket-${t.id}` });
     }
     await audit(tx, admin, t.companyId, "platform.ticket_replied", { close: d.close }, { type: "support_ticket", id: t.id });
   });
@@ -330,6 +331,13 @@ export async function setTicketStatusAdmin(admin: PlatformAdmin, ticketId: strin
     if (!t) throw notFound("Ticket");
     await audit(tx, admin, t.companyId, "platform.ticket_status", { status: d.status }, { type: "support_ticket", id: t.id });
   });
+}
+
+/** Photo jointe à une demande : envoyée exprès à l'équipe, elle ne demande pas d'accès aux données de l'entreprise. */
+export async function readTicketFileAdmin(ticketId: string) {
+  const [t] = await withSystem((tx) => tx.select({ key: supportTickets.fileKey, mime: supportTickets.fileMime }).from(supportTickets).where(eq(supportTickets.id, parse(zId, ticketId))));
+  if (!t?.key) throw notFound("Photo");
+  return { mime: t.mime ?? "application/octet-stream", bytes: await storage().get(t.key) };
 }
 
 /* ---------- Accès support ---------- */
@@ -356,7 +364,7 @@ export async function requestSupportAccess(admin: PlatformAdmin, input: z.input<
       );
     if (open) throw new AppError("Une demande est déjà en attente ou un accès est en cours pour cette entreprise", "conflict");
     const [g] = await tx.insert(supportAccessGrants).values({ companyId: d.companyId, adminUserId: admin.userId, reason: d.reason, durationHours: d.durationHours, ticketId: d.ticketId ?? null }).returning();
-    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP IA demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/settings/support", priority: 1 });
+    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP IA demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/aide#acces", priority: 1 });
     await audit(tx, admin, d.companyId, "platform.support_access_requested", { reason: d.reason, durationHours: d.durationHours }, { type: "support_access", id: g.id });
     return g;
   });

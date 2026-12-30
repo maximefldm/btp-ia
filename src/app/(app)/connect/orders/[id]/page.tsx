@@ -76,7 +76,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {o.status === "paid" && <Card title="Payé, en préparation"><p className="text-sm">{euros(o.paidHtCents)} HT payés le {dateFr(o.paidAt)}. BTP IA prépare l&apos;envoi à cette adresse : {o.deliveryAddress}. La facture arrive par email.</p></Card>}
           {o.status === "ordered" && (
             <Card title="En cours de livraison">
-              <p className="mb-3 text-sm">Envoi lancé le {dateFr(o.orderedAt)} vers : {o.deliveryAddress}.{o.tracking && ` Suivi du colis : ${o.tracking}.`} Un problème de livraison, une panne ou un retour ? <Link href="/settings/support" className="underline">Écrivez-nous</Link>.</p>
+              <p className="mb-3 text-sm">Envoi lancé le {dateFr(o.orderedAt)} vers : {o.deliveryAddress}.{o.tracking && ` Suivi du colis : ${o.tracking}.`} Un problème de livraison, une panne ou un retour ? <Link href="/aide" className="underline">Écrivez-nous</Link>.</p>
               {buys && <Step id={o.id} to="received" label="Je l'ai reçu"><p className="text-sm text-muted">{o.quantity > 1 ? `Les ${o.quantity} appareils entreront` : "L'appareil entrera"} dans « Mes appareils ».</p></Step>}
             </Card>
           )}

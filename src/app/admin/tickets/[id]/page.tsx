@@ -5,7 +5,7 @@ import { AppError } from "@/server/lib/errors";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, PageHeader, TextArea } from "@/components/ui";
 import { replyTicketAdminAction, setTicketStatusAdminAction } from "@/app/_actions/platform";
-import { dateTimeFr, TICKET_STATUS } from "@/lib/format";
+import { dateTimeFr, TICKET_KINDS, TICKET_STATUS, type TicketKind } from "@/lib/format";
 
 export const metadata = { title: "Ticket" };
 
@@ -20,13 +20,15 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
     <>
       <PageHeader
         title={t.subject}
-        subtitle={<><Badge tone={TICKET_STATUS[t.status]?.tone}>{TICKET_STATUS[t.status]?.label}</Badge> · {t.companyId ? <Link href={`/admin/companies/${t.companyId}`} className="underline">{d.companyName}</Link> : "Sans entreprise"} · {d.authorName ?? "?"}</>}
+        subtitle={<>{TICKET_KINDS[t.kind as TicketKind] ?? t.kind} · <Badge tone={TICKET_STATUS[t.status]?.tone}>{TICKET_STATUS[t.status]?.label}</Badge> · {t.companyId ? <Link href={`/admin/companies/${t.companyId}`} className="underline">{d.companyName}</Link> : "Sans entreprise"} · {d.authorName ?? "?"}</>}
       />
       <Card className="mb-4">
         <ol className="space-y-4">
           <li>
             <div className="text-xs text-muted">{d.authorName} · {dateTimeFr(t.createdAt)}</div>
             <p className="mt-1 whitespace-pre-wrap text-sm">{t.body}</p>
+            {t.fileKey && <a href={`/api/support/${t.id}/photo?admin=1`} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm underline">Ouvrir la photo jointe</a>}
+            {t.context && <p className="mt-2 text-xs text-muted [overflow-wrap:anywhere]">{t.context}</p>}
           </li>
           {d.thread.map(({ m, authorName }) => (
             <li key={m.id} className={m.fromPlatform ? "rounded-lg bg-soft p-3" : undefined}>
