@@ -116,6 +116,8 @@ export function SignupWelcome(props: Props) {
           <>
             <Says>Tout est prêt, {first.name}.</Says>
             <Title ref={title}>Que voulez-vous faire en premier&nbsp;?</Title>
+            <Link href="/setup" className={clsx(main, "mt-6 sm:w-full")}>Finir de configurer avec moi <ArrowRight size={20} aria-hidden /></Link>
+            <p className="mt-2.5 text-base text-ink-2">Quelques questions, puis je vous montre toute l&apos;application.</p>
             {first.ready && !refused && <Ask />}
             <Goals pain={p.pain ?? []} alone={first.size === "Juste moi"} />
           </>
@@ -190,8 +192,8 @@ function Ask() {
 }
 
 function Goals({ pain, alone }: { pain: string[]; alone: boolean }) {
-  const all = [...pain.flatMap((x) => HELP[x] ?? []), HELP["Les devis"], { href: "/sites/new", icon: HardHat, label: "Ajouter un chantier" }, ...(alone ? [] : [{ href: "/team", icon: UsersRound, label: "Ajouter mon équipe" }]), { href: "/setup#import", icon: Upload, label: "Reprendre ma liste de clients" }];
-  const shown = [...all.filter((x, i) => all.findIndex((y) => y.href === x.href) === i).slice(0, 5), { href: "/", icon: House, label: "Regarder l'application" }];
+  const all = [...pain.flatMap((x) => HELP[x] ?? []), HELP["Les devis"], { href: "/sites/new", icon: HardHat, label: "Ajouter un chantier" }, ...(alone ? [] : [{ href: "/team", icon: UsersRound, label: "Ajouter mon équipe" }]), { href: "/setup?vue=liste#import", icon: Upload, label: "Reprendre ma liste de clients" }];
+  const shown = [...all.filter((x, i) => all.findIndex((y) => y.href === x.href) === i).slice(0, 5), { href: "/decouvrir", icon: House, label: "Visiter l'application" }];
   return (
     <ul className="mt-5 space-y-2.5">
       {shown.map(({ href, icon: Icon, label }) => (

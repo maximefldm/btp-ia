@@ -1,4 +1,5 @@
-import { BadgeCheck, CalendarClock, MessageSquareText, Send, ShoppingCart, Truck } from "lucide-react";
+import { BadgeCheck, CalendarClock, MessageSquareText, Send, Settings2, ShoppingCart, Truck } from "lucide-react";
+import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { Check } from "@/components/check";
 import Link from "@/components/link";
@@ -33,6 +34,15 @@ export function AutoSendCard({ settings: s, mail, sms, orderReady, messages }: {
   return (
     <Card title="Ce qui part tout seul" icon={<Send size={17} />} className="mb-4">
       {!mail && <p className="mb-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">Rien ne partira tant que votre boîte mail n&apos;est pas reliée. <Link href="/settings/connections" className="underline">La relier</Link></p>}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {([["order", ShoppingCart, "Commander au fournisseur", s.order.on], ["weekly", MessageSquareText, "Nouvelles au client", s.weekly.on], ["appointment", CalendarClock, "Rappel des rendez-vous", s.appointment.on], ["supplier", Truck, "Relance fournisseur", s.supplier.on], ["documents", BadgeCheck, "Attestations", s.documents.on]] as const).map(([k, Icon, label, on]) => (
+          <li key={k} className={`flex flex-col gap-3 rounded-2xl border p-4 ${on ? "border-ok-line bg-ok-soft" : "border-line bg-soft"}`}>
+            <span className="flex items-center justify-between"><Icon size={22} aria-hidden /><span className={`text-sm font-semibold ${on ? "text-ok" : "text-ink-2"}`}>{on ? "Activé" : "Éteint"}</span></span>
+            <span className="text-[15px] font-semibold leading-snug">{label}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4"><AddPanel label="Choisir ce qui part tout seul" icon={<Settings2 size={17} aria-hidden />} variant="secondary">
       <ActionForm action={saveAutoSendAction}>
         <ul className="divide-y divide-line">
           <Row name="order" icon={<ShoppingCart size={17} />} title="Commander au fournisseur" on={s.order.on} text="Quand un article passe sous son minimum. Au-dessus du plafond, la commande attend votre accord.">
@@ -58,6 +68,7 @@ export function AutoSendCard({ settings: s, mail, sms, orderReady, messages }: {
           <Row name="documents" icon={<BadgeCheck size={17} />} title="Réclamer les attestations des sous-traitants" on={s.documents.on} text="30 jours avant la fin, puis une fois si le document a expiré. L'alerte vous arrive dans tous les cas." />
         </ul>
       </ActionForm>
+      </AddPanel></div>
       {messages.length > 0 && (
         <details className="mt-4 border-t border-line pt-3">
           <summary className="cursor-pointer text-sm font-medium text-accent">Derniers envois ({messages.length})</summary>
