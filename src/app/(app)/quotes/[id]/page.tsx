@@ -21,8 +21,8 @@ import { quoteEmailText } from "@/server/services/flows";
 import { quoteLink, quoteSignature } from "@/server/services/signing";
 import { CheckSigned } from "@/components/quote-signing";
 import { CopyButton } from "@/components/copy-button";
-import { SIGN_CHANNEL, firstPayment } from "@/lib/signing";
-import { extendQuoteAction, invoiceFromQuoteAction, quoteLegalAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
+import { SIGN_CHANNEL, SIGNING_PLACES, depositFrom } from "@/lib/signing";
+import { extendQuoteAction, invoiceFromQuoteAction, quoteDepositAction, quoteLegalAction, quoteStatusAction, saveTemplateAction, sendQuoteAction, updateQuoteLinesAction } from "@/app/_actions/billing";
 
 export const metadata = { title: "Devis" };
 
@@ -106,6 +106,22 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               </ActionForm>
             </Card>
           )}
+          {editable && lines.length > 0 && (
+            <Card title="Acompte à la signature">
+              <p className="mb-3 text-sm">Votre client le paie en ligne juste après avoir signé. La facture d&apos;acompte se prépare toute seule.</p>
+              <ActionForm action={quoteDepositAction} submit="Enregistrer" variant="secondary" className="space-y-3">
+                <input type="hidden" name="id" value={q.id} />
+                <Field label="Acompte (%)" name="depositPercent" type="number" min={0} max={100} placeholder="30" hint="Vide = pas d'acompte. Il est écrit sur le devis." defaultValue={q.depositPercent ?? ""} />
+                {client.kind === "individual" && (
+                  <>
+                    {/* key : sans elle, la liste revient à son ancienne valeur après l'envoi. */}
+                    <Select key={q.signingPlace} label="Où votre client signe-t-il ?" name="signingPlace" defaultValue={q.signingPlace ?? "home"} options={[...SIGNING_PLACES]} />
+                    <p className="text-sm">Signé chez lui, la loi interdit tout paiement pendant 7 jours : il reçoit le lien de l&apos;acompte tout de suite après ce délai.</p>
+                  </>
+                )}
+              </ActionForm>
+            </Card>
+          )}
           {can(ctx, "quotes.write") && lines.length > 0 && (
             <Card title="Modèle">
               <ActionForm action={saveTemplateAction} submit="Enregistrer comme modèle" variant="secondary">
@@ -148,7 +164,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <p className="mt-1 text-xs text-muted">{SIGN_CHANNEL[signature.channel!]}{signature.contact && ` (${signature.contact})`}</p>
               {signature.status === "signed" && signature.withdrawalUntil && signature.withdrawalUntil >= format(new Date(), "yyyy-MM-dd") && (
                 <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">
-                  Client particulier : il peut changer d&apos;avis jusqu&apos;au {dateFr(signature.withdrawalUntil)}. {signature.earlyStart ? "Il a demandé que les travaux puissent commencer avant." : "Il n'a pas demandé de commencer avant : attendez cette date, sauf urgence."} Si vous avez signé chez lui, pas d&apos;acompte avant le {dateFr(firstPayment(signature.signedAt.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" })))}.
+                  Client particulier : il peut changer d&apos;avis jusqu&apos;au {dateFr(signature.withdrawalUntil)}. {signature.earlyStart ? "Il a demandé que les travaux puissent commencer avant." : "Il n'a pas demandé de commencer avant : attendez cette date, sauf urgence."} {depositFrom(q, client.kind) > format(new Date(), "yyyy-MM-dd") && `Signé chez lui : aucun paiement avant le ${dateFr(depositFrom(q, client.kind))}.`}
                 </p>
               )}
               <div className="my-3 flex flex-wrap gap-2">
@@ -213,7 +229,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               <ActionForm action={invoiceFromQuoteAction} submit="Préparer la facture" className="space-y-2">
                 <input type="hidden" name="quoteId" value={q.id} />
                 <Select label="Type" name="kind" options={[{ value: "deposit", label: "Acompte" }, { value: "final", label: "Facture finale (déduit les acomptes)" }, { value: "invoice", label: "Facture totale" }]} />
-                <Field label="Acompte (%)" name="percent" type="number" min={1} max={100} defaultValue={30} />
+                <Field label="Acompte (%)" name="percent" type="number" min={1} max={100} defaultValue={q.depositPercent ?? 30} />
               </ActionForm>
             </Card>
           )}

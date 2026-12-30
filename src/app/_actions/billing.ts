@@ -83,6 +83,14 @@ export async function quoteLegalAction(_: ActionState, fd: FormData): Promise<Ac
   });
 }
 
+export async function quoteDepositAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await billing.updateQuote(ctx, str(fd, "id") ?? "", { depositPercent: num(fd, "depositPercent") ?? 0, ...(fd.has("signingPlace") && { signingPlace: str(fd, "signingPlace") as "home" }) });
+    return "Acompte enregistré";
+  });
+}
+
 export async function quoteStatusAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
   return run(async () => void (await billing.setQuoteStatus(ctx, str(fd, "id") ?? "", (str(fd, "status") ?? "sent") as "sent", str(fd, "reason") ?? undefined)));

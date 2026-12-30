@@ -4,7 +4,7 @@ import { companies, documents, invoices } from "../db/schema";
 import type { Ctx } from "../permissions";
 import { renderBillingPdf, type BillingPdfInput, type SignBox } from "../pdf/billing-pdf";
 import { tradeName } from "@/lib/legal-mentions";
-import { getInvoice, getQuote } from "./billing";
+import { depositTotal, getInvoice, getQuote } from "./billing";
 import { storeDocument } from "./documents";
 import { mutate, read } from "./_base";
 import { withSystem } from "../db";
@@ -42,6 +42,7 @@ export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean; on
     place: q.place,
     doc: q.quote.legal,
     withdrawal: q.client.kind === "individual",
+    deposit: q.quote.depositPercent ? { percent: q.quote.depositPercent, cents: depositTotal(ctx, q.quote, q.lines), wait: q.client.kind === "individual" && (q.quote.signingPlace ?? "home") === "home" } : null,
     lines: q.lines,
     totals: q.totals,
     reverseCharge: q.quote.reverseCharge,

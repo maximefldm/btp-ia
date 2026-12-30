@@ -20,9 +20,10 @@ import type { SignBox } from "../pdf/billing-pdf";
 import { followQuote } from "./crm";
 import { getQuote, quoteRenewalAsked, requestQuoteRenewal, setQuoteStatus } from "./billing";
 import { quotePdf } from "./pdf";
+import { depositInfo, markDepositAsked } from "./deposits";
 import { mutate, parse, read, today, zEmail, zText } from "./_base";
 import { maskContact, withdrawalEnd } from "@/lib/signing";
-import { dateFr, quoteExpired } from "@/lib/format";
+import { dateFr, euros, quoteExpired } from "@/lib/format";
 
 /**
  * Signature en ligne des devis, sans prestataire : lien personnel, code envoyé au client, signature dessinée,
@@ -43,7 +44,7 @@ export const quoteLink = (quoteId: string) => `${appUrl()}/devis/${quoteToken(qu
 export const quoteToken = (quoteId: string) => `${quoteId}.${sign(`quote:${quoteId}`)}`;
 
 /** Devis désigné par un lien. Null si le lien est faux, le devis encore en brouillon ou l'entreprise fermée. */
-async function byToken(token: string) {
+export async function byToken(token: string) {
   const [id, sig, extra] = token.split(".");
   if (extra !== undefined || !sig || !z.uuid().safeParse(id).success || !verifySignature(`quote:${id}`, sig)) return null;
   const [r] = await withSystem((tx) =>
@@ -130,6 +131,7 @@ export async function signingView(token: string, visitor: Visitor, session: Ctx 
     sha256: open ? row!.presentedSha256 : null,
     channels: open ? (await channels(r)).map((c) => ({ channel: c.channel, to: maskContact(c.to) })) : [],
     account,
+    deposit: q.status === "accepted" ? await depositInfo(await linkCtx(company.id, "paiement"), q.id) : null,
     signed: done && { status: done.status, name: done.signerName!, at: done.signedAt!, withdrawalUntil: done.withdrawalUntil, canWithdraw: done.status === "signed" && q.status === "accepted" && !!done.withdrawalUntil && today() <= done.withdrawalUntil, withdrawnAt: done.withdrawnAt, copySent: done.events.some((e) => e.type === "copy_sent"), ackSent: done.events.some((e) => e.type === "ack_sent") },
   };
 }
@@ -275,16 +277,23 @@ export async function signQuote(token: string, input: z.input<typeof signInput>,
 /** Copie du contrat au client, sur un support qu'il garde. Son échec n'annule pas la signature : la page reste téléchargeable. */
 async function sendCopy(r: Found, rowId: string, signedPdf: Buffer, until: string | null) {
   if (!r.client.email) return;
+  const deposit = await depositInfo(await linkCtx(r.company.id, "paiement"), r.quote.id).catch(() => null);
+  const pay = !deposit ? "" : deposit.from
+    ? `\n\nUn acompte de ${euros(deposit.cents)} est prévu. La loi interdit de le payer avant le ${dateFr(deposit.from)} : vous recevrez le lien ce jour-là.`
+    : `\n\nPour réserver vos travaux, payez l'acompte de ${euros(deposit.cents)} ici : ${quoteLink(r.quote.id)}`;
   const sent = await sendEmail({
     to: r.client.email,
     companyId: r.company.id,
     requested: true,
     subject: `Votre devis ${r.quote.number} signé - ${r.company.name}`,
-    text: `Bonjour,\n\nVotre devis ${r.quote.number} (« ${r.quote.title} ») est signé. Vous trouverez votre exemplaire en pièce jointe.\n\nIl reste disponible ici : ${quoteLink(r.quote.id)}${until ? `\n\nVous pouvez changer d'avis jusqu'au ${dateFr(until)} inclus, sans donner de raison, avec le bouton « Renoncer au contrat ici » de cette page.` : ""}\n\n${r.company.name}`,
+    text: `Bonjour,\n\nVotre devis ${r.quote.number} (« ${r.quote.title} ») est signé. Vous trouverez votre exemplaire en pièce jointe.\n\nIl reste disponible ici : ${quoteLink(r.quote.id)}${pay}${until ? `\n\nVous pouvez changer d'avis jusqu'au ${dateFr(until)} inclus, sans donner de raison, avec le bouton « Renoncer au contrat ici » de cette page.` : ""}\n\n${r.company.name}`,
     attachment: { filename: `Devis ${r.quote.number} signé.pdf`, bytes: signedPdf },
   }).catch((e) => ({ sent: false as const, reason: String(e) }));
   if (!sent.sent) console.error("[signature] copie non partie", r.quote.id, sent.reason);
-  else await withSystem((tx) => tx.update(quoteSignatures).set({ events: addEvent({ type: "copy_sent", detail: r.client.email! }) }).where(eq(quoteSignatures.id, rowId)));
+  else {
+    await withSystem((tx) => tx.update(quoteSignatures).set({ events: addEvent({ type: "copy_sent", detail: r.client.email! }) }).where(eq(quoteSignatures.id, rowId)));
+    if (deposit && !deposit.from) await markDepositAsked(r.quote.id);
+  }
 }
 
 export async function refuseByLink(token: string, reason: string | null, session: Ctx | null) {

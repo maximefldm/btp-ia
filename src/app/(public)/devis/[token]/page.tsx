@@ -29,7 +29,7 @@ export default async function QuoteLinkPage({ params }: { params: Promise<{ toke
       </header>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="min-w-0"><PdfPages key={v.sha256 ?? q.status} url={`/api/devis/${token}`} label={`Devis ${q.number}`} /></Card>
-        <div className="space-y-4"><QuoteSigning view={v} token={token} /></div>
+        <div className={`space-y-4 ${q.status === "accepted" ? "max-lg:order-first" : ""}`}><QuoteSigning view={v} token={token} /></div>
       </div>
     </main>
   );
