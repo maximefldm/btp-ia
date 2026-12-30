@@ -1,10 +1,11 @@
-import type { Part, PoseKey } from "@/components/artisan-site/steps";
-import type { SiteStep } from "@/components/artisan-site/data";
+import type { Part, StockKey } from "@/components/artisan-site/data";
 
 /** Option « site web » : prix payé une seule fois (choix de FLORENCE, 29/12/2026). */
 export const WEBSITE_PRICE_HT = 59_000;
 export const WEBSITE_SALE = "website" as const;
 
+/** `photo` : une photo fournie (clé de STOCK) ou une photo de l'entreprise (id du document). */
+export interface WebsiteService { photo: string; title: string; text: string }
 export interface WebsitePhoto { id: string; beforeId?: string | null; title: string; note?: string | null }
 export interface WebsiteContent {
   brand: string;
@@ -14,7 +15,9 @@ export interface WebsiteContent {
   area: string;
   phone: string;
   email: string;
-  steps: SiteStep[];
+  /** Grande photo d'accueil, même règle que les services. */
+  hero: string;
+  services: WebsiteService[];
   jobs: Part[];
   photos: WebsitePhoto[];
   /** L'entreprise a l'accord des clients dont on montre le logement. */
@@ -29,69 +32,55 @@ export interface WebsiteContent {
   wantedDomain?: string | null;
 }
 
-/** Vues de la maison proposées dans l'éditeur. */
-export const VIEWS: { value: PoseKey; label: string }[] = [
-  { value: "eclate", label: "Maison ouverte, couche par couche" },
-  { value: "fuite", label: "Pluie et toit abîmé, avant travaux" },
-  { value: "fondations", label: "Dalle et premiers rangs" },
-  { value: "murs", label: "Murs en parpaings" },
-  { value: "charpente", label: "Charpente" },
-  { value: "toit", label: "Pose de la couverture" },
-  { value: "pluie", label: "Toit fini sous la pluie, maison au sec" },
-  { value: "degat", label: "Fuite d'eau dans la salle de bains" },
-  { value: "eau", label: "Plomberie et chauffage" },
-  { value: "chauffage", label: "Radiateurs chauds, soir d'hiver" },
-  { value: "panne", label: "Panne de courant, maison dans le noir" },
-  { value: "electricite", label: "Câbles, pièces qui s'allument" },
-  { value: "solaire", label: "Panneaux solaires" },
-  { value: "exterieur", label: "Façade, fenêtres et terrasse" },
-  { value: "nuit", label: "Maison finie, le soir" },
-];
-export const VIEW_KEYS = VIEWS.map((v) => v.value) as [PoseKey, ...PoseKey[]];
 export const PARTS = ["toit", "charpente", "murs", "fenetres", "eau", "electricite", "jardin"] as const satisfies readonly Part[];
 
-const NIGHT: SiteStep = { pose: "nuit", title: "Vous rentrez chez vous", text: "On fait le tour avec vous, on règle ce qui reste, et on vous remet les documents du chantier." };
-type Starter = { match: RegExp; brand: string; headline: string; intro: string; steps: SiteStep[]; jobs: Part[] };
+type Starter = { match: RegExp; brand: string; headline: string; intro: string; hero: StockKey; services: (WebsiteService & { photo: StockKey })[]; jobs: Part[] };
 /**
- * Point de départ par métier. Ces textes ne promettent rien que l'entreprise n'ait écrit elle-même :
- * ni délai, ni prix, ni label, ni garantie. Elle les relit avant de publier.
+ * Point de départ par métier : le métier, la ville, les travaux. Ces textes ne promettent rien que l'entreprise
+ * n'ait écrit elle-même : ni délai, ni prix, ni label, ni « le meilleur ». Elle les relit avant de publier.
  */
 const STARTERS: Starter[] = [
-  { match: /couvr|toit|charp|zing|ardois/i, brand: "#8c2f1c", headline: "Votre couvreur", intro: "Couverture, charpente et zinguerie", jobs: ["toit", "charpente", "fenetres"], steps: [
-    { pose: "fuite", title: "Votre toit laisse passer l'eau ?", text: "Quelques ardoises ou tuiles abîmées suffisent. On regarde d'où vient l'eau avant de vous proposer un devis." },
-    { pose: "charpente", title: "La charpente porte tout le reste", text: "On garde les bois sains et on remplace ceux qui ne le sont plus." },
-    { pose: "toit", title: "La couverture se pose rang après rang", text: "Du bas vers le haut, pour que chaque rang recouvre le précédent." },
-    { pose: "pluie", title: "Il pleut, et vous êtes au sec", text: "L'eau glisse jusqu'à la gouttière, et la maison reste à l'abri." }] },
-  { match: /plomb|chauff|clim|sanit/i, brand: "#0a6a70", headline: "Votre plombier chauffagiste", intro: "Plomberie, chauffage et salle de bains", jobs: ["eau"], steps: [
-    { pose: "degat", title: "De l'eau par terre ?", text: "Une fuite est souvent cachée, sous une baignoire ou dans un mur. On la cherche d'abord, on répare ensuite." },
-    { pose: "eau", title: "Ce que cachent vos murs", text: "En bleu l'eau froide, en rouge le chauffage, en cuivre l'eau chaude. On vous explique ce qu'on touche, et pourquoi." },
-    { pose: "chauffage", title: "La maison se réchauffe", text: "On essaie le chauffage avec vous, pièce par pièce." }, NIGHT] },
-  { match: /[ée]lec|solaire|photovolt|domot/i, brand: "#f4b81a", headline: "Votre électricien", intro: "Électricité, éclairage et dépannage", jobs: ["electricite"], steps: [
-    { pose: "panne", title: "Plus de lumière à la maison ?", text: "On part du tableau électrique pour trouver la ligne en cause." },
-    { pose: "electricite", title: "Chaque ligne part du tableau", text: "On fait le tour des pièces avec vous, puis on place les prises et les lampes là où vous en avez l'usage." },
-    { pose: "nuit", title: "Le soir, tout s'allume", text: "On essaie l'installation avec vous avant de partir." }] },
-  { match: /menuis|fen[êe]tre|vitr|serrur/i, brand: "#3c4a2f", headline: "Vos fenêtres et vos portes", intro: "Fenêtres, portes et menuiserie", jobs: ["fenetres"], steps: [
-    { pose: "murs", title: "Tout commence par une bonne mesure", text: "On prend les cotes sur place, ouverture par ouverture, avant de commander." },
-    { pose: "exterieur", title: "La pose fait la différence", text: "Une fenêtre bien posée ferme bien, isole bien et dure longtemps." }, NIGHT] },
-  { match: /paysag|jardin|terrass|piscine|cl[ôo]ture/i, brand: "#1f5a3a", headline: "Votre jardin et votre terrasse", intro: "Jardins, terrasses et allées", jobs: ["jardin"], steps: [
-    { pose: "exterieur", title: "On part de votre terrain", text: "La pente, le soleil et la façon dont vous vivez dehors décident du reste." }, { ...NIGHT, title: "Et vous en profitez le soir" }] },
-  { match: /pein|fa[çc]ad|ravale|isol|pl[âa]tr|enduit/i, brand: "#5a3d8a", headline: "Vos façades et vos murs", intro: "Façade, isolation et peinture", jobs: ["murs"], steps: [
-    { pose: "murs", title: "On prépare le support", text: "Un enduit ou une peinture tient si le mur dessous est sain. C'est là qu'on passe le plus de temps." },
-    { pose: "exterieur", title: "Puis la maison change de visage", text: "On choisit la teinte avec vous, sur un essai, à la lumière du jour." }, NIGHT] },
+  { match: /couvr|toit|charp|zing|ardois/i, brand: "#a63a1e", headline: "Votre couvreur", intro: "Toiture, charpente et zinguerie", hero: "toit", jobs: ["toit", "charpente"], services: [
+    { photo: "tuiles", title: "Toiture neuve", text: "Dépose de l'ancien toit et pose de tuiles ou d'ardoises." },
+    { photo: "reparation-toit", title: "Réparation de fuites", text: "Recherche de la fuite et remplacement des tuiles ou ardoises cassées." },
+    { photo: "charpente", title: "Charpente", text: "Pose, réparation et renforcement de charpente." },
+    { photo: "cheminee", title: "Cheminée et zinguerie", text: "Gouttières, raccords de cheminée et étanchéité." }] },
+  { match: /plomb|chauff|clim|sanit/i, brand: "#0b5cad", headline: "Votre plombier", intro: "Dépannage, salle de bains et chauffage", hero: "plomberie", jobs: ["eau"], services: [
+    { photo: "fuite", title: "Dépannage et fuites", text: "Fuite d'eau, évier bouché, chasse d'eau, chauffe-eau en panne." },
+    { photo: "salle-de-bains", title: "Salle de bains", text: "Douche, baignoire, lavabo et meubles, de la dépose à la pose." },
+    { photo: "chauffage", title: "Chauffage", text: "Pose et remplacement de radiateurs et de chaudières." },
+    { photo: "robinetterie", title: "Cuisine et robinetterie", text: "Raccordement d'évier, de lave-vaisselle et de robinets." }] },
+  { match: /[ée]lec|solaire|photovolt|domot/i, brand: "#f2b01e", headline: "Votre électricien", intro: "Dépannage, installation et mise aux normes", hero: "electricien", jobs: ["electricite"], services: [
+    { photo: "tableau", title: "Tableau électrique", text: "Remplacement et mise aux normes du tableau." },
+    { photo: "prises", title: "Prises et éclairage", text: "Ajout de prises, d'interrupteurs et de points lumineux." }] },
+  { match: /menuis|fen[êe]tre|vitr|serrur/i, brand: "#3c4a2f", headline: "Votre menuisier", intro: "Fenêtres, portes et menuiserie", hero: "menuisier", jobs: ["fenetres"], services: [
+    { photo: "fenetre", title: "Fenêtres", text: "Prise de mesures, dépose des anciennes fenêtres et pose des neuves." },
+    { photo: "portes", title: "Portes", text: "Portes d'entrée et portes intérieures." }] },
+  { match: /paysag|jardin|terrass|piscine|cl[ôo]ture/i, brand: "#1f6b3f", headline: "Votre paysagiste", intro: "Jardins, terrasses et allées", hero: "jardin", jobs: ["jardin"], services: [
+    { photo: "terrasse", title: "Terrasses", text: "Préparation du sol et pose de terrasses en bois ou en dalles." },
+    { photo: "maison", title: "Jardins", text: "Pelouse, haies, massifs et plantations." }] },
+  { match: /pein|fa[çc]ad|ravale|isol|pl[âa]tr|enduit/i, brand: "#5a3d8a", headline: "Votre peintre", intro: "Peinture, enduits et façades", hero: "peintre", jobs: ["murs"], services: [
+    { photo: "peinture", title: "Peinture intérieure", text: "Préparation des murs, enduits et peinture." },
+    { photo: "facade", title: "Façades", text: "Nettoyage, réparation des fissures et enduit." }] },
 ];
-const GENERAL: Omit<Starter, "match"> = { brand: "#2447c9", headline: "Construction et rénovation", intro: "Construction et rénovation", jobs: ["murs", "charpente", "toit", "fenetres", "eau", "electricite", "jardin"], steps: [
-  { pose: "fondations", title: "Tout commence par le sol", text: "On étudie le terrain et la maison avant de parler de travaux." },
-  { pose: "murs", title: "Les murs montent", text: "Rang après rang, avec les ouvertures à leur place." },
-  { pose: "charpente", title: "Puis la charpente", text: "Les bois sont levés, assemblés et contrôlés avant la couverture." },
-  { pose: "toit", title: "La maison est à l'abri", text: "Une fois la couverture posée, le travail continue à l'intérieur." },
-  { pose: "eau", title: "L'eau et le chauffage", text: "Les réseaux passent avant de fermer les murs et les sols." },
-  { pose: "electricite", title: "Puis l'électricité", text: "On décide avec vous de la place des prises et des lampes." }, NIGHT] };
+const GENERAL: Omit<Starter, "match"> = { brand: "#1d4ed8", headline: "Construction et rénovation", intro: "Maçonnerie, charpente et rénovation", hero: "chantier-bois", jobs: ["murs", "charpente", "toit", "fenetres", "eau", "electricite", "jardin"], services: [
+  { photo: "briques", title: "Maçonnerie", text: "Fondations, murs et ouvertures." },
+  { photo: "charpentiers", title: "Charpente et toiture", text: "Pose de la charpente et de la couverture." },
+  { photo: "extension", title: "Extension", text: "Agrandissement de maison, en maçonnerie ou en bois." },
+  { photo: "cuisine", title: "Rénovation intérieure", text: "Cloisons, sols, cuisine et salle de bains." }] };
 
 /** Un métier principal, sinon la maison entière. */
 export function starterFor(trades: string[]): Omit<Starter, "match"> {
   const found = STARTERS.filter((s) => trades.some((t) => s.match.test(t)));
   return found.length === 1 ? found[0] : GENERAL;
 }
+/** Sites créés avant les photos (première version, avec la maison en 3D) : ils repartent des textes de leur métier. */
+export function upToDate(c: WebsiteContent, trades: string[]): WebsiteContent {
+  if (c.hero) return c;
+  const s = starterFor(trades);
+  return { ...c, headline: c.city ? `${s.headline} à ${c.city}` : s.headline, intro: introFor(s.intro, c.city), hero: s.hero, services: s.services };
+}
+export const introFor = (intro: string, city: string) => (city ? `${intro} à ${city} et dans les environs.` : `${intro}.`);
 
 /** Ville lue dans l'adresse (« 12 rue des Lilas, 35000 Rennes »). */
 export const cityOf = (address: string | null | undefined) => address?.match(/\b\d{5}\s+([^,\n]+)/)?.[1]?.trim() ?? "";

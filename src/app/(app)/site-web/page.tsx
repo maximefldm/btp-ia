@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { buyWebsiteAction, createWebsiteAction, publishWebsiteAction } from "@/app/_actions/website";
+import { isStock } from "@/components/artisan-site/data";
 import { ActionForm } from "@/components/action-form";
 import { Check } from "@/components/check";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
@@ -17,9 +18,9 @@ export const metadata = { title: "Mon site web" };
 
 const EXAMPLES = [["construction", "Construction"], ["couverture", "Couverture"], ["plomberie", "Plomberie"], ["electricite", "Électricité"]];
 const INCLUDED = [
-  ["Une maison en 3D à vos couleurs", "Elle se construit sous les yeux du visiteur, s'ouvre pour montrer vos travaux et passe du jour à la nuit. On la fait tourner avec le doigt."],
-  ["Des demandes de devis précises", "Le visiteur touche la maison là où il a des travaux. Sa demande arrive dans votre Prospection et vous êtes prévenu."],
-  ["Vos chantiers en avant et après", "Vous choisissez les photos parmi celles de vos chantiers. Le visiteur compare en glissant le doigt."],
+  ["De grandes photos", "Les vôtres, prises sur vos chantiers. En attendant, le site démarre avec de vraies photos de votre métier."],
+  ["Des demandes de devis", "Le visiteur choisit ses travaux et laisse son numéro. Sa demande arrive dans votre Prospection et vous êtes prévenu."],
+  ["Vos chantiers en avant et après", "Le visiteur compare les deux photos en glissant le doigt."],
   ["Un site que vous changez vous-même", "Textes, photos, couleur et téléphone se modifient ici, quand vous voulez."],
 ];
 
@@ -40,10 +41,10 @@ export default async function WebsitePage({ searchParams }: { searchParams: Prom
 
   if (!w) return (
     <>
-      <PageHeader title="Mon site web" subtitle="Un site exceptionnel, avec votre métier en 3D et des animations exceptionnelles." />
+      <PageHeader title="Mon site web" subtitle="Un site à votre nom, avec vos photos, vos services et vos avis. Vos clients vous appellent ou demandent un devis en un geste." />
       <Card className="mb-4">
         <div className="grid items-center gap-6 lg:grid-cols-[1.35fr_1fr]">
-          <a href="/exemple-site?metier=couverture" target="_blank" className="press block overflow-hidden rounded-xl"><Image src="/site-artisan/apercu.webp" alt="Site d'exemple d'un couvreur : la maison en 3D pendant la pose du toit" width={1440} height={810} unoptimized priority className="h-auto w-full" /></a>
+          <a href="/exemple-site?metier=plomberie" target="_blank" className="press block overflow-hidden rounded-xl"><Image src="/site-artisan/apercu.webp" alt="Site d'exemple d'un plombier à Annecy" width={1440} height={810} unoptimized priority className="h-auto w-full" /></a>
           <div>
             <h2 className="text-2xl font-semibold">{ht} HT, une seule fois</h2>
             <p className="mt-2 text-sm">Créez votre site et regardez-le tout de suite, sans payer. Vous payez seulement pour le mettre en ligne.</p>
@@ -58,7 +59,7 @@ export default async function WebsitePage({ searchParams }: { searchParams: Prom
     </>
   );
 
-  const [offer, photos, missing, hasReviews] = await Promise.all([websiteOffer(), adPhotos(ctx, w.content.photos.flatMap((p) => [p.id, p.beforeId ?? ""])), missingFor(ctx, w), hasGoogleReviews(ctx)]);
+  const [offer, photos, missing, hasReviews] = await Promise.all([websiteOffer(), adPhotos(ctx, [w.content.hero, ...w.content.services.map((s) => s.photo), ...w.content.photos.flatMap((p) => [p.id, p.beforeId ?? ""])].filter((x) => !isStock(x))), missingFor(ctx, w), hasGoogleReviews(ctx)]);
   const address = w.domain ? `https://${w.domain}` : `/s/${w.slug}`;
   return (
     <>

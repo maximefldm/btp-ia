@@ -22,8 +22,6 @@ Ils viennent de Poly Haven (polyhaven.com), sous licence CC0 : usage commercial 
 | vase.glb | ceramic_vase_04 |
 | poires.glb, planche.glb, coupe.glb | food_pears_asian_01, wooden_cutting_board, wooden_bowl_01 |
 | plante-basse.glb | potted_plant_02 |
-| ../site-artisan/3d/paysage*.webp, orage.webp | alps_field, kloofendal_overcast_puresky |
-| ../site-artisan/3d/bois*, enduit*, gravier*, ardoise*, herbe | oak_wood_planks, white_plaster_02, gravel_floor_02, slate_floor_03, leafy_grass |
 
 Lit de 90, couette et plaid (lit-90.glb, linge-160*.glb) et marbre (marbre.webp) : faits par nous (render/tissus.py, render/matieres.py).
 
@@ -116,3 +114,42 @@ Modifications : modèles allégés, images réduites, dimensions parfois ajusté
 | pouf.glb | B082QCPWG3 |
 | pouf-metal.glb | B07J2VY53W |
 | plateau.glb | B07B8NV9TK |
+
+## Photos des sites d'artisans (public/site-artisan)
+
+Photos de Pexels, sous licence Pexels (https://www.pexels.com/license/) : usage commercial et modification permis, mention facultative. Ne pas revendre les photos seules, ni laisser croire qu'une personne visible recommande ou représente l'entreprise. Photos recadrées et réduites. Origine : https://www.pexels.com/photo/<numéro>/.
+
+| Fichier | Numéro |
+|---|---|
+| plomberie.webp | 6419128 |
+| fuite.webp | 16509869 |
+| salle-de-bains.webp | 19846350 |
+| chauffage.webp | 7005268 |
+| robinetterie.webp | 39404259 |
+| douche.webp | 6523301 |
+| toit.webp | 4394224 |
+| tuiles.webp | 15321060 |
+| reparation-toit.webp | 37623622 |
+| charpente.webp | 8829896 |
+| charpentiers.webp | 31763537 |
+| cheminee.webp | 26707536 |
+| gouttiere.webp | 37704251 |
+| electricien.webp | 14319099 |
+| tableau.webp | 27928762 |
+| prises.webp | 5691588 |
+| borne.webp | 27355835 |
+| solaire.webp | 6040783 |
+| chantier-bois.webp | 8829878 |
+| briques.webp | 39325789 |
+| extension.webp | 7587854 |
+| cuisine.webp | 19878513 |
+| cuisine-chene.webp | 31238726 |
+| fenetre.webp | 5691544 |
+| menuisier.webp | 5691531 |
+| portes.webp | 5691550 |
+| peintre.webp | 6474471 |
+| peinture.webp | 6764282 |
+| facade.webp | 38561968 |
+| terrasse.webp | 8031887 |
+| jardin.webp | 7587880 |
+| maison.webp | 7061662 |

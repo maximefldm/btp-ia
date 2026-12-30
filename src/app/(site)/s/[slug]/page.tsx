@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     // Rien de BTP IA dans l'onglet ni sur l'écran d'accueil du visiteur.
     icons: { icon: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="${site.brand}"/><path d="M6 16 16 7l10 9v10H6z" fill="#fff"/></svg>`)}` },
     manifest: null, appleWebApp: { capable: false, title: site.name },
-    openGraph: { type: "website", locale: "fr_FR", siteName: site.name, title, description: site.intro, url: home(r), images: site.works.slice(0, 1).map((w) => w.image) },
+    openGraph: { type: "website", locale: "fr_FR", siteName: site.name, title, description: site.intro, url: home(r), images: [site.works[0]?.image ?? site.hero.src] },
   };
 }
 

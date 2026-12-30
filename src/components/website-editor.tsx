@@ -3,13 +3,14 @@ import { useState, useTransition } from "react";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { saveWebsiteAction, writeWebsiteAction } from "@/app/_actions/website";
-import { JOBS } from "@/components/artisan-site/data";
-import { PARTS, VIEWS, type WebsiteContent } from "@/lib/website";
-import { Button, Card, Field, Select, TextArea } from "./ui";
+import { isStock, JOBS, STOCK, stock, type StockKey } from "@/components/artisan-site/data";
+import { PARTS, type WebsiteContent } from "@/lib/website";
+import { Button, Card, Field, TextArea } from "./ui";
 
 type Photo = { id: string; name: string; siteName: string | null };
 const COLORS = ["#2447c9", "#8c2f1c", "#0a6a70", "#f4b81a", "#1f5a3a", "#5a3d8a", "#c2410c", "#23272f"];
 const thumb = (id: string) => `/api/documents/${id}?size=thumb`;
+const show = (p: string) => (isStock(p) ? stock(p).small! : thumb(p));
 const Tick = ({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: React.ReactNode }) => (
   <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-brand)]" /><span>{children}</span></label>
 );
@@ -22,16 +23,17 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
   const [c, setC] = useState(content);
   const [about, setAbout] = useState("");
   const [picking, setPicking] = useState<number | "new" | null>(null);
+  // Photo d'accueil ou d'un service en cours de choix.
+  const [swap, setSwap] = useState<number | "hero" | null>(null);
   const [note, setNote] = useState<{ error?: string; ok?: string }>({});
   const [aiNote, setAiNote] = useState<{ error?: string; ok?: string }>({});
   const [dirty, setDirty] = useState(false);
   const [busy, start] = useTransition();
   const set = (v: Partial<WebsiteContent>) => { setC((o) => ({ ...o, ...v })); setDirty(true); setNote({}); };
   const text = (k: "headline" | "intro" | "city" | "area" | "phone" | "email" | "publisher" | "mediator" | "wantedDomain") => ({ name: k, value: c[k] ?? "", onChange: (e: { target: { value: string } }) => set({ [k]: e.target.value }) });
-  const step = (i: number, v: Partial<WebsiteContent["steps"][number]>) => set({ steps: c.steps.map((s, j) => (j === i ? { ...s, ...v } : s)) });
+  const service = (i: number, v: Partial<WebsiteContent["services"][number]>) => set({ services: c.services.map((s, j) => (j === i ? { ...s, ...v } : s)) });
   const photo = (i: number, v: Partial<WebsiteContent["photos"][number]>) => set({ photos: c.photos.map((p, j) => (j === i ? { ...p, ...v } : p)) });
   const move = <T,>(l: T[], i: number, d: number) => { const n = [...l]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; };
-  const free = VIEWS.filter((v) => !c.steps.some((s) => s.pose === v.value));
   const used = new Set(c.photos.flatMap((p) => [p.id, p.beforeId]));
 
   const save = () => start(async () => {
@@ -50,6 +52,24 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
     else if (picking !== null) photo(picking, { beforeId: id });
     setPicking(null);
   };
+
+  const choose = (p: string) => {
+    if (swap === "hero") set({ hero: p });
+    else if (swap !== null) service(swap, { photo: p });
+    setSwap(null);
+  };
+  /* eslint-disable @next/next/no-img-element */
+  const chooser = (
+    <div className="mt-3 rounded-lg border border-line p-3 sm:col-span-2">
+      <div className="mb-2 flex items-center justify-between gap-2"><p className="text-sm font-medium">Choisissez une photo</p><Button type="button" variant="secondary" onClick={() => setSwap(null)}>Annuler</Button></div>
+      <div className="max-h-96 overflow-auto">
+        <p className="mb-2 text-sm text-ink-2">{photos.length ? "Vos photos" : "Les photos que vous ajoutez à vos chantiers apparaîtront ici. En attendant, voici les nôtres."}</p>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">{photos.map((p) => <button key={p.id} type="button" onClick={() => choose(p.id)} title={p.siteName ?? p.name} className="press overflow-hidden rounded-lg"><img src={thumb(p.id)} alt={`${p.name}${p.siteName ? `, ${p.siteName}` : ""}`} loading="lazy" className="aspect-[4/3] w-full object-cover" /></button>)}</div>
+        {photos.length > 0 && <p className="mb-2 mt-4 text-sm text-ink-2">Photos d&apos;illustration fournies</p>}
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">{(Object.keys(STOCK) as StockKey[]).map((k) => <button key={k} type="button" onClick={() => choose(k)} title={STOCK[k]} className="press overflow-hidden rounded-lg"><img src={show(k)} alt={STOCK[k]} loading="lazy" className="aspect-[4/3] w-full object-cover" /></button>)}</div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -74,8 +94,13 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
           <Field label="Téléphone" type="tel" maxLength={30} {...text("phone")} />
           <Field label="Email" type="email" maxLength={200} {...text("email")} />
         </div>
+        <div className="mt-4">
+          <p className="mb-2 text-xs font-medium text-ink-2">Grande photo d&apos;accueil</p>
+          <div className="flex flex-wrap items-center gap-3"><img src={show(c.hero)} alt="" width={208} height={117} className="h-[117px] w-[208px] rounded-lg object-cover" /><Button type="button" variant="secondary" onClick={() => setSwap("hero")}><ImagePlus size={16} aria-hidden /> Changer la photo</Button></div>
+          {swap === "hero" && chooser}
+        </div>
         <fieldset className="mt-4">
-          <legend className="mb-2 text-xs font-medium text-ink-2">Couleur du site, de la porte et des volets</legend>
+          <legend className="mb-2 text-xs font-medium text-ink-2">Couleur du site</legend>
           <div className="flex flex-wrap items-center gap-2">
             {COLORS.map((k) => <button key={k} type="button" aria-label={`Couleur ${k}`} aria-pressed={c.brand === k} onClick={() => set({ brand: k })} style={{ background: k }} className={clsx("press h-10 w-10 rounded-lg", c.brand === k && "ring-2 ring-accent ring-offset-2 ring-offset-paper")} />)}
             <label className="flex items-center gap-2 text-sm"><input type="color" value={c.brand} onChange={(e) => set({ brand: e.target.value })} className="h-10 w-12 rounded-lg border border-line-2 bg-paper p-1" />Autre couleur</label>
@@ -83,32 +108,34 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
         </fieldset>
       </Card>
 
-      <Card title="Étapes de la maison en 3D">
-        <p className="mb-3 text-sm">Quand le visiteur fait défiler la page, la maison passe d&apos;une vue à l&apos;autre dans cet ordre.</p>
+      <Card title="Services">
+        <p className="mb-3 text-sm">Ce que vous faites, une photo et une phrase par service. Vos propres photos donnent plus confiance que les nôtres.</p>
         <ol className="divide-y divide-line">
-          {c.steps.map((s, i) => (
-            <li key={s.pose} className="grid gap-3 py-4 first:pt-0 sm:grid-cols-[14rem_1fr]">
+          {c.services.map((s, i) => (
+            <li key={i} className="grid gap-3 py-4 first:pt-0 sm:grid-cols-[14rem_1fr]">
               <div>
-                <Select label={`Vue ${i + 1}`} name={`pose${i}`} value={s.pose} onChange={(e) => step(i, { pose: e.target.value as typeof s.pose })} options={VIEWS.filter((v) => v.value === s.pose || free.includes(v))} />
+                <img src={show(s.photo)} alt="" width={208} height={138} className="h-[138px] w-[208px] rounded-lg object-cover" />
                 <div className="mt-1 flex">
-                  <Tool label="Monter" disabled={!i} onClick={() => set({ steps: move(c.steps, i, -1) })}><ArrowUp size={18} aria-hidden /></Tool>
-                  <Tool label="Descendre" disabled={i === c.steps.length - 1} onClick={() => set({ steps: move(c.steps, i, 1) })}><ArrowDown size={18} aria-hidden /></Tool>
-                  <Tool label="Retirer cette étape" disabled={c.steps.length === 1} onClick={() => set({ steps: c.steps.filter((_, j) => j !== i) })}><Trash2 size={18} aria-hidden /></Tool>
+                  <Tool label="Changer la photo" onClick={() => setSwap(i)}><ImagePlus size={18} aria-hidden /></Tool>
+                  <Tool label="Monter" disabled={!i} onClick={() => { setSwap(null); set({ services: move(c.services, i, -1) }); }}><ArrowUp size={18} aria-hidden /></Tool>
+                  <Tool label="Descendre" disabled={i === c.services.length - 1} onClick={() => { setSwap(null); set({ services: move(c.services, i, 1) }); }}><ArrowDown size={18} aria-hidden /></Tool>
+                  <Tool label="Retirer ce service" disabled={c.services.length === 1} onClick={() => { setSwap(null); set({ services: c.services.filter((_, j) => j !== i) }); }}><Trash2 size={18} aria-hidden /></Tool>
                 </div>
               </div>
               <div className="space-y-3">
-                <Field label="Titre" name={`title${i}`} maxLength={80} value={s.title} onChange={(e) => step(i, { title: e.target.value })} />
-                <TextArea label="Texte" name={`text${i}`} maxLength={400} value={s.text} onChange={(e) => step(i, { text: e.target.value })} />
+                <Field label="Titre" name={`title${i}`} maxLength={80} value={s.title} onChange={(e) => service(i, { title: e.target.value })} />
+                <TextArea label="Texte" name={`text${i}`} maxLength={400} value={s.text} onChange={(e) => service(i, { text: e.target.value })} />
               </div>
+              {swap === i && chooser}
             </li>
           ))}
         </ol>
-        {c.steps.length < 8 && free.length > 0 && <Button type="button" variant="secondary" onClick={() => set({ steps: [...c.steps, { pose: free[0].value, title: "", text: "" }] })}><Plus size={16} aria-hidden /> Ajouter une étape</Button>}
+        {c.services.length < 8 && <Button type="button" variant="secondary" onClick={() => { set({ services: [...c.services, { photo: c.hero, title: "", text: "" }] }); setSwap(c.services.length); }}><Plus size={16} aria-hidden /> Ajouter un service</Button>}
       </Card>
 
       <Card title="Travaux proposés dans la demande de devis">
         <div className="grid gap-2 sm:grid-cols-2">
-          {PARTS.map((p) => <Tick key={p} on={c.jobs.includes(p)} set={(v) => set({ jobs: PARTS.filter((x) => (x === p ? v : c.jobs.includes(x))) })}>{JOBS[p].label}</Tick>)}
+          {PARTS.map((p) => <Tick key={p} on={c.jobs.includes(p)} set={(v) => set({ jobs: PARTS.filter((x) => (x === p ? v : c.jobs.includes(x))) })}>{JOBS[p]}</Tick>)}
         </div>
       </Card>
 
@@ -119,7 +146,6 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
             <li key={`${p.id}${i}`} className="grid gap-3 py-4 first:pt-0 sm:grid-cols-[14rem_1fr]">
               <div>
                 <div className="flex gap-2">
-                  {/* eslint-disable @next/next/no-img-element */}
                   <img src={thumb(p.id)} alt="" width={104} height={78} className="h-[78px] w-[104px] rounded-lg object-cover" />
                   {p.beforeId && <img src={thumb(p.beforeId)} alt="Avant travaux" width={104} height={78} className="h-[78px] w-[104px] rounded-lg object-cover" />}
                 </div>
@@ -147,7 +173,7 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
         ) : photos.some((p) => !used.has(p.id)) ? (
           c.photos.length < 12 && <Button type="button" variant="secondary" onClick={() => setPicking("new")}><ImagePlus size={16} aria-hidden /> Ajouter une photo</Button>
         ) : !c.photos.length && <p className="text-sm text-muted">Aucune photo pour l&apos;instant. Celles que vous ajoutez à vos chantiers apparaîtront ici.</p>}
-        {c.photos.length > 0 && <div className="mt-4"><Tick on={c.photosAllowed} set={(v) => set({ photosAllowed: v })}>J&apos;ai l&apos;accord des clients dont on voit le logement, et des personnes reconnaissables</Tick></div>}
+        {(c.photos.length > 0 || [c.hero, ...c.services.map((s) => s.photo)].some((p) => !isStock(p))) && <div className="mt-4"><Tick on={c.photosAllowed} set={(v) => set({ photosAllowed: v })}>J&apos;ai l&apos;accord des clients dont on voit le logement, et des personnes reconnaissables</Tick></div>}
       </Card>
 
       <Card title="Options et mentions obligatoires">
