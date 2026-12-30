@@ -1,4 +1,5 @@
 "use client";
+import { orLater } from "@/lib/offline/sync";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import Link from "@/components/link";
 import clsx from "clsx";
@@ -99,8 +100,10 @@ export function DrawingEditor({ id, name: initialName, siteId, version: initialV
   const save = () =>
     start(async () => {
       const sent = house;
-      const r = await saveDrawingAction({ id, version, name, siteId: site || null, data: sent });
+      const input = { id, version, name, siteId: site || null, data: sent };
+      const r: Awaited<ReturnType<typeof saveDrawingAction>> & { kept?: boolean } = await orLater(() => saveDrawingAction(input), "drawing_save", [input], `Plan : ${name}`);
       setMsg(r);
+      if (r.kept) setDirty(latest.current !== sent);
       if (r.version) {
         setVersion(r.version);
         // Le plan a pu continuer à changer pendant l'enregistrement.

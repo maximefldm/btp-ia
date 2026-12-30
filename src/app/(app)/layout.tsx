@@ -7,7 +7,6 @@ import { canDispute } from "@/server/services/disputes";
 import { canRisks, highRiskCount } from "@/server/services/risks";
 import { canCapture } from "@/server/services/captures";
 import { canPassport } from "@/server/services/passport";
-import { canTwin } from "@/server/services/twin";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
 import { companiesOf } from "@/server/services/accounts";
 import { read } from "@/server/services/_base";
@@ -29,7 +28,6 @@ import { AssistantDock, BellLink } from "@/components/topbar";
 import { listConversations } from "@/server/ai/assistant";
 import { canWebsite } from "@/server/services/websites";
 import { canConnect } from "@/server/services/connect";
-import { activeSiteNames } from "@/server/services/sites";
 import { canCall } from "@/server/services/calls";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
@@ -47,14 +45,13 @@ import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
-  const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, sites, talks] = await Promise.all([
+  const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, talks] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
     unreadTotal(ctx).catch(() => 0),
     unreadInboxCount(ctx).catch(() => 0),
     highRiskCount(ctx).catch(() => 0),
     pendingAbsenceCount(ctx).catch(() => 0),
-    ctx.role !== "subcontractor" && can(ctx, "sites.read") ? activeSiteNames(ctx) : Promise.resolve([]),
     can(ctx, "ai.use") ? listConversations(ctx, 6).catch(() => []) : Promise.resolve([]),
   ]);
   // Navigation filtrée par permissions : aucun lien vers un module non autorisé ou non développé.
@@ -102,18 +99,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { module: "reglages", href: "/aide", label: "Aide", icon: "help" },
   ].filter(Boolean) as NavItem[];
   const items = ctx.role === "client" ? clientItems : staffItems;
-
-  // Pages gardées d'avance sur l'appareil pour un chantier sans réseau (public/sw.js). Les pages d'argent ne le sont qu'une fois ouvertes.
-  const prepare = ctx.role === "client" ? [] : [
-    "/field",
-    ...(canControl(ctx) ? ["/a-surveiller", "/a-surveiller?vue=documents", "/a-surveiller?vue=avancement", ...sites.slice(0, 6).flatMap((s) => [`/sites/${s.id}/controle`, `/sites/${s.id}/controle?tab=travaux`])] : []),
-    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? ["/memoire"] : []),
-    ...(can(ctx, "stock.read") && ctx.role !== "subcontractor" ? ["/materiaux", ...sites.slice(0, 6).flatMap((s) => [`/materiaux?site=${s.id}`, `/materiaux?tab=dechets&site=${s.id}`])] : []),
-    ...(ctx.role !== "subcontractor" && can(ctx, "sites.read") ? sites.slice(0, 6).map((s) => `/sites/${s.id}/quality`) : []),
-    ...(canRisks(ctx) ? ["/a-surveiller?vue=risques"] : []),
-    ...(canCapture(ctx) ? ["/capture"] : []),
-    ...(canTwin(ctx) ? sites.slice(0, 6).map((s) => `/sites/${s.id}/jumeau`) : []),
-  ];
 
   // Derniers jours d'essai, sur le site seulement (D-046), et seulement si l'abonnement est ouvert à la vente.
   const trial = ctx.role === "owner" && ctx.trialEndsAt && ctx.trialEndsAt < inDays(7) && !(await nativeApp()) && (await offerOf("subscription")).open;
@@ -172,7 +157,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-5 md:px-8 md:pb-32 md:pt-7">
           {trial && <p role="status" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line bg-soft px-4 py-3 text-sm"><span>Essai gratuit jusqu&apos;au {dateFr(ctx.trialEndsAt)}. Rien n&apos;est effacé ensuite.</span><Link href="/settings/billing" className="font-medium underline underline-offset-4">Choisir ma formule</Link></p>}
-          {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
+          {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} />}
           <EmojiSystem apple={/iPhone|iPad|iPod|Macintosh/.test((await headers()).get("user-agent") ?? "")}>{children}</EmojiSystem>
           {ctx.role !== "client" && can(ctx, "ai.use") && <AssistantDock />}
         </main>

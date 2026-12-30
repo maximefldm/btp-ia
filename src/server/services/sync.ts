@@ -13,6 +13,7 @@ import { clockIn, clockOut, currentEntry } from "./time";
 import { ensureSiteChannel, postMessage } from "./messaging";
 import { listDocuments, mediaInfo, uploadDocument } from "./documents";
 import { applyForm } from "./offline-ops";
+import { actionPayload, replayAction, type Conflict } from "./offline-replay";
 import { addCaptureText, attachToCapture } from "./captures";
 import { SpeechDown, SpeechSilent, transcribe } from "../ai/speech";
 
@@ -64,13 +65,18 @@ const opSchema = z.discriminatedUnion("kind", [
   z.object({ id: z.string().min(8).max(80), kind: z.literal("task_status"), at, payload: z.object({ taskId: zId, status: z.enum(TASK_STATUSES), blockedReason: z.string().max(1000).nullish() }) }),
   // Formulaires des autres pages : les champs sont contrôlés par le service appelé (offline-ops.ts).
   z.object({ id: z.string().min(8).max(80), kind: z.literal("form"), at, payload: z.object({ form: z.string().max(60), fields: z.record(z.string().max(60), z.string().max(100_000)) }) }),
+  z.object({ id: z.string().min(8).max(80), kind: z.literal("action"), at, payload: actionPayload }),
 ]);
 export const syncBatch = z.object({ ops: z.array(opSchema).min(1).max(50) });
 export type SyncOp = z.infer<typeof opSchema>;
 export interface OpResult {
   id: string;
-  status: "applied" | "rejected" | "retry";
+  /** `conflict` : rien n'est enregistré, la personne choisit entre sa version et celle d'un collègue. */
+  status: "applied" | "rejected" | "retry" | "conflict";
   message?: string;
+  conflict?: Conflict;
+  /** Page de la fiche créée. */
+  go?: string;
   /** Fiche créée par une photo : son original suit. */
   documentId?: string;
 }
@@ -82,7 +88,8 @@ const STUCK_MS = 10 * 60_000;
  * Exécution idempotente : la ligne « processing » est posée d'abord (index unique), de sorte qu'un envoi
  * en double, même simultané, ne passe jamais deux fois. Une erreur technique libère la ligne pour un nouvel essai.
  */
-async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string | { message: string; documentId: string }>): Promise<OpResult> {
+type Done = string | { message: string; documentId?: string; go?: string } | { conflict: Conflict };
+async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<Done>): Promise<OpResult> {
   const inserted = await withTenant(ctx.companyId, (tx) =>
     tx.insert(syncMutations).values({ companyId: ctx.companyId, userId: ctx.userId, clientMutationId: id, kind, status: "processing" }).onConflictDoNothing().returning({ id: syncMutations.id }),
   );
@@ -91,11 +98,16 @@ async function once(ctx: Ctx, id: string, kind: string, fn: () => Promise<string
     if (!prev || prev.userId !== ctx.userId) return { id, status: "retry" };
     // Arrêt du serveur en plein travail : on ne sait pas si l'action est passée, donc on ne la refait pas en silence.
     if (prev.status === "processing") return Date.now() - prev.createdAt.getTime() > STUCK_MS ? { id, status: "rejected", message: "Envoi interrompu. Vérifiez si c'est enregistré avant de recommencer" } : { id, status: "retry" };
-    return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined, documentId: (prev.result.documentId as string) ?? undefined };
+    return { id, status: prev.status as "applied" | "rejected", message: (prev.result.message as string) ?? undefined, documentId: (prev.result.documentId as string) ?? undefined, go: (prev.result.go as string) ?? undefined };
   }
   const rowId = inserted[0].id;
   try {
     const r = await fn();
+    if (typeof r !== "string" && "conflict" in r) {
+      // Rien n'a été fait : le même envoi pourra repasser avec le choix de la personne.
+      await withTenant(ctx.companyId, (tx) => tx.delete(syncMutations).where(eq(syncMutations.id, rowId)));
+      return { id, status: "conflict", message: r.conflict.message, conflict: r.conflict };
+    }
     const result = typeof r === "string" ? { message: r } : r;
     await withTenant(ctx.companyId, (tx) => tx.update(syncMutations).set({ status: "applied", result }).where(eq(syncMutations.id, rowId)));
     return { id, status: "applied", ...result };
@@ -116,7 +128,7 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
   const out: OpResult[] = [];
   for (const op of [...ops].sort((a, b) => a.at.localeCompare(b.at))) {
     out.push(
-      await once(ctx, op.id, op.kind === "form" ? op.payload.form : op.kind, async () => {
+      await once(ctx, op.id, op.kind === "form" ? op.payload.form : op.kind === "action" ? op.payload.name : op.kind, async () => {
         switch (op.kind) {
           case "clock_in":
             await clockIn(ctx, { ...op.payload, at: op.at });
@@ -134,11 +146,19 @@ export async function applyOps(ctx: Ctx, input: unknown): Promise<OpResult[]> {
             return "Tâche mise à jour";
           case "form":
             return applyForm(ctx, op.payload.form, op.payload.fields);
+          case "action":
+            return replayAction(ctx, op.payload, op.at);
         }
       }),
     );
   }
   return out;
+}
+
+/** Action accompagnée de fichiers (justificatif, pièce jointe) : envoyée seule, même garantie d'exécution unique. */
+export async function applyActionFiles(ctx: Ctx, op: unknown, files: [string, File][]): Promise<OpResult> {
+  const o = parse(z.object({ id: z.string().min(8).max(80), at, payload: actionPayload }), op);
+  return once(ctx, o.id, o.payload.name, () => replayAction(ctx, o.payload, o.at, files));
 }
 
 /**

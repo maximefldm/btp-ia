@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { ChevronDown, ChevronLeft, ChevronRight, Info, Reply, RotateCw, Trash2, X } from "lucide-react";
 import { dayFr, isPhoto, sameDay, summary, type MessageView } from "@/lib/messages";
-import { deleteMessageAction, olderMessagesAction, postMessageAction, postVoiceMessageAction, reactAction } from "@/app/_actions/messaging";
+import { currentOwner } from "@/lib/offline/owner";
+import { QUEUE_EVENT, queueAll } from "@/lib/offline/store";
+import { act, orLater, SENT_EVENT } from "@/lib/offline/sync";
+import { olderMessagesAction, reactAction } from "@/app/_actions/messaging";
 import { reportContentAction } from "@/app/_actions/support";
 import type { ActionState } from "@/lib/forms";
 import { Emoji } from "./emoji";
@@ -128,22 +131,23 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
     fd.set("channelId", channelId);
     fd.set("cmid", p.cmid);
     if (p.replyToId) fd.set("replyToId", p.replyToId);
-    let res: ActionState;
+    let res: Awaited<ReturnType<typeof act>>;
     try {
       if (p.draft.voice) {
         fd.set("audio", p.draft.voice.file);
         fd.set("seconds", String(p.draft.voice.seconds));
         fd.set("peaks", p.draft.voice.peaks.join(","));
-        res = await postVoiceMessageAction(fd);
+        res = await act("message_voice", { fields: fd }, "Message vocal", p.cmid);
       } else {
         fd.set("body", p.draft.body);
         p.draft.files.forEach((f) => fd.append("files", f));
-        res = await postMessageAction(null, fd);
+        res = await act("message_post", { fields: fd }, `Message : ${p.draft.body.slice(0, 60) || p.draft.files[0]?.name || "pièce jointe"}`, p.cmid);
       }
     } catch {
       res = { error: "Pas de réseau" };
     }
     if (res?.error) setPending((l) => l.map((x) => (x.cmid === p.cmid ? { ...x, state: "failed", error: res.error } : x)));
+    else if (res.kept) setPending((l) => l.map((x) => (x.cmid === p.cmid ? { ...x, state: "waiting" } : x)));
     else router.refresh();
   }
   function send(draft: Draft) {
@@ -161,21 +165,60 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
     setError(null);
     void push(p);
   }
+  // Messages écrits sans réseau : toujours là quand la conversation est rouverte, jusqu'à leur envoi.
+  useEffect(() => {
+    let alive = true;
+    const look = async () => {
+      const mine = (await queueAll().catch(() => [])).flatMap((o) => {
+        if (o.kind !== "action" || o.owner !== currentOwner() || !/^message_(post|voice)$/.test(o.payload.name)) return [];
+        const f = new Map(o.payload.fields);
+        return f.get("channelId") === channelId ? [{ o, f }] : [];
+      });
+      if (!alive) return;
+      const here = new Set(mine.map(({ o }) => o.id));
+      setPending((l) => {
+        const next = l.filter((p) => p.state !== "waiting" || here.has(p.cmid) || messages.every((m) => m.cmid !== p.cmid));
+        const known = new Set(l.map((p) => p.cmid));
+        const back = mine.filter(({ o }) => !known.has(o.id)).map(({ o, f }): Pending => {
+          const files = (o.payload.fields ?? []).flatMap(([, v]) => (typeof v === "string" ? [] : [v]));
+          const audio = f.get("audio"), voice = audio instanceof File ? { file: audio, seconds: Number(f.get("seconds")), peaks: String(f.get("peaks") ?? "").split(",").map(Number) } : undefined;
+          const body = String(f.get("body") ?? "");
+          return {
+            id: o.id, cmid: o.id, mine: true, kind: "user", author: "Vous", who: null, body, places: [], at: o.at, reactions: [], seen: "none", seenBy: [], state: "waiting", reply: null,
+            draft: { body, files: voice ? [] : files, voice } as Draft,
+            attachments: files.map((x) => ({ documentId: "", name: x.name, mimeType: x.type, seconds: voice?.seconds, peaks: voice?.peaks })),
+            urls: files.map((x) => URL.createObjectURL(x)),
+          };
+        });
+        return back.length || next.length !== l.length ? [...next, ...back] : l;
+      });
+    };
+    const t = setTimeout(look, 300);
+    const sent = () => router.refresh();
+    window.addEventListener(QUEUE_EVENT, look);
+    window.addEventListener(SENT_EVENT, sent);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+      window.removeEventListener(QUEUE_EVENT, look);
+      window.removeEventListener(SENT_EVENT, sent);
+    };
+  }, [channelId, messages, router]);
   const retry = (p: Pending) => {
     setPending((l) => l.map((x) => (x.cmid === p.cmid ? { ...x, state: "sending", error: undefined } : x)));
     void push(p);
   };
 
-  async function act(run: () => Promise<ActionState>) {
+  async function run(job: () => Promise<ActionState>) {
     setMenu(null);
-    const res = await run().catch((): ActionState => ({ error: "Pas de réseau. Réessayez." }));
+    const res = await job().catch((): ActionState => ({ error: "Pas de réseau. Réessayez." }));
     setError(res?.error ?? null);
     if (!res?.error) router.refresh();
     return !res?.error;
   }
   const withId = (id: string, more?: Record<string, string>) => { const fd = new FormData(); fd.set("id", id); for (const [k, v] of Object.entries(more ?? {})) fd.set(k, v); return fd; };
   async function remove(m: MessageView) {
-    if (await act(() => deleteMessageAction(null, withId(m.id)))) {
+    if (await run(() => act("message_delete", { fields: withId(m.id) }, "Message retiré"))) {
       setOlder((o) => o && { ...o, list: o.list.filter((x) => x.id !== m.id) });
       setSlid((l) => l.filter((x) => x.id !== m.id));
     }
@@ -218,10 +261,10 @@ export function Conversation({ channelId, messages, more, group, canWrite, canMo
       </div>
       {menu && (
         <MessageMenu at={menu} group={group} canWrite={canWrite} canRemove={menu.m.mine || canModerate} canReport={native && !menu.m.mine && menu.m.kind !== "system"} onClose={() => setMenu(null)}
-          onReact={(e) => void act(() => reactAction(menu.m.id, e))}
+          onReact={(e) => void run(() => orLater(async () => (await reactAction(menu.m.id, e)) ?? {}, "message_react", [menu.m.id, e], "Réaction à un message"))}
           onReply={() => { setReply(menu.m); setMenu(null); }}
           onCopy={() => { void navigator.clipboard?.writeText(menu.m.body).catch(() => setError("Copie impossible sur cet appareil.")); setMenu(null); }}
-          onReport={() => void act(() => reportContentAction(null, withId(menu.m.id, { kind: "message" })))}
+          onReport={() => void run(() => reportContentAction(null, withId(menu.m.id, { kind: "message" })))}
           onRemove={() => void remove(menu.m)} />
       )}
       {photo && <PhotoView m={photo.m} start={photo.i} onClose={() => setPhoto(null)} />}

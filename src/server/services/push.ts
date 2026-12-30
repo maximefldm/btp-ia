@@ -1,6 +1,7 @@
 import "server-only";
 import { createECDH, hkdfSync } from "node:crypto";
 import { z } from "zod";
+import { after } from "next/server";
 import webpush from "web-push";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import { withSystem } from "../db";
@@ -97,6 +98,20 @@ async function sendAll(targets: (typeof pushSubscriptions.$inferSelect)[], n: Pu
     }),
   );
   return results.some(Boolean);
+}
+
+/** Appareils déconnectés à distance : le navigateur efface ce qu'il gardait pour le hors ligne, même application fermée (public/sw.js). */
+export function pushWipe(subs: (typeof pushSubscriptions.$inferSelect)[]) {
+  const web = webConfigured() ? subs.filter((s) => s.endpoint.startsWith("https://")) : [];
+  if (!web.length) return;
+  setup();
+  const payload = JSON.stringify({ wipe: true, title: "Appareil déconnecté", body: "Les données gardées sur cet appareil ont été effacées.", link: "/login", tag: "wipe" });
+  const send = () => Promise.all(web.map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 7 * 86400, urgency: "high" }).catch(() => null)));
+  try {
+    after(send); // la personne n'attend pas la réponse des téléphones
+  } catch {
+    void send(); // hors d'une page (worker)
+  }
 }
 
 /** Fait sonner tout de suite les appareils d'une personne, sans passer par la file : un appel n'attend pas. */

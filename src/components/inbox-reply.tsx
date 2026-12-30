@@ -6,7 +6,7 @@ import type { ActionState } from "@/lib/forms";
 import { EmojiButton, insertAt } from "./emoji-picker";
 import { VoiceButton } from "./voice-button";
 import { VoiceRecorder, type VoiceClip } from "./voice-note";
-import { replyInboxAction } from "@/app/_actions/connections";
+import { act } from "@/lib/offline/sync";
 
 /** Ouvre le fil sur le dernier message. */
 export function ThreadEnd() {
@@ -21,13 +21,14 @@ const WHATSAPP_BITRATE = 20_000;
 /** Réponse à un client. Sur WhatsApp, un message vocal ; ailleurs, on dicte et c'est le texte qui part. Le message sort de l'entreprise : seul le bouton l'envoie, jamais la touche Entrée. */
 export function InboxReply({ id, placeholder, voice }: { id: string; placeholder: string; voice: boolean }) {
   const [text, setText] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [recording, setRecording] = useState(false);
   const [clip, setClip] = useState<"sending" | { error: string; again?: VoiceClip } | null>(null);
-  const [state, action, pending] = useActionState(async (prev: ActionState, fd: FormData) => {
-    const res = await replyInboxAction(prev, fd);
-    if (!res?.error) setText("");
+  const [state, action, pending] = useActionState(async (_: ActionState, fd: FormData): Promise<ActionState> => {
+    const res = await act("inbox_reply", { fields: fd }, `Réponse : ${String(fd.get("text")).slice(0, 60)}`);
+    if (!res.error) setText("");
+    if (res.ok && !res.kept) router.refresh();
     return res;
   }, null);
   useEffect(() => {

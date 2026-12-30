@@ -1,6 +1,6 @@
 import Link from "@/components/link";
 import { and, count, eq } from "drizzle-orm";
-import { Bell, BookOpen, Bot, Building2, CreditCard, Database, Download, FileText, LayoutGrid, LifeBuoy, Lock, Plug, ReceiptText, Scale, ScrollText, ShieldCheck, Sparkles, TimerReset, Users, Zap } from "lucide-react";
+import { Bell, BookOpen, Bot, Building2, CreditCard, Database, Download, FileText, LayoutGrid, LifeBuoy, Lock, Plug, ReceiptText, Scale, ScrollText, ShieldCheck, Smartphone, Sparkles, TimerReset, Users, Zap } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { CORE_MODULES, MODULES } from "@/server/permissions/catalog";
@@ -57,6 +57,7 @@ export default async function SettingsPage() {
     { title: "Vous", module: "messages", tiles: [
       { href: "/settings/security", icon: Lock, title: "Sécurité du compte", state: "Mot de passe et appareils" },
       { href: "/settings/notifications", icon: Bell, title: "Notifications", state: "Ce qui vous prévient, et comment" },
+      ctx.role !== "client" && { href: "/settings/appareil", icon: Smartphone, title: "Cet appareil", state: "Travailler sans réseau, code, téléphone perdu" },
       admin && { href: "/settings/privacy", icon: Database, title: "Données personnelles", state: "Demandes, durées de conservation" },
       ctx.role === "owner" && { href: "/api/export/company", icon: Download, title: "Exporter les données", state: "Tout, dans un fichier", file: true },
       { href: "/aide", icon: LifeBuoy, title: "Aide et contact", state: "Poser une question, nous écrire" },

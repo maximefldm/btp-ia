@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Camera, Check, Columns2, MapPin, Play, Smartphone, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import type { MediaItem, SiteMedia } from "@/server/services/media";
+import { orLater } from "@/lib/offline/sync";
 import { deletePhotosAction, movePhotosAction, showToClientAction } from "@/app/_actions/photos";
 import { saveZoneAction } from "@/app/_actions/followup";
 import { ActionForm } from "./action-form";
@@ -166,11 +167,11 @@ export function PhotoGallery({ siteId, siteName, media, tab, open, can }: { site
         <div className="fixed inset-x-3 bottom-[calc(5.5rem+var(--safe-bottom))] z-30 mx-auto max-w-xl space-y-3 rounded-2xl border border-line-2 bg-paper p-3 shadow-2xl sm:bottom-6">
           <p className="text-center text-sm font-semibold">{picked.length ? `${picked.length} choisie${picked.length > 1 ? "s" : ""}` : "Touchez les photos à choisir"}</p>
           {asking ? (
-            <div className="flex items-center justify-center gap-3"><span className="text-sm">Supprimer pour toute l&apos;équipe ?</span><button type="button" onClick={() => setAsking(false)} className="press min-h-10 rounded-lg border border-line-2 px-4 text-sm font-medium">Garder</button><button type="button" disabled={busy} onClick={() => many(() => deletePhotosAction(picked))} className="press min-h-10 rounded-lg bg-danger-fill px-4 text-sm font-semibold text-white">Supprimer</button></div>
+            <div className="flex items-center justify-center gap-3"><span className="text-sm">Supprimer pour toute l&apos;équipe ?</span><button type="button" onClick={() => setAsking(false)} className="press min-h-10 rounded-lg border border-line-2 px-4 text-sm font-medium">Garder</button><button type="button" disabled={busy} onClick={() => many(() => orLater(() => deletePhotosAction(picked), "photos_delete", [picked], "Photos supprimées"))} className="press min-h-10 rounded-lg bg-danger-fill px-4 text-sm font-semibold text-white">Supprimer</button></div>
           ) : (
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <select aria-label="Ranger dans" value="" disabled={!picked.length || busy} onChange={(e) => { const z = e.target.value === "aucun" ? null : e.target.value; many(() => movePhotosAction(siteId, picked, z)); }} className="min-h-10 rounded-lg border border-line-2 bg-paper px-3 text-sm font-medium"><option value="" disabled>Ranger dans…</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}<option value="aucun">Aucun endroit</option></select>
-              {can.share && <button type="button" disabled={!picked.length || busy} onClick={() => many(() => showToClientAction(picked, true))} className="press flex min-h-10 items-center gap-2 rounded-lg border border-line-2 px-3 text-sm font-medium disabled:opacity-50"><UserRound size={16} aria-hidden />Montrer au client</button>}
+              <select aria-label="Ranger dans" value="" disabled={!picked.length || busy} onChange={(e) => { const z = e.target.value === "aucun" ? null : e.target.value; many(() => orLater(() => movePhotosAction(siteId, picked, z), "photos_place", [siteId, picked, z], "Photos rangées")); }} className="min-h-10 rounded-lg border border-line-2 bg-paper px-3 text-sm font-medium"><option value="" disabled>Ranger dans…</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}<option value="aucun">Aucun endroit</option></select>
+              {can.share && <button type="button" disabled={!picked.length || busy} onClick={() => many(() => orLater(() => showToClientAction(picked, true), "photos_client", [picked, true], "Photos montrées au client"))} className="press flex min-h-10 items-center gap-2 rounded-lg border border-line-2 px-3 text-sm font-medium disabled:opacity-50"><UserRound size={16} aria-hidden />Montrer au client</button>}
               {can.remove && <button type="button" disabled={!picked.length || busy} onClick={() => setAsking(true)} className="press flex min-h-10 items-center gap-2 rounded-lg border border-line-2 px-3 text-sm font-medium text-danger disabled:opacity-50"><Trash2 size={16} aria-hidden />Supprimer</button>}
             </div>
           )}

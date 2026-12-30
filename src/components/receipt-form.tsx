@@ -4,7 +4,6 @@ import { Camera, TriangleAlert } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
 import { Field, Select } from "@/components/ui";
 import { readReceiptAction, saveReceiptAction, type ReceiptState } from "@/app/_actions/finance";
-import type { ActionState } from "@/lib/forms";
 
 type Item = { id: string; name: string };
 const CATEGORIES = [["material", "Matériaux"], ["subcontracting", "Sous-traitance"], ["equipment", "Matériel / location"], ["fuel", "Carburant"], ["other", "Autre"]].map(([value, label]) => ({ value, label }));
@@ -32,7 +31,9 @@ export function ReceiptForm({ sites, suppliers, siteId, siteRequired }: { sites:
   const [site, setSite] = useState(siteId ?? "");
   const [state, setState] = useState<ReceiptState>(null);
   const [preview, setPreview] = useState<{ url: string; pdf: boolean } | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  // Sans réseau : la photo attend avec la dépense, remplie à la main.
+  const [photo, setPhoto] = useState<File | null>(null);
   const [pending, start] = useTransition();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
@@ -41,11 +42,16 @@ export function ReceiptForm({ sites, suppliers, siteId, siteRequired }: { sites:
 
   const pick = (file: File | undefined) => {
     if (!file) return;
-    setSaved(false);
+    setSaved(null);
     setState(null);
     start(async () => {
       const light = await shrink(file);
       setPreview({ url: URL.createObjectURL(light), pdf: light.type === "application/pdf" });
+      const byHand = () => {
+        setPhoto(light);
+        setState({ draft: { documentId: "", documentName: light.name, read: false, label: "", supplierName: null, supplierId: null, siteId: site || null, category: "material", spentOn: new Date().toLocaleDateString("sv-SE"), amountHtCents: null, vatCents: null, checks: ["Pas de réseau pour lire le ticket : indiquez le montant, la photo partira avec"], duplicate: null } });
+      };
+      if (!navigator.onLine) return start(byHand);
       const fd = new FormData();
       fd.set("file", light);
       if (site) fd.set("siteId", site);
@@ -53,25 +59,22 @@ export function ReceiptForm({ sites, suppliers, siteId, siteRequired }: { sites:
         const r = await readReceiptAction(fd);
         start(() => setState(r));
       } catch {
-        start(() => setState({ error: "Envoi impossible. Vérifiez le réseau et réessayez." }));
+        start(byHand);
       }
     });
     if (input.current) input.current.value = "";
   };
-  const save = async (prev: ActionState, fd: FormData) => {
-    const r = await saveReceiptAction(prev, fd);
-    if (r?.ok && !r.error) {
-      setState(null);
-      setPreview(null);
-      setSaved(true);
-    }
-    return r;
+  const done = () => {
+    setState(null);
+    setPreview(null);
+    setPhoto(null);
+    setSaved(navigator.onLine ? "Dépense enregistrée, justificatif rangé. Vous pouvez passer au suivant." : "Dépense gardée sur cet appareil avec sa photo. Elle partira au retour du réseau.");
   };
 
   if (!d)
     return (
       <div className="mx-auto max-w-md space-y-4 py-2">
-        {saved && <p role="status" className="rounded-lg border border-line bg-soft px-3 py-2 text-sm text-ok">Dépense enregistrée, justificatif rangé. Vous pouvez passer au suivant.</p>}
+        {saved && <p role="status" className="rounded-lg border border-line bg-soft px-3 py-2 text-sm text-ok">{saved}</p>}
         <Select label="Chantier" name="site" value={site} onChange={(e) => setSite(e.target.value)} options={options} />
         <label className={`press flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed border-line px-4 py-10 text-center text-sm hover:bg-soft focus-within:border-accent ${pending || (siteRequired && !site) ? "pointer-events-none opacity-60" : ""}`}>
           <Camera size={30} aria-hidden />
@@ -91,8 +94,9 @@ export function ReceiptForm({ sites, suppliers, siteId, siteRequired }: { sites:
           <img src={preview.url} alt="Justificatif photographié" className="max-h-[60vh] w-full rounded-lg border border-line bg-soft object-contain max-md:max-h-56" />
         ))}
       </div>
-      <ActionForm key={d.documentId} action={save} submit="Enregistrer la dépense" className="space-y-3">
+      <ActionForm key={d.documentId} action={saveReceiptAction} onSaved={done} submit="Enregistrer la dépense" className="space-y-3">
         <input type="hidden" name="documentId" value={d.documentId} />
+        {photo && <input type="file" name="file" hidden ref={(el) => { if (!el || el.files?.length) return; const t = new DataTransfer(); t.items.add(photo); el.files = t.files; }} />}
         {(d.checks.length > 0 || d.duplicate) && (
           <ul className="space-y-1.5 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-sm">
             {d.checks.map((c) => <li key={c} className="flex gap-2"><TriangleAlert size={15} className="mt-0.5 shrink-0 text-warn" aria-hidden />{c}.</li>)}

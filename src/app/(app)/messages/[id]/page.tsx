@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { ModuleTabs } from "@/components/nav";
 import Link from "@/components/link";
 import { ChevronLeft, HardHat } from "lucide-react";
@@ -22,7 +23,7 @@ const ABOUT: Record<string, string> = { site: "Équipe du chantier", subcontract
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const conv = await orNotFound(conversationView(ctx, id));
+  const conv = await orNotFound(conversationView(ctx, id, { quiet: (await headers()).has("x-btp-keep") }));
   const { channel } = conv;
   const [rows, people, native] = await Promise.all([listChannels(ctx), channelPeople(ctx, id), nativeApp()]);
   const row = rows.find((r) => r.channel.id === id);

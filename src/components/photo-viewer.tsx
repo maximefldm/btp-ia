@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Columns2, Download, Info, PenLine, Play, Share2, Trash2, TriangleAlert, UserRound, X } from "lucide-react";
 import type { MediaItem } from "@/server/services/media";
+import { orLater } from "@/lib/offline/sync";
 import { captionPhotoAction, deletePhotosAction, movePhotosAction, showToClientAction } from "@/app/_actions/photos";
 import { reportDefectAction } from "@/app/_actions/followup";
 import { canShareFiles, shareFile } from "@/lib/native";
@@ -213,8 +214,8 @@ export function PhotoViewer({ items, start, siteId, siteName, zones, can, onClos
                 </dl>
                 {can.write && (
                   <>
-                    <label className="block text-sm"><span className="mb-1 block text-xs font-medium text-ink-2">Endroit</span><select key={item.id + item.zoneId} defaultValue={item.zoneId ?? ""} disabled={busy} onChange={(e) => { const z = e.target.value || null; run(() => movePhotosAction(siteId, [item.id], z)); }} className="w-full rounded-lg border border-line-2 bg-paper px-3 py-2.5"><option value="">Tout le chantier</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</select></label>
-                    <form onSubmit={(e) => { e.preventDefault(); const d = String(new FormData(e.currentTarget).get("d") ?? ""); run(() => captionPhotoAction(item.id, d)); }} className="flex items-end gap-2">
+                    <label className="block text-sm"><span className="mb-1 block text-xs font-medium text-ink-2">Endroit</span><select key={item.id + item.zoneId} defaultValue={item.zoneId ?? ""} disabled={busy} onChange={(e) => { const z = e.target.value || null; run(() => orLater(() => movePhotosAction(siteId, [item.id], z), "photos_place", [siteId, [item.id], z], "Photo rangée")); }} className="w-full rounded-lg border border-line-2 bg-paper px-3 py-2.5"><option value="">Tout le chantier</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</select></label>
+                    <form onSubmit={(e) => { e.preventDefault(); const d = String(new FormData(e.currentTarget).get("d") ?? ""); run(() => orLater(() => captionPhotoAction(item.id, d), "photo_caption", [item.id, d], "Légende d'une photo")); }} className="flex items-end gap-2">
                       <label className="block flex-1 text-sm"><span className="mb-1 block text-xs font-medium text-ink-2">Légende</span><input key={item.id} name="d" defaultValue={item.description ?? ""} maxLength={500} className="w-full rounded-lg border border-line-2 bg-paper px-3 py-2.5" /></label>
                       <button disabled={busy} className="press min-h-11 rounded-lg bg-brand px-4 text-sm font-semibold text-brand-ink">Garder</button>
                     </form>
@@ -227,7 +228,7 @@ export function PhotoViewer({ items, start, siteId, siteName, zones, can, onClos
               <>
                 <h2 className="text-lg font-semibold">Envoyer</h2>
                 <ul className="space-y-1">
-                  {can.share && <li><button type="button" disabled={busy} onClick={() => run(() => showToClientAction([item.id], item.visibility !== "client"))} className="press flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-soft"><UserRound size={20} aria-hidden className="shrink-0 text-accent" /><span><b className="block text-[15px] font-semibold">{item.visibility === "client" ? "Retirer de l'espace du client" : "Montrer au client"}</b><span className="text-[13px] text-ink-2">{item.visibility === "client" ? "Le client la voit en ce moment." : "Elle apparaît dans son espace, avec sa date."}</span></span></button></li>}
+                  {can.share && <li><button type="button" disabled={busy} onClick={() => run(() => orLater(() => showToClientAction([item.id], item.visibility !== "client"), "photos_client", [[item.id], item.visibility !== "client"], "Photo et espace client"))} className="press flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-soft"><UserRound size={20} aria-hidden className="shrink-0 text-accent" /><span><b className="block text-[15px] font-semibold">{item.visibility === "client" ? "Retirer de l'espace du client" : "Montrer au client"}</b><span className="text-[13px] text-ink-2">{item.visibility === "client" ? "Le client la voit en ce moment." : "Elle apparaît dans son espace, avec sa date."}</span></span></button></li>}
                   {canShareFiles() && !item.pending && <li><button type="button" disabled={busy} onClick={send} className="press flex min-h-14 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-soft"><Share2 size={20} aria-hidden className="shrink-0 text-accent" /><span><b className="block text-[15px] font-semibold">{busy ? "Préparation…" : "Partager le fichier"}</b><span className="text-[13px] text-ink-2">Message, email, WhatsApp, en qualité d&apos;origine.</span></span></button></li>}
                   <li><a href={`/api/documents/${item.id}?download=1`} download={item.name} className="press flex min-h-14 w-full items-center gap-3 rounded-xl px-3 hover:bg-soft"><Download size={20} aria-hidden className="shrink-0 text-accent" /><span><b className="block text-[15px] font-semibold">Télécharger l&apos;original</b><span className="text-[13px] text-ink-2">{item.pending ? "L'original arrive, seule la version légère est là." : weight(item.sizeBytes)}</span></span></a></li>
                 </ul>
@@ -252,7 +253,7 @@ export function PhotoViewer({ items, start, siteId, siteName, zones, can, onClos
                 <p className="text-sm text-ink-2">Elle disparaît du chantier pour toute l&apos;équipe.</p>
                 <div className="grid grid-cols-2 gap-3">
                   <button type="button" onClick={() => setSheet(null)} className="press min-h-12 rounded-xl border border-line-2 text-[15px] font-semibold">Garder</button>
-                  <button type="button" disabled={busy} onClick={() => run(() => deletePhotosAction([item.id]))} className="press min-h-12 rounded-xl bg-danger-fill text-[15px] font-semibold text-white">Supprimer</button>
+                  <button type="button" disabled={busy} onClick={() => run(() => orLater(() => deletePhotosAction([item.id]), "photos_delete", [[item.id]], "Photo supprimée"))} className="press min-h-12 rounded-xl bg-danger-fill text-[15px] font-semibold text-white">Supprimer</button>
                 </div>
               </>
             )}
