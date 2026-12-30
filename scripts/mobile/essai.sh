@@ -32,15 +32,7 @@ else
 fi
 failed=0
 # Vingt-cinq minutes au plus (macOS n'a pas « timeout »).
-[ "$who" = android ] && perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || [ "$who" != android ] || failed=1
-# PROVISOIRE : connexions répétées, application réinstallée à chaque fois (sur iOS, « clearState » garde la session).
-if [ "$who" != android ]; then
-  for n in 1 2 3 4 5 6 7 8; do
-    mkdir -p "$out/connexion-$n"
-    xcrun simctl terminate "$id" fr.btpia.app; xcrun simctl uninstall "$id" fr.btpia.app; xcrun simctl install "$id" build/ios/Build/Products/Debug-iphonesimulator/App.app
-    perl -e 'alarm 420; exec @ARGV' maestro "${dev[@]}" test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out/connexion-$n" mobile/tests/connexion.yaml > "$out-$n.txt" 2>&1 && echo "CONNEXION $n BONNE" || { failed=1; echo "CONNEXION $n RATEE"; grep -m8 "FAILED\|Exception\|Assertion" "$out-$n.txt"; xcrun simctl io "$id" screenshot "$out/connexion-$n-ecran.png"; }
-  done
-fi
+perl -e 'alarm 1500; exec @ARGV' maestro ${dev[@]+"${dev[@]}"} test -e PASSWORD="$DEMO_PASSWORD" --test-output-dir "$out" --debug-output "$out/journal" --format junit --output "$out/resultat.xml" mobile/tests || failed=1
 # Inscription, avant l'essai d'appel qui laisse le téléphone verrouillé.
 # Appel d'un collègue, application fermée : le compte de démonstration est d'abord reconnecté.
 if [ "$who" = android ]; then
