@@ -13,8 +13,8 @@ async function seedPlatform() {
     .insert(plans)
     .values([
       { code: "essentiel", name: "Artisan et TPE", priceMonthlyCents: 15000, maxUsers: 10, maxStorageMb: 5_000, maxAiTokensMonthly: 2_000_000 },
-      { code: "pro", name: "PME", priceMonthlyCents: 49000, maxUsers: 50, maxStorageMb: 50_000, maxAiTokensMonthly: 10_000_000 },
-      { code: "entreprise", name: "Groupe", priceMonthlyCents: 150000, features: { quote: true } },
+      { code: "pro", name: "PME", priceMonthlyCents: 49000, maxUsers: 50, maxStorageMb: 50_000, maxAiTokensMonthly: 10_000_000, maxVoiceMinutes: 600 },
+      { code: "entreprise", name: "Groupe", priceMonthlyCents: 150000, maxVoiceMinutes: 2000, features: { quote: true } },
     ])
     .onConflictDoNothing({ target: plans.code });
   // Jamais de compte d'administration plateforme connu en production ni sur un hébergement Vercel.

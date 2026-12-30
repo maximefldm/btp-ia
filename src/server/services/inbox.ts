@@ -10,11 +10,12 @@ import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
 import { findByExternalId, getConnection, getEmailConnection, patchConnection, type Connection, type Provider } from "../integrations/connections";
 import { fetchMail, sendMailVia, type MailItem } from "../integrations/mail";
-import { whatsappSend } from "../integrations/whatsapp";
+import { whatsappSend, whatsappSendAudio } from "../integrations/whatsapp";
 import { sendSms } from "../integrations/phone";
 import { takeDaily, whatsappDefault } from "../lib/limits";
 import { intFr } from "@/lib/format";
 import { mutate, parse, read, zId, zText } from "./_base";
+import { prepareVoice, voiceInput } from "./inbox-voice";
 import { leadFromEmail } from "./leads";
 import { assertCanReply, recordInboundContact } from "./contacts";
 
@@ -207,10 +208,7 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
     sent = await sendMailVia(conn, { to: m.fromAddr, subject, text, replyTo: { externalId: m.externalId ?? "", threadKey: m.threadKey, messageId: (m.meta as { messageId?: string }).messageId } });
     from = conn.label;
   } else if (m.channel === "whatsapp") {
-    conn = await need(ctx, "whatsapp");
-    const u = await whatsappUsage(ctx.companyId);
-    if (u.used >= u.max) throw new AppError(`Plafond WhatsApp du mois atteint (${intFr(u.max)} messages) : le message n'est pas parti. Appelez ou écrivez par email, ou contactez BTP IA pour l'augmenter.`, "limit");
-    await daily(ctx, "whatsapp");
+    conn = await whatsappReady(ctx);
     sent = await whatsappSend(conn.externalId!, m.fromAddr, await withStopNotice(ctx, "whatsapp", m.fromAddr, text));
     from = conn.label;
   } else {
@@ -227,6 +225,41 @@ export async function replyInbox(ctx: Ctx, input: unknown) {
     await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
     await record(tx, ctx, { type: "inbox.replied", entityType: "inbox_message", entityId: out.id, payload: { channel: m.channel, to: m.fromAddr } });
     if (m.channel === "whatsapp") await warnWhatsappUsage(tx, ctx.companyId, await companyLeaders(tx, ctx.companyId));
+  });
+}
+
+/** Numéro relié, plafonds du mois et du jour vérifiés. */
+async function whatsappReady(ctx: Ctx) {
+  const conn = await need(ctx, "whatsapp");
+  const u = await whatsappUsage(ctx.companyId);
+  if (u.used >= u.max) throw new AppError(`Plafond WhatsApp du mois atteint (${intFr(u.max)} messages) : le message n'est pas parti. Appelez ou écrivez par email, ou contactez BTP IA pour l'augmenter.`, "limit");
+  await daily(ctx, "whatsapp");
+  return conn;
+}
+
+/** Répond par un message vocal. WhatsApp seulement : un SMS ne transporte pas de son. Renvoie l'identifiant du message. */
+export async function replyInboxVoice(ctx: Ctx, input: { id: unknown; seconds: unknown; peaks: unknown }, bytes: Uint8Array) {
+  requirePerm(ctx, "inbox.write");
+  const id = parse(zId, input.id), info = parse(voiceInput, input);
+  const [m] = await read(ctx, (tx) => tx.select().from(inboxMessages).where(eq(inboxMessages.id, id)));
+  if (!m) throw notFound("Message");
+  const to = m.fromAddr;
+  if (m.channel !== "whatsapp" || !to) throw new AppError("Un message vocal part seulement par WhatsApp", "invalid");
+  await assertCanReply(ctx.companyId, { ...m, fromAddr: to });
+  const conn = await whatsappReady(ctx);
+  const v = await prepareVoice(ctx, bytes, info);
+  // Premier message à ce numéro : l'expéditeur et le STOP partent par écrit, avec le vocal.
+  const notice = (await withStopNotice(ctx, "whatsapp", to, "")).trim();
+  const sent = await whatsappSendAudio(conn.externalId!, to, v.url, v.native);
+  const note = notice ? await whatsappSend(conn.externalId!, to, notice).catch((e) => (console.error("[inbox] mention STOP", (e as Error).message), null)) : null;
+  return mutate(ctx, async (tx) => {
+    const base = { companyId: ctx.companyId, connectionId: conn.id, channel: "whatsapp", direction: "out", threadKey: m.threadKey, fromAddr: conn.label, toAddr: to, clientId: m.clientId, status: "read", createdBy: ctx.userId };
+    const [out] = await tx.insert(inboxMessages).values({ ...base, externalId: sent.id ?? null, body: "[Message vocal]", meta: { type: "audio", voice: v.voice } }).returning({ id: inboxMessages.id });
+    if (note) await tx.insert(inboxMessages).values({ ...base, externalId: note.id ?? null, body: notice, receivedAt: new Date(Date.now() + 1) });
+    await tx.update(inboxMessages).set({ status: "read" }).where(eq(inboxMessages.id, id));
+    await record(tx, ctx, { type: "inbox.replied", entityType: "inbox_message", entityId: out.id, payload: { channel: "whatsapp", to, voice: true } });
+    await warnWhatsappUsage(tx, ctx.companyId, await companyLeaders(tx, ctx.companyId));
+    return out.id;
   });
 }
 

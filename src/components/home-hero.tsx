@@ -7,6 +7,7 @@ import Link from "@/components/link";
 import { approveCardAction, decideAction } from "@/app/_actions/ai";
 import { keepDemand, type Demand } from "@/lib/assistant";
 import { Composer } from "./composer";
+import { TalkButton } from "./voice-talk";
 
 /** Une demande faite sur l'accueil s'ouvre dans la conversation en pleine page, qui l'envoie. */
 function useDemand() {
@@ -32,7 +33,7 @@ export function HomeHero({ greeting, name, brief, assistant, can }: { greeting: 
       <p className="mt-2.5 text-[15px] leading-relaxed text-ink-2 md:mt-3 md:text-xl [&_b]:font-semibold [&_b]:text-ink">{brief}</p>
       {assistant && (
         <div className="hidden md:block">
-          <div className="mt-7 text-left"><Composer big onSend={ask} placeholder="Demandez, dictez, ou joignez une photo" /></div>
+          <div className="mt-7 text-left"><Composer big talk={<TalkButton />} onSend={ask} placeholder="Demandez, dictez, ou joignez une photo" /></div>
           <ul className="mt-4 flex flex-wrap justify-center gap-2">
             {CHIPS.filter((c) => can.includes(c.need)).map((c) => (
               <li key={c.label}><button type="button" data-module={c.module} onClick={() => ask({ text: c.ask, files: [] })} className="press flex h-11 items-center gap-2 rounded-2xl border border-line-2 bg-paper/60 px-4 text-[15px] font-medium hover:bg-soft"><c.icon size={18} aria-hidden className="text-module" />{c.label}</button></li>
