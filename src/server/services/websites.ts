@@ -18,6 +18,7 @@ import { isTestCompany } from "../lib/testers";
 import { cityOf, EMERGENCIES, EMERGENCY_KEYS, introFor, PARTS, QUALITY_MAX, REPLIES, REPLY_KEYS, slugify, starterFor, upToDate, WEBSITE_PRICE_HT, WEBSITE_SALE, yearsSince, type WebsiteContent } from "@/lib/website";
 import { isStock, stock, type Picture, type SiteData } from "@/components/artisan-site/data";
 import { dateFr, euros } from "@/lib/format";
+import { isOwnDomain } from "@/lib/own-domain";
 import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
 import { paymentReady } from "./connect-shop";
 import { cardReady } from "./invoice-payments";
@@ -314,7 +315,7 @@ export async function setWebsiteDomain(admin: PlatformAdmin, input: z.input<type
   await withSystem(async (tx) => {
     const [w] = await tx.select().from(companyWebsites).where(eq(companyWebsites.id, d.id)).for("update");
     if (!w) throw notFound("Site");
-    if (d.domain && d.domain === new URL(appUrl()).hostname) throw new AppError("C'est l'adresse de BTP IA", "invalid");
+    if (d.domain && (d.domain === new URL(appUrl()).hostname || isOwnDomain(d.domain))) throw new AppError("C'est l'adresse de BTP IA", "invalid");
     if (d.domain && !w.paidAt) throw new AppError("Ce site n'est pas payé : n'achetez pas son adresse", "conflict");
     if (d.domain && (await tx.select({ id: companyWebsites.id }).from(companyWebsites).where(and(eq(companyWebsites.domain, d.domain), ne(companyWebsites.id, w.id)))).length) throw new AppError("Cette adresse sert déjà à un autre site", "conflict");
     await tx.update(companyWebsites).set({ domain: d.domain ?? null }).where(eq(companyWebsites.id, w.id));
