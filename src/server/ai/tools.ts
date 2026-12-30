@@ -28,6 +28,10 @@ import * as timeSvc from "../services/time";
 import * as msgSvc from "../services/messaging";
 import * as stockSvc from "../services/stock";
 import * as onboardingSvc from "../services/onboarding";
+import * as supportSvc from "../services/support";
+import { nativeApp } from "../lib/native";
+import { APP_GUIDE } from "@/lib/app-guide";
+import { TICKET_KINDS, type TicketKind } from "@/lib/format";
 import * as prospectsSvc from "../services/prospects";
 import * as adsSvc from "../services/ads";
 import * as jobAdsSvc from "../services/job-ads";
@@ -100,6 +104,8 @@ export interface ToolDef<S extends z.ZodType = z.ZodType> {
   summarize?: (input: z.infer<S>) => string;
   /** Étape d'une automatisation, jamais proposée à l'IA : l'accord et les limites sont dans un réglage de l'entreprise, contrôlés par le service. */
   internal?: boolean;
+  /** Aide à la personne pendant la conversation : ni agents d'arrière-plan, ni automatisations. */
+  chatOnly?: boolean;
 }
 
 export type AgentKey = "admin" | "sales" | "finance" | "sites" | "planning" | "purchasing" | "hr" | "documents" | "customer" | "monitoring";
@@ -2395,6 +2401,32 @@ export const TOOLS: ToolDef[] = [
       const v = await watchSvc.watchView(ctx, i);
       return { limit: v.limit, texts: v.rows.slice(0, 25).map((r) => ({ id: r.id, title: r.title, summary: r.summary, toCheck: r.action, reference: r.reference, source: r.sourceName, sourceUrl: r.sourceUrl, publishedOn: r.publishedOn, effectiveOn: r.effectiveOn, readOn: r.checkedOn, status: r.status, sites: r.sites, url: `/vigie#texte-${r.id}` })) };
     },
+  }),
+  tool({
+    name: "app_guide",
+    description: "Mode d'emploi de l'application : écrans auxquels la personne a accès, leur place dans le menu et ce qu'on y fait. À lire avant d'expliquer où se trouve quelque chose ou comment faire.",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({}),
+    run: async (ctx) => {
+      const native = await nativeApp().catch(() => false);
+      return APP_GUIDE.filter((g) => (!g.permission || can(ctx, g.permission)) && !(g.webOnly && native)).map(({ where, href, how }) => ({ where, href, how }));
+    },
+  }),
+  tool({
+    name: "contact_btp_ia",
+    description: "Écrit à l'équipe BTP IA (l'éditeur de l'application) au nom de la personne : panne, question sans réponse, idée. Jamais pour parler au patron ou à un collègue. Reprends ses mots et les détails utiles, sans rien inventer.",
+    agent: "admin",
+    kind: "sensitive",
+    chatOnly: true,
+    input: z.object({ kind: z.enum(Object.keys(TICKET_KINDS) as [TicketKind, ...TicketKind[]]), body: z.string().trim().min(1).max(5000).describe("Première ligne : le sujet en quelques mots. Ensuite, les détails") }),
+    run: async (ctx, i) => {
+      const t = await supportSvc.createTicket(ctx, { ...i, context: "Envoyé avec l'assistant" });
+      await supportSvc.emailTeam(ctx, t.id, t.body).catch((e) => console.error("[support]", e));
+      return { ok: true, url: `/aide#ticket-${t.id}` };
+    },
+    summarize: (i) => `Écrire à l'équipe BTP IA : « ${i.body} »`,
   }),
 ];
 
