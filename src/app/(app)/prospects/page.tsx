@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
 import { listProspects, PROSPECT_STATUSES, prospectStats } from "@/server/services/prospects";
+import { FileUp } from "lucide-react";
+import { AddPanel } from "@/components/add-panel";
+import { PhotoIntro } from "@/components/photo-card";
 import { ActionForm } from "@/components/action-form";
 import { ProspectFields } from "@/components/prospect-fields";
 import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
@@ -26,19 +29,32 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
         subtitle="Annonces de travaux, demandes reçues, prospects et campagnes email. Aucune campagne ne part sans validation."
         actions={
           <>
+            {write && <AddPanel label="Ajouter un prospect"><ActionForm action={createProspectAction} submit="Ajouter">
+                <ProspectFields />
+              </ActionForm></AddPanel>}
+            {write && <AddPanel label="Importer un fichier" variant="secondary" icon={<FileUp size={17} aria-hidden />}><ActionForm action={importProspectsAction} submit="Importer" variant="secondary">
+                <div className="space-y-3">
+                  <input type="file" name="file" accept=".csv,text/csv" required aria-label="Fichier CSV" className="block w-full text-sm" />
+                  <Field label="Segment par défaut" name="segment" />
+                  <Select label="Base légale" name="legalBasis" options={[{ value: "legitimate_interest", label: "Intérêt légitime (professionnels)" }, { value: "consent", label: "Consentement recueilli" }]} />
+                  <Field label="Accord donné le" name="consentAt" type="date" />
+                  <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} hint="Obligatoires si « Consentement recueilli ». Sans accord enregistré, aucun email de campagne ne part." />
+                  <p className="text-xs text-muted">Colonnes reconnues : nom, contact, email, téléphone, ville, type, segment. Les particuliers sans consentement sont refusés. Les adresses opposées ne sont jamais réimportées.</p>
+                </div>
+              </ActionForm></AddPanel>}
             <LinkButton href="/prospects/channels">Canaux</LinkButton>
             <LinkButton href="/prospects/campaigns">Campagnes email</LinkButton>
             <LinkButton href="/prospects/ads">Publicités</LinkButton>
-            <LinkButton href="/prospects/requests" variant="primary">Annonces de travaux</LinkButton>
+            <LinkButton href="/prospects/requests">Annonces de travaux</LinkButton>
           </>
         }
       />
+      {st.total === 0 && !sp.q && !sp.status ? <PhotoIntro photo="/site-artisan/toit.webp" title="Trouver vos prochains chantiers" text="Répondez aux annonces de travaux près de chez vous, et gardez une trace de chaque contact jusqu'à la signature."><LinkButton href="/prospects/requests" variant="primary">Voir les annonces de travaux</LinkButton></PhotoIntro> : <>
       {st.total > 0 && (
         <Card title="Du premier contact au client" icon={null} className="mb-4" actions={<span className="text-sm text-ink-2">{st.refused} refus{st.reasons[0] && st.reasons[0].reason !== "Non précisée" ? ` (surtout : ${st.reasons[0].reason})` : ""} · {st.unsubscribed} opposition{st.unsubscribed > 1 ? "s" : ""}</span>}>
           <Bars rows={([["Prospects", st.total, PALETTE.neutral], ["Contactés", st.contacted, PALETTE.revenue], ["Ont répondu", st.replied, PALETTE.revenue], ["Rendez-vous", st.meetings, PALETTE.revenue], ["Clients", st.converted, PALETTE.ok]] as const).map(([label, n, color], i, all) => ({ id: label, label, parts: [{ label, value: n, color }], text: String(n), detail: i > 1 && all[i - 1][1] ? `${Math.round((n / all[i - 1][1]) * 100)} % de l'étape d'avant` : undefined }))} />
         </Card>
       )}
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
         <Card
           title="Prospects"
           actions={
@@ -53,7 +69,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
           }
         >
           {rows.length === 0 ? (
-            <Empty>Aucun prospect. Ajoutez-en un, importez un fichier, ou demandez à l&apos;assistant de préparer une campagne.</Empty>
+            <Empty>{sp.q || sp.status ? "Aucun prospect ne correspond." : "Aucun prospect. Ajoutez-en un, importez un fichier, ou demandez à l'assistant de préparer une campagne."}</Empty>
           ) : (
             <Table head={["Prospect", "Origine", "Dernier contact", "Prochaine action", "Statut"]}>
               {rows.map((p) => (
@@ -71,28 +87,7 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
             </Table>
           )}
         </Card>
-        {write && (
-          <div className="space-y-4">
-            <Card title="Nouveau prospect">
-              <ActionForm action={createProspectAction} submit="Ajouter">
-                <ProspectFields />
-              </ActionForm>
-            </Card>
-            <Card title="Importer un fichier CSV">
-              <ActionForm action={importProspectsAction} submit="Importer" variant="secondary">
-                <div className="space-y-3">
-                  <input type="file" name="file" accept=".csv,text/csv" required aria-label="Fichier CSV" className="block w-full text-sm" />
-                  <Field label="Segment par défaut" name="segment" />
-                  <Select label="Base légale" name="legalBasis" options={[{ value: "legitimate_interest", label: "Intérêt légitime (professionnels)" }, { value: "consent", label: "Consentement recueilli" }]} />
-                  <Field label="Accord donné le" name="consentAt" type="date" />
-                  <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} hint="Obligatoires si « Consentement recueilli ». Sans accord enregistré, aucun email de campagne ne part." />
-                  <p className="text-xs text-muted">Colonnes reconnues : nom, contact, email, téléphone, ville, type, segment. Les particuliers sans consentement sont refusés. Les adresses opposées ne sont jamais réimportées.</p>
-                </div>
-              </ActionForm>
-            </Card>
-          </div>
-        )}
-      </div>
+      </>}
     </>
   );
 }

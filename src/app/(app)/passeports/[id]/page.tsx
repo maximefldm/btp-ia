@@ -1,16 +1,18 @@
 import Link from "@/components/link";
 import { notFound } from "next/navigation";
-import { CircleCheck, CircleDashed, HardHat, Package, ShieldCheck, Wrench } from "lucide-react";
+import { CircleCheck, CircleDashed } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can, grantOf } from "@/server/permissions";
 import { orNotFound } from "@/server/lib/page";
 import { listClients } from "@/server/services/clients";
 import { buildingView, canPassport, sharePreview, sitesToLink, type BuildingView } from "@/server/services/passport";
+import { siteCovers } from "@/server/services/documents";
+import { AddPanel } from "@/components/add-panel";
 import { ActionForm } from "@/components/action-form";
 import { BuildingFields } from "@/components/building-fields";
 import { Check } from "@/components/check";
 import { SharePassport } from "@/components/share-passport";
-import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Stat, TextArea } from "@/components/ui";
+import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
 import { buildingEquipmentAction, buildingEventAction, deleteBuildingAction, deleteBuildingEventAction, linkSiteAction, removeBuildingEquipmentAction, saveBuildingAction } from "@/app/_actions/twin";
 import { EVENT_KINDS, HOME_LOG_SOURCE, type EventKind } from "@/lib/passport";
 import { SITE_STATUS, dateFr } from "@/lib/format";
@@ -52,19 +54,29 @@ export default async function PassportPage({ params }: { params: Promise<{ id: s
   const day = new Date().toISOString().slice(0, 10);
   const cares = v.equipment.filter((e) => e.nextCare).sort((x, y) => x.nextCare!.localeCompare(y.nextCare!));
   const late = cares.filter((e) => e.careLate).length;
-  const warranties = v.works.flatMap((w) => w.warranties.map((g) => ({ ...g, site: w.name }))).filter((g) => g.until >= day);
   const papers = v.works.flatMap((w) => w.documents.map((d) => ({ ...d, site: w.name })));
+  const cover = (await siteCovers(ctx, v.works.map((w) => w.id)).then((m) => v.works.map((w) => m.get(w.id)).find(Boolean))) ?? "/site-artisan/maison.webp";
+  const guarantees = [
+    ...v.works.flatMap((w) => w.warranties.map((g) => ({ label: g.label, about: w.name, from: w.receptionOn ?? null, until: g.until }))),
+    ...v.equipment.filter((e) => e.warrantyUntil).map((e) => ({ label: e.name, about: "Garantie du fabricant", from: e.installedOn ?? null, until: e.warrantyUntil! })),
+  ].filter((g) => g.until >= day);
+  const used = (g: { from: string | null; until: string }) => (g.from ? Math.min(100, Math.max(0, ((Date.parse(day) - Date.parse(g.from)) / (Date.parse(g.until) - Date.parse(g.from))) * 100)) : 0);
   const facts = [["Adresse", b.place], ["Client", v.client?.name], ["Construction", b.builtYear], ["Surface", b.surfaceM2 && `${b.surfaceM2.toLocaleString("fr-FR")} m²`], ["Cadastre", b.cadastralRef], ["Notes internes", b.notes]].filter((f): f is [string, string | number] => !!f[1]);
   return (
     <>
-      <PageHeader title={b.name} subtitle={<>Passeport du bâtiment · {b.kindLabel}</>}
-        actions={<>{preview && <><a href={`/api/passeports/${id}`} target="_blank" className="press inline-flex items-center rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium">Voir le PDF</a><a href={`/api/passeports/${id}?format=json`} className="press inline-flex items-center rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium">Exporter les données</a></>}<LinkButton href="/passeports">Tous les passeports</LinkButton></>}
-        stats={<>
-          <Stat label="Chantiers" icon={<HardHat size={17} />} value={v.works.length} />
-          <Stat label="Équipements" icon={<Package size={17} />} value={v.equipment.length} />
-          <Stat label="Prochain entretien" icon={<Wrench size={17} />} value={cares[0] ? dateFr(cares[0].nextCare) : "Aucun"} tone={late ? "danger" : undefined} hint={late ? `${late} en retard` : cares[0]?.name} />
-          <Stat label="Garanties en cours" icon={<ShieldCheck size={17} />} value={warranties.length + v.equipment.filter((e) => e.warrantyUntil && e.warrantyUntil >= day).length} />
-        </>} />
+      <PageHeader title={b.name} subtitle="Le carnet de santé de la maison : ce qui a été fait, avec les notices et les garanties."
+        actions={preview && <><a href={`/api/passeports/${id}`} target="_blank" className="press inline-flex min-h-10 items-center rounded-xl border border-line-2 bg-paper px-4 text-sm font-semibold hover:bg-soft">Voir le PDF</a><a href={`/api/passeports/${id}?format=json`} className="press inline-flex min-h-10 items-center rounded-xl border border-line-2 bg-paper px-4 text-sm font-semibold hover:bg-soft">Exporter</a></>} />
+      <section aria-label="En bref" className="photo relative mb-4 overflow-hidden rounded-card">
+        {/* eslint-disable-next-line @next/next/no-img-element -- photo du chantier, servie après contrôle des droits. */}
+        <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <div className="relative z-1 flex min-h-64 flex-col justify-end p-5 text-white md:min-h-80 md:p-7">
+          <p className="text-sm text-white/85">{[b.kindLabel, b.builtYear && `construit en ${b.builtYear}`, b.surfaceM2 && `${b.surfaceM2.toLocaleString("fr-FR")} m²`].filter(Boolean).join(" · ")}</p>
+          <p className="text-2xl font-semibold md:text-4xl">{b.place || b.name}</p>
+          <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:gap-10">
+            {([["Travaux", v.works.length], ["Équipements", v.equipment.length], ["Garanties en cours", guarantees.length], ["Prochain entretien", late ? `${late} en retard` : cares[0] ? dateFr(cares[0].nextCare, { day: "numeric", month: "long", year: "numeric" }) : "Aucun"]] as const).map(([l, x]) => <div key={l}><dt className="text-[13px] text-white/85">{l}</dt><dd className="text-xl font-semibold tabular-nums">{x}</dd></div>)}
+          </dl>
+        </div>
+      </section>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
           <Card title="Équipements et entretien" count={v.equipment.length || undefined}>
@@ -84,7 +96,7 @@ export default async function PassportPage({ params }: { params: Promise<{ id: s
                 </div>
               </li>
             ))}</ul> : <Empty>Les équipements posés sur les chantiers s&apos;affichent ici.</Empty>}
-            {write && <details className="mt-2 text-sm"><summary className="cursor-pointer font-medium text-accent">Ajouter un équipement déjà là</summary><EquipmentForm buildingId={id} /></details>}
+            {write && <div className="mt-4"><AddPanel label="Ajouter un équipement" variant="secondary" intro="Un équipement déjà en place dans le bâtiment."><EquipmentForm buildingId={id} /></AddPanel></div>}
           </Card>
           <Card title="Vie du bâtiment" count={v.events.length || undefined}>
             {v.events.length ? <ol className="divide-y divide-line">{v.events.map((e) => (
@@ -142,8 +154,8 @@ export default async function PassportPage({ params }: { params: Promise<{ id: s
             <ul className="space-y-2 text-sm">{v.homeLog.map((h) => <li key={h.label} className="flex items-start gap-2">{h.ok ? <CircleCheck size={17} className="mt-0.5 shrink-0 text-ok" aria-label="Trouvé" /> : <CircleDashed size={17} className="mt-0.5 shrink-0 text-warn" aria-label="Pas trouvé" />}{h.label}</li>)}</ul>
             <p className="mt-3 text-[13px] text-ink-2">C&apos;est le propriétaire qui établit ce carnet. Le passeport ne le remplace pas. <a href={HOME_LOG_SOURCE.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">{HOME_LOG_SOURCE.label}</a></p>
           </Card>}
-          <Card title="Garanties">
-            {warranties.length ? <ul className="divide-y divide-line text-sm">{warranties.map((g, i) => <li key={i} className="py-2 first:pt-0"><span className="flex justify-between gap-3"><b className="font-semibold">{g.label}</b><span className="shrink-0">jusqu&apos;au {dateFr(g.until)}</span></span><span className="text-[13px] text-ink-2">{g.site}</span></li>)}</ul> : <p className="text-sm">Elles se calculent à partir de la date de réception, dans le dossier de fin de chantier.</p>}
+          <Card title="Garanties" count={guarantees.length || undefined}>
+            {guarantees.length ? <ul className="space-y-4 text-sm">{guarantees.map((g, i) => <li key={i}><span className="flex justify-between gap-3"><b className="font-semibold">{g.label}</b><span className="shrink-0 tabular-nums">{dateFr(g.until, { month: "short", year: "numeric" })}</span></span><span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-track" role="img" aria-label={`Valable jusqu'au ${dateFr(g.until)}`}><span className="block h-full rounded-full bg-[var(--mod)]" style={{ width: `${Math.max(4, 100 - used(g))}%` }} /></span><span className="mt-1 block text-[13px] text-ink-2">{g.about}</span></li>)}</ul> : <p className="text-sm">Elles se calculent à partir de la date de réception, dans le dossier de fin de chantier.</p>}
           </Card>
           <Card title="Documents" count={papers.length || undefined}>
             {papers.length ? <ul className="max-h-80 space-y-1.5 overflow-auto text-sm">{papers.map((d) => <li key={d.id}><Link href={`/documents/${d.id}`} className="hover:underline">{d.name}</Link></li>)}</ul> : <p className="text-sm">Aucun pour l&apos;instant. Ceux du dossier de fin de chantier arrivent ici.</p>}
