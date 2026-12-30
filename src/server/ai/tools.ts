@@ -2353,7 +2353,7 @@ export const TOOLS: ToolDef[] = [
     run: async (ctx, i) => {
       if (!i.disputeId) return (await disputesSvc.listDisputes(ctx)).map((d) => ({ ...d, url: `/litiges/${d.id}` }));
       const v = await disputesSvc.getDispute(ctx, i.disputeId, { q: i.q });
-      return { title: v.dispute.title, subject: v.dispute.subject, status: v.dispute.status, items: v.items.map((x) => ({ at: x.at, title: x.title, excerpt: x.excerpt, nature: x.nature, state: x.state })), missing: v.missing, close: v.candidates.slice(0, 15).map((c) => ({ at: c.at, title: c.title, excerpt: c.excerpt?.slice(0, 300) })), url: `/litiges/${i.disputeId}` };
+      return { title: v.dispute.title, subject: v.dispute.subject, status: v.dispute.status, items: v.items.map((x) => ({ at: x.at, title: x.title, excerpt: x.excerpt, nature: x.nature, state: x.state })), missing: v.missing.map((m) => ({ title: m.title, detail: m.detail, prepare: m.prepare?.href })), close: v.candidates.slice(0, 15).map((c) => ({ at: c.at, title: c.title, excerpt: c.excerpt?.slice(0, 300) })), url: `/litiges/${i.disputeId}` };
     },
   }),
   tool({
