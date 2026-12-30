@@ -1,3 +1,4 @@
+import type { AutoSend } from "@/lib/auto-send";
 import type { AssistantTrust } from "../../../lib/assistant-trust";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
@@ -57,6 +58,10 @@ export const companies = pgTable("companies", {
   status: text("status").notNull().default("active"), // active | suspended
   suspendedAt: ts("suspended_at"),
   suspendedReason: text("suspended_reason"),
+  /** Fin de l'essai gratuit. Vide : jamais bloqué. Voir server/lib/trial.ts. */
+  trialEndsAt: ts("trial_ends_at"),
+  /** Dernier rappel envoyé, en jours avant la fin (7, 3, 1, puis 0). */
+  trialNotice: integer("trial_notice"),
   /** Paramètres : modules activés, niveaux d'autonomie IA, préférences, onboarding. */
   settings: jsonb("settings").$type<CompanySettings>().notNull().default({}),
   createdAt: createdAt(),
@@ -93,6 +98,8 @@ export interface CompanySettings {
   cash?: CashSettings;
   /** Relances de factures : jours après l'échéance, et délai laissé par la mise en demeure. */
   reminders?: { first: number; second: number; notice: number; deadline: number };
+  /** Messages envoyés sans validation : accord donné par le patron ou un administrateur, éteint par défaut. */
+  autoSend?: AutoSend;
   /** Signature en ligne : code aussi proposé par SMS (désactivé par défaut, chaque SMS est payant). */
   signSms?: boolean;
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */

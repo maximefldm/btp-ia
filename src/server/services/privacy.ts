@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db, withSystem, type Tx } from "../db";
 import * as schema from "../db/schema";
 import { cutAccess } from "./workers";
-import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, calls, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
+import { buildings, buildingEvents, siteCaptures, disputes, siteHandovers, agentRuns, aiConversations, appointments, auditLogs, automationRuns, autoMessages, calls, clients, companies, companyConnections, connectDevices, connectReadings, dailyBriefs, documents, domainEvents, expertRequests, inboxMessages, landStudies, invitations, invoices, jobAds, memberships, notifications, prospects, quoteSignatures, quotes, resourceShares, sessions, sites, subscriptions, timeEntries, users, workers, absences, clientNotes, opportunities, workerCertifications } from "../db/schema";
 import { verifyPassword } from "../auth/password";
 import { record } from "../events/record";
 import { AppError, forbidden, notFound } from "../lib/errors";
@@ -63,6 +63,8 @@ export async function applyRetention() {
       await tx.update(siteCaptures).set({ text: null, points: sql`(select coalesce(jsonb_agg(p || '{"quote":null}'), '[]') from jsonb_array_elements(${siteCaptures.points}) p)` }).where(and(eq(siteCaptures.companyId, c.id), isNotNull(siteCaptures.text), lt(siteCaptures.createdAt, old("captures"))));
       const history = before(HISTORY_DAYS);
       await tx.delete(calls).where(and(eq(calls.companyId, c.id), lt(calls.createdAt, history)));
+      // Une ligne d'envoi automatique sert aussi d'anti-doublon : un an suffit, aucune clé ne resservira.
+      await tx.delete(autoMessages).where(and(eq(autoMessages.companyId, c.id), lt(autoMessages.createdAt, history)));
       await tx.delete(notifications).where(and(eq(notifications.companyId, c.id), lt(notifications.createdAt, history)));
       await tx.delete(dailyBriefs).where(and(eq(dailyBriefs.companyId, c.id), lt(dailyBriefs.createdAt, history)));
       await tx.delete(agentRuns).where(and(eq(agentRuns.companyId, c.id), ne(agentRuns.status, "running"), lt(agentRuns.createdAt, history)));
@@ -115,6 +117,7 @@ export async function eraseClient(ctx: Ctx, input: unknown) {
 
     const addresses = [c.email && sql`lower(${inboxMessages.fromAddr}) = ${c.email.toLowerCase()}`, c.email && sql`lower(${inboxMessages.toAddr}) = ${c.email.toLowerCase()}`].filter(Boolean) as SQL[];
     await tx.delete(inboxMessages).where(and(eq(inboxMessages.companyId, ctx.companyId), or(eq(inboxMessages.clientId, id), ...addresses)));
+    await tx.delete(autoMessages).where(and(eq(autoMessages.companyId, ctx.companyId), or(inArray(autoMessages.entityId, tx.select({ id: appointments.id }).from(appointments).where(eq(appointments.clientId, id))), and(eq(autoMessages.kind, "weekly"), inArray(autoMessages.entityId, tx.select({ id: sites.id }).from(sites).where(eq(sites.clientId, id)))))));
     await tx.delete(appointments).where(and(eq(appointments.companyId, ctx.companyId), eq(appointments.clientId, id)));
     await tx.delete(clientNotes).where(and(eq(clientNotes.companyId, ctx.companyId), eq(clientNotes.clientId, id)));
     await tx.delete(opportunities).where(and(eq(opportunities.companyId, ctx.companyId), eq(opportunities.clientId, id)));
@@ -190,6 +193,7 @@ export async function eraseWorker(ctx: Ctx, input: unknown) {
     if (worn.length) await tx.delete(connectReadings).where(and(inArray(connectReadings.deviceId, worn), eq(connectReadings.kind, "alarm")));
     proofs = (await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.workerId, id), isNotNull(absences.proofKey)))).map((a) => a.key!);
     proofs.push(...(await tx.delete(workerCertifications).where(eq(workerCertifications.workerId, id)).returning({ key: workerCertifications.fileKey })).flatMap((c) => c.key ?? []));
+    await tx.delete(autoMessages).where(and(eq(autoMessages.companyId, ctx.companyId), eq(autoMessages.entityId, id)));
     await tx.update(absences).set({ reason: null, proofKey: null, proofName: null, proofMime: null }).where(eq(absences.workerId, id));
     await scrubTraces(tx, ctx.companyId, id);
     await record(tx, ctx, { type: "worker.erased", entityType: "worker", entityId: id });
@@ -232,7 +236,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
   const { disconnect } = await import("./connections");
   const connected = await withSystem((tx) => tx.select({ provider: companyConnections.provider }).from(companyConnections).where(and(eq(companyConnections.companyId, companyId), eq(companyConnections.status, "connected"))));
   if (connected.length) {
-    const ctx = await loadCtx(requestedBy, companyId);
+    const ctx = await loadCtx(requestedBy, companyId, { evenLocked: true });
     for (const c of connected) await disconnect(ctx, c.provider as Parameters<typeof disconnect>[1]);
   }
   const keys = await withErase(async (tx) => {

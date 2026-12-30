@@ -1,15 +1,20 @@
 import "server-only";
 import { z } from "zod";
 import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { aiPendingActions, clients, documents, folders, purchaseOrderLines, purchaseOrders, quotes, siteDefects, sites, stockItems, suppliers, takeoffs, taskAssignees, tasks, workers } from "../db/schema";
+import { aiPendingActions, clients, companies, documents, folders, purchaseOrderLines, purchaseOrders, quotes, siteDefects, sites, stockItems, suppliers, takeoffs, taskAssignees, tasks, workers } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, can, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
-import { dateFr, periodFr } from "@/lib/format";
+import { emailReady } from "../integrations/email";
+import { notify } from "../events/processor";
+import { autoSendOf } from "@/lib/auto-send";
+import { dateFr, euros, periodFr } from "@/lib/format";
+import { addDays, nextWorkday } from "@/lib/workdays";
 import { alike, words } from "@/lib/findings";
 import { mutate, parse, read, today, zId } from "./_base";
 import { autoFolder } from "./documents";
-import { createPurchaseOrder } from "./stock";
+import { leaders } from "./auto-send";
+import { createPurchaseOrder, sendPurchaseOrder } from "./stock";
 import { availability, impactOfAbsence } from "./workers";
 
 /**
@@ -109,6 +114,72 @@ export async function prepareRestock(ctx: Ctx, stockItemId: string) {
   if (!n.supplierId || !n.needed) throw new AppError(n.summary, "conflict");
   const po = await createPurchaseOrder(ctx, { supplierId: n.supplierId, notes: "Préparée automatiquement : stock sous le seuil", lines: [{ stockItemId: n.stockItemId, label: n.name.n, unit: n.name.u, quantity: n.quantity, unitPriceCents: n.unitPriceCents }] });
   return { id: po.id, number: po.number, url: `/purchases/${po.id}`, summary: n.summary };
+}
+
+/**
+ * Stock bas : commande envoyée seule au fournisseur, si le patron l'a activé et sous ses plafonds. Au moindre doute, rien ne part
+ * et la commande suit le chemin habituel, à valider. Les autres articles bas du même fournisseur partent avec, tant que le plafond tient.
+ */
+export async function autoOrder(ctx: Ctx, stockItemId: string) {
+  const human = (why: string) => ({ ordered: false, summary: `Pas d'envoi automatique : ${why.replace(/\.$/, "")}.` });
+  const { on, capCents, monthCents } = autoSendOf(ctx.settings).order;
+  if (!on) return human("il n'est pas activé");
+  if (!can(ctx, "purchasing.order") || !can(ctx, "purchasing.approve")) return human("la personne représentée ne peut pas commander");
+  if (!(await emailReady(ctx.companyId))) return human("aucune boîte mail n'est reliée");
+  const first = await restockNeed(ctx, stockItemId);
+  if (!first.needed) return human(first.summary);
+  if (!first.unitPriceCents) return human("le prix de cet article n'est pas connu");
+  const { supplier, others } = await read(ctx, async (tx) => ({
+    supplier: (await tx.select().from(suppliers).where(and(eq(suppliers.id, first.supplierId!), isNull(suppliers.deletedAt))))[0],
+    others: await tx.select({ id: stockItems.id }).from(stockItems).where(and(isNull(stockItems.deletedAt), eq(stockItems.supplierId, first.supplierId!), ne(stockItems.id, first.stockItemId), sql`${stockItems.minQuantity} > 0 and ${stockItems.quantity} < ${stockItems.minQuantity}`)).orderBy(stockItems.name).limit(20),
+  }));
+  if (!supplier?.email) return human("ce fournisseur n'a pas d'adresse email");
+  const costOf = (l: { quantity: number; unitPriceCents: number }[]) => l.reduce((s, x) => s + Math.round(x.quantity * x.unitPriceCents), 0);
+  const freight = (total: number) => (supplier.freeShippingCents != null && total >= supplier.freeShippingCents ? 0 : (supplier.transportCents ?? 0));
+  const lines = [first];
+  if (costOf(lines) + freight(costOf(lines)) > capCents) return human(`le montant dépasse votre plafond de ${euros(capCents)} HT`);
+  for (const o of others) {
+    const n = await restockNeed(ctx, o.id);
+    const next = [...lines, n];
+    if (n.needed && n.unitPriceCents && costOf(next) + freight(costOf(next)) <= capCents) lines.push(n);
+  }
+  if (costOf(lines) < (supplier.minOrderCents ?? 0)) return human(`${supplier.name} demande au moins ${euros(supplier.minOrderCents)} HT par commande`);
+  const items = new Map((await read(ctx, (tx) => tx.select({ id: stockItems.id, name: stockItems.name, unit: stockItems.unit }).from(stockItems).where(inArray(stockItems.id, lines.map((l) => l.stockItemId))))).map((x) => [x.id, x]));
+  const expectedDate = supplier.deliveryDays != null ? nextWorkday(addDays(today(), supplier.deliveryDays)) : null;
+  let po: Awaited<ReturnType<typeof createPurchaseOrder>>;
+  try {
+    po = await createPurchaseOrder(ctx, { supplierId: supplier.id, expectedDate, lines: lines.map((l) => ({ stockItemId: l.stockItemId, label: items.get(l.stockItemId)!.name, unit: items.get(l.stockItemId)!.unit, quantity: l.quantity, unitPriceCents: l.unitPriceCents })) }, async (tx, total) => {
+      // Verrou sur l'entreprise : deux commandes simultanées ne passent pas ensemble sous le plafond.
+      const [c] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, ctx.companyId)).for("update");
+      if (!autoSendOf(c.settings).order.on) throw new AppError("il vient d'être arrêté", "conflict");
+      const twice = await tx.select({ id: purchaseOrderLines.id }).from(purchaseOrderLines).innerJoin(purchaseOrders, eq(purchaseOrders.id, purchaseOrderLines.purchaseOrderId)).where(and(inArray(purchaseOrderLines.stockItemId, lines.map((l) => l.stockItemId)), inArray(purchaseOrders.status, ["requested", "approved", "ordered", "partially_delivered"]), sql`${purchaseOrderLines.receivedQuantity} < ${purchaseOrderLines.quantity}`)).limit(1);
+      if (twice.length) throw new AppError("une commande est déjà en route", "conflict");
+      const paris = (unit: "day" | "month") => sql`date_trunc(${sql.raw(`'${unit}'`)}, now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'`;
+      const [sum] = await tx
+        .select({ day: sql<number>`coalesce(sum(${purchaseOrders.totalHtCents}) filter (where ${purchaseOrders.supplierId} = ${supplier.id} and ${purchaseOrders.createdAt} >= ${paris("day")}), 0)::int`, month: sql<number>`coalesce(sum(${purchaseOrders.totalHtCents}), 0)::int` })
+        .from(purchaseOrders)
+        .where(and(eq(purchaseOrders.automatic, true), ne(purchaseOrders.status, "cancelled"), sql`${purchaseOrders.createdAt} >= ${paris("month")}`));
+      const cost = total + freight(total);
+      if (sum.day + cost > capCents) throw new AppError(`avec les commandes du jour chez ${supplier.name}, votre plafond de ${euros(capCents)} HT serait dépassé`, "conflict");
+      if (sum.month + cost > monthCents) throw new AppError(`votre plafond de ${euros(monthCents)} HT par mois serait dépassé`, "conflict");
+    });
+  } catch (e) {
+    if (e instanceof AppError) return human(e.message);
+    throw e;
+  }
+  const what = `${names(lines.map((l) => `${l.quantity} ${items.get(l.stockItemId)!.unit} ${items.get(l.stockItemId)!.name}`), 3)}, environ ${euros(po.totalHtCents)} HT`;
+  let failed: string | null = null;
+  try {
+    await sendPurchaseOrder(ctx, po.id);
+  } catch (e) {
+    failed = e instanceof AppError ? e.message : "l'envoi a échoué";
+  }
+  await mutate(ctx, async (tx) =>
+    notify(tx, ctx.companyId, await leaders(tx, ctx.companyId), failed
+      ? { type: "automation", title: `Commande ${po.number} prête, mais l'email n'est pas parti`, body: `${what}. ${failed}`, link: `/purchases/${po.id}`, priority: 1 }
+      : { type: "automation", title: `Commande ${po.number} envoyée à ${supplier.name}`, body: `${what}. Envoyée seule, sous votre plafond.`, link: `/purchases/${po.id}` }),
+  );
+  return { ordered: true, sent: !failed, orderId: po.id, number: po.number, summary: failed ? `Commande ${po.number} créée, email non parti : ${failed}` : `Commande ${po.number} envoyée à ${supplier.name} : ${what}` };
 }
 
 /** Document sans chantier : reconnu seulement si un seul chantier en cours correspond à son nom. */

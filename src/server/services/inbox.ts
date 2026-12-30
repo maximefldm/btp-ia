@@ -1,8 +1,9 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withSystem } from "../db";
-import { clients, companyConnections, domainEvents, inboxMessages, invoices, memberships } from "../db/schema";
+import { clients, companies, companyConnections, domainEvents, inboxMessages, invoices, memberships } from "../db/schema";
 import { notify } from "../events/processor";
 import { record } from "../events/record";
 import { AppError, notFound } from "../lib/errors";
@@ -92,7 +93,7 @@ export async function syncMailbox(conn: Connection) {
 /** Worker : relève toutes les boîtes connectées (au plus une fois toutes les 4 minutes chacune). */
 export async function syncAllMailboxes() {
   const conns = await withSystem((tx) =>
-    tx.select().from(companyConnections).where(and(inArray(companyConnections.provider, ["gmail", "outlook", "imap"]), eq(companyConnections.status, "connected"), or(sql`${companyConnections.lastSyncAt} is null`, sql`${companyConnections.lastSyncAt} < now() - interval '4 minutes'`))).limit(50),
+    tx.select().from(companyConnections).where(and(inArray(companyConnections.provider, ["gmail", "outlook", "imap"]), eq(companyConnections.status, "connected"), inArray(companyConnections.companyId, tx.select({ id: companies.id }).from(companies).where(companyOpen())), or(sql`${companyConnections.lastSyncAt} is null`, sql`${companyConnections.lastSyncAt} < now() - interval '4 minutes'`))).limit(50),
   );
   for (const c of conns) await syncMailbox(c).catch((e) => console.warn(`[inbox] ${c.provider} ${c.id}`, (e as Error).message));
 }

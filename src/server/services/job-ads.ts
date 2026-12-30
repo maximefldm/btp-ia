@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withSystem, type Tx } from "../db";
@@ -153,7 +154,7 @@ async function addAds(companyId: string, rows: (typeof jobAds.$inferInsert)[]) {
 }
 
 async function searchOf(companyId: string) {
-  const [c] = await withSystem((tx) => tx.select({ name: companies.name, settings: companies.settings }).from(companies).where(and(eq(companies.id, companyId), eq(companies.status, "active"))));
+  const [c] = await withSystem((tx) => tx.select({ name: companies.name, settings: companies.settings }).from(companies).where(and(eq(companies.id, companyId), companyOpen())));
   return c ? jobSearch(c.settings) : null;
 }
 
@@ -374,7 +375,7 @@ export async function refreshJobAds() {
     await tx.delete(jobAds).where(and(inArray(jobAds.status, ["new", "dismissed"]), lt(jobAds.createdAt, new Date(Date.now() - KEEP_DAYS * DAY))));
     await tx.delete(jobAds).where(lt(jobAds.createdAt, new Date(Date.now() - 3 * 365 * DAY)));
   });
-  const rows = await withSystem((tx) => tx.select({ id: companies.id, settings: companies.settings }).from(companies).where(and(eq(companies.status, "active"), sql`${companies.settings}->'jobSearch'->>'tenders' = 'true'`)));
+  const rows = await withSystem((tx) => tx.select({ id: companies.id, settings: companies.settings }).from(companies).where(and(companyOpen(), sql`${companies.settings}->'jobSearch'->>'tenders' = 'true'`)));
   for (const c of rows) {
     const s = jobSearch(c.settings);
     if (!s.keywords.length || !s.departments.length || !(await rateLimit(`jobads:boamp:${c.id}`, 1, 3 * 3_600_000 - 60_000))) continue;

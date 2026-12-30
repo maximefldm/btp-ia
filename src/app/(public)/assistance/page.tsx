@@ -13,7 +13,7 @@ export default function HelpPage() {
       </section>
       <section>
         <h2>Je n&apos;arrive pas à me connecter</h2>
-        <p>Votre compte est créé par votre entreprise : demandez une invitation à votre patron. Après plusieurs essais, le compte se bloque 15 minutes, puis se rouvre seul.</p>
+        <p>Patron : créez le compte de votre entreprise depuis la page de connexion. Salarié : demandez une invitation à votre patron. Après plusieurs essais, le compte se bloque 15 minutes, puis se rouvre seul.</p>
       </section>
       <section>
         <h2>Pas de réseau sur le chantier</h2>

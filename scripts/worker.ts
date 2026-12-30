@@ -20,8 +20,11 @@ import { deliverPendingEmails } from "../src/server/services/notification-prefs"
 import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
+import { sendDueSocialPosts } from "../src/server/services/social";
 import { refreshReviews } from "../src/server/services/reviews";
+import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
+import { runAutoSend } from "../src/server/services/auto-send";
 import { tidyRenders } from "../src/server/services/renders";
 import { refreshJobAds } from "../src/server/services/job-ads";
 import { upgradeDefaultAutomations } from "../src/server/services/automations";
@@ -77,9 +80,13 @@ void loop("einvoices", 10 * 60_000, refreshEInvoiceStatuses);
 // Publicités Facebook, Instagram et Google : résultats, refus, demandes manquées.
 void loop("ads", 30 * 60_000, refreshAds);
 // Avis Google : nouveaux avis, réponses préparées ou publiées.
+void loop("social", 60_000, sendDueSocialPosts);
 void loop("reviews", 15 * 60_000, refreshReviews);
 // Factures payées en ligne : paiements dont le message de Stripe ne serait pas arrivé.
 void loop("payments", 10 * 60_000, sweepPayments);
+// Rappels de rendez-vous, points aux clients, relances de fournisseurs et d'attestations (entreprises qui les ont activés).
+void loop("auto-send", 10 * 60_000, runAutoSend);
+void loop("trials", 60 * 60_000, remindTrials);
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);

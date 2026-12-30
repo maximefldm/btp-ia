@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { withSystem } from "../db";
 import { companies, documents, siteZones, sites, tasks } from "../db/schema";
@@ -101,7 +102,7 @@ export async function inspectNewPhotos() {
       .innerJoin(sites, eq(sites.id, documents.siteId))
       .where(
         and(
-          eq(companies.status, "active"),
+          companyOpen(),
           sql`${companies.settings}->>'autoInspectPhotos' = 'true'`,
           eq(documents.kind, "photo"),
           isNull(documents.annotatedFromId),

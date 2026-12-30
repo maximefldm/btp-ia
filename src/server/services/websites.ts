@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import type Stripe from "stripe";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -77,7 +78,7 @@ export async function createWebsite(ctx: Ctx) {
   for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
   const s = starterFor(company.trades), city = cityOf(company.address);
   const content: WebsiteContent = {
-    brand: s.brand, headline: s.headline, intro: city ? `${s.intro} à ${city} et dans les environs. Dites-nous ce que vous voulez faire, on vous répond.` : `${s.intro}. Dites-nous ce que vous voulez faire, on vous répond.`,
+    brand: s.brand, headline: city ? `${s.headline} à ${city}` : s.headline, intro: city ? `${s.intro} à ${city} et dans les environs. Dites-nous ce que vous voulez faire, on vous répond.` : `${s.intro}. Dites-nous ce que vous voulez faire, on vous répond.`,
     city, area: city ? `${city} et environs` : "", phone: company.phone ?? "", email: company.email ?? email.email,
     steps: s.steps, jobs: s.jobs, photos: [], photosAllowed: false, follow: false, reviews: false, publisher: email.name, mediator: null, wantedDomain: null,
   };
@@ -149,6 +150,7 @@ export function siteData(c: Company, w: Pick<Website, "content">, photo: (id: st
     legal: [
       `Éditeur : ${who}${c.siret ? `, SIRET ${c.siret}` : ""}${l.rcs ? `, ${l.rcs}` : ""}${c.vatNumber ? `, TVA ${c.vatNumber}` : ""}. Responsable de la publication : ${k.publisher}.`,
       "Hébergement : Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, États-Unis. Site créé avec BTP IA.",
+      "La maison en 3D est une illustration, pas un chantier de l'entreprise. Meubles : Amazon Berkeley Objects, Amazon.com, CC BY 4.0, modifiés.",
       ...(k.mediator || l.mediator ? [`Médiateur de la consommation : ${k.mediator || l.mediator}.`] : []),
       `Vos demandes sont lues par ${c.name} seule, pour y répondre, et effacées après 3 ans sans suite. Vous pouvez les consulter, les corriger ou les faire effacer en écrivant à ${k.email}, et saisir la CNIL. Aucun cookie de suivi.`,
     ],
@@ -178,7 +180,7 @@ export async function previewWebsite(ctx: Ctx) {
 async function live(by: { slug: string } | { domain: string }) {
   const [r] = await withSystem((tx) => tx.select({ w: companyWebsites, c: companies }).from(companyWebsites).innerJoin(companies, eq(companies.id, companyWebsites.companyId)).leftJoin(subscriptions, eq(subscriptions.companyId, companies.id)).where(and(
     "slug" in by ? eq(companyWebsites.slug, by.slug) : eq(companyWebsites.domain, by.domain),
-    eq(companyWebsites.published, true), isNotNull(companyWebsites.paidAt), eq(companies.status, "active"), sql`coalesce(${subscriptions.status}, 'active') <> 'cancelled'`)));
+    eq(companyWebsites.published, true), isNotNull(companyWebsites.paidAt), companyOpen(), sql`coalesce(${subscriptions.status}, 'active') <> 'cancelled'`)));
   return r ?? null;
 }
 export async function publicWebsite(by: { slug: string } | { domain: string }) {
@@ -263,7 +265,7 @@ export async function applyWebsitePayment(tx: Tx, cs: Stripe.Checkout.Session): 
   await tx.update(companyWebsites).set({ paidAt: new Date(), paidHtCents: cs.amount_subtotal ?? WEBSITE_PRICE_HT, paidTtcCents: cs.amount_total ?? null, paymentIntent: typeof cs.payment_intent === "string" ? cs.payment_intent : (cs.payment_intent?.id ?? null) }).where(eq(companyWebsites.id, w.id));
   await tx.insert(auditLogs).values({ companyId: w.companyId, actor: "system", action: "website.paid", entityType: "website", entityId: w.id, data: { ttcCents: cs.amount_total } });
   const chiefs = await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, w.companyId), eq(memberships.role, "owner"), eq(memberships.status, "active")));
-  await notify(tx, w.companyId, chiefs.map((c) => c.u), { type: "website.paid", title: "Votre site web est payé", body: "Relisez-le une dernière fois, puis mettez-le en ligne.", link: "/site-web", priority: 1 });
+  await notify(tx, w.companyId, chiefs.map((c) => c.u), { type: "website.paid", title: "Votre site web est prêt", body: "Relisez-le une dernière fois, puis mettez-le en ligne.", link: "/site-web", priority: 1 });
   const [c] = await tx.select({ name: companies.name }).from(companies).where(eq(companies.id, w.companyId));
   return { companyId: w.companyId, tell: `${c?.name ?? "Une entreprise"} a payé son site web (${euros(cs.amount_total ?? 0)} TTC).${w.content.wantedDomain ? ` Adresse à acheter à son nom : ${w.content.wantedDomain}.` : ""}` };
 }

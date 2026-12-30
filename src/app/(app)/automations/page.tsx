@@ -9,6 +9,11 @@ import Link from "@/components/link";
 import { Badge, Card, Empty, Lead, LinkButton, PageHeader } from "@/components/ui";
 import { AUTOMATION_TRIGGERS } from "@/lib/automation-triggers";
 import { dateTimeFr } from "@/lib/format";
+import { AutoSendCard } from "@/components/auto-send-card";
+import { canSetAutoSend, listAutoMessages } from "@/server/services/auto-send";
+import { getConnection } from "@/server/integrations/connections";
+import { emailReady } from "@/server/integrations/email";
+import { autoSendOf } from "@/lib/auto-send";
 import { undoRunAction } from "@/app/_actions/automations";
 import { runUndoable } from "@/server/ai/undo";
 import { toggleAutomationAction } from "@/app/_actions/admin";
@@ -32,6 +37,7 @@ const TOOL_LABEL: Record<string, string> = {
   plan_change_impact: "lister ce qui est à revoir",
   restock_need: "calculer le besoin",
   prepare_restock: "préparer la commande",
+  auto_order: "l'envoyer si elle est sous votre plafond",
   document_match: "reconnaître le chantier",
   file_document: "classer dans le chantier",
   apply_replan: "recalculer le planning",
@@ -71,6 +77,7 @@ export default async function AutomationsPage() {
   const ctx = await requireCtx();
   const [autos, runs, act] = await Promise.all([listAutomations(ctx), listRuns(ctx), autoActivity(ctx)]);
   const canWrite = can(ctx, "automations.write");
+  const [messages, mail, phone] = canSetAutoSend(ctx) ? await Promise.all([listAutoMessages(ctx), emailReady(ctx.companyId), getConnection(ctx.companyId, "twilio")]) : [];
   return (
     <>
       <PageHeader
@@ -84,6 +91,7 @@ export default async function AutomationsPage() {
         <Stat label="Relances et messages" icon={<Bell size={17} aria-hidden />} value={act.other} hint={act.monitorAt ? `Dernière surveillance : ${dateTimeFr(act.monitorAt)}` : "Surveillance pas encore lancée"} />
         </>}
       />
+      {messages && <AutoSendCard settings={autoSendOf(ctx.settings)} mail={!!mail} sms={phone?.status === "connected"} orderReady={autos.some((a) => a.enabled && a.trigger === "stock.low" && a.steps.some((x) => (x as { tool?: string }).tool === "auto_order"))} messages={messages} />}
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card title="Vos automatisations" icon={<Zap size={17} />} className="lg:col-span-2" actions={<span className="text-sm font-semibold text-ok">{autos.filter((a) => a.enabled).length} actives</span>}>
           {autos.length ? (

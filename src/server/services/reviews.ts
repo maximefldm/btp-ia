@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { and, count, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withSystem, type Tx } from "../db";
@@ -421,7 +422,7 @@ export async function refreshReviews() {
     await tx.update(googleReviews).set({ status: "new" }).where(and(eq(googleReviews.status, "sending"), lt(googleReviews.updatedAt, new Date(Date.now() - 10 * 60_000))));
   });
   const rows = await withSystem((tx) =>
-    tx.select({ id: companyConnections.companyId }).from(companyConnections).innerJoin(companies, eq(companies.id, companyConnections.companyId)).where(and(eq(companies.status, "active"), eq(companyConnections.provider, "google_business"), eq(companyConnections.status, "connected"))),
+    tx.select({ id: companyConnections.companyId }).from(companyConnections).innerJoin(companies, eq(companies.id, companyConnections.companyId)).where(and(companyOpen(), eq(companyConnections.provider, "google_business"), eq(companyConnections.status, "connected"))),
   );
   await eachCompany("reviews", rows, async (c) => {
     await syncCompany(c.id);

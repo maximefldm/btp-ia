@@ -1,4 +1,5 @@
 import "server-only";
+import { companyOpen } from "../lib/trial";
 import { eachCompany } from "../jobs/each-company";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
@@ -84,7 +85,7 @@ export async function snapshotSites(tx: Tx, companyId: string) {
 
 /** Passage régulier sur toutes les entreprises. Suivi suspendu avec la surveillance (Agents → Tâches programmées). */
 export async function refreshAllSites() {
-  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(eq(companies.status, "active")));
+  const list = await withSystem((tx) => tx.select({ id: companies.id }).from(companies).where(companyOpen()));
   const off = new Set((await withSystem((tx) => tx.select({ c: scheduledJobs.companyId }).from(scheduledJobs).where(and(eq(scheduledJobs.kind, "monitor"), eq(scheduledJobs.enabled, false))))).map((r) => r.c));
   await eachCompany("findings", list.filter((c) => !off.has(c.id)), async (c) => {
     const active = await withSystem((tx) => tx.select({ id: sites.id }).from(sites).where(and(eq(sites.companyId, c.id), isNull(sites.deletedAt), sql`(${sites.status} in ('planned','in_progress','delayed','paused') or (${sites.status} = 'completed' and ${sites.updatedAt} > now() - interval '60 days'))`)).limit(300));

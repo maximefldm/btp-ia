@@ -2,7 +2,7 @@
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, withSystem, withTenant } from "../db";
-import { priceItems, clients, companies, inboxMessages, invoices, memberships, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, workers, connectDevices, connectReadings, stockItems } from "../db/schema";
+import { priceItems, clients, companies, inboxMessages, invoices, memberships, messages, plans, purchaseOrders, quotes, sites, suppliers, subscriptions, tasks, timeEntries, workers, connectDevices, connectReadings, stockItems } from "../db/schema";
 import { signup } from "../services/accounts";
 import { loadCtx } from "../permissions";
 import { createClient } from "../services/clients";
@@ -33,7 +33,7 @@ const d = (offset: number) => new Date(Date.now() + offset * 86400000).toISOStri
 
 /** Crée l'entreprise, son patron et ses données de base. Les compléments viennent de completeDemo. */
 export async function createDemo({ email, password, plan }: { email: string; password: string; plan: string }) {
-  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" });
+  const { user, company } = await signup({ name: "Marc Durand", email, password, companyName: "Durand Rénovation" }, { unlimited: true });
   const ctx = await loadCtx(user.id, company.id);
   const [pro] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, plan));
   if (pro) {
@@ -373,4 +373,36 @@ async function seedDemoTwin(userId: string) {
   await addBuildingEvent(ctx, { buildingId: b.id, kind: "care", title: "Vidange du chauffe-eau", happenedOn: d(-715), doneBy: "Durand Rénovation" });
   await addBuildingEvent(ctx, { buildingId: b.id, kind: "intervention", title: "Joint de la paroi de douche refait", happenedOn: d(-20), doneBy: "Durand Rénovation", detail: "Infiltration au pied de la paroi, joint silicone remplacé." });
   console.log("Jumeau du chantier et passeport de démonstration ajoutés.");
+}
+
+/** Quelques échanges par chantier, pour montrer la messagerie. Sans notification ni analyse par l'IA. Idempotent. */
+export async function seedDemoMessages(userId: string) {
+  const [me] = await db.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.role, "owner")));
+  if (!me) return;
+  const ctx = await loadCtx(userId, me.companyId);
+  const colleague = await withTenant(me.companyId, (tx) => tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.companyId, me.companyId), eq(memberships.role, "worker"))).limit(1));
+  const paul = colleague[0]?.id ?? me.id;
+  // Chantier, puis [heures écoulées, auteur, texte].
+  const talks: [string, [number, string, string][]][] = [
+    ["Rénovation maison Lambert", [
+      [27, me.id, "La cliente passe demain vers 11 h pour choisir les plinthes."],
+      [26, paul, "Bien reçu. Les échantillons sont dans le salon."],
+      [2, paul, "Parquet de la chambre fini. J'attaque le couloir cet après-midi."],
+      [1.8, me.id, "Super, envoie une photo quand les plinthes sont posées."],
+    ]],
+    ["Rénovation salle de bains Bernard", [
+      [30, me.id, "On démarre lundi. M. Bernard laisse les clés chez la gardienne."],
+      [29, paul, "D'accord. Il faudra 6 sacs de colle, je les charge vendredi."],
+    ]],
+    ["Cuisine Fontaine", [[73, paul, "Joints terminés, tout est nettoyé. On peut faire la visite de fin."]]],
+    ["Salle de bains Petitjean", [[98, me.id, "Merci à tous, le client est ravi de la douche."]]],
+  ];
+  for (const [name, lines] of talks) {
+    const [site] = await withTenant(me.companyId, (tx) => tx.select({ id: sites.id }).from(sites).where(and(eq(sites.name, name), isNull(sites.deletedAt))));
+    if (!site) continue;
+    const channel = await ensureSiteChannel(ctx, site.id, "site");
+    await withTenant(me.companyId, (tx) =>
+      tx.insert(messages).values(lines.map(([hours, author, body], i) => ({ companyId: me.companyId, channelId: channel.id, authorMembershipId: author, body, clientMutationId: `demo-echange-${site.id}-${i}`, createdAt: new Date(Date.now() - hours * 3_600_000) }))).onConflictDoNothing(),
+    );
+  }
 }

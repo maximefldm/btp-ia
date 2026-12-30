@@ -101,6 +101,7 @@ export const sites = pgTable(
     // Réponses de l'onboarding contextuel du chantier
     setup: jsonb("setup").$type<Record<string, unknown>>().notNull().default({}),
     quoteId: uuid("quote_id"),
+    clientUpdates: boolean("client_updates").notNull().default(true), // point hebdomadaire au client, s'il est activé dans l'entreprise
     buildingId: uuid("building_id"), // passeport du bâtiment (buildings)
     createdBy: uuid("created_by"),
     version: version(),
@@ -319,6 +320,8 @@ export const appointments = pgTable(
     location: text("location"),
     notes: text("notes"),
     workerIds: jsonb("worker_ids").$type<string[]>().notNull().default([]),
+    remindClient: boolean("remind_client").notNull().default(false), // rappel au client, choisi rendez-vous par rendez-vous
+    remindedAt: ts("reminded_at"),
     createdBy: uuid("created_by"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

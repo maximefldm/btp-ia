@@ -44,6 +44,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
   const tel = get("twilio");
   const einv = get("einvoice");
   const reviews = get("google_business");
+  const meta = get("meta_social"), linkedin = get("linkedin");
   const telCfg = (tel?.config ?? {}) as { greeting?: string | null; voiceAgent?: boolean };
 
   return (
@@ -153,6 +154,13 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
               <Pending p="google_business" />
             </div>
           )}
+        </Card>
+
+        <Card title={<span className="flex items-center gap-2"><BrandIcon brand="facebook" size={22} /><BrandIcon brand="instagram" size={22} /><BrandIcon brand="linkedin" size={22} /> Réseaux sociaux</span>} actions={<Badge tone={meta?.status === "error" || linkedin?.status === "error" ? "red" : meta || linkedin ? "green" : "gray"}>{meta?.status === "error" || linkedin?.status === "error" ? "À reconnecter" : meta && linkedin ? "Connectés" : meta ? "Facebook connecté" : linkedin ? "LinkedIn connecté" : "Non connecté"}</Badge>}>
+          <div className="space-y-2 text-sm">
+            <p className="text-muted">Vos publications préparées à l&apos;avance avec les photos de chantier. Reliez vos pages pour qu&apos;elles partent toutes seules à l&apos;heure choisie.</p>
+            <p><Link href="/publications" className="underline">Relier mes pages et voir mes publications</Link></p>
+          </div>
         </Card>
 
         <Card title={<span className="flex items-center gap-2"><BrandIcon brand="einvoice" size={22} /> Facture électronique</span>} actions={<Status c={einv} />}>

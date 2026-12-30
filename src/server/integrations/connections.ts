@@ -12,7 +12,7 @@ import { isTestCompany } from "../lib/testers";
  * sont chiffrés au repos et ne sont jamais renvoyés au navigateur.
  */
 
-export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "google_business", "leboncoin", "lead_emails"] as const;
+export const PROVIDERS = ["gmail", "outlook", "imap", "whatsapp", "twilio", "einvoice", "meta_ads", "google_ads", "google_business", "meta_social", "linkedin", "leboncoin", "lead_emails"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const EMAIL_PROVIDERS: Provider[] = ["gmail", "outlook", "imap"];
 export type Connection = typeof companyConnections.$inferSelect;
@@ -37,6 +37,9 @@ export function providerReady(p: Provider): { ok: boolean; missing: string[] } {
     google_ads: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_ADS_ENABLED"],
     // Même client OAuth. Google n'ouvre l'API des fiches qu'après avoir accepté la demande d'accès du projet.
     google_business: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_BUSINESS_ENABLED"],
+    // Publications sur les réseaux : autorisations de Meta séparées de celles des publicités.
+    meta_social: ["META_APP_ID", "META_APP_SECRET", "META_SOCIAL_CONFIG_ID"],
+    linkedin: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
     leboncoin: [],
     lead_emails: [],
   };

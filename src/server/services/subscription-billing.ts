@@ -1,11 +1,12 @@
 import "server-only";
 import { isTestCompany } from "../lib/testers";
 import Stripe from "stripe";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
 import { auditLogs, billingEvents, companies, memberships, plans, subscriptions, users } from "../db/schema";
-import { notify } from "../events/processor";
+import { sendEmail } from "../integrations/email";
 import { AppError, forbidden, notFound } from "../lib/errors";
+import { inDays } from "../lib/trial";
 import type { Ctx } from "../permissions";
 
 /**
@@ -20,6 +21,8 @@ export function stripe() {
   return (client ??= new Stripe(process.env.STRIPE_SECRET_KEY));
 }
 export const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+
+const billingPage = (ctx: Ctx) => `${appUrl()}${ctx.locked ? "/essai-termine" : "/settings/billing"}`;
 
 function requireOwner(ctx: Ctx) {
   if (ctx.role !== "owner") throw forbidden("Seul le patron gère l'abonnement");
@@ -79,21 +82,22 @@ export async function startCheckout(ctx: Ctx, planId: string, terms: boolean) {
     const live = await stripe().subscriptions.list({ customer: sub.providerCustomerId, status: "all", limit: 20 });
     if (live.data.some((s) => ONLINE.includes(s.status) && s.metadata.companyId === ctx.companyId)) throw new AppError("Votre paiement est déjà parti : rechargez la page dans un instant", "conflict");
   }
-  const product = await productOf(plan);
+  const product = await productOf(plan), page = billingPage(ctx);
   const session = await stripe().checkout.sessions.create({
     mode: "subscription",
     allowed_payment_method_types: ["card", "sepa_debit"],
     client_reference_id: ctx.companyId,
     ...(sub?.providerCustomerId ? { customer: sub.providerCustomerId, customer_update: { name: "auto" as const, address: "auto" as const } } : { customer_email: who.email }),
     line_items: [{ quantity: 1, tax_rates: [taxRateId], price_data: { currency: "eur", unit_amount: plan.priceMonthlyCents, tax_behavior: "exclusive", recurring: { interval: "month" }, product } }],
-    subscription_data: { metadata: { companyId: ctx.companyId, planId: plan.id } },
+    // Abonnement pris avant la fin de l'essai : les jours gratuits restants sont gardés (Stripe demande au moins 48 h).
+    subscription_data: { metadata: { companyId: ctx.companyId, planId: plan.id }, ...(ctx.trialEndsAt && ctx.trialEndsAt > inDays(2.1) && { trial_end: Math.floor(ctx.trialEndsAt.getTime() / 1000) }) },
     metadata: { kind: "subscription", companyId: ctx.companyId, planId: plan.id },
     tax_id_collection: { enabled: true },
     billing_address_collection: "required",
     locale: "fr",
     expires_at: Math.floor(Date.now() / 1000) + 3600,
-    success_url: `${appUrl()}/settings/billing?paiement=ok`,
-    cancel_url: `${appUrl()}/settings/billing?paiement=annule`,
+    success_url: `${page}?paiement=ok`,
+    cancel_url: `${page}?paiement=annule`,
   });
   if (!session.url) throw new AppError("Page de paiement indisponible", "invalid");
   await withSystem((tx) => tx.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "user", action: "billing.payment_opened", entityType: "subscription", data: { planId: plan.id, htCents: plan.priceMonthlyCents, terms: termsUrl } }));
@@ -133,7 +137,7 @@ export async function openBillingPortal(ctx: Ctx) {
   requireOwner(ctx);
   const [sub] = await withSystem((tx) => tx.select().from(subscriptions).where(eq(subscriptions.companyId, ctx.companyId)));
   if (!sub?.providerCustomerId) throw new AppError("Aucun abonnement payé en ligne pour le moment", "invalid");
-  const s = await stripe().billingPortal.sessions.create({ customer: sub.providerCustomerId, return_url: `${appUrl()}/settings/billing`, locale: "fr" });
+  const s = await stripe().billingPortal.sessions.create({ customer: sub.providerCustomerId, return_url: billingPage(ctx), locale: "fr" });
   return s.url;
 }
 
@@ -146,8 +150,10 @@ function periodEnd(s: Stripe.Subscription): Date | null {
   return t ? new Date(t * 1000) : null;
 }
 
-async function ownerIds(tx: Tx, companyId: string) {
-  return (await tx.select({ u: memberships.userId }).from(memberships).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active")))).map((r) => r.u);
+/** Essai et abonnement : le patron est prévenu par email seulement. Les notifications s'affichent aussi dans l'application des magasins, où rien ne doit en parler (D-046). */
+export async function mailOwners(companyId: string, subject: string, text: string) {
+  const owners = await withSystem((tx) => tx.select({ name: users.name, email: users.email }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, companyId), eq(memberships.role, "owner"), eq(memberships.status, "active"))));
+  for (const o of owners) await sendEmail({ to: o.email, onBehalfOf: companyId, subject, text: `Bonjour ${o.name},\n\n${text}\n\nL'équipe BTP IA` }).catch((e) => console.error("[abonnement]", companyId, e));
 }
 
 async function applySubscription(tx: Tx, s: Stripe.Subscription, companyHint?: string | null) {
@@ -155,6 +161,7 @@ async function applySubscription(tx: Tx, s: Stripe.Subscription, companyHint?: s
   if (!companyId) return null;
   const [company] = await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId));
   if (!company) return null;
+  if (s.status === "incomplete") return null; // premier paiement pas encore passé : aucun accès
   const metaPlan = s.metadata?.planId;
   const [existing] = await tx.select().from(subscriptions).where(eq(subscriptions.companyId, companyId));
   // Fin annoncée en retard d'un ancien abonnement : elle ne coupe pas le nouveau.
@@ -172,7 +179,8 @@ async function applySubscription(tx: Tx, s: Stripe.Subscription, companyHint?: s
     updatedAt: new Date(),
   };
   await tx.insert(subscriptions).values({ companyId, ...values }).onConflictDoUpdate({ target: subscriptions.companyId, set: values });
-  await tx.update(companies).set({ planId }).where(eq(companies.id, companyId));
+  // Résilié : l'accès s'arrête comme à la fin d'un essai.
+  await tx.update(companies).set({ planId, ...(status === "cancelled" && { trialEndsAt: sql`coalesce(${companies.trialEndsAt}, now())`, trialNotice: 0 }) }).where(eq(companies.id, companyId));
   await tx.insert(auditLogs).values({ companyId, actor: "system", action: "billing.subscription_synced", entityType: "subscription", data: { status, planId, provider: "stripe", subscription: s.id } });
   return { companyId, status, previous: existing?.status ?? null };
 }
@@ -196,7 +204,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   if (!event) throw new AppError("Signature invalide", "forbidden");
   // Compte d'une entreprise : elle peut y écrire ce qu'elle veut, donc jamais traité comme un événement de BTP IA.
   if (event.account) return (await import("./invoice-payments")).handleConnectEvent(event);
-  let sold: string | null = null, website: string | null = null;
+  let sold: string | null = null, website: string | null = null, mail: Parameters<typeof mailOwners> | null = null;
   const handled = await withSystem(async (tx) => {
     const inserted = await tx.insert(billingEvents).values({ providerEventId: event.id, type: event.type }).onConflictDoNothing().returning({ id: billingEvents.id });
     if (!inserted.length) return "duplicate";
@@ -226,7 +234,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         const r = await applySubscription(tx, event.data.object);
         companyId = r?.companyId ?? null;
         if (r && r.status === "cancelled" && r.previous !== "cancelled") {
-          await notify(tx, r.companyId, await ownerIds(tx, r.companyId), { type: "billing.cancelled", title: "Abonnement BTP IA résilié", body: "Vos données restent accessibles en lecture. Réabonnez-vous depuis Paramètres → Abonnement.", link: "/settings/billing", priority: 1 });
+          mail = [r.companyId, "Votre abonnement BTP IA est résilié", `L'accès est arrêté pour toute l'équipe. Rien n'est effacé : vos chantiers, devis et factures restent enregistrés.\n\nReprendre, télécharger vos données ou les faire effacer :\n${appUrl()}/settings/billing`];
         }
         break;
       }
@@ -239,7 +247,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
           if (row) {
             companyId = row.companyId;
             await tx.update(subscriptions).set({ status: "past_due", updatedAt: new Date() }).where(eq(subscriptions.id, row.id));
-            await notify(tx, row.companyId, await ownerIds(tx, row.companyId), { type: "billing.payment_failed", title: "Échec du paiement de l'abonnement", body: "Mettez à jour votre moyen de paiement pour éviter la suspension.", link: "/settings/billing", priority: 1 });
+            mail = [row.companyId, "Le paiement de votre abonnement BTP IA n'est pas passé", `Changez de carte ou d'IBAN pour garder l'accès :\n${appUrl()}/settings/billing`];
           }
         }
         break;
@@ -250,6 +258,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     if (companyId) await tx.update(billingEvents).set({ companyId }).where(eq(billingEvents.providerEventId, event.id));
     return event.type;
   });
+  if (mail) await mailOwners(...(mail as Parameters<typeof mailOwners>));
   if (website) await (await import("./websites")).tellWebsiteSale(website);
   if (sold) {
     await (await import("./connect-sales")).tellAdmins(sold);

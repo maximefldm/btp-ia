@@ -32,6 +32,10 @@ import { LiveUpdates } from "@/components/live-updates";
 import { OfflineBar } from "@/components/offline-bar";
 import { EmojiSystem } from "@/components/emoji";
 import { AiConsent } from "@/components/ai-consent";
+import { inDays } from "@/server/lib/trial";
+import { offerOf } from "@/server/services/sale-settings";
+import { dateFr } from "@/lib/format";
+import Link from "@/components/link";
 import { nativeApp } from "@/server/lib/native";
 import { aiRecipients } from "@/server/services/privacy";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
@@ -82,6 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     can(ctx, "invoices.read") && { group: "Commercial", href: "/invoices", label: "Factures", icon: "receipt" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/prospects", label: "Prospection", icon: "target" },
     can(ctx, "prospects.read") && { group: "Commercial", href: "/avis", label: "Avis Google", icon: "star" },
+    can(ctx, "prospects.read") && { group: "Commercial", href: "/publications", label: "Réseaux sociaux", icon: "megaphone" },
     canWebsite(ctx) && !(await nativeApp()) && { group: "Commercial", href: "/site-web", label: "Mon site web", icon: "globe" },
     can(ctx, "finance.read") && { group: "Gestion", href: "/finance", label: "Finances", icon: "chart" },
     grantOf(ctx, "finance.read")?.scope === "all" && { group: "Gestion", href: "/simulations", label: "Simulations", icon: "scale" },
@@ -104,6 +109,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(canCapture(ctx) ? ["/capture"] : []),
     ...(canTwin(ctx) ? sites.slice(0, 6).map((s) => `/sites/${s.id}/jumeau`) : []),
   ];
+
+  // Derniers jours d'essai, sur le site seulement (D-046), et seulement si l'abonnement est ouvert à la vente.
+  const trial = ctx.role === "owner" && ctx.trialEndsAt && ctx.trialEndsAt < inDays(7) && !(await nativeApp()) && (await offerOf("subscription")).open;
 
   const initial = ctx.companyName.trim()[0]?.toUpperCase();
 
@@ -158,6 +166,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {ctx.role !== "client" && <TopBar ai={can(ctx, "ai.use")} unread={unread.n} sites={sites} />}
         <Nav items={items} mobile footer={<div className="mt-3 space-y-2 border-t border-line pt-3">{switcher}<ThemeToggle className="w-full" /><form action={logoutAction}><button className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-ink-2 hover:bg-soft"><LogOut size={18} strokeWidth={1.8} className="text-muted" aria-hidden />Se déconnecter</button></form></div>} />
         <main id="contenu" tabIndex={-1} className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-[calc(6rem+var(--safe-bottom))] pt-5 md:px-8 md:pt-6">
+          {trial && <p role="status" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-line bg-soft px-4 py-3 text-sm"><span>Essai gratuit jusqu&apos;au {dateFr(ctx.trialEndsAt)}. Rien n&apos;est effacé ensuite.</span><Link href="/settings/billing" className="font-medium underline underline-offset-4">Choisir ma formule</Link></p>}
           {ctx.role !== "client" && <OfflineBar owner={`${ctx.userId}:${ctx.companyId}`} renderedAt={new Date().toISOString()} prepare={prepare} />}
           <EmojiSystem apple={/iPhone|iPad|iPod|Macintosh/.test((await headers()).get("user-agent") ?? "")}>{children}</EmojiSystem>
         </main>

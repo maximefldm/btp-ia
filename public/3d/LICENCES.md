@@ -20,6 +20,8 @@ Ils viennent de Poly Haven (polyhaven.com), sous licence CC0 : usage commercial 
 | vase.glb | ceramic_vase_04 |
 | poires.glb, planche.glb, coupe.glb | food_pears_asian_01, wooden_cutting_board, wooden_bowl_01 |
 | plante-basse.glb | potted_plant_02 |
+| ../site-artisan/3d/paysage*.webp, orage.webp | alps_field, kloofendal_overcast_puresky |
+| ../site-artisan/3d/bois*, enduit*, gravier*, ardoise*, herbe | oak_wood_planks, white_plaster_02, gravel_floor_02, slate_floor_03, leafy_grass |
 
 Lit de 90, couette et plaid (lit-90.glb, linge-160*.glb) et marbre (marbre.webp) : faits par nous (render/tissus.py, render/matieres.py).
 

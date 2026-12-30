@@ -76,8 +76,9 @@ const safeHeader = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
 
 // ---------- OAuth (Google, Microsoft) ----------
 
-interface TokenSet { access_token: string; refresh_token?: string; expires_in?: number }
-export interface OAuthSecrets { accessToken: string; refreshToken?: string; expiresAt: number }
+interface TokenSet { access_token: string; refresh_token?: string; expires_in?: number; refresh_token_expires_in?: number }
+/** `until` : fin de l'accès, si le fournisseur la fixe d'avance (LinkedIn : un an, puis nouvelle connexion). */
+export interface OAuthSecrets { accessToken: string; refreshToken?: string; expiresAt: number; until?: string }
 
 const OAUTH = {
   gmail: {
@@ -104,6 +105,14 @@ const OAUTH = {
     secret: () => process.env.GOOGLE_CLIENT_SECRET ?? "",
     extra: { access_type: "offline", prompt: "consent" } as Record<string, string>,
   },
+  linkedin: {
+    authorize: "https://www.linkedin.com/oauth/v2/authorization",
+    token: "https://www.linkedin.com/oauth/v2/accessToken",
+    scope: "r_organization_admin w_organization_social",
+    id: () => process.env.LINKEDIN_CLIENT_ID ?? "",
+    secret: () => process.env.LINKEDIN_CLIENT_SECRET ?? "",
+    extra: {} as Record<string, string>,
+  },
   outlook: {
     authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
@@ -114,7 +123,7 @@ const OAUTH = {
   },
 };
 type OAuthAccount = keyof typeof OAUTH;
-export type OAuthMailProvider = Exclude<OAuthAccount, "google_ads" | "google_business">;
+export type OAuthMailProvider = Exclude<OAuthAccount, "google_ads" | "google_business" | "linkedin">;
 export const redirectUri = (p: string) => `${appUrl()}/api/integrations/oauth/${p}/callback`;
 
 export function mailAuthorizeUrl(p: OAuthAccount, state: string) {
@@ -132,8 +141,10 @@ async function tokenRequest(p: OAuthAccount, params: Record<string, string>) {
 /** Échange du code d'autorisation contre un accès durable. */
 export async function exchangeCode(p: OAuthAccount, code: string): Promise<OAuthSecrets> {
   const t = await tokenRequest(p, { grant_type: "authorization_code", code, redirect_uri: redirectUri(p) });
-  if (!t.refresh_token) throw new AppError("Le fournisseur n'a pas accordé d'accès durable : recommencez en acceptant toutes les autorisations", "invalid");
-  return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
+  // LinkedIn ne donne de jeton de renouvellement qu'à certaines applications : sans lui, l'accès dure 60 jours.
+  if (!t.refresh_token && p !== "linkedin") throw new AppError("Le fournisseur n'a pas accordé d'accès durable : recommencez en acceptant toutes les autorisations", "invalid");
+  const life = t.refresh_token_expires_in ?? (t.refresh_token ? undefined : t.expires_in);
+  return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000, ...(life ? { until: new Date(Date.now() + life * 1000).toISOString() } : {}) };
 }
 
 /** Échange du code, puis lecture de l'adresse du compte connecté. */
@@ -154,7 +165,7 @@ export async function accessToken(c: Connection): Promise<string> {
   if (!s.refreshToken) throw new AppError("Connexion expirée : reconnectez le compte", "invalid");
   try {
     const t = await tokenRequest(c.provider as OAuthAccount, { grant_type: "refresh_token", refresh_token: s.refreshToken });
-    const next: OAuthSecrets = { accessToken: t.access_token, refreshToken: t.refresh_token ?? s.refreshToken, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
+    const next: OAuthSecrets = { ...s, accessToken: t.access_token, refreshToken: t.refresh_token ?? s.refreshToken, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000 };
     await patchConnection(c.id, { secrets: next as unknown as Record<string, unknown> });
     return next.accessToken;
   } catch (e) {
