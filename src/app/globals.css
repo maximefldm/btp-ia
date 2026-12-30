@@ -300,6 +300,14 @@ body:has(.assistant-side) .assistant-dock { display: none; }
 @media (min-width: 48rem) { .talk-page { height: calc(100dvh - 2.75rem - var(--safe-top)); margin-bottom: -7rem; } }
 .doc-sheet { background: #fff; color: #0c0e16; box-shadow: 0 24px 60px #0007; }
 
+/* Conversation à voix haute : un grand rond qui suit la voix (--voice, de 0 à 1). */
+.voice-talk { background: radial-gradient(90% 60% at 50% 32%, color-mix(in srgb, var(--color-brand) 34%, var(--color-canvas)), transparent 78%) no-repeat var(--color-canvas); }
+.voice-talk::backdrop { background: var(--color-canvas); }
+.voice-orb { --voice: 0; --orb: min(15rem, 30dvh); display: block; width: var(--orb); height: var(--orb); margin: 1.75rem; border-radius: 50%; background: radial-gradient(circle at 36% 28%, #dfe4ff, #8c9bff 30%, var(--color-brand) 68%, #3345c4); box-shadow: 0 0 0 calc(1rem + var(--voice) * 0.75rem) color-mix(in srgb, var(--color-brand) 26%, transparent), 0 0 0 calc(1.75rem + var(--voice) * 1.75rem) color-mix(in srgb, var(--color-brand) 13%, transparent); transform: scale(calc(1 + var(--voice) * 0.09)); transition: opacity 200ms, filter 200ms; }
+.voice-orb-small { --orb: 7rem; margin: 1rem; }
+.voice-orb[data-step="working"], .voice-orb[data-step="transcribing"], .voice-orb[data-step="starting"] { animation: orb-think 1.6s ease-in-out infinite; }
+.voice-orb[data-step="paused"] { filter: grayscale(0.7); opacity: 0.55; }
+@keyframes orb-think { 50% { transform: scale(0.93); opacity: 0.75; } }
 /* Listes de choix, dans toute l'app : même dessin que les champs, liste ouverte comprise quand le navigateur le permet (Chrome, Edge).
    Ailleurs (iPhone, Firefox), le système affiche sa propre liste. Rien à faire dans les pages : un simple <select>. */
 @layer base {

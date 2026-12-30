@@ -10,6 +10,7 @@ import { appUrl, getConnection, patchConnection, providerReady, refuseTestCompan
 import { createSignup, routeNumber, signupResult, wabaNumber, waNumber, type WaEvent } from "../integrations/whatsapp";
 import { mutate } from "./_base";
 import { companyLeaders, ingestInbound } from "./inbox";
+import { receiveVoice } from "./inbox-voice";
 
 /** Liaison du WhatsApp Business d'une entreprise (inscription hébergée par Telnyx) et événements reçus. */
 
@@ -109,14 +110,17 @@ export async function handleWhatsappEvent(e: WaEvent) {
   const [conn] = await withSystem((tx) => tx.select().from(companyConnections).where(and(eq(companyConnections.provider, "whatsapp"), eq(companyConnections.externalId, e.number), ne(companyConnections.status, "disconnected"))).limit(1));
   if (!conn) return;
   if (e.kind === "in") {
-    await ingestInbound(conn, { channel: "whatsapp", externalId: e.id, threadKey: thread(e.contact), fromAddr: e.contact, fromName: null, toAddr: conn.label, subject: null, body: e.text, receivedAt: e.at, meta: { type: e.type } });
+    const id = await ingestInbound(conn, { channel: "whatsapp", externalId: e.id, threadKey: thread(e.contact), fromAddr: e.contact, fromName: null, toAddr: conn.label, subject: null, body: e.text, receivedAt: e.at, meta: { type: e.type, ...(e.voice ? { voice: { media: e.voice } } : {}) } });
+    if (id && e.voice) await receiveVoice(id);
     return;
   }
   // Réponse écrite depuis le téléphone du patron : visible dans la conversation, qui passe en « lue ». Gratuite, hors plafond.
-  await withSystem(async (tx) => {
+  const echo = await withSystem(async (tx) => {
     const same = and(eq(inboxMessages.companyId, conn.companyId), eq(inboxMessages.threadKey, thread(e.contact)));
     const [last] = await tx.select({ clientId: inboxMessages.clientId }).from(inboxMessages).where(same).limit(1);
-    await tx.insert(inboxMessages).values({ companyId: conn.companyId, connectionId: conn.id, channel: "whatsapp", direction: "out", externalId: e.id, threadKey: thread(e.contact), fromAddr: conn.label, toAddr: e.contact, body: e.text, clientId: last?.clientId ?? null, status: "read", meta: { type: e.type, origin: "phone" }, receivedAt: e.at }).onConflictDoNothing();
+    const [row] = await tx.insert(inboxMessages).values({ companyId: conn.companyId, connectionId: conn.id, channel: "whatsapp", direction: "out", externalId: e.id, threadKey: thread(e.contact), fromAddr: conn.label, toAddr: e.contact, body: e.text, clientId: last?.clientId ?? null, status: "read", meta: { type: e.type, origin: "phone", ...(e.voice ? { voice: { media: e.voice } } : {}) }, receivedAt: e.at }).onConflictDoNothing().returning({ id: inboxMessages.id });
     await tx.update(inboxMessages).set({ status: "read" }).where(and(same, eq(inboxMessages.direction, "in"), eq(inboxMessages.status, "new")));
+    return row?.id;
   });
+  if (echo && e.voice) await receiveVoice(echo);
 }
