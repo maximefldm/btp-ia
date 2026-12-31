@@ -115,3 +115,20 @@ export const liveEvents = pgTable("live_events", {
   payload: jsonb("payload").$type<LiveEvent>().notNull(),
   createdAt: createdAt(),
 }, (t) => [index("live_events_created_idx").on(t.createdAt)]);
+
+/** Conditions et contrat de données acceptés par une entreprise : une ligne par acceptation, jamais modifiée. */
+export const termsAcceptances = pgTable(
+  "terms_acceptances",
+  {
+    id: id(),
+    companyId: uuid("company_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    signer: text("signer").notNull(), // nom et email au moment de l'accord
+    version: text("version").notNull(),
+    textSha256: text("text_sha256").notNull(), // empreinte du texte exact affiché
+    context: text("context").notNull(), // signup | company | subscription | website
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("terms_acceptances_company_idx").on(t.companyId, t.createdAt)],
+);

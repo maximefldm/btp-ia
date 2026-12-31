@@ -134,7 +134,7 @@ export interface CompanySettings {
   /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */
   retention?: Partial<Record<RetentionKey, number>>;
   /** Fermeture demandée : effacement complet à cette date (AAAA-MM-JJ), annulable avant. */
-  closure?: { eraseOn: string; requestedBy: string } | null;
+  closure?: { eraseOn: string; requestedBy: string; auto?: boolean } | null; // auto : programmée 12 mois après la fin du compte
 }
 
 export interface CashSettings {

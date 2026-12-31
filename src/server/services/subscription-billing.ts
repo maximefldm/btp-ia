@@ -8,6 +8,7 @@ import { sendEmail } from "../integrations/email";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { inDays } from "../lib/trial";
 import type { Ctx } from "../permissions";
+import { acceptTerms } from "./terms";
 
 /**
  * Abonnement BTP IA payé en ligne (Stripe Checkout + portail client Stripe), par carte ou prélèvement sur IBAN.
@@ -46,7 +47,7 @@ async function chosenPlan(ctx: Ctx, planId: string) {
   requireOwner(ctx);
   if (ctx.actor !== "user") throw forbidden("Seule une personne peut payer l'abonnement");
   if (await isTestCompany(ctx.companyId)) throw new AppError("Compte de test : aucun paiement possible", "invalid");
-  const { saleSettings } = await import("./sale-settings");
+  const { saleSettings, termsLink } = await import("./sale-settings");
   return withSystem(async (tx) => {
     const [plan] = await tx.select().from(plans).where(and(eq(plans.id, planId), eq(plans.active, true)));
     if (!plan) throw notFound("Formule");
@@ -54,7 +55,7 @@ async function chosenPlan(ctx: Ctx, planId: string) {
     const sale = await saleSettings(tx, "subscription");
     if (!sale?.salesOpen || !sale.taxRateId || !process.env.STRIPE_WEBHOOK_SECRET) throw new AppError("Le paiement n'est pas encore ouvert", "conflict");
     const [sub] = await tx.select().from(subscriptions).where(eq(subscriptions.companyId, ctx.companyId));
-    return { plan, sub, taxRateId: sale.taxRateId, termsUrl: sale.termsUrl };
+    return { plan, sub, taxRateId: sale.taxRateId, termsUrl: termsLink(sale) };
   });
 }
 
@@ -100,7 +101,10 @@ export async function startCheckout(ctx: Ctx, planId: string, terms: boolean) {
     cancel_url: `${page}?paiement=annule`,
   });
   if (!session.url) throw new AppError("Page de paiement indisponible", "invalid");
-  await withSystem((tx) => tx.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "user", action: "billing.payment_opened", entityType: "subscription", data: { planId: plan.id, htCents: plan.priceMonthlyCents, terms: termsUrl } }));
+  await withSystem(async (tx) => {
+    await acceptTerms(tx, { companyId: ctx.companyId, userId: ctx.userId, context: "subscription" });
+    await tx.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "user", action: "billing.payment_opened", entityType: "subscription", data: { planId: plan.id, htCents: plan.priceMonthlyCents, terms: termsUrl } });
+  });
   return session.url;
 }
 

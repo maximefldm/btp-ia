@@ -33,6 +33,7 @@ Non purgés automatiquement : clients, chantiers, documents, pointages, messager
 - Client : `eraseClient`. Les signatures en ligne non finies sont effacées, la preuve d'un devis signé est gardée avec le contrat (nom, email ou téléphone, adresse IP, appareil, dessin). Les photos et documents de ses chantiers, la messagerie interne et les conversations IA qui le citent ne sont pas triés automatiquement.
 - Ancien salarié : `eraseWorker` (nom et heures gardés).
 - Compte personnel : `deleteMyAccount`. Entreprise : `requestClosure`, puis `eraseClosedCompanies` après 30 jours.
+- Compte arrêté (essai ou abonnement fini, vente ouverte) : `expireCompanies` prévient le patron par email à 11 mois et programme la même fermeture à 12 mois, 31 jours au moins après l'email. Sans email parti, rien n'est effacé. Un abonnement ou un essai prolongé l'annule. Jamais les comptes sans fin d'essai.
 - Les sauvegardes de l'hébergeur gardent les données effacées jusqu'à leur expiration.
 
 ## Prestataires (vérifié le 2026-12-22)

@@ -8,7 +8,7 @@ import { AppError } from "../lib/errors";
 import { inDays, OPENING_DAYS } from "../lib/trial";
 import { paymentReady } from "./connect-shop";
 import { audit } from "./platform";
-import { stripe } from "./subscription-billing";
+import { appUrl, stripe } from "./subscription-billing";
 import { parse, zOptText } from "./_base";
 import { publisher } from "@/lib/publisher";
 
@@ -23,7 +23,7 @@ export async function saveSaleSettings(admin: PlatformAdmin, id: Sale, raw: Sale
   const d = parse(input, raw);
   if (d.salesOpen) {
     const p = publisher();
-    const missing = [!(p.name && p.address && p.siret && p.email && p.phone && p.director) && "les mentions légales du site (LEGAL_* dans Vercel)", !d.sellerName && "le nom de la société", !d.sellerSiret && "le SIRET", !d.termsUrl && "le lien des conditions de vente", !paymentReady() && "le compte Stripe (clé et webhook)"].filter(Boolean);
+    const missing = [!(p.name && p.address && p.siret && p.email && p.phone && p.director) && "les mentions légales du site (LEGAL_* dans Vercel)", !d.sellerName && "le nom de la société", !d.sellerSiret && "le SIRET", !paymentReady() && "le compte Stripe (clé et webhook)"].filter(Boolean);
     if (missing.length) throw new AppError(`Avant d'ouvrir le paiement, il manque : ${missing.join(", ")}`, "invalid");
   }
   await withSystem(async (tx) => {
@@ -36,8 +36,10 @@ export async function saveSaleSettings(admin: PlatformAdmin, id: Sale, raw: Sale
   });
 }
 export const loadSaleSettings = (id: Sale) => withSystem((tx) => saleSettings(tx, id));
+/** Page des conditions de l'application, sauf autre lien choisi dans l'administration. */
+export const termsLink = (s: { termsUrl: string | null } | null) => s?.termsUrl || `${appUrl()}/conditions`;
 /** Vente ouverte, vue par une entreprise. */
 export async function offerOf(id: Sale) {
   const s = await loadSaleSettings(id);
-  return { open: !!s?.salesOpen && !!s.taxRateId && paymentReady(), termsUrl: s?.termsUrl ?? null, seller: s?.sellerName ?? null };
+  return { open: !!s?.salesOpen && !!s.taxRateId && paymentReady(), termsUrl: termsLink(s), seller: s?.sellerName ?? null };
 }

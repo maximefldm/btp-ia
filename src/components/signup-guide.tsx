@@ -50,6 +50,7 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
   const [password, setPassword] = useState("");
   const [tried, setTried] = useState("");
   const [show, setShow] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Retour sur une réponse déjà donnée : on revient ensuite à la question en cours.
   const [backTo, setBackTo] = useState<Step | null>(null);
@@ -117,6 +118,7 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
   }
   function submit() {
     if (password.length < 10) return setError("Il faut au moins 10 caractères.");
+    if (!agreed) return setError("Cochez la case des conditions pour créer le compte.");
     if (!navigator.onLine) return setError("Pas de réseau. Vos réponses sont gardées, réessayez au retour.");
     setError(null);
     setTried(a.email);
@@ -129,6 +131,7 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
     a.trades.forEach((t) => fd.append("trades", t));
     fd.set("email", a.email);
     fd.set("password", password);
+    fd.set("terms", "1");
     startTransition(() => create(fd));
   }
 
@@ -226,6 +229,10 @@ export function SignupGuide({ fresh, native }: { fresh: boolean; native: boolean
                   </button>
                 </div>
                 <p id="help" className={clsx("mt-2 flex items-center gap-1.5 text-base", password.length >= 10 ? "text-ok" : "text-ink-2")}>{password.length >= 10 && <Check size={18} aria-hidden />}10 caractères au minimum</p>
+                <div className="mt-5 flex items-start gap-3 text-base">
+                  <input id="terms" type="checkbox" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setError(null); }} className="mt-0.5 size-6 shrink-0 accent-[var(--color-brand)]" />
+                  <p><label htmlFor="terms">J&apos;accepte, au nom de mon entreprise, </label><Link href="/conditions" target="_blank" className="text-accent underline">les conditions et le contrat de données</Link></p>
+                </div>
                 <Problem text={problem} />
                 {taken && (
                   <div className="mt-3 flex flex-wrap gap-2.5">
