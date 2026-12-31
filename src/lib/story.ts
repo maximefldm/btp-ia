@@ -20,14 +20,6 @@ export interface Chapter {
   say?: string;
 }
 
-/** Vos journées, aujourd'hui et avec BTP IA : ouvre la présentation. */
-export const CONTRAST: [string, string][] = [
-  ["Le devis signé, vous recopiez tout dans un chantier", "Le chantier est prêt : tâches, dossier, échéancier, matériel"],
-  ["Vous découvrez le retard quand il est là", "Vous êtes prévenu avant, avec la cause"],
-  ["Vous relancez les impayés quand vous y pensez", "La relance est écrite au bon moment"],
-  ["Le soir, vous rangez les photos et les papiers", "Ils se classent seuls dans le bon chantier"],
-];
-
 /** La présentation du patron : ce que l'application fait à sa place, dans l'ordre d'un chantier. Chaque ligne existe dans le code. */
 export const STORY: Chapter[] = [
   {
@@ -160,12 +152,4 @@ export const STORY: Chapter[] = [
     ],
     say: "Retrouve la photo de l'évacuation chez Mme Lambert.",
   },
-];
-
-/** Ce qui ne se négocie pas : dernier chapitre avant le bilan. */
-export const CONTROL: { title: string; text: string }[] = [
-  { title: "Rien d'important ne part sans vous", text: "Factures, paiements et suppressions attendent toujours votre accord." },
-  { title: "Vous choisissez sa liberté", text: "Domaine par domaine : il propose, il prépare, ou il fait." },
-  { title: "Tout est écrit", text: "Ce qu'il a fait, quand et pourquoi, dans un journal." },
-  { title: "Un bouton « Défaire »", text: "Presque tout ce qu'il fait seul s'annule pendant 7 jours." },
 ];

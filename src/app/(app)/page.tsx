@@ -147,7 +147,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {canAsk && <VoiceCommand scan={canScan(ctx)} />}
 
       {setup && setup.done < setup.total && (
-        <Link href="/setup" className="card mb-4 flex items-center gap-3 px-4 py-3 text-sm hover:bg-soft md:mx-auto md:mb-8 md:max-w-[60rem]">
+        <Link href={ctx.settings.guide?.finished ? "/setup?vue=liste" : "/decouvrir"} className="card mb-4 flex items-center gap-3 px-4 py-3 text-sm hover:bg-soft md:mx-auto md:mb-8 md:max-w-[60rem]">
           <span className="min-w-0 flex-1"><span className="font-medium">Terminer la configuration</span> · {setup.done}/{setup.total} étapes</span>
           <Progress value={(setup.done / setup.total) * 100} className="hidden w-28 sm:block" label="Configuration" />
           <span className="font-medium text-accent">Continuer</span>
