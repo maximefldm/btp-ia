@@ -27,6 +27,7 @@ import { sweepPayments } from "../services/invoice-payments";
 import { runPaymentPlans } from "../services/payment-plans";
 import { askDeposits } from "../services/deposits";
 import { runAutoSend } from "../services/auto-send";
+import { expireCompanies } from "../services/expiry";
 import { remindTrials } from "../services/trials";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
@@ -88,6 +89,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "watch", every: 23 * 60 * MIN, run: runWatch },
   { name: "automations", every: 23 * 60 * MIN, run: upgradeDefaultAutomations },
   { name: "retention", every: 23 * 60 * MIN, run: applyRetention },
+  { name: "expiry", every: 23 * 60 * MIN, run: expireCompanies },
   { name: "closures", every: 23 * 60 * MIN, run: eraseClosedCompanies },
   { name: "documents", every: 23 * 60 * MIN, run: purgeDocuments },
   // En dernier : un compte de testeur par passage, une fois TESTERS_PASSWORD saisi, puis plus rien à faire.

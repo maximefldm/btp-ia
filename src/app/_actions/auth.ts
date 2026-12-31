@@ -69,15 +69,18 @@ export async function totpLoginAction(_: ActionState, fd: FormData): Promise<Act
   return { go: safeNext(str(fd, "next")) };
 }
 
+const TERMS_NEEDED = "Pour créer votre entreprise, cochez la case des conditions. Vous ne la voyez pas ? Rechargez la page.";
+
 export async function signupAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
   if (!(await rateLimit(`signup:${ip}`, 5, 60 * 60_000))) return { error: "Trop d'inscriptions depuis cette adresse." };
+  if (str(fd, "terms") !== "1") return { error: TERMS_NEEDED };
   try {
     const size = str(fd, "teamSize");
     const { user, company } = await signup({
       name: str(fd, "name") ?? "", email: str(fd, "email") ?? "", password: str(fd, "password") ?? "", companyName: str(fd, "companyName") ?? "",
       siret: str(fd, "siret"), address: str(fd, "address"), trades: list(fd, "trades"), teamSize: TEAM_SIZES.find((s) => s === size),
-    }, { confirmEmail: true });
+    }, { confirmEmail: true, terms: { ip } });
     await createSession(user.id, company.id, true);
     await askEmailCode(user);
   } catch (e) {
@@ -214,10 +217,12 @@ export async function registerInvitedAction(_: ActionState, fd: FormData): Promi
 
 export async function createCompanyAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await requireUser();
+  if (str(fd, "terms") !== "1") return { error: TERMS_NEEDED };
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
   const { createCompanyForUser } = await import("@/server/services/accounts");
   let id: string;
   try {
-    id = (await createCompanyForUser(s.u.id, str(fd, "companyName") ?? "")).id;
+    id = (await createCompanyForUser(s.u.id, str(fd, "companyName") ?? "", ip)).id;
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;

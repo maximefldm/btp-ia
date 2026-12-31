@@ -1,4 +1,5 @@
 import "server-only";
+import { APP_VERSION, licenseOf } from "@/lib/version";
 import { parisDay } from "./time";
 import { and, asc, eq, gte, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { companies, clients, expenses, invoiceLines, invoices, payments, suppliers, timeEntries, workers } from "../db/schema";
@@ -171,6 +172,7 @@ export async function buildPaymentJournal(ctx: Ctx, fromInput: string, toInput: 
   const lines: (string | number)[][] = [
     ["Journal des paiements reçus", company.name, company.siret ?? ""],
     ["Enregistrés du", from, "au", to, "Exporté le", new Date().toISOString()],
+    ["Logiciel", "BTP IA", "Version", APP_VERSION, "Licence", licenseOf(ctx.companyId)],
     ["Notice", "Chaque empreinte (SHA-256) est calculée avec celle du paiement précédent. Un paiement changé, retiré ou ajouté après coup casse la suite. Un paiement ne se modifie pas : une somme rendue est une ligne négative."],
     ["Contrôle de la suite complète", broken ? `${broken} ligne(s) altérée(s)` : "aucune altération"],
     [],

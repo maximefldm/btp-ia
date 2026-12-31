@@ -1,5 +1,6 @@
 import { PublicPage, PublisherContact } from "@/components/public-page";
 import { dataRecipients } from "@/server/services/privacy";
+import { ERASE_NOTICE_DAYS } from "@/lib/terms";
 import { CLOSURE_DAYS, RETENTION, RETENTION_KEYS, duration } from "@/lib/privacy";
 
 export const metadata = { title: "Confidentialité" };
@@ -44,7 +45,28 @@ export default function PrivacyPolicyPage() {
           {RETENTION_KEYS.map((k) => <li key={k}>{RETENTION[k].label} : {duration(RETENTION[k].days)}, sauf autre réglage de l&apos;entreprise.</li>)}
           <li>Factures et pièces comptables : 10 ans, comme la loi l&apos;impose.</li>
           <li>Entreprise fermée : tout est effacé {CLOSURE_DAYS} jours après la demande.</li>
+          <li>Entreprise dont l&apos;accès est arrêté, sans demande de sa part : tout est effacé au bout de 12 mois, avec un email au patron au moins {ERASE_NOTICE_DAYS} jours avant.</li>
         </ul>
+      </section>
+      <section id="serveurs" className="scroll-mt-6">
+        <h2>Pays des serveurs et autorités étrangères</h2>
+        <p>La base de données, les fichiers et l&apos;application sont sur des serveurs situés aux endroits indiqués plus haut. Certains prestataires sont des sociétés américaines ou travaillent dans d&apos;autres pays : la loi de ces pays peut leur imposer de répondre à une autorité.</p>
+        <p className="mt-2">Pour empêcher un accès contraire au droit européen :</p>
+        <ul>
+          <li>les échanges sont chiffrés, et chaque entreprise n&apos;accède qu&apos;à ses propres données ;</li>
+          <li>chaque prestataire reçoit seulement les données utiles à son service ;</li>
+          <li>l&apos;éditeur ne remet rien à une autorité d&apos;un pays hors de l&apos;Union européenne sans base légale reconnue en Europe. Il vérifie la demande, la conteste si elle n&apos;est pas valable, transmet le strict minimum et prévient l&apos;entreprise, sauf si la loi l&apos;interdit.</li>
+        </ul>
+      </section>
+      <section id="reprendre" className="scroll-mt-6">
+        <h2>Reprendre ses données</h2>
+        <p>Le patron peut tout télécharger, même quand l&apos;accès est arrêté :</p>
+        <ul>
+          <li>toutes les données de l&apos;entreprise : un fichier JSON (texte structuré, en UTF-8), rangé par sujet ;</li>
+          <li>journal des paiements : CSV. Écritures comptables : fichier texte ou CSV ;</li>
+          <li>photos, plans et documents : dans leur format d&apos;origine. Factures et devis : PDF.</li>
+        </ul>
+        <p className="mt-2">Les fichiers se téléchargent un par un. Une archive complète est préparée sur demande. Il n&apos;y a pas d&apos;interface de programmation publique. Les mots de passe, clés et consignes internes de l&apos;IA ne sont pas fournis.</p>
       </section>
       <section>
         <h2>Vos droits</h2>

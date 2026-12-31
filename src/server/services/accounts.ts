@@ -15,6 +15,7 @@ import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
 import { mutate, parse } from "./_base";
+import { acceptTerms } from "./terms";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
 import type { Theme } from "@/lib/theme";
 import { readProfile, TEAM_SIZES } from "@/lib/signup";
@@ -32,7 +33,7 @@ export const signupInput = z.object({
 });
 
 /** Création d'un compte patron + entreprise. Aucune donnée obligatoire au-delà : l'onboarding complète plus tard. */
-export async function signup(input: z.input<typeof signupInput>, opts: { unlimited?: boolean; confirmEmail?: boolean } = {}) {
+export async function signup(input: z.input<typeof signupInput>, opts: { unlimited?: boolean; confirmEmail?: boolean; terms?: { ip: string } } = {}) {
   const data = parse(signupInput, input);
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, data.email));
   if (existing) throw new AppError("Un compte existe déjà avec cet email", "conflict");
@@ -50,13 +51,14 @@ export async function signup(input: z.input<typeof signupInput>, opts: { unlimit
       await tx.insert(automations).values(DEFAULT_AUTOMATIONS.map((a) => ({ ...a, conditions: a.conditions ?? [], companyId: r.company.id, system: true, createdBy: r.user.id })) as (typeof automations.$inferInsert)[]);
       const [m] = await tx.select().from(memberships).where(and(eq(memberships.userId, r.user.id), eq(memberships.companyId, r.company.id)));
       await tx.insert(workers).values({ companyId: r.company.id, membershipId: m.id, firstName: data.name.split(" ")[0], lastName: data.name.split(" ").slice(1).join(" "), jobTitle: "Gérant", email: data.email });
+      if (opts.terms) await acceptTerms(tx, { companyId: r.company.id, userId: r.user.id, context: "signup", ip: opts.terms.ip });
     });
     return r;
   });
 }
 
 /** Utilisateur existant (invité ailleurs ou sans entreprise) qui crée sa propre entreprise. */
-export async function createCompanyForUser(userId: string, companyName: string) {
+export async function createCompanyForUser(userId: string, companyName: string, ip: string) {
   const name = parse(z.string().trim().min(2).max(200), companyName);
   const [u] = await db.select().from(users).where(eq(users.id, userId));
   if (!u) throw new AppError("Compte introuvable", "not_found");
@@ -69,6 +71,7 @@ export async function createCompanyForUser(userId: string, companyName: string) 
   await withTenant(c.id, async (tx) => {
     await tx.insert(automations).values(DEFAULT_AUTOMATIONS.map((a) => ({ ...a, conditions: a.conditions ?? [], companyId: c.id, system: true, createdBy: userId })) as (typeof automations.$inferInsert)[]);
     await tx.insert(workers).values({ companyId: c.id, membershipId: m.id, firstName: u.name.split(" ")[0], lastName: u.name.split(" ").slice(1).join(" "), jobTitle: "Gérant", email: u.email });
+    await acceptTerms(tx, { companyId: c.id, userId, context: "company", ip });
   });
   return c;
 }

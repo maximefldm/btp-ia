@@ -24,6 +24,7 @@ import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
 import { sendDueSocialPosts } from "../src/server/services/social";
 import { refreshReviews } from "../src/server/services/reviews";
+import { expireCompanies } from "../src/server/services/expiry";
 import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
 import { runPaymentPlans } from "../src/server/services/payment-plans";
@@ -68,6 +69,7 @@ void loop("emails", EVERY.emails, () => deliverPendingEmails());
 // Durées de conservation (RGPD) et effacement des entreprises fermées.
 void loop("retention", EVERY.documents, async () => {
   await applyRetention();
+  await expireCompanies();
   await eraseClosedCompanies();
 });
 // Incohérences, travaux hors devis et relevé quotidien ; lecture des pièces par l'IA si l'entreprise l'a activée.
