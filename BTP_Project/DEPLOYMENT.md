@@ -60,7 +60,7 @@ Ordre à respecter : appliquer une migration sur Supabase avant de pousser la br
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
    - `DATABASE_PREPARE=1` : seulement avec le pooler dédié (offre Pro) ou une connexion directe. Le pooler partagé (`*.pooler.supabase.com:6543`) refuse les requêtes préparées : l'application tomberait en erreur.
    - `APP_SECRET` : 32 caractères ou plus, aléatoires.
-   - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
+   - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers. La clé Anthropic doit être limitée à un seul espace de travail (« Scope ») : le code n'envoie pas l'en-tête `anthropic-workspace-id`, une clé d'organisation serait refusée (erreur 400). Après la saisie, remettre en ligne, puis vérifier qu'Anthropic apparaît dans `/confidentialite`.
 3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
 
 Limites de la démo : fichiers déposés stockés dans `/tmp` (perdus au redémarrage) tant que S3 n'est pas configuré ; pas de worker (automatisations, brief du matin, relances) ; migrations futures à appliquer sur Supabase avec le rôle propriétaire.
@@ -93,6 +93,7 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 ## Appels entre collègues
 - Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
 - Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
+- Transcription : après la saisie de `MISTRAL_API_KEY` (Production), remettre en ligne, vérifier que Mistral apparaît dans /confidentialite, puis dicter une phrase dans l'application. Une ligne `mistral` dans `ai_usage` prouve que la clé et le serveur européen répondent ; sinon, chercher `[speech]` dans les journaux de Vercel.
 - Appels mis par écrit et brief (T-168) : le bouton « Écrire l'appel » apparaît dès que `MISTRAL_API_KEY` est là (à défaut `ELEVENLABS_API_KEY`) ; le brief et les actions demandent `ANTHROPIC_API_KEY`. Seules les paroles sont envoyées, pas les silences. Prix public de Voxtral Small Transcribe : 0,004 $ par minute, compté 0,0044 $ sur le serveur européen (`SPEECH_PRICE_USD`), plus quelques centimes de Claude par brief. Tout est compris dans le budget IA.
 - Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.
 - Sonnerie des applications, même fermées : `APNS_*` et `FCM_SERVICE_ACCOUNT` (voir MAGASINS.md). La même clé Apple sert aux notifications et aux appels.
