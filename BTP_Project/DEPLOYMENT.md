@@ -60,7 +60,7 @@ Ordre à respecter : appliquer une migration sur Supabase avant de pousser la br
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
    - `DATABASE_PREPARE=1` : seulement avec le pooler dédié (offre Pro) ou une connexion directe. Le pooler partagé (`*.pooler.supabase.com:6543`) refuse les requêtes préparées : l'application tomberait en erreur.
    - `APP_SECRET` : 32 caractères ou plus, aléatoires.
-   - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
+   - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers. La clé Anthropic doit être limitée à un seul espace de travail (« Scope ») : le code n'envoie pas l'en-tête `anthropic-workspace-id`, une clé d'organisation serait refusée (erreur 400). Après la saisie, remettre en ligne, puis vérifier qu'Anthropic apparaît dans `/confidentialite`.
 3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
 
 Limites de la démo : fichiers déposés stockés dans `/tmp` (perdus au redémarrage) tant que S3 n'est pas configuré ; pas de worker (automatisations, brief du matin, relances) ; migrations futures à appliquer sur Supabase avec le rôle propriétaire.
