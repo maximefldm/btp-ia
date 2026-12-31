@@ -62,7 +62,7 @@ async function deliver(u: User, subject: string, body: string) {
   if (!r.sent) console.error("[mot de passe] email non parti", u.id, r.reason);
 }
 
-/** Code bon : nouveau mot de passe, tous les appareils déconnectés. La double authentification reste demandée ensuite. */
+/** Code bon : nouveau mot de passe, tous les appareils déconnectés. La double authentification reste demandée à ceux qui l'ont activée. */
 export async function finishReset(rawCode: string, next: string): Promise<User> {
   const ask = await currentReset();
   if (!ask) throw new AppError("Ce code n'est plus valable. Demandez-en un nouveau.", "invalid");

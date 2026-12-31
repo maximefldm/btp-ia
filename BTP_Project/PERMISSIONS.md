@@ -22,8 +22,8 @@ Vérifiées uniquement côté serveur (`src/server/permissions/`). Résolution, 
 
 | Rôle | Portée type |
 |---|---|
-| Patron (`owner`) | Tout, 2FA obligatoire |
-| Administrateur (`admin`) | Tout, 2FA obligatoire |
+| Patron (`owner`) | Tout |
+| Administrateur (`admin`) | Tout |
 | Chef de chantier (`site_manager`) | Ses chantiers, validation des heures, demandes de commande |
 | Ouvrier (`worker`) | Ses chantiers, ses heures, sorties de stock vers ses chantiers |
 | Sous-traitant (`subcontractor`) | Chantiers partagés, documents et conversation « sous-traitants » |
@@ -42,7 +42,7 @@ L'admin SaaS (plateforme) est hors entreprise : accès support consenti et limit
 - Stock : créer un article, faire une entrée ou un ajustement est réservé à la portée `all`.
 - Messagerie : canaux de chantier filtrés par rôle et par chantier ; conversations directes limitées à leurs membres.
 
-La 2FA peut être désactivée en développement avec `BTP_ALLOW_NO_MFA=1`. Ne jamais l'activer en production.
+La double authentification est facultative (D-083), sauf pour `/admin`. En développement, `BTP_ALLOW_NO_MFA=1` en dispense `/admin`. Ne jamais l'activer en production.
 
 L'IA utilise le contexte de l'utilisateur qui lui parle : elle ne peut rien faire que l'utilisateur ne puisse faire.
 

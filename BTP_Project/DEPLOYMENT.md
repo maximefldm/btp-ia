@@ -12,7 +12,7 @@ Deux rôles : un rôle de migration (propriétaire des tables, `DATABASE_MIGRATI
 ## Variables
 Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractères aléatoires), `APP_URL`. IA : `ANTHROPIC_API_KEY` ou `OPENAI_COMPAT_*`. Email : `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`. Ne jamais définir `BTP_ALLOW_NO_MFA` en production.
 
-Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`) et remplacent l'application de codes des patrons par un code envoyé par email sur chaque nouvel appareil (D-075).
+Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`).
 
 Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
 
@@ -46,7 +46,6 @@ Ordre à respecter : appliquer une migration sur Supabase avant de pousser la br
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
    - `DATABASE_PREPARE=1` : seulement avec le pooler dédié (offre Pro) ou une connexion directe. Le pooler partagé (`*.pooler.supabase.com:6543`) refuse les requêtes préparées : l'application tomberait en erreur.
    - `APP_SECRET` : 32 caractères ou plus, aléatoires.
-   - `BTP_ALLOW_NO_MFA=1` pour la démo uniquement.
    - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
 3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
 

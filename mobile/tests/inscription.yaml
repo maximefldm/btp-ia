@@ -31,6 +31,6 @@ appId: fr.btpia.app
 # Aucun prix ni durée d'essai dans l'application des magasins.
 - assertNotVisible: ".*(€|gratuit|abonnement).*"
 - tapOn: "Créer mon compte"
-# Un patron protège d'abord son compte avec un second facteur.
-- extendedWaitUntil: { visible: ".*[Dd]ouble authentification.*", timeout: 60000 }
+# Aucune double vérification imposée : l'assistant se présente tout de suite.
+- extendedWaitUntil: { visible: "Votre compte est créé.*", timeout: 60000 }
 - takeScreenshot: inscription-creee
