@@ -5,7 +5,7 @@ import { cashStatementAction, confirmCashAction, saveCashAction } from "@/app/_a
 import { parseNum } from "@/lib/forms";
 import { CHARGE_KINDS } from "@/lib/cash-guess";
 import { ActionForm } from "./action-form";
-import { field, main } from "./signup-guide";
+import { field, main } from "./signup-brand";
 
 const VAT = [["monthly", "Chaque mois"], ["quarterly", "Chaque trimestre"], ["none", "Je ne la paie pas"]] as const;
 const VAT_TEXT: Record<string, string> = { monthly: "Mise de côté chaque mois", quarterly: "Mise de côté chaque trimestre", none: "Pas comptée" };

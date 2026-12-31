@@ -6,6 +6,10 @@ import { aiRecipients } from "@/server/services/privacy";
 import { saveAiConsentAction } from "@/app/_actions/ai";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader } from "@/components/ui";
+import { QuickLoginSetup } from "@/components/quick-login-setup";
+import { passkeyRemoveAction } from "@/app/_actions/passkeys";
+import { listPasskeys, passkeysOn } from "@/server/services/passkeys";
+import { sharedAccount } from "@/server/auth/session";
 import { TotpSetup } from "@/components/totp-setup";
 import { changePasswordAction, deleteAccountAction, logoutAction, disableTotpAction } from "@/app/_actions/auth";
 
@@ -32,7 +36,8 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <form action={logoutAction} className="mt-4"><button className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Se déconnecter</button></form>
       </div>
     );
-  const [ctx, onlyOwner] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id)]);
+  const [ctx, onlyOwner, quickHere, keys] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id), passkeysOn(), listPasskeys(s.u.id)]);
+  const quick = quickHere && !sharedAccount(s.u.email);
   return (
     <>
       <PageHeader title="Sécurité du compte" subtitle={s.u.email} />
@@ -52,6 +57,22 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             </>
           )}
         </Card>
+        {(quick || keys.length > 0) && (
+          <Card title="Entrer sans mot de passe">
+            <p className="mb-3 text-sm">Avec votre visage, votre empreinte ou le code de votre appareil. Ils n&apos;en sortent jamais. Changer de mot de passe retire tous les appareils.</p>
+            {keys.length > 0 && (
+              <ul className="mb-3 divide-y divide-line border-y border-line">
+                {keys.map((k) => (
+                  <li key={k.id} className="flex items-center gap-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1"><span className="block font-medium">{k.device}</span><span className="text-muted">Activé le {k.createdAt.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}</span></span>
+                    <ActionForm action={passkeyRemoveAction} submit="Retirer" variant="secondary"><input type="hidden" name="id" value={k.id} /></ActionForm>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {quick && <QuickLoginSetup />}
+          </Card>
+        )}
         <Card title="Mot de passe">
           <ActionForm action={changePasswordAction} submit="Modifier" className="space-y-2">
             <Field label="Mot de passe actuel" name="current" type="password" autoComplete="current-password" required />

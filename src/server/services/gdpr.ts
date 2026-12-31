@@ -3,7 +3,7 @@ import { and, eq, getTableColumns, ne, or, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, withSystem, withTenant } from "../db";
 import * as schema from "../db/schema";
-import { aiConversations, aiMessages, auditLogs, calls, memberships, messages, notifications, pushSubscriptions, sessions, taskComments, timeEntries, users, workerCertifications, workers } from "../db/schema";
+import { aiConversations, aiMessages, auditLogs, calls, memberships, messages, notifications, passkeys, pushSubscriptions, sessions, taskComments, timeEntries, users, workerCertifications, workers } from "../db/schema";
 import { record } from "../events/record";
 import { verifyPassword, hashPassword } from "../auth/password";
 import { randomToken } from "../lib/crypto";
@@ -16,7 +16,7 @@ import type { Ctx } from "../permissions";
  * un compte supprimé est anonymisé, les documents de l'entreprise ne sont pas détruits.
  */
 
-const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
+const EXCLUDED_TABLES = new Set(["sessions", "passkeys", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
 const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id", "code_hash", "presented_pdf", "signed_pdf", "drawing", "logo", "offer_sdp", "answer_sdp"]);
 const MAX_ROWS = 50_000;
 
@@ -88,7 +88,8 @@ export async function exportMe(userId: string) {
     );
   }
   const loginSessions = await db.select({ createdAt: sessions.createdAt, ip: sessions.ip, userAgent: sessions.userAgent, expiresAt: sessions.expiresAt }).from(sessions).where(eq(sessions.userId, userId));
-  return { format: "btp-pro-personal-export", version: 1, exportedAt: new Date().toISOString(), profile: u, sessions: loginSessions, companies };
+  const quickLogins = await db.select({ device: passkeys.device, createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt }).from(passkeys).where(eq(passkeys.userId, userId));
+  return { format: "btp-pro-personal-export", version: 1, exportedAt: new Date().toISOString(), profile: u, sessions: loginSessions, quickLogins, companies };
 }
 
 /**
@@ -129,6 +130,7 @@ export async function deleteMyAccount(userId: string, password: string, confirm:
       .where(eq(users.id, userId));
     await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.userId, userId));
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.delete(passkeys).where(eq(passkeys.userId, userId));
     await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   });
   for (const m of mems) {

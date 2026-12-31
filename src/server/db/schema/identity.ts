@@ -1,7 +1,7 @@
 import type { AutoSend } from "@/lib/auto-send";
 import type { AssistantTrust } from "../../../lib/assistant-trust";
 import type { GuideProgress } from "@/lib/guide";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import type { RetentionKey } from "@/lib/privacy";
 
@@ -47,6 +47,23 @@ export const sessions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** Connexion par le visage, l'empreinte ou le code de l'appareil (D-085). Seule la clé publique est ici : rien de biométrique n'arrive jamais au serveur. Table hors RLS. */
+export const passkeys = pgTable(
+  "passkeys",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    credentialId: text("credential_id").notNull().unique(),
+    publicKey: text("public_key").notNull(),
+    counter: bigint("counter", { mode: "number" }).notNull().default(0),
+    transports: jsonb("transports").$type<string[]>().notNull().default([]),
+    device: text("device").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("passkeys_user_idx").on(t.userId)],
 );
 
 /** Entreprise cliente (tenant). Table hors RLS : accès filtré par les adhésions. */

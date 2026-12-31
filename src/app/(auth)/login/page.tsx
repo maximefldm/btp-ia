@@ -1,31 +1,25 @@
 import Link from "@/components/link";
-import { ActionForm } from "@/components/action-form";
-import { Field } from "@/components/ui";
-import { loginAction } from "@/app/_actions/auth";
 import { nativeApp } from "@/server/lib/native";
+import { quickName } from "@/server/services/passkeys";
 import { OfflineReset } from "@/components/offline-boot";
+import { Login } from "@/components/login";
+import { safeNext } from "@/lib/forms";
 
 export const metadata = { title: "Connexion" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; email?: string }> }) {
-  const { next, email } = await searchParams;
+  const q = await searchParams;
+  const next = safeNext(typeof q.next === "string" ? q.next : null);
+  const [native, quick] = await Promise.all([nativeApp(), quickName()]);
+  // Un lien précis ouvert sans être connecté : dire pourquoi cette page s'affiche.
+  const toward = next.startsWith("/invite/") ? "Connectez-vous, et je vous ouvre votre invitation." : next !== "/" ? "Connectez-vous, et je vous ouvre la page demandée." : null;
+  const link = "text-accent";
   return (
     <>
       <OfflineReset />
-      <h1 className="mb-4 text-lg font-semibold">Connexion</h1>
-      <ActionForm action={loginAction} submit="Se connecter" className="space-y-3">
-        <input type="hidden" name="next" value={next ?? "/"} />
-        <Field label="Email" name="email" type="email" autoComplete="email" defaultValue={email?.slice(0, 200)} required />
-        <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
-      </ActionForm>
-      <p className="mt-4 text-sm"><Link href="/login/oubli" className="inline-block py-1 text-accent">Mot de passe oublié ?</Link></p>
-      {(await nativeApp()) ? (
-        <p className="mt-3 text-sm text-muted">Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link> · <Link href="/assistance" className="text-accent">Assistance</Link> · <Link href="/mentions-legales" className="text-accent">Mentions légales</Link> · <Link href="/confidentialite" className="text-accent">Confidentialité</Link></p>
-      ) : (
-        <p className="mt-3 text-sm text-muted">
-          Pas encore de compte ? <Link href="/signup?nouveau=1" className="text-accent">Créer mon compte</Link>
-        </p>
-      )}
+      <Login next={next} email={typeof q.email === "string" ? q.email.slice(0, 200) : ""} quick={quick} toward={toward} />
+      <p className="mt-6 border-t border-line pt-4 text-base text-ink-2">Pas encore de compte ? <Link href="/signup?nouveau=1" className="font-medium text-accent">Créer mon compte</Link></p>
+      {native && <p className="mt-3 text-sm text-muted"><Link href="/assistance" className={link}>Assistance</Link> · <Link href="/mentions-legales" className={link}>Mentions légales</Link> · <Link href="/confidentialite" className={link}>Confidentialité</Link></p>}
     </>
   );
 }
