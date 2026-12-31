@@ -1,5 +1,5 @@
 import Link from "@/components/link";
-import { BellRing, History, PhoneIncoming, PhoneMissed, PhoneOutgoing, UsersRound } from "lucide-react";
+import { BellRing, FileText, History, PhoneIncoming, PhoneMissed, PhoneOutgoing, UsersRound } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { callHistory, canCall, listCallable } from "@/server/services/calls";
 import { ROLE_LABELS } from "@/server/permissions/catalog";
@@ -24,7 +24,7 @@ export default async function CallsPage() {
   const reachable = new Set(people.map((p) => p.membershipId));
   return (
     <>
-      <PageHeader title="Appels" subtitle="Appelez vos collègues par internet, en voix ou en vidéo. Rien n'est enregistré." />
+      <PageHeader title="Appels" subtitle="Appelez vos collègues par internet, en voix ou en vidéo. Le son n'est jamais gardé." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Mes collègues" icon={<UsersRound size={17} />} count={people.length}>
           {people.length ? (
@@ -57,6 +57,7 @@ export default async function CallsPage() {
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm font-semibold ${lost ? "text-danger" : ""}`}>{c.name}</span>
                         <span className="block text-[13px] text-ink-2">{dateTimeFr(c.at)} · {outcome(c)}</span>
+                        {c.written && <Link href={`/messages/appels/${c.id}`} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-accent hover:underline"><FileText size={15} aria-hidden />Brief et texte</Link>}
                       </span>
                       {reachable.has(c.membershipId) && <CallButtons to={c.membershipId} name={c.name} compact />}
                     </li>

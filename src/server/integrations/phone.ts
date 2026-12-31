@@ -27,7 +27,7 @@ const INSTRUCTIONS = [
   "Quand tu as l'essentiel, résume le message en une phrase, demande si c'est juste, remercie, puis raccroche.",
 ].join("\n");
 
-export const NOTICE = "Je suis un assistant vocal automatique, et ce que vous dites est transcrit par écrit pour l'entreprise.";
+export const NOTICE = "Je suis un assistant vocal automatique, et ce que vous dites est transcrit et résumé par écrit pour l'entreprise.";
 
 async function frenchVoice() {
   if (process.env.TELNYX_VOICE) return process.env.TELNYX_VOICE;

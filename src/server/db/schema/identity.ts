@@ -112,6 +112,8 @@ export interface CompanySettings {
   signSms?: boolean;
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
   autoInspectPhotos?: boolean;
+  /** Appels entre collègues : possibilité de les écrire, avec l'accord des deux personnes (activée par défaut). */
+  callNotes?: boolean;
   /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */
   retention?: Partial<Record<RetentionKey, number>>;
   /** Fermeture demandée : effacement complet à cette date (AAAA-MM-JJ), annulable avant. */

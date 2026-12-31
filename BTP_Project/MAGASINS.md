@@ -94,7 +94,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
 >
 > Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
-> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Calls are never recorded.
+> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Audio is never recorded. During a call either person can propose a written transcript: nothing is transcribed until both have agreed in the call screen, which names the providers, and either can stop at any time. To try it: call the second account below, then tap "Écrire l'appel".
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers can be reported with "Signaler". A message is reported with a long press on it, then "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
@@ -102,6 +102,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonctionnement de l'application** : nom, email, téléphone, adresse, position précise, photos et vidéos, son, messages d'assistance, autres contenus, autres informations financières, identifiant d'utilisateur, identifiant d'appareil, interactions. Même liste que `ios/App/App/PrivacyInfo.xcprivacy` : changer les deux ensemble.
 
 ## Sécurité des données, Google
+- Appels mis par écrit (T-168) : la voix est traitée pour être transcrite, sans être gardée, et le texte est gardé. Déjà couvert par « sons » et « messages » ci-dessous, et par « son » et « autres contenus » chez Apple : aucune case de plus.
 - Données collectées : oui. Chiffrées en transit : oui. Suppression possible : oui, `/supprimer-compte`.
 - Partagées : non. Les prestataires (hébergeur, IA) traitent pour notre compte.
 - Position précise (facultative), nom, email, téléphone, adresse, identifiants, autres infos financières, messages, photos, vidéos, sons, fichiers, interactions, identifiant d'appareil.

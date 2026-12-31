@@ -2,11 +2,13 @@
 import clsx from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Maximize2, Mic, MicOff, Minimize2, Phone, PhoneOff, SwitchCamera, Video, VideoOff } from "lucide-react";
+import { Captions, CaptionsOff, FileText, Maximize2, Mic, MicOff, Minimize2, Phone, PhoneOff, SwitchCamera, Video, VideoOff } from "lucide-react";
 import { callColleague, callLength, onCallColleague, onCheckIncoming, type CallTarget } from "@/lib/calls";
 import { onPhoneCall, phoneRingDone, phoneTalking } from "@/lib/native-calls";
 import { CallSession, type CallView } from "@/lib/call-session";
 import { ring } from "@/lib/ringtone";
+import type { NoteMove } from "@/lib/call-notes";
+import { NotesConsent, NotesLive, type NotesOffer } from "./call-notes";
 
 type Incoming = { id: string; name: string; video: boolean };
 type Current = { session: CallSession; name: string; target: CallTarget | null };
@@ -52,13 +54,14 @@ function Clock({ since }: { since: number }) {
 const WAIT: Partial<Record<CallView["phase"], string>> = { preparing: "Préparation de l'appel", ringing: "Ça sonne", connecting: "Mise en relation", lost: "Réseau coupé, on rétablit la liaison" };
 
 /** Écran d'appel, posé une fois dans l'application : il sonne sur toutes les pages et l'appel continue quand on en change. */
-export function CallCenter() {
+export function CallCenter({ notes: offer }: { /** Absent : l'écriture des appels n'est pas activée. */ notes?: NotesOffer }) {
   const router = useRouter();
   const [incoming, setIncoming] = useState<Incoming | null>(null);
   const [current, setCurrent] = useState<Current | null>(null);
   const [view, setView] = useState<CallView | null>(null);
   const [small, setSmall] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const live = useRef<CallSession | null>(null);
   const refused = useRef(new Set<string>());
   /** Appel décroché sur le téléphone encore verrouillé : rien d'autre que l'appel ne doit se voir. */
@@ -72,7 +75,7 @@ export function CallCenter() {
       setView(session.view);
       if (session.view.phase !== "ended") return;
       // Raccroché par la personne : l'écran se ferme aussitôt. Sinon il dit pourquoi.
-      if (!session.view.reason) {
+      if (!session.view.reason && !session.view.notes?.total) {
         live.current = null;
         setCurrent(null);
         setView(null);
@@ -84,6 +87,7 @@ export function CallCenter() {
     setProblem(null);
     setSmall(false);
     setLocked(false);
+    setAsking(false);
     setView(session.view);
     setCurrent({ session, name, target });
     return session;
@@ -176,6 +180,14 @@ export function CallCenter() {
     };
   }, [talking]);
 
+  // Demande d'accord pendant que l'appel est réduit : elle s'affiche en grand, on ne répond pas à ce qu'on ne voit pas.
+  const asked = talking && view?.notes?.status === "asked" && !view.notes.mine;
+  useEffect(() => {
+    if (!asked) return;
+    const t = setTimeout(() => setSmall(false), 0);
+    return () => clearTimeout(t);
+  }, [asked]);
+
   // Application : le micro reste ouvert quand on change d'application ou que l'écran s'éteint.
   const partner = talking ? current!.name : null;
   const linked = talking && view?.phase !== "preparing";
@@ -214,7 +226,14 @@ export function CallCenter() {
   const remoteImage = !incoming && view?.remote && view.remoteCamera ? view.remote : null;
   const localImage = !incoming && view?.local && view.camera ? view.local : null;
   const pictures = !!(remoteImage || localImage);
-  const status = incoming ? (incoming.video ? "Vous appelle en vidéo" : "Vous appelle") : ended ? view?.reason : view?.phase === "active" && view.since ? <><Clock since={view.since} />{view.remoteMuted && " · micro coupé"}</> : WAIT[view?.phase ?? "preparing"];
+  const notes = incoming ? null : view?.notes, writing = notes?.status === "on";
+  const reading = !!notes && !pictures && (writing || notes.lines.length > 0);
+  const status = incoming ? (incoming.video ? "Vous appelle en vidéo" : "Vous appelle") : ended ? (view?.reason ?? "Appel terminé") : view?.phase === "active" && view.since ? <><Clock since={view.since} />{view.remoteMuted && " · micro coupé"}{writing && " · appel écrit"}</> : WAIT[view?.phase ?? "preparing"];
+  const move = async (m: NoteMove) => {
+    setAsking(false);
+    setProblem((await s?.moveNotes(m)) ?? null);
+  };
+  const consent = !ended && !incoming && offer && (asked || asking);
   const turn = async (on: boolean, back?: boolean) => setProblem((await s?.setCamera(on, back)) ?? null);
 
   return (
@@ -261,7 +280,13 @@ export function CallCenter() {
                 {!incoming && !ended && !locked && <button type="button" onClick={() => setSmall(true)} aria-label="Réduire l'appel" className="press ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15"><Minimize2 size={18} aria-hidden /></button>}
               </div>
             </div>
-            {!pictures && (
+            {reading && notes && (
+              <>
+                <div className="px-6 text-center"><p className="truncate text-xl font-semibold tracking-tight">{name}</p><p className="text-sm text-white/80" aria-live="polite">{status}</p></div>
+                <NotesLive notes={notes} name={name} />
+              </>
+            )}
+            {!pictures && !reading && (
               <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
                 <span aria-hidden className="flex h-28 w-28 items-center justify-center rounded-full bg-white/12 text-4xl font-semibold">{name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>
                 <p className="text-2xl font-semibold tracking-tight">{name}</p>
@@ -270,7 +295,11 @@ export function CallCenter() {
             )}
             <div className={clsx("relative mt-auto px-4 pb-[calc(2rem+var(--safe-bottom))] pt-8", pictures && "bg-gradient-to-t from-black/80 to-transparent")}>
               {problem && <p role="alert" className="mb-4 text-center text-sm">{problem}</p>}
-              <div className="flex flex-wrap justify-center gap-x-3 gap-y-4">
+              {pictures && writing && notes && <NotesLive notes={notes} name={name} captions />}
+              {consent ? <NotesConsent name={name} offer={offer} mine={!asked} onMove={(m) => void move(m)} onCancel={() => setAsking(false)} />
+                : !ended && notes && !writing && <p role="status" className="mb-4 text-center text-sm text-white/85">{notes.status === "asked" ? `En attente de l'accord de ${name}. Rien n'est écrit pour l'instant.` : notes.status === "refused" ? (notes.refusedByMe ? "Vous avez refusé : l'appel n'est pas écrit." : `${name} préfère que l'appel ne soit pas écrit.`) : "L'appel n'est plus écrit."}</p>}
+              {ended && notes && notes.lines.length > 0 && <p role="status" className="mb-4 text-center text-sm text-white/85">Le brief se prépare. Vous serez prévenu quand il est prêt.</p>}
+              <div className={clsx("flex flex-wrap justify-center gap-y-4", offer ? "gap-x-1.5" : "gap-x-3")}>
                 {incoming ? (
                   <>
                     <Round label="Refuser" tone="red" onClick={() => refuse(incoming)}><PhoneOff size={24} aria-hidden /></Round>
@@ -280,6 +309,7 @@ export function CallCenter() {
                 ) : ended ? (
                   <>
                     <Round label="Fermer" onClick={close}><PhoneOff size={24} aria-hidden /></Round>
+                    {notes && notes.lines.length > 0 && !locked && <Round label="Voir le brief" onClick={() => { const id = s?.callId; close(); if (id) router.push(`/messages/appels/${id}`); }}><FileText size={24} aria-hidden /></Round>}
                     {current?.target && <Round label="Rappeler" tone="green" onClick={() => dial(current.target!)}><Phone size={24} aria-hidden /></Round>}
                   </>
                 ) : (
@@ -288,6 +318,9 @@ export function CallCenter() {
                     {/* Allumée en cours d'appel, la caméra montre le chantier : c'est celle de l'arrière. */}
                     {view?.since && <Round label="Caméra" on={view.camera} onClick={() => void turn(!view.camera, true)}>{view.camera ? <Video size={24} aria-hidden /> : <VideoOff size={24} aria-hidden />}</Round>}
                     {view?.since && view.camera && <Round label="Retourner" onClick={() => void turn(true, !view.back)}><SwitchCamera size={24} aria-hidden /></Round>}
+                    {offer && view?.phase === "active" && (writing
+                      ? <Round label="Ne plus écrire" on onClick={() => void move("stop")}><CaptionsOff size={24} aria-hidden /></Round>
+                      : offer.ask && !asked && notes?.status !== "asked" && !(notes?.status === "refused" && !notes.refusedByMe) && <Round label="Écrire l'appel" onClick={() => setAsking(true)}><Captions size={24} aria-hidden /></Round>)}
                     <Round label="Raccrocher" tone="red" onClick={() => void s?.hangUp()}><PhoneOff size={24} aria-hidden /></Round>
                   </>
                 )}

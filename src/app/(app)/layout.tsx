@@ -29,6 +29,7 @@ import { listConversations } from "@/server/ai/assistant";
 import { canWebsite } from "@/server/services/websites";
 import { canConnect } from "@/server/services/connect";
 import { canCall } from "@/server/services/calls";
+import { canAskNotes, noteRecipients, notesOpen } from "@/server/services/call-notes";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
 import { AppBadge, InstallLink } from "@/components/install-app";
@@ -170,7 +171,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </ModuleFrame>
       <LiveUpdates />
       <AppBadge count={unread.n} />
-      {canCall(ctx) && <CallCenter />}
+      {canCall(ctx) && <CallCenter notes={notesOpen(ctx) ? { ask: canAskNotes(ctx), to: noteRecipients() } : undefined} />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && ctx.role !== "client" && <VoiceTalk ready={aiConfigured()} server={speechConfigured()} natural={voiceConfigured()} leader={ctx.role === "owner"} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}

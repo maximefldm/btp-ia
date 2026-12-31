@@ -175,6 +175,7 @@ const FOLLOWUP_LABEL: Record<string, string> = {
   "building.diagnostic_added": "Diagnostic noté dans le passeport",
   "building.change_added": "Modification notée dans le passeport",
   "building.other_added": "Ligne ajoutée au passeport",
+  "company.call_notes_updated": "Écriture des appels entre collègues réglée",
   "capture.created": "Fiche « Montrer et dire » gardée",
   "capture.updated": "Texte d'une fiche corrigé",
   "capture.deleted": "Fiche « Montrer et dire » supprimée",
