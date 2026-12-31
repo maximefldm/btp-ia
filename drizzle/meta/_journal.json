@@ -409,9 +409,16 @@
       "breakpoints": true
     },
     {
+      "idx": 58,
+      "version": "7",
+      "when": 1798744983219,
+      "tag": "0058_connexion_rapide",
+      "breakpoints": true
+    },
+    {
       "idx": 59,
       "version": "7",
-      "when": 1798745329928,
+      "when": 1798745872808,
       "tag": "0059_appels_ecrits",
       "breakpoints": true
     }

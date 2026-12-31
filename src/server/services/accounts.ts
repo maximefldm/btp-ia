@@ -5,7 +5,7 @@ import { z } from "zod";
 import { and, eq, gt, isNull, like, ne, or, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
 import { db, withSystem, withTenant } from "../db";
-import { automations, clients, companies, invitations, memberships, pushSubscriptions, resourceShares, sessions, users, workers, type CompanySettings } from "../db/schema";
+import { automations, clients, companies, invitations, memberships, pushSubscriptions, resourceShares, passkeys, sessions, users, workers, type CompanySettings } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
@@ -130,6 +130,7 @@ export async function changePassword(userId: string, current: string, next: stri
   await db.transaction(async (tx) => {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
     await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
+    await tx.delete(passkeys).where(eq(passkeys.userId, userId));
   });
   await silenceDevices(userId);
 }

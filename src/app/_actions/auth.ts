@@ -4,8 +4,10 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSession, destroySession, getSession, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
 import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
-import { askEmailCode, confirmEmail, correctEmail, resendEmailCode } from "@/server/services/email-confirm";
+import { askEmailCode, confirmEmail, correctEmail, emailBlocked, resendEmailCode } from "@/server/services/email-confirm";
 import { finishReset, forgetReset, startReset } from "@/server/services/password-reset";
+import { offerPasskey } from "@/server/services/passkeys";
+import { openSession } from "@/server/services/enter";
 import { verifyPassword } from "@/server/auth/password";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
@@ -26,15 +28,8 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   if (r === "locked") return { error: "Compte verrouillé temporairement après plusieurs échecs. Réessayez dans 15 minutes." };
   if (!r) return { error: "Email ou mot de passe incorrect" };
   await askEmailCode(r);
-  return enter(r, safeNext(str(fd, "next")));
-}
-
-/** Identité prouvée : ouvre la session, puis demande le code de l'application à ceux qui l'ont choisie. */
-async function enter(u: typeof users.$inferSelect, next: string): Promise<ActionState> {
-  const list = await companiesOf(u.id);
-  const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
-  await createSession(u.id, companyId, !u.totpEnabled);
-  return { go: u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next };
+  const { go } = await openSession(r, safeNext(str(fd, "next")));
+  return { go, offer: !r.totpEnabled && !emailBlocked(r) && (await offerPasskey(r)) };
 }
 
 /** Mot de passe oublié : demande d'un code (`do=send`), autre adresse (`do=other`), ou code et nouveau mot de passe. */
@@ -60,7 +55,7 @@ export async function forgotPasswordAction(_: ActionState, fd: FormData): Promis
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  return enter(u, "/");
+  return openSession(u, "/");
 }
 
 export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {

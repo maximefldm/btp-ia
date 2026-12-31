@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { sessions, users } from "../db/schema";
+import { passkeys, sessions, users } from "../db/schema";
 import { hashPassword } from "../auth/password";
 import { sharedAccount } from "../auth/session";
 import { sendEmail } from "../integrations/email";
@@ -80,7 +80,10 @@ export async function finishReset(rawCode: string, next: string): Promise<User> 
       .set({ passwordHash, failedLogins: 0, lockedUntil: null, emailToConfirm: false, emailCodeHash: null, emailCodeExpiresAt: null, emailCodeTries: 0 })
       .where(and(eq(users.id, u.id), eq(users.passwordHash, u.passwordHash)))
       .returning();
-    if (row) await tx.delete(sessions).where(eq(sessions.userId, u.id));
+    if (row) {
+      await tx.delete(sessions).where(eq(sessions.userId, u.id));
+      await tx.delete(passkeys).where(eq(passkeys.userId, u.id));
+    }
     return row;
   });
   if (!done) throw new AppError("Ce code a déjà servi. Demandez-en un nouveau.", "conflict");
