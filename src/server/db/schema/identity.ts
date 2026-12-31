@@ -1,5 +1,6 @@
 import type { AutoSend } from "@/lib/auto-send";
 import type { AssistantTrust } from "../../../lib/assistant-trust";
+import type { GuideProgress } from "@/lib/guide";
 import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import type { RetentionKey } from "@/lib/privacy";
@@ -94,6 +95,8 @@ export interface CompanySettings {
   paymentTermsDays?: number;
   dailyBriefHour?: number;
   onboarding?: { completed?: boolean; answers?: Record<string, unknown> };
+  /** Découverte de l'application dans la conversation avec l'assistant : réponses données, et si elle est finie. */
+  guide?: GuideProgress;
   laborHourlyCostCents?: number;
   /** Mentions légales imprimées sur les devis et factures. */
   legal?: CompanyLegal;
@@ -161,7 +164,7 @@ export const memberships = pgTable(
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
     // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
-    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; aiConsent?: "yes" | "no" }>().notNull().default({}),
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; /** Petite découverte de l'ouvrier, vue. */ guided?: boolean; aiConsent?: "yes" | "no" }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

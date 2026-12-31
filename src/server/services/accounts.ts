@@ -228,7 +228,7 @@ export async function acceptInvitation(token: string, userId: string) {
 const opt = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
 export const companySettingsInput = z.object({
   name: z.string().trim().min(1).max(200).optional(),
-  siret: z.string().trim().regex(/^\d{14}$/, "SIRET : 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
+  siret: z.string().trim().regex(/^\d{14}$/, "il faut 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
   vatNumber: opt(20),
   trades: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   address: opt(300),

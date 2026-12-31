@@ -125,7 +125,7 @@ Règles :
 ${WRITING_RULES}
 ${ROLE_GUIDANCE[ctx.role] ?? ""}
 ${voice ? VOICE_RULES : ""}
-${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /setup)." : ""}
+${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /decouvrir)." : ""}
 ${profile.length ? `Ce que le patron a dit de son entreprise à l'inscription (sers-t'en pour adapter tes propositions, ne le redemande pas) : ${profile.join(" ; ")}.` : ""}
 
 ${page?.path ? `Page ouverte par l'utilisateur : ${page.path}${page.siteId ? ` (chantier ${page.siteId})` : ""}.${page.path === "/aide" ? " Il cherche de l'aide : explique-lui d'abord, n'agis que s'il le demande." : ""}` : ""}
