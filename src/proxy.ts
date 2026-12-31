@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { APP_COOKIE, APP_MARK } from "@/lib/app-mark";
+import { isOwnDomain } from "@/lib/own-domain";
 
 /** Nom de domaine qui n'est ni celui de BTP IA, ni une adresse technique de l'hébergeur. */
 function artisanDomain(host: string | null) {
   const app = process.env.APP_URL;
   if (!host || !app?.startsWith("https:")) return null;
   const name = host.toLowerCase().replace(/:\d+$/, "").replace(/^www\./, "");
-  if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(name) || name === new URL(app).hostname.replace(/^www\./, "") || name.endsWith(".vercel.app")) return null;
+  if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(name) || name === new URL(app).hostname.replace(/^www\./, "") || isOwnDomain(name) || name.endsWith(".vercel.app")) return null;
   return name;
 }
 

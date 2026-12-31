@@ -4,13 +4,9 @@ androidWebViewHierarchy: devtools
 name: devis
 ---
 - runFlow: ouvrir.yaml
-# Sur iPad, le menu est toujours affiché.
 - runFlow:
-    when: { visible: "Menu" }
-    commands:
-      - tapOn: "Menu"
-- scrollUntilVisible: { element: "Devis", direction: DOWN }
-- tapOn: "Devis"
+    file: aller.yaml
+    env: { MODULE: "Clients", PAGE: "Devis" }
 - extendedWaitUntil: { visible: "Montants HT.*", timeout: 30000 }
 - takeScreenshot: 6-devis
 - tapOn: "DEV-.*"

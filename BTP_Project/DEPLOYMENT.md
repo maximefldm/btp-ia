@@ -16,6 +16,20 @@ Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM`
 
 Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
 
+## Adresse de l'application : app.btpia.eu (D-095)
+Bascule préparée, à faire dans cet ordre. `https://btp-pro-liard.vercel.app` reste branchée et continue de marcher : même application, mêmes données, liens et QR codes déjà envoyés compris.
+1. Vercel, projet btp-pro, Settings, Environment Variables : ajouter `APP_URL` = `https://btp-pro-liard.vercel.app`, Production seulement, puis redéployer. **Avant tout ajout de domaine** : sans `APP_URL`, le déploiement suivant prend seul le domaine le plus court, donc une adresse peut-être pas encore prête.
+2. Déployer le code qui reconnaît `btpia.eu` (`src/lib/own-domain.ts`). Avant lui, app.btpia.eu serait pris pour le site d'un artisan.
+3. Vercel, Settings, Domains, Add Existing : `app.btpia.eu`, en Production, sans redirection. Ne pas ajouter `btpia.eu` ici (site vitrine). Copier la valeur CNAME affichée, propre au projet.
+4. Hostinger, zone DNS de btpia.eu : ajouter un enregistrement CNAME, nom `app`, cible = valeur copiée, TTL proposé. Supprimer seulement un éventuel A, AAAA ou CNAME déjà nommé `app`. Ne toucher ni aux serveurs de noms, ni aux MX, ni aux TXT : l'email et le site en dépendent. Si Vercel demande un TXT `_vercel`, l'ajouter aussi.
+5. Attendre « Valid Configuration » dans Vercel (quelques minutes en général, 24 h au plus), puis ouvrir https://app.btpia.eu/login et se connecter.
+6. `APP_URL` = `https://app.btpia.eu`, redéployer. Les nouveaux liens, emails et retours de paiement prennent alors cette adresse. Contrôler un lien d'invitation, un lien de devis, `/s/<site>` d'un artisan, et l'ancienne adresse.
+7. Services déjà réglés seulement : ajouter les adresses de retour et webhooks à la nouvelle adresse chez Google, Microsoft, Meta, LinkedIn, Stripe, Telnyx (liste dans « Branchements »), sans retirer les anciennes.
+8. GitHub, Settings, Secrets and variables, Actions, Variables : `CAP_SERVER_URL` = `https://app.btpia.eu`, avant la première version signée iPhone et Android. Mettre aussi la nouvelle adresse par défaut dans `.github/workflows/windows.yml` et `ios/App/App/Info.plist`, puis relancer l'essai Windows.
+
+Chaque adresse a sa propre connexion : sur la nouvelle, chacun se reconnecte, réactive ses notifications et Face ID ou l'empreinte (la clé est liée à l'adresse, D-085 ; après l'étape 6 elle ne marche plus sur l'ancienne, le mot de passe si), et envoie d'abord ce qui attend hors ligne sur l'ancienne. Une application Windows installée depuis l'ancienne adresse continue de marcher sur l'ancienne ; pour passer à la nouvelle, la réinstaller depuis app.btpia.eu. Après l'étape 6, un paiement ou un branchement commencé sur l'ancienne revient sur la nouvelle et peut demander de se reconnecter.
+Retour en arrière : remettre `APP_URL` à l'ancienne valeur et redéployer. Garder le CNAME tant que des liens en app.btpia.eu circulent.
+
 ## Sauvegardes et restauration
 - **Base** : en plus des sauvegardes et du PITR de l'hébergeur, `npm run db:backup -- /chemin` (script `ops/backup.sh`) produit une archive `pg_dump` (format custom) vérifiée par `pg_restore --list`, une archive des fichiers si le stockage est local, et un fichier de sommes SHA-256. Rétention `BACKUP_RETENTION_DAYS` (14 j). `BACKUP_GPG_RECIPIENT` chiffre les archives. Les tables étant en `FORCE ROW LEVEL SECURITY`, le script passe `app.system=on` et `--enable-row-security`.
 - À planifier chaque nuit (cron ou tâche planifiée de l'hébergeur) et à copier hors du site (autre région ou autre fournisseur).

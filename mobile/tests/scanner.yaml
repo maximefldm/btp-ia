@@ -4,12 +4,9 @@ androidWebViewHierarchy: devtools
 name: scanner
 ---
 - runFlow: ouvrir.yaml
-# Sur iPad, le menu est toujours affiché.
 - runFlow:
-    when: { visible: "Menu" }
-    commands:
-      - tapOn: "Menu"
-- tapOn: "Terrain"
+    file: aller.yaml
+    env: { MODULE: "Équipe", PAGE: "Terrain" }
 - extendedWaitUntil: { visible: "Scanner un matériel", timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 8-terrain

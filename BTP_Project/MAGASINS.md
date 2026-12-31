@@ -4,7 +4,7 @@
 
 ## Identité
 - Nom : **BTP IA**. Identifiant : `fr.btpia.app`, **définitif dès le premier envoi**.
-- L'adresse du serveur est écrite dans l'application (`CAP_SERVER_URL`). Changer de domaine demande une nouvelle version. Choisir le vrai domaine avant le premier envoi.
+- L'adresse du serveur est écrite dans l'application (`CAP_SERVER_URL`). Changer de domaine demande une nouvelle version. Adresse choisie : `https://app.btpia.eu` (D-095), à mettre dans la variable une fois la bascule faite (DEPLOYMENT.md).
 - Marque du navigateur : `BTPIA-App/1.0`, avec ` push` si les notifications sont construites. Le serveur la lit (`src/server/lib/native.ts`).
 
 ## Construire
@@ -88,13 +88,13 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 ### Notes pour le contrôleur (en anglais, à coller dans App Review Information)
 > BTP IA is a B2B tool for construction companies. A construction company can create its account in the app, free of charge, or an employee joins with the account given by the employer. Nothing is sold in the app and it contains no price, no purchase link and no call to purchase. The service is sold directly by us to companies, for use by their employees (guideline 3.1.3(c)). It is not offered to consumers.
 >
-> Creating an account: first screen > "Non, on le crée". The owner of a new company must then turn on two-factor authentication with any authenticator app. The demo accounts below skip this step.
+> Creating an account: first screen > "Non, on le crée". A short guided tour with the assistant follows. The demo accounts below skip it.
 >
 > Demo account (filled with sample data): demo@btp-pro.fr. Password: see the sign-in fields. No code is needed.
-> Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Menu > Paramètres > Sécurité du compte > Supprimer mon compte.
+> Second account, only to test account deletion: demo-suppression@btp-pro.fr, same password. Tout > Paramètres > Sécurité du compte > Supprimer mon compte.
 >
-> Native features: QR scanner (Menu > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Menu > Plans et 3D), PDF viewer and sharing (Menu > Devis > a quote > PDF).
-> Calls: Menu > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Audio is never recorded. During a call either person can propose a written transcript: nothing is transcribed until both have agreed in the call screen, which names the providers, and either can stop at any time. To try it: call the second account below, then tap "Écrire l'appel".
+> Native features: QR scanner (Tout > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Tout > Plans et 3D), PDF viewer and sharing (Tout > Devis > a quote > PDF). "Tout" is the last tab on iPhone; on iPad the menu is always on the left: Terrain is under Équipe, Plans et 3D under Chantiers, Devis under Clients, Appels under Messages.
+> Calls: Tout > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Audio is never recorded. During a call either person can propose a written transcript: nothing is transcribed until both have agreed in the call screen, which names the providers, and either can stop at any time. To try it: call the second account below, then tap "Écrire l'appel".
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers can be reported with "Signaler". A message is reported with a long press on it, then "Signaler".
 > Location is optional and read only when the user clocks in or out. There is no tracking.
 
@@ -135,7 +135,7 @@ Un appel fait sonner le téléphone comme un appel ordinaire, application fermé
 
 - **iPhone** : écran d'appel d'Apple (PushKit et CallKit, `ios/App/App/Calls.swift`). Répondre sur un téléphone verrouillé demande Face ID, puis la conversation s'ouvre dans l'application. L'écran annonce toujours un appel vidéo : c'est ce qui fait ouvrir l'application par iOS. La caméra reste éteinte.
 - **Android** : écran d'appel plein écran (`RingActivity`). On parle sans déverrouiller, et rien de l'entreprise ne se voit. Pendant l'appel, une notification propose de raccrocher.
-- Pour le contrôleur : Menu > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
+- Pour le contrôleur : Tout > Appels. Second compte pour décrocher sur un autre appareil : `demo-ouvrier@btp-pro.fr` (Paul Martin, ouvrier de la même entreprise), même mot de passe `DEMO_PASSWORD`, sans code à recevoir.
 
 **À déclarer à Apple** : modes d'arrière-plan `voip` et `audio`, utilisés seulement pour les appels entre membres d'une entreprise. CallKit n'est pas admis en Chine : ne pas y publier.
 
