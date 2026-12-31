@@ -29,8 +29,8 @@ import { dateFr, euros } from "@/lib/format";
  * Variables : STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY et STRIPE_CONNECT_WEBHOOK_SECRET (webhook des comptes reliés, autre secret que celui de l'abonnement).
  */
 export const cardPaymentsOpen = () => !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_PUBLISHABLE_KEY && !!process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
-/** Klarna est un crédit : fermé tant que l'avocat n'a pas validé les mentions, puis au choix de chaque entreprise. */
-export const klarnaOpen = () => process.env.KLARNA_OPEN === "1";
+/** Klarna est un crédit : ouvert le 31/12/2026 sur décision de FLORENCE, au choix de chaque entreprise, éteint par défaut chez elle. KLARNA_OPEN=0 le ferme partout. */
+export const klarnaOpen = () => process.env.KLARNA_OPEN !== "0";
 /** Klarna en 3 fois en France : jusqu'à 4 500 €, particuliers seulement. */
 const KLARNA_MAX_CENTS = 450_000;
 

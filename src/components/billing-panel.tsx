@@ -45,6 +45,7 @@ export async function BillingPanel({ ctx, paiement }: { ctx: Ctx; paiement?: str
                 <ul className="my-3 flex-1 space-y-1 text-sm">
                   <li>{p.maxUsers ? `Jusqu'à ${p.maxUsers} utilisateurs` : "Utilisateurs illimités"}</li>
                   <li>{p.maxStorageMb ? `${Math.round(p.maxStorageMb / 1000)} Go de documents` : "Stockage illimité"}</li>
+                  {!!p.maxAiTokensMonthly && <li>{(p.maxAiTokensMonthly / 1_000_000).toLocaleString("fr-FR")} millions de jetons d&apos;IA par mois</li>}
                   <li>{p.modules.length ? `${p.modules.length} modules` : "Tous les modules, IA comprise"}</li>
                 </ul>
                 {b.plan?.id === p.id && onlineActive ? <div><Badge tone="green">Votre formule</Badge></div>
@@ -58,7 +59,7 @@ export async function BillingPanel({ ctx, paiement }: { ctx: Ctx; paiement?: str
                       ) : !onlineActive ? (
                         <ActionForm action={checkoutAction} submit="S'abonner">
                           <input type="hidden" name="planId" value={p.id} />
-                          <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="terms" value="1" required className="mt-1 shrink-0" /><span>J&apos;accepte les <a href={b.offer.termsUrl ?? "#"} target="_blank" rel="noopener" className="underline">conditions de vente</a>.</span></label>
+                          <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="terms" value="1" required className="mt-1 shrink-0" /><span>J&apos;accepte les <a href={b.offer.termsUrl} target="_blank" rel="noopener" className="underline">conditions et le contrat de données</a>.</span></label>
                         </ActionForm>
                       ) : null}
               </li>

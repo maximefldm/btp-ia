@@ -16,6 +16,7 @@ import { CLOSURE_DAYS, HISTORY_DAYS, LOG_DAYS, LOG_IP_DAYS, RETENTION, RETENTION
 import { parse, zId } from "./_base";
 import { inboxVoiceKey } from "./documents";
 import { forgetGrants } from "./contacts";
+import { autoClosureValid } from "./expiry";
 
 /**
  * RGPD : durées de conservation, effacement d'un client ou d'un ancien salarié, fermeture d'une entreprise.
@@ -228,7 +229,7 @@ export async function eraseClosedCompanies() {
   const due = await db
     .select({ id: companies.id, closure: sql<{ requestedBy: string }>`${companies.settings}->'closure'` })
     .from(companies)
-    .where(sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`);
+    .where(and(sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`, autoClosureValid));
   for (const c of due) await eraseCompany(c.id, c.closure.requestedBy).catch((e) => console.error("[closure]", c.id, e));
 }
 
@@ -244,7 +245,7 @@ async function eraseCompany(companyId: string, requestedBy: string) {
   }
   const keys = await withErase(async (tx) => {
     // Relu sous verrou : une annulation de dernière minute gagne.
-    const [c] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, companyId), sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`)).for("update");
+    const [c] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, companyId), sql`(${companies.settings}->'closure'->>'eraseOn')::date <= current_date`, autoClosureValid)).for("update");
     if (!c) return [];
     const files: { key: string; preview?: string | null; thumb?: string | null }[] = await tx.select({ key: documents.storageKey, preview: documents.previewKey, thumb: documents.thumbKey }).from(documents).where(eq(documents.companyId, companyId));
     for (const a of await tx.select({ key: absences.proofKey }).from(absences).where(and(eq(absences.companyId, companyId), isNotNull(absences.proofKey)))) files.push({ key: a.key! });

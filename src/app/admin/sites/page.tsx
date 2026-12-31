@@ -22,7 +22,7 @@ export default async function AdminWebsitesPage() {
         <ActionForm action={saveWebsiteSettingsAction} submit="Enregistrer les réglages" className="grid gap-3 sm:grid-cols-3">
           <Field label="Société qui vend" name="sellerName" maxLength={120} defaultValue={s?.sellerName ?? ""} />
           <Field label="SIRET" name="sellerSiret" inputMode="numeric" maxLength={20} defaultValue={s?.sellerSiret ?? ""} />
-          <Field label="Lien des conditions de vente (https)" name="termsUrl" type="url" maxLength={500} defaultValue={s?.termsUrl ?? ""} />
+          <Field label="Autre lien pour les conditions (facultatif)" placeholder="Vide : la page Conditions de l'application" name="termsUrl" type="url" maxLength={500} defaultValue={s?.termsUrl ?? ""} />
           <Check name="salesOpen" value="1" defaultChecked={s?.salesOpen} label="Ouvrir le paiement" />
         </ActionForm>
       </Card>

@@ -22,7 +22,8 @@ import { isOwnDomain } from "@/lib/own-domain";
 import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
 import { paymentReady } from "./connect-shop";
 import { cardReady } from "./invoice-payments";
-import { loadSaleSettings, offerOf, saleSettings, saveSaleSettings, type SaleInput } from "./sale-settings";
+import { loadSaleSettings, offerOf, saleSettings, saveSaleSettings, termsLink, type SaleInput } from "./sale-settings";
+import { acceptTerms } from "./terms";
 import { recordLead } from "./leads";
 import { audit } from "./platform";
 import { appUrl, stripe } from "./subscription-billing";
@@ -275,8 +276,9 @@ export async function buyWebsite(ctx: Ctx, terms: boolean) {
       cancel_url: `${appUrl()}/site-web?paiement=annule`,
     });
     if (!session.url) throw new AppError("Page de paiement indisponible", "invalid");
+    await acceptTerms(tx, { companyId: ctx.companyId, userId: ctx.userId, context: "website" });
     await tx.update(companyWebsites).set({ checkoutId: session.id }).where(eq(companyWebsites.id, w.id));
-    await tx.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "user", action: "website.payment_opened", entityType: "website", entityId: w.id, data: { htCents: WEBSITE_PRICE_HT, terms: s.termsUrl } });
+    await tx.insert(auditLogs).values({ companyId: ctx.companyId, userId: ctx.userId, actor: "user", action: "website.payment_opened", entityType: "website", entityId: w.id, data: { htCents: WEBSITE_PRICE_HT, terms: termsLink(s) } });
     return session.url;
   });
 }

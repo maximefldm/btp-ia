@@ -20,7 +20,7 @@ export async function remindTrials() {
     const left = daysLeft(c.end!), stage = STAGES.find((s) => left <= s)!;
     const [mine] = await withSystem((tx) => tx.update(companies).set({ trialNotice: stage }).where(and(eq(companies.id, c.id), or(isNull(companies.trialNotice), sql`${companies.trialNotice} > ${stage}`))).returning({ id: companies.id }));
     if (mine)
-      await mailOwners(c.id, stage ? `Votre essai BTP IA se termine le ${dateFr(c.end)}` : "Votre essai BTP IA est terminé", `${stage ? `L'essai gratuit de ${c.name} se termine le ${dateFr(c.end)}. Ensuite, l'accès s'arrête pour toute l'équipe jusqu'à l'abonnement.` : `L'essai gratuit de ${c.name} est terminé et l'accès est arrêté pour toute l'équipe.`} Rien n'est effacé : vous retrouvez tout dès que vous vous abonnez.\n\nChoisir une formule :\n${appUrl()}/settings/billing\n\nSi vous ne continuez pas, vous n'avez rien à payer. Vous pouvez télécharger vos données ou les faire effacer depuis la même page.`);
+      await mailOwners(c.id, stage ? `Votre essai BTP IA se termine le ${dateFr(c.end)}` : "Votre essai BTP IA est terminé", `${stage ? `L'essai gratuit de ${c.name} se termine le ${dateFr(c.end)}. Ensuite, l'accès s'arrête pour toute l'équipe jusqu'à l'abonnement.` : `L'essai gratuit de ${c.name} est terminé et l'accès est arrêté pour toute l'équipe.`} Vos données sont gardées 12 mois : vous retrouvez tout dès que vous vous abonnez.\n\nChoisir une formule :\n${appUrl()}/settings/billing\n\nSi vous ne continuez pas, vous n'avez rien à payer. Vous pouvez télécharger vos données ou les faire effacer depuis la même page.`);
   }
 }
 

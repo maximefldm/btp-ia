@@ -26,6 +26,8 @@ appId: fr.btpia.app
 - inputText: "essai-simulateur-2026"
 - hideKeyboard:
     optional: true
+- scrollUntilVisible: { element: "J'accepte, au nom de mon entreprise.*", timeout: 30000 }
+- tapOn: "J'accepte, au nom de mon entreprise.*"
 - scrollUntilVisible: { element: "Créer mon compte", timeout: 30000 }
 - takeScreenshot: inscription
 # Aucun prix ni durée d'essai dans l'application des magasins.

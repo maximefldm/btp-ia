@@ -8,13 +8,16 @@ import { callNotesSettingAction } from "@/app/_actions/call-notes";
 import { cancelClosureAction, saveRetentionAction } from "@/app/_actions/privacy";
 import { RETENTION, RETENTION_KEYS, duration, registry, retentionDays } from "@/lib/privacy";
 import { dateFr } from "@/lib/format";
+import { APP_VERSION, licenseOf } from "@/lib/version";
+import { lastTerms } from "@/server/services/terms";
+import Link from "@/components/link";
 
 export const metadata = { title: "Données personnelles" };
 
 export default async function PrivacyPage() {
   const ctx = await requireCtx();
   if (!can(ctx, "admin.settings")) return <PageHeader title="Données personnelles" subtitle="Cette page est réservée au patron et aux administrateurs. Vos propres données se téléchargent dans Sécurité du compte." />;
-  const s = ctx.settings;
+  const s = ctx.settings, terms = await lastTerms(ctx);
   const isOwner = ctx.role === "owner";
   const aiOff = ctx.disabledModules.has("ai");
   return (
@@ -27,6 +30,10 @@ export default async function PrivacyPage() {
         </Card>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Vos conditions et votre contrat de données" className="min-w-0 lg:col-span-2">
+          <p className="text-sm">{terms ? `Acceptés le ${dateFr(terms.createdAt)} par ${terms.signer}, version du ${dateFr(terms.version)}.` : "Aucune acceptation enregistrée : elle sera demandée avant tout paiement."} <Link href="/conditions" className="underline">Lire la version actuelle</Link></p>
+          <p className="mt-2 text-sm">BTP IA version {APP_VERSION}. Votre numéro de licence : <span className="tabular-nums">{licenseOf(ctx.companyId)}</span></p>
+        </Card>
         <Card title="Où vont vos données" className="min-w-0 lg:col-span-2">
           <Table head={["Prestataire", "À quoi il sert", "Ce qu'il reçoit", "Où", ""]}>
             {dataRecipients().map((r) => (
