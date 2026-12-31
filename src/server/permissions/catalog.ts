@@ -209,6 +209,3 @@ export const ROLE_LABELS: Record<Role, string> = {
   subcontractor: "Sous-traitant",
   client: "Client",
 };
-
-/** Rôles pour lesquels la 2FA est obligatoire. */
-export const MFA_REQUIRED_ROLES: Role[] = ["owner", "admin"];
