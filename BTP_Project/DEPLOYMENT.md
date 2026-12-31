@@ -93,6 +93,7 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 ## Appels entre collègues
 - Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
 - Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
+- Transcription : après la saisie de `MISTRAL_API_KEY` (Production), remettre en ligne, vérifier que Mistral apparaît dans /confidentialite, puis dicter une phrase dans l'application. Une ligne `mistral` dans `ai_usage` prouve que la clé et le serveur européen répondent ; sinon, chercher `[speech]` dans les journaux de Vercel.
 - Appels mis par écrit et brief (T-168) : le bouton « Écrire l'appel » apparaît dès que `MISTRAL_API_KEY` est là (à défaut `ELEVENLABS_API_KEY`) ; le brief et les actions demandent `ANTHROPIC_API_KEY`. Seules les paroles sont envoyées, pas les silences. Prix public de Voxtral Small Transcribe : 0,004 $ par minute, compté 0,0044 $ sur le serveur européen (`SPEECH_PRICE_USD`), plus quelques centimes de Claude par brief. Tout est compris dans le budget IA.
 - Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.
 - Sonnerie des applications, même fermées : `APNS_*` et `FCM_SERVICE_ACCOUNT` (voir MAGASINS.md). La même clé Apple sert aux notifications et aux appels.
