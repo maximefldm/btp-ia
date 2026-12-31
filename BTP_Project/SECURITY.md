@@ -4,8 +4,8 @@
 - Isolation des entreprises par RLS PostgreSQL FORCE (48 tables).
 - Permissions vérifiées côté serveur à chaque service ; champs sensibles masqués.
 - Mots de passe argon2id ; sessions par jeton aléatoire stocké haché (SHA-256), cookie httpOnly, SameSite=Lax, Secure en production, durée 14 jours.
-- Second contrôle obligatoire pour patron et administrateur : code reçu par email sur un nouvel appareil dès que l'envoi d'emails est réglé (D-075), application de codes (TOTP, secret chiffré AES-256-GCM) avant cela ou par choix. Administration SaaS : application de codes toujours.
-- `getCtx` (exports, PDF, documents, assistant) applique la même obligation de second facteur que les pages.
+- Double authentification facultative (application de codes TOTP, secret chiffré AES-256-GCM), à activer ou couper dans Paramètres > Sécurité du compte (D-083, décision de FLORENCE du 31/12). Elle n'est imposée qu'à l'administration SaaS (`/admin`). Aucun code sur un nouvel appareil. Conséquence : un mot de passe volé suffit pour entrer, d'où les limites d'essais et le verrouillage temporaire.
+- `getCtx` (exports, PDF, documents, assistant) refuse comme les pages une session dont le code n'est pas encore donné, chez ceux qui ont activé la double authentification.
 - Changer de mot de passe déconnecte les autres appareils. Décocher « En activité » sur une fiche coupe l'accès : compte désactivé, sessions, invitations et notifications supprimées ; le retour passe par une nouvelle invitation.
 - Comptes rendus des agents : réservés à la direction, plus les missions que la personne a confiées elle-même.
 - Mémoire de l'assistant : personnelle ou partagée. Seule la direction écrit une règle partagée (et le responsable d'un chantier, pour ce chantier).
@@ -57,7 +57,7 @@
 - Détail, durées et conduite en cas de fuite : RGPD.md.
 - `app.erase = 'on'` lève les protections des factures émises et du journal, le temps d'une transaction. À n'utiliser que dans `services/privacy.ts`.
 - Une nouvelle table avec `company_id` est effacée à la fermeture et exportée sans rien faire. Si elle contient des données d'une personne, l'ajouter à `eraseClient` ou `eraseWorker`, et à `applyRetention` si elle grossit avec le temps.
-- **Avant le premier vrai client** : retirer `BTP_ALLOW_NO_MFA` (la double authentification redevient obligatoire pour les patrons), supprimer le compte de démonstration ou changer son mot de passe public, renseigner `DATABASE_CA_CERT` (certificat de la base vérifié), brancher un stockage S3 privé dans l'Union européenne.
+- **Avant le premier vrai client** : ne pas régler `BTP_ALLOW_NO_MFA` (il ouvrirait `/admin` sans double authentification), supprimer le compte de démonstration ou changer son mot de passe public, renseigner `DATABASE_CA_CERT` (certificat de la base vérifié), brancher un stockage S3 privé dans l'Union européenne.
 
 ## Signature des devis
 - Le lien de signature porte une empreinte HMAC calculée avec `APP_SECRET` : il ne se devine pas et ne donne accès qu'à un devis. Il ouvre le devis sans compte, il se transmet donc comme un courrier.

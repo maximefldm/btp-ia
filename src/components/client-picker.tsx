@@ -16,7 +16,7 @@ export function ClientPicker({ clients, defaultValue, canCreate }: { clients: { 
         options={[{ value: "", label: "Choisir…" }, ...(canCreate ? [{ value: "new", label: "+ Nouveau client" }] : []), ...clients.map((c) => ({ value: c.id, label: c.name }))]}
       />
       {value === "new" && (
-        <fieldset className="order-last grid gap-3 rounded-lg border border-line bg-soft p-3 sm:col-span-3 sm:grid-cols-3">
+        <fieldset className="order-last grid gap-3 rounded-lg border border-line bg-soft p-3 sm:col-span-full sm:grid-cols-2">
           <legend className="sr-only">Nouveau client</legend>
           <Field label="Nom du client" name="newName" required maxLength={200} />
           <Field label="Téléphone" name="newPhone" type="tel" maxLength={40} />

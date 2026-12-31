@@ -7,6 +7,8 @@ import { listAppointments, parisParts } from "@/server/services/appointments";
 import { assignmentsBetween, listAbsences, listWorkers } from "@/server/services/workers";
 import { listSites } from "@/server/services/sites";
 import { AddPanel } from "@/components/add-panel";
+import { Asks } from "@/components/asks";
+import { asButtons, dayChoices, firstOf } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
 import { Check, PickList } from "@/components/check";
 import { Badge, Card, Empty, Field, PageHeader, Select, TextArea } from "@/components/ui";
@@ -47,6 +49,7 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
 
   const people = workers.map((wk) => ({ value: wk.id, label: `${wk.firstName} ${wk.lastName}`.trim() }));
 
+  const siteOptions = [...(ctx.grants.get("tasks.write")?.scope === "all" ? [{ value: "", label: "Hors chantier" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))];
   return (
     <>
       <PageHeader
@@ -54,22 +57,14 @@ export default async function PlanningPage({ searchParams }: { searchParams: Pro
         subtitle={`Semaine du ${dateFr(from)} au ${dateFr(to)}`}
         actions={
           <>
-            {can(ctx, "tasks.write") && <AddPanel label="Nouvelle tâche"><ActionForm action={createTaskAction} submit="Créer" className="space-y-4">
-              <Field label="Titre" name="title" required />
-              <Select label="Chantier" name="siteId" options={[...(ctx.grants.get("tasks.write")?.scope === "all" ? [{ value: "", label: "— Hors chantier —" }] : []), ...sites.map((s) => ({ value: s.id, label: s.name }))]} />
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Début" name="startDate" type="date" />
-                <Field label="Échéance" name="dueDate" type="date" />
-              </div>
-              <TextArea label="Description" name="description" rows={2} maxLength={10000} />
-              {workers.length > 0 && (
-                <>
-                  <Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...people]} />
-                  <PickList label="Participants" name="assigneeIds" options={people} />
-                </>
-              )}
-              <Check name="requiresProof" label="Demander une photo ou un document avant de terminer" />
-              <Check name="requiresValidation" label="Faire valider par un responsable" />
+            {can(ctx, "tasks.write") && <AddPanel label="Nouvelle tâche"><ActionForm action={createTaskAction} hideSubmit>
+              <Asks submit="Créer la tâche" asks={[
+                { q: "Que faut-il faire ?", bare: true, fields: <Field label="Titre" name="title" required placeholder="Poser la faïence" /> },
+                { q: "Sur quel chantier ?", bare: true, quick: [asButtons("siteId", siteOptions, 6)], fields: <Select label="Chantier" name="siteId" options={siteOptions} /> },
+                { q: "Pour quand ?", quick: [{ name: "dueDate", options: dayChoices() }], fields: <><Field label="Début" name="startDate" type="date" /><Field label="Échéance" name="dueDate" type="date" /></> },
+                ...(workers.length > 0 ? [{ q: "Qui s'en charge ?", quick: [{ name: "leadWorkerId", options: firstOf(people, 6) }], fields: <><Select label="Responsable" name="leadWorkerId" options={[{ value: "", label: "Aucun" }, ...people]} className="sm:col-span-2" /><div className="sm:col-span-2"><PickList label="Participants" name="assigneeIds" options={people} /></div></> }] : []),
+                { q: "Une consigne à ajouter ?", why: "Rien n'est obligatoire.", fields: <div className="space-y-3 sm:col-span-2"><TextArea label="Description" name="description" rows={2} maxLength={10000} /><Check name="requiresProof" label="Demander une photo ou un document avant de terminer" /><Check name="requiresValidation" label="Faire valider par un responsable" /></div> },
+              ]} />
             </ActionForm></AddPanel>}
             <Link href={`/planning?w=${prev}${mine ? "&mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm" aria-label="Semaine précédente">←</Link>
             <Link href={`/planning${mine ? "?mine=1" : ""}`} className="press rounded-lg border border-line bg-paper px-3 py-2 text-sm">Cette semaine</Link>

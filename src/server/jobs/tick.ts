@@ -15,6 +15,7 @@ import { applyRetention, eraseClosedCompanies } from "../services/privacy";
 import { deliverPendingEmails } from "../services/notification-prefs";
 import { deliverPendingPush } from "../services/push";
 import { closeStaleCalls } from "../services/calls";
+import { finishNotes } from "../services/call-notes";
 import { syncAllMailboxes } from "../services/inbox";
 import { advancePhones } from "../services/phone";
 import { advanceWhatsappLinks } from "../services/whatsapp";
@@ -47,6 +48,7 @@ const MIN = 60_000;
 const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "events", every: 0, run: () => drainEvents(40_000) },
   { name: "calls", every: 0, run: closeStaleCalls },
+  { name: "call-notes", every: 0, run: finishNotes },
   // Avant les notifications : « c'est l'heure de publier » part dans le même passage.
   { name: "social", every: 0, run: sendDueSocialPosts },
   { name: "push", every: 0, run: () => deliverPendingPush() },

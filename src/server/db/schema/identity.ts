@@ -1,6 +1,7 @@
 import type { AutoSend } from "@/lib/auto-send";
 import type { AssistantTrust } from "../../../lib/assistant-trust";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import type { GuideProgress } from "@/lib/guide";
+import { bigint, boolean, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 import type { RetentionKey } from "@/lib/privacy";
 
@@ -46,6 +47,23 @@ export const sessions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** Connexion par le visage, l'empreinte ou le code de l'appareil (D-085). Seule la clé publique est ici : rien de biométrique n'arrive jamais au serveur. Table hors RLS. */
+export const passkeys = pgTable(
+  "passkeys",
+  {
+    id: id(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    credentialId: text("credential_id").notNull().unique(),
+    publicKey: text("public_key").notNull(),
+    counter: bigint("counter", { mode: "number" }).notNull().default(0),
+    transports: jsonb("transports").$type<string[]>().notNull().default([]),
+    device: text("device").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("passkeys_user_idx").on(t.userId)],
 );
 
 /** Entreprise cliente (tenant). Table hors RLS : accès filtré par les adhésions. */
@@ -94,6 +112,8 @@ export interface CompanySettings {
   paymentTermsDays?: number;
   dailyBriefHour?: number;
   onboarding?: { completed?: boolean; answers?: Record<string, unknown> };
+  /** Découverte de l'application dans la conversation avec l'assistant : réponses données, et si elle est finie. */
+  guide?: GuideProgress;
   laborHourlyCostCents?: number;
   /** Mentions légales imprimées sur les devis et factures. */
   legal?: CompanyLegal;
@@ -109,6 +129,8 @@ export interface CompanySettings {
   signSms?: boolean;
   /** Contrôle qualité : l'IA examine seule chaque nouvelle photo de chantier (désactivé par défaut, consomme du crédit IA). */
   autoInspectPhotos?: boolean;
+  /** Appels entre collègues : possibilité de les écrire, avec l'accord des deux personnes (activée par défaut). */
+  callNotes?: boolean;
   /** Durées de conservation choisies par le patron, en jours (défauts et bornes : lib/privacy). */
   retention?: Partial<Record<RetentionKey, number>>;
   /** Fermeture demandée : effacement complet à cette date (AAAA-MM-JJ), annulable avant. */
@@ -118,9 +140,11 @@ export interface CompanySettings {
 export interface CashSettings {
   balanceCents: number;
   balanceOn: string; // AAAA-MM-JJ
-  payrollCents?: number | null; // salaires et cotisations par mois ; vide = estimé d'après les pointages
+  payrollCents?: number | null; // salaires et cotisations par mois ; vide = estimé d'après l'équipe ou les pointages
   fixed: { label: string; cents: number; day: number }[]; // charges fixes mensuelles TTC
   vat: "monthly" | "quarterly" | "none";
+  /** Rempli par l'application d'après le relevé : à confirmer par le patron. */
+  auto?: boolean;
 }
 
 export interface JobSearch {
@@ -159,7 +183,7 @@ export const memberships = pgTable(
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
     // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
-    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; aiConsent?: "yes" | "no" }>().notNull().default({}),
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; /** Petite découverte de l'ouvrier, vue. */ guided?: boolean; aiConsent?: "yes" | "no" }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

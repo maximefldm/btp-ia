@@ -43,6 +43,14 @@ export type DocsRule = "all" | "wifi" | "none";
 export const docsRule = () => (localStorage.getItem("btp-docs-hors-ligne") as DocsRule | null) ?? "wifi";
 export const setDocsRule = (r: DocsRule) => localStorage.setItem("btp-docs-hors-ligne", r);
 
+let touched = 0;
+if (typeof window !== "undefined") for (const e of ["pointerdown", "pointermove", "keydown", "wheel", "touchmove"]) window.addEventListener(e, () => (touched = Date.now()), { passive: true, capture: true });
+/** La personne passe d'abord : on attend 4 secondes sans geste. Au bout de 30 secondes on avance quand même d'un pas, sinon rien ne serait jamais prêt. */
+async function quiet() {
+  const until = Date.now() + 30_000;
+  while (Date.now() < until && (Date.now() - touched < 4000 || document.documentElement.hasAttribute("data-loading"))) await new Promise((ok) => setTimeout(ok, 500));
+}
+
 /** `all` : tout reprendre maintenant, à la demande de la personne. */
 export async function prepare(owner: string, opts: { all?: boolean; onProgress?: (p: Progress) => void } = {}): Promise<Prepared> {
   if (!("serviceWorker" in navigator) || !navigator.locks) return { ok: false, reason: "unsupported" };
@@ -60,9 +68,11 @@ export async function prepare(owner: string, opts: { all?: boolean; onProgress?:
     const now = Date.now();
     const due = list.pages.filter((p) => { const k = known[p.url]; return opts.all || !k || k.v !== p.v || now - k.at > Math.min(p.hours * HOUR, REFRESH); });
     let done = 0;
-    for (let i = 0; i < due.length; i += 3) {
+    const lot = opts.all ? 3 : 1;
+    for (let i = 0; i < due.length; i += lot) {
+      if (!opts.all) await quiet();
       opts.onProgress?.({ done, total: due.length, what: "pages" });
-      const part = due.slice(i, i + 3);
+      const part = due.slice(i, i + lot);
       const r = await ask<Kept>({ type: "keep", owner, urls: part.map((p) => p.url), maxAge: opts.all ? 60_000 : 0 });
       if (!r || r.stop) return { ok: false, reason: r?.stop ?? "network" };
       for (const p of part) if (r[p.url]) known[p.url] = { v: p.v, at: Date.now() };
@@ -80,6 +90,7 @@ export async function prepare(owner: string, opts: { all?: boolean; onProgress?:
     let docs = 0;
     if (rule === "all" || (rule === "wifi" && wifi) || (opts.all && rule !== "none"))
       for (let i = 0; i < list.documents.length; i += 2) {
+        if (!opts.all) await quiet();
         opts.onProgress?.({ done: i, total: list.documents.length, what: "documents" });
         const r = await ask<Kept>({ type: "files", owner, urls: list.documents.slice(i, i + 2).map((d) => `/api/documents/${d.id}`) });
         if (!r || r.stop) return { ok: false, reason: "network" };
@@ -90,7 +101,8 @@ export async function prepare(owner: string, opts: { all?: boolean; onProgress?:
       const cache = await caches.open("btp-public-v1");
       for (const f of (process.env.MODELS_3D ?? "").split(",").filter(Boolean)) {
         if (await cache.match(`/3d/${f}`)) continue;
-        const res = await fetch(`/3d/${f}`).catch(() => null);
+        if (!opts.all) await quiet();
+        const res = await fetch(`/3d/${f}`, { priority: "low" }).catch(() => null);
         if (!res) return { ok: false, reason: "network" };
         await res.arrayBuffer(); // le service worker en garde la copie au passage
       }

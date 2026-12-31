@@ -2,11 +2,12 @@
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, destroySession, getSession, mfaPending, needsLoginCode, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
+import { createSession, destroySession, getSession, rememberTheme, requireUser, updateSession } from "@/server/auth/session";
 import { acceptInvitation, authenticate, changePassword, companiesOf, saveTheme, signup, startTotpSetup, verifyTotp } from "@/server/services/accounts";
-import { askEmailCode, confirmEmail, correctEmail, resendEmailCode } from "@/server/services/email-confirm";
-import { checkLoginCode, deviceTrusted, loginCodeReady, sendLoginCode, trustDevice } from "@/server/services/login-code";
+import { askEmailCode, confirmEmail, correctEmail, emailBlocked, resendEmailCode } from "@/server/services/email-confirm";
 import { finishReset, forgetReset, startReset } from "@/server/services/password-reset";
+import { offerPasskey } from "@/server/services/passkeys";
+import { openSession } from "@/server/services/enter";
 import { verifyPassword } from "@/server/auth/password";
 import { AppError } from "@/server/lib/errors";
 import { rateLimit } from "@/server/lib/rate-limit";
@@ -27,23 +28,8 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   if (r === "locked") return { error: "Compte verrouillé temporairement après plusieurs échecs. Réessayez dans 15 minutes." };
   if (!r) return { error: "Email ou mot de passe incorrect" };
   await askEmailCode(r);
-  return enter(r, safeNext(str(fd, "next")));
-}
-
-/** Identité prouvée : ouvre la session, puis demande le second facteur s'il existe. */
-async function enter(u: typeof users.$inferSelect, next: string, proven = false): Promise<ActionState> {
-  const list = await companiesOf(u.id);
-  const companyId = list.find((c) => c.id === u.lastCompanyId)?.id ?? list[0]?.id ?? null;
-  // Code reçu par email seulement sur un nouvel appareil, pour les patrons et administrateurs.
-  const ask = needsLoginCode(u, list.map((c) => c.role)) && !proven && !(await deviceTrusted(u));
-  const sessionId = await createSession(u.id, companyId, !u.totpEnabled && !ask);
-  if (proven && !u.totpEnabled) await trustDevice(u);
-  // Adresse encore à confirmer : le code de confirmation, déjà parti, suffit.
-  if (ask && loginCodeReady() && !u.emailToConfirm) {
-    await sendLoginCode(u, sessionId);
-    return { go: `/login/2fa?next=${encodeURIComponent(next)}` };
-  }
-  return { go: u.totpEnabled ? `/login/2fa?next=${encodeURIComponent(next)}` : next };
+  const { go } = await openSession(r, safeNext(str(fd, "next")));
+  return { go, offer: !r.totpEnabled && !emailBlocked(r) && (await offerPasskey(r)) };
 }
 
 /** Mot de passe oublié : demande d'un code (`do=send`), autre adresse (`do=other`), ou code et nouveau mot de passe. */
@@ -69,24 +55,17 @@ export async function forgotPasswordAction(_: ActionState, fd: FormData): Promis
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  // Le code de réinitialisation vient d'arriver dans sa boîte : inutile d'en demander un second.
-  return enter(u, "/", true);
+  return openSession(u, "/");
 }
 
 export async function totpLoginAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.s.mfaPassed) return { go: safeNext(str(fd, "next")) };
-  if (!s.u.totpEnabled && !loginCodeReady()) redirect("/");
-  if (!s.u.totpEnabled && str(fd, "do") === "send") {
-    const r = await sendLoginCode(s.u, s.s.id);
-    return r === "sent" ? { ok: "Un code vient de partir." } : { error: r === "limit" ? "Trop de codes demandés. Réessayez dans une heure." : "L'email n'est pas parti. Réessayez dans quelques minutes." };
-  }
+  if (!s.u.totpEnabled) redirect("/");
   if (!(await rateLimit(`totp:${s.u.id}`, 6, 15 * 60_000)) || !(await rateLimit(`totp-day:${s.u.id}`, 40, 86_400_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
-  const code = str(fd, "code") ?? "";
-  if (!(s.u.totpEnabled ? await verifyTotp(s.u.id, code) : checkLoginCode(s.u, s.s.id, code))) return { error: "Ce code n'est pas le bon. Vérifiez les 6 chiffres." };
+  if (!(await verifyTotp(s.u.id, str(fd, "code") ?? ""))) return { error: "Ce code n'est pas le bon. Vérifiez les 6 chiffres." };
   await updateSession({ mfaPassed: true });
-  if (!s.u.totpEnabled) await trustDevice(s.u);
   return { go: safeNext(str(fd, "next")) };
 }
 
@@ -105,7 +84,7 @@ export async function signupAction(_: ActionState, fd: FormData): Promise<Action
     if (e instanceof AppError) return { error: e.message };
     throw e;
   }
-  // requireCtx impose le code reçu par email, puis la 2FA, avant cette page quand il le faut.
+  // requireCtx impose le code reçu par email avant cette page quand il le faut.
   return { go: "/signup/pret" };
 }
 
@@ -122,11 +101,6 @@ export async function emailCodeAction(_: ActionState, fd: FormData): Promise<Act
       return sent ? { ok: "Un nouveau code vient de partir." } : { go: next };
     }
     await confirmEmail(s.u.id, str(fd, "code") ?? "");
-    // L'email vient de prouver que c'est la bonne personne : cet appareil est reconnu.
-    if (!s.u.totpEnabled) {
-      await updateSession({ mfaPassed: true });
-      await trustDevice(s.u);
-    }
   } catch (e) {
     if (e instanceof AppError) return { error: e.message };
     throw e;
@@ -177,19 +151,19 @@ export async function confirmTotpAction(_: ActionState, fd: FormData): Promise<A
   const s = await requireUser();
   if (!(await verifyTotp(s.u.id, str(fd, "code") ?? "", true))) return { error: "Code invalide, réessayez" };
   await updateSession({ mfaPassed: true });
-  return { go: str(fd, "next") === "/signup/pret" ? "/signup/pret" : "/" };
+  if (str(fd, "next") === "/admin") return { go: "/admin" };
+  refresh();
+  return { ok: "Double authentification activée." };
 }
 
-/** Passer de l'application d'authentification au code par email. L'appareil a déjà fourni un code valable (requireUser). */
-export async function emailInsteadOfAppAction(_: ActionState, fd: FormData): Promise<ActionState> {
+/** Couper la double authentification : l'appareil a déjà fourni un code valable (requireUser), le mot de passe est redemandé. */
+export async function disableTotpAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const s = await requireUser();
-  if (mfaPending(s) || !loginCodeReady()) return { error: "Le code par email n'est pas encore en service" };
   if (!(await rateLimit(`totp-off:${s.u.id}`, 5, 15 * 60_000))) return { error: "Trop de tentatives. Réessayez plus tard." };
   if (!(await verifyPassword(s.u.passwordHash, str(fd, "password") ?? ""))) return { error: "Mot de passe incorrect" };
   await db.update(users).set({ totpEnabled: false, totpSecretEnc: null }).where(eq(users.id, s.u.id));
-  await trustDevice(s.u);
   refresh();
-  return { ok: "C'est fait : le code arrivera par email." };
+  return { ok: "Double authentification coupée." };
 }
 
 export async function changePasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {

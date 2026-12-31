@@ -1,9 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { after } from "next/server";
 import { readTelnyx } from "@/server/integrations/telnyx";
 import { clientIp, tooMany } from "@/server/lib/limits";
+import { finishNote } from "@/server/services/call-notes";
 import { closeCall, updateCall } from "@/server/services/phone";
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 /** Suivi d'un appel : conversation de l'agent vocal au fil de l'eau, puis fin de l'appel. */
 export async function POST(req: Request) {
@@ -26,7 +28,8 @@ export async function POST(req: Request) {
     } else if (p.get("CallStatus") === "completed") {
       // Les dernières phrases arrivent encore quelques secondes après le raccroché.
       await sleep(3000);
-      await closeCall(id);
+      const note = await closeCall(id);
+      if (note) after(() => finishNote(note));
     }
   } catch (e) {
     console.error("[voice-events]", e);

@@ -12,7 +12,7 @@ clients, sites (statuts, adresse géocodée, budget, avancement), workers (salar
 price_items, price_history, number_sequences, quotes, quote_lines, invoices (type facture/acompte/avoir, immuable une fois émise), invoice_lines, payments, expenses, payment_schedules.
 
 ## Opérations (`schema/operations.ts`)
-suppliers, stock_items, stock_movements, purchase_orders, purchase_order_lines, folders, documents, document_comments, channels, channel_members, messages, calls (sonnerie, mise en relation et historique ; descriptions de connexion effacées à la fin).
+suppliers, stock_items, stock_movements, purchase_orders, purchase_order_lines, folders, documents, document_comments, channels, channel_members, messages, calls (sonnerie, mise en relation et historique ; descriptions de connexion effacées à la fin), call_notes (appel écrit avec l'accord des deux personnes, ou brief d'un appel de l'agent vocal).
 
 ## IA et automatisations (`schema/ai.ts`)
 domain_events (outbox), notifications, notification_preferences, alerts (dédupliquées par clé), ai_conversations, ai_messages, ai_pending_actions, ai_memories, automations, automation_runs, scheduled_jobs, daily_briefs, ai_usage.

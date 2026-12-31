@@ -11,7 +11,9 @@ import { ActionForm } from "@/components/action-form";
 import { BrandIcon, CHANNEL_BRAND } from "@/components/brand-icons";
 import { ChatAvatar } from "@/components/chat-parts";
 import { InboxReply, ThreadEnd } from "@/components/inbox-reply";
+import { InboxBrief } from "@/components/note-brief";
 import { VoicePlayer } from "@/components/voice-note";
+import { inboxNotes } from "@/server/services/call-notes";
 import { voiceOf } from "@/server/services/inbox-voice";
 import { Empty } from "@/components/ui";
 import { EmojiText } from "@/components/emoji";
@@ -37,6 +39,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.c) ? (sp.c ?? "") : "";
   const current = sp.m ? await getInboxThread(ctx, sp.m).catch(() => null) : null;
+  const briefs = await inboxNotes(ctx, current?.thread.filter((t) => t.channel === "call").map((t) => t.id) ?? []);
   const rows = byThread(await listInbox(ctx, tab === "archived" ? { status: "archived" } : { channel: (tab || undefined) as Channel | undefined }));
   const q = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ c: tab || undefined, ...extra }).filter(([, v]) => v) as [string, string][]);
@@ -135,6 +138,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                         {t.subject && t.subject !== prev?.subject && <p className="mb-1 font-semibold">{t.subject}</p>}
                         {vocal && <VoicePlayer src={`/api/inbox/${t.id}/voice`} seconds={vocal.seconds} peaks={vocal.peaks} mine={out} />}
                         {said && <p className={clsx("whitespace-pre-wrap", vocal && "text-[14px] text-ink-2")}>{splitLinks(said).map((x, n) => x.href ? <a key={n} href={x.href} {...(x.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={clsx("font-medium underline underline-offset-2", x.href.startsWith("tel:") && "whitespace-nowrap")}>{x.text}</a> : <Fragment key={n}><EmojiText>{x.text}</EmojiText></Fragment>)}</p>}
+                        {briefs.get(t.id)?.status === "done" && <InboxBrief note={briefs.get(t.id)!} />}
                         {Array.isArray(turns) && (
                           <details className="mt-2 text-[13px]">
                             <summary className="cursor-pointer font-medium">Conversation avec l&apos;agent vocal</summary>

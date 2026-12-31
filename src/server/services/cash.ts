@@ -1,12 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { bankLines, clients, companies, expenses, invoiceDue, invoiceOpen, invoices, payments, purchaseOrderLines, purchaseOrders, quotes, sites, suppliers, timeEntries, workers, type CashSettings } from "../db/schema";
+import { bankLines, clients, companies, expenses, invoiceDue, invoiceOpen, invoices, memberships, payments, purchaseOrderLines, purchaseOrders, quotes, sites, suppliers, timeEntries, workers, type CashSettings } from "../db/schema";
 import { grantOf, requirePerm, type Ctx } from "../permissions";
 import { record } from "../events/record";
 import { AppError, forbidden } from "../lib/errors";
 import type { Tx } from "../db";
 import { cashScenarios, cashWeeks, median, type CashFlow, type CashPlanInput } from "@/lib/cash";
+import { guessCash } from "@/lib/cash-guess";
 import { dueNow } from "@/lib/progress-billing";
 import { addDays, nextWorkday } from "@/lib/workdays";
 import { mutate, parse, read, today, zDate, zText } from "./_base";
@@ -16,6 +17,16 @@ const lastDay = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m
 /** Jour du mois demandé, ramené au dernier jour des mois courts. */
 const monthDay = (m: string, day: number) => { const end = lastDay(m); const d = `${m}-${String(day).padStart(2, "0")}`; return d > end ? end : d; };
 const laborCost = sql<number>`coalesce(sum(greatest(extract(epoch from (${timeEntries.endedAt} - ${timeEntries.startedAt})) / 3600 - ${timeEntries.breakMinutes} / 60.0, 0) * coalesce(${timeEntries.hourlyCostCents}, 0)), 0)::float`;
+
+type PayrollFrom = "you" | "team" | "clock" | "none";
+
+/** Un mois de salaires d'après les fiches de l'équipe. Les intérimaires sont facturés par leur agence, et un stagiaire sans coût n'est pas compté. */
+async function teamPayroll(tx: Tx, settings: Ctx["settings"], companyId: string) {
+  const list = await tx.select({ cost: workers.hourlyCostCents, contract: workers.contract, membershipId: workers.membershipId, role: memberships.role }).from(workers).leftJoin(memberships, and(eq(memberships.id, workers.membershipId), eq(memberships.companyId, companyId)))
+    .where(and(eq(workers.companyId, companyId), eq(workers.kind, "employee"), eq(workers.active, true), isNull(workers.deletedAt), sql`${workers.contract} is distinct from 'temp'`));
+  const known = list.map((w) => ({ own: !!w.cost, cents: w.cost || (w.contract === "intern" || w.role === "owner" ? 0 : settings.laborHourlyCostCents ?? 0) })).filter((w) => w.cents > 0);
+  return { cents: Math.round(known.reduce((s, w) => s + w.cents, 0) * 151.67), people: known.length, guessed: known.some((w) => !w.own) };
+}
 
 /** Toute l'entreprise est concernée (solde bancaire, salaires) : réservé à ceux qui voient toutes les finances. */
 export const canSeeCash = (ctx: Ctx) => grantOf(ctx, "finance.read")?.scope === "all";
@@ -144,11 +155,20 @@ export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: s
 
   // ----- Salaires -----
   let payroll = cash?.payrollCents ?? null;
+  let payrollFrom: PayrollFrom = "you";
   if (payroll == null) {
-    const [l] = await tx.select({ cost: laborCost, first: sql<string | null>`min(${timeEntries.startedAt})::date::text` }).from(timeEntries).innerJoin(workers, eq(workers.id, timeEntries.workerId)).where(and(mine(timeEntries), eq(workers.kind, "employee"), sql`${timeEntries.status} <> 'rejected' and ${timeEntries.startedAt} > now() - interval '91 days'`));
-    const span = l.first ? Math.min(Math.max((Date.parse(now) - Date.parse(l.first)) / 86_400_000, 30), 91) : 91;
-    payroll = Math.round((l.cost / span) * 30.4);
-    assumptions.push(payroll ? "Salaires estimés d'après les pointages : indiquez le vrai montant dans les réglages" : "Aucun salaire compté : indiquez-les dans les réglages");
+    const team = await teamPayroll(tx, settings, companyId);
+    if (team.cents) {
+      payroll = team.cents;
+      payrollFrom = "team";
+      assumptions.push(`Salaires : ${team.people} ${team.people > 1 ? "personnes" : "personne"} à 35 h par semaine, au coût horaire de chaque fiche${team.guessed ? " (ou celui de l'entreprise quand il manque)" : ""}`);
+    } else {
+      const [l] = await tx.select({ cost: laborCost, first: sql<string | null>`min(${timeEntries.startedAt})::date::text` }).from(timeEntries).innerJoin(workers, eq(workers.id, timeEntries.workerId)).where(and(mine(timeEntries), eq(workers.kind, "employee"), sql`${timeEntries.status} <> 'rejected' and ${timeEntries.startedAt} > now() - interval '91 days'`));
+      const span = l.first ? Math.min(Math.max((Date.parse(now) - Date.parse(l.first)) / 86_400_000, 30), 91) : 91;
+      payroll = Math.round((l.cost / span) * 30.4);
+      payrollFrom = payroll ? "clock" : "none";
+      assumptions.push(payroll ? "Salaires estimés d'après les pointages : indiquez le vrai montant dans les réglages" : "Aucun salaire compté : indiquez-les dans les réglages");
+    }
   }
   for (let m = now.slice(0, 7); `${m}-01` <= end; m = addDays(lastDay(m), 1).slice(0, 7)) {
     if (payroll && lastDay(m) >= now) flows.push({ date: lastDay(m), cents: -payroll, kind: "payroll", label: "Salaires et cotisations" });
@@ -201,6 +221,7 @@ export async function cashPlanTx(tx: Tx, settings: Ctx["settings"], companyId: s
     bankUntil: balance.bankUntil,
     payrollCents: payroll,
     payrollEstimated: cash?.payrollCents == null,
+    payrollFrom,
     likely: s.likely,
     careful: s.careful,
     signed: s.signed,
@@ -221,6 +242,57 @@ export async function cashPlan(ctx: Ctx) {
   requirePerm(ctx, "finance.read");
   if (!canSeeCash(ctx)) throw forbidden("La trésorerie de l'entreprise est réservée aux personnes qui voient toutes les finances");
   return read(ctx, (tx) => cashPlanTx(tx, ctx.settings, ctx.companyId));
+}
+
+/**
+ * Ce que l'application sait déjà, pour ne demander que le solde : relevés importés d'abord, sinon les dépenses sans chantier.
+ * Les salaires viennent de l'équipe (voir teamPayroll) et suivent donc ses changements.
+ */
+async function guessTx(tx: Tx) {
+  const since = addDays(today(), -200);
+  const bank = await tx.select({ on: bankLines.bookedOn, label: bankLines.label, cents: sql<number>`-${bankLines.amountCents}`.mapWith(Number) }).from(bankLines).where(and(gt(bankLines.bookedOn, since), sql`${bankLines.amountCents} < 0`)).limit(8000);
+  const spent = await tx.select({ on: expenses.spentOn, label: expenses.label, cents: sql<number>`${expenses.amountHtCents} + ${expenses.vatCents}`.mapWith(Number) }).from(expenses).where(and(gt(expenses.spentOn, since), isNull(expenses.siteId), sql`${expenses.notes} is distinct from 'Sortie de stock'`)).limit(4000);
+  const b = guessCash(bank), e = guessCash(spent);
+  return { ...b, fixed: b.fixed.length ? b.fixed : e.fixed, fixedFrom: b.fixed.length ? ("bank" as const) : e.fixed.length ? ("expenses" as const) : null, vat: b.vat, bank: bank.length > 0 };
+}
+export type CashKnown = Awaited<ReturnType<typeof guessTx>>;
+export async function cashKnown(ctx: Ctx) {
+  requirePerm(ctx, "finance.read");
+  if (!canSeeCash(ctx)) throw forbidden();
+  return read(ctx, guessTx);
+}
+
+const canSetCash = (ctx: Ctx) => canSeeCash(ctx) && ["owner", "admin"].includes(ctx.role);
+const writeCash = async (tx: Tx, ctx: Ctx, cash: CashSettings) => {
+  // Une seule clé modifiée en base : un réglage changé ailleurs au même moment n'est pas écrasé.
+  await tx.update(companies).set({ settings: sql`${companies.settings} || ${JSON.stringify({ cash })}::jsonb` }).where(eq(companies.id, ctx.companyId));
+  await record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: ["cash"] } });
+};
+
+/** Le relevé importé donne le solde : la prévision se règle seule, puis se cale à chaque nouveau relevé. */
+export async function cashFromStatement(ctx: Ctx, balance: { cents: number; on: string }) {
+  if (!canSetCash(ctx) || balance.on > today()) return false;
+  return mutate(ctx, async (tx) => {
+    const [co] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, ctx.companyId)).for("update");
+    const cur = co.settings.cash;
+    if (cur && cur.balanceOn > balance.on) return false;
+    const at = { balanceCents: balance.cents, balanceOn: balance.on };
+    if (cur) await writeCash(tx, ctx, { ...cur, ...at });
+    else {
+      const g = await guessTx(tx);
+      await writeCash(tx, ctx, { ...at, payrollCents: g.payroll?.cents ?? null, fixed: g.fixed, vat: co.settings.legal?.vatExempt ? "none" : (g.vat ?? "monthly"), auto: true });
+    }
+    return true;
+  });
+}
+
+/** « C'est juste » : ce que l'application a compris du relevé est confirmé. */
+export async function confirmCash(ctx: Ctx) {
+  if (!canSetCash(ctx)) throw forbidden("Réservé au patron et aux administrateurs");
+  await mutate(ctx, async (tx) => {
+    const [co] = await tx.select({ settings: companies.settings }).from(companies).where(eq(companies.id, ctx.companyId)).for("update");
+    if (co.settings.cash?.auto) await writeCash(tx, ctx, { ...co.settings.cash, auto: false });
+  });
 }
 
 /** Résumé pour l'assistant : semaines, points bas et actions possibles, sans le détail jour par jour. */
@@ -245,12 +317,8 @@ const cashInput = z.object({
 });
 export async function saveCashSettings(ctx: Ctx, input: z.input<typeof cashInput>) {
   requirePerm(ctx, "finance.read");
-  if (!canSeeCash(ctx) || !["owner", "admin"].includes(ctx.role)) throw forbidden("Réservé au patron et aux administrateurs");
+  if (!canSetCash(ctx)) throw forbidden("Réservé au patron et aux administrateurs");
   const d = parse(cashInput, input);
   if (d.balanceOn > today()) throw new AppError("La date du solde ne peut pas être dans le futur", "invalid");
-  return mutate(ctx, async (tx) => {
-    // Une seule clé modifiée en base : un réglage changé ailleurs au même moment n'est pas écrasé.
-    await tx.update(companies).set({ settings: sql`${companies.settings} || ${JSON.stringify({ cash: d })}::jsonb` }).where(eq(companies.id, ctx.companyId));
-    await record(tx, ctx, { type: "company.settings_updated", entityType: "company", entityId: ctx.companyId, payload: { keys: ["cash"] } });
-  });
+  return mutate(ctx, (tx) => writeCash(tx, ctx, d));
 }

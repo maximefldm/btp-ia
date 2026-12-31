@@ -4,6 +4,7 @@ import { dataRecipients } from "@/server/services/privacy";
 import { CloseCompany } from "@/components/close-company";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Field, PageHeader, Table, Td } from "@/components/ui";
+import { callNotesSettingAction } from "@/app/_actions/call-notes";
 import { cancelClosureAction, saveRetentionAction } from "@/app/_actions/privacy";
 import { RETENTION, RETENTION_KEYS, duration, registry, retentionDays } from "@/lib/privacy";
 import { dateFr } from "@/lib/format";
@@ -54,6 +55,11 @@ export default async function PrivacyPage() {
         </Card>
 
         <div className="space-y-4">
+          <Card title="Appels entre collègues mis par écrit">
+            <p className="text-sm">{s.callNotes === false ? "Coupé : aucun appel ne peut être écrit." : "Autorisé : à chaque appel, les deux personnes doivent dire oui. Le texte n'est lu que par elles, vous n'y avez pas accès. Ne vous en servez pas pour évaluer quelqu'un."}</p>
+            <p className="mt-2 text-xs text-muted">Informez vos salariés avant (modèle ci-dessous). À partir de 50 salariés, consultez d&apos;abord votre CSE.</p>
+            <ActionForm action={callNotesSettingAction} submit={s.callNotes === false ? "Autoriser" : "Couper pour toute l'entreprise"} variant="secondary"><input type="hidden" name="on" value={s.callNotes === false ? "yes" : "no"} /></ActionForm>
+          </Card>
           <Card title="Quand une personne vous écrit">
             <ul className="list-disc space-y-1.5 pl-4 text-sm">
               <li>Vous avez un mois pour répondre à une demande d&apos;accès, de correction ou d&apos;effacement.</li>
@@ -67,7 +73,7 @@ export default async function PrivacyPage() {
             <a href="https://www.cnil.fr/fr/services-en-ligne/notifier-une-violation-de-donnees-personnelles" target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm underline">Déclarer une fuite à la CNIL</a>
           </Card>
           <Card title="À remettre à vos salariés">
-            <p className="whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{`${ctx.companyName} utilise BTP IA pour organiser les chantiers, compter les heures et échanger des documents. L'application enregistre votre nom, vos coordonnées, vos affectations, vos heures et vos absences. Le motif d'un arrêt maladie n'est pas enregistré.\n\nVotre position n'est pas enregistrée quand vous pointez, et vous n'êtes jamais suivi en continu.\n\n${aiOff ? "" : "Un assistant IA peut lire ces informations pour aider à l'organisation. Les décisions importantes qui vous concernent restent prises par une personne.\n\n"}Vous pouvez demander à voir, corriger ou effacer vos données auprès de votre employeur, ou saisir la CNIL.`}</p>
+            <p className="whitespace-pre-line rounded-lg bg-soft p-3 text-sm">{`${ctx.companyName} utilise BTP IA pour organiser les chantiers, compter les heures et échanger des documents. L'application enregistre votre nom, vos coordonnées, vos affectations, vos heures et vos absences. Le motif d'un arrêt maladie n'est pas enregistré.\n\nVotre position n'est pas enregistrée quand vous pointez, et vous n'êtes jamais suivi en continu.\n\n${aiOff ? "" : "Un assistant IA peut lire ces informations pour aider à l'organisation. Les décisions importantes qui vous concernent restent prises par une personne.\n\n"}${aiOff || s.callNotes === false ? "" : `Un appel entre collègues peut être mis par écrit et résumé, seulement si les deux personnes sont d'accord au moment de l'appel. Vous pouvez refuser sans vous justifier, et arrêter quand vous voulez. Le son n'est pas gardé. Le texte est effacé au bout de ${duration(retentionDays(s, "calls"))}, le résumé au bout d'un an. Vous deux seulement y avez accès, et il ne sert pas à vous évaluer.\n\n`}Vous pouvez demander à voir, corriger ou effacer vos données auprès de votre employeur, ou saisir la CNIL.`}</p>
             <p className="mt-2 text-xs text-muted">Modèle à relire et à adapter. S&apos;il y a un CSE, consultez-le avant la mise en service.</p>
           </Card>
         </div>

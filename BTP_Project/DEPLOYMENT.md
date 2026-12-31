@@ -12,11 +12,11 @@ Deux rôles : un rôle de migration (propriétaire des tables, `DATABASE_MIGRATI
 ## Variables
 Voir `.env.example`. Obligatoires : `DATABASE_URL`, `APP_SECRET` (32+ caractères aléatoires), `APP_URL`. IA : `ANTHROPIC_API_KEY` ou `OPENAI_COMPAT_*`. Email : `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`. Ne jamais définir `BTP_ALLOW_NO_MFA` en production.
 
-Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`) et remplacent l'application de codes des patrons par un code envoyé par email sur chaque nouvel appareil (D-075).
+Inscription : dès que `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié chez Resend) sont réglés, un code vérifie l'adresse des nouveaux comptes. Avant, personne n'est bloqué (D-073). Les mêmes réglages ouvrent « Mot de passe oublié » (`/login/oubli`).
 
 Signature des devis : le code part par `EMAIL_PROVIDER` si le service est réglé (conseillé, l'entreprise ne peut pas lire le code), sinon par la boîte mail reliée de l'entreprise, ce que le dossier de preuve mentionne. Sans l'un ni l'autre, le client ne peut pas signer en ligne. Ne jamais changer `APP_SECRET` après la mise en service.
 
-## Adresse de l'application : app.btpia.eu (D-080)
+## Adresse de l'application : app.btpia.eu (D-095)
 Bascule préparée, à faire dans cet ordre. `https://btp-pro-liard.vercel.app` reste branchée et continue de marcher : même application, mêmes données, liens et QR codes déjà envoyés compris.
 1. Vercel, projet btp-pro, Settings, Environment Variables : ajouter `APP_URL` = `https://btp-pro-liard.vercel.app`, Production seulement, puis redéployer. **Avant tout ajout de domaine** : sans `APP_URL`, le déploiement suivant prend seul le domaine le plus court, donc une adresse peut-être pas encore prête.
 2. Déployer le code qui reconnaît `btpia.eu` (`src/lib/own-domain.ts`). Avant lui, app.btpia.eu serait pris pour le site d'un artisan.
@@ -27,7 +27,7 @@ Bascule préparée, à faire dans cet ordre. `https://btp-pro-liard.vercel.app` 
 7. Services déjà réglés seulement : ajouter les adresses de retour et webhooks à la nouvelle adresse chez Google, Microsoft, Meta, LinkedIn, Stripe, Telnyx (liste dans « Branchements »), sans retirer les anciennes.
 8. GitHub, Settings, Secrets and variables, Actions, Variables : `CAP_SERVER_URL` = `https://app.btpia.eu`, avant la première version signée iPhone et Android. Mettre aussi la nouvelle adresse par défaut dans `.github/workflows/windows.yml` et `ios/App/App/Info.plist`, puis relancer l'essai Windows.
 
-Chaque adresse a sa propre connexion : sur la nouvelle, chacun se reconnecte, réactive ses notifications, et envoie d'abord ce qui attend hors ligne sur l'ancienne. Une application Windows installée depuis l'ancienne adresse continue de marcher sur l'ancienne ; pour passer à la nouvelle, la réinstaller depuis app.btpia.eu. Après l'étape 6, un paiement ou un branchement commencé sur l'ancienne revient sur la nouvelle et peut demander de se reconnecter.
+Chaque adresse a sa propre connexion : sur la nouvelle, chacun se reconnecte, réactive ses notifications et Face ID ou l'empreinte (la clé est liée à l'adresse, D-085 ; après l'étape 6 elle ne marche plus sur l'ancienne, le mot de passe si), et envoie d'abord ce qui attend hors ligne sur l'ancienne. Une application Windows installée depuis l'ancienne adresse continue de marcher sur l'ancienne ; pour passer à la nouvelle, la réinstaller depuis app.btpia.eu. Après l'étape 6, un paiement ou un branchement commencé sur l'ancienne revient sur la nouvelle et peut demander de se reconnecter.
 Retour en arrière : remettre `APP_URL` à l'ancienne valeur et redéployer. Garder le CNAME tant que des liens en app.btpia.eu circulent.
 
 ## Sauvegardes et restauration
@@ -60,7 +60,6 @@ Ordre à respecter : appliquer une migration sur Supabase avant de pousser la br
    - `DATABASE_URL` : URL « Transaction pooler » (port 6543) de Supabase, avec `btp_app.<ref>` comme utilisateur et le mot de passe ci-dessus. Connexion chiffrée automatiquement (`DATABASE_CA_CERT` en option pour vérifier le certificat).
    - `DATABASE_PREPARE=1` : seulement avec le pooler dédié (offre Pro) ou une connexion directe. Le pooler partagé (`*.pooler.supabase.com:6543`) refuse les requêtes préparées : l'application tomberait en erreur.
    - `APP_SECRET` : 32 caractères ou plus, aléatoires.
-   - `BTP_ALLOW_NO_MFA=1` pour la démo uniquement.
    - Plus tard : `ANTHROPIC_API_KEY`, puis S3 (Supabase Storage) pour garder les fichiers.
 3. Le script `vercel-build` crée les données de démo au premier déploiement (idempotent, jamais d'admin plateforme sur Vercel). `APP_URL` prend l'adresse de production Vercel par défaut.
 
@@ -94,5 +93,6 @@ Variables listées dans `.env.example` (section « Branchements par entreprise �
 ## Appels entre collègues
 - Relais : compte Cloudflare, Realtime > TURN Server > Create. Copier l'identifiant et le jeton dans `CLOUDFLARE_TURN_KEY_ID` et `CLOUDFLARE_TURN_API_TOKEN` (Vercel, Production), puis redéployer. Sans eux, l'appel ne marche que lorsque les deux réseaux acceptent une liaison directe.
 - Coût : 1 000 Go gratuits par mois, puis 0,05 $ par Go.
+- Appels mis par écrit et brief (T-168) : le bouton « Écrire l'appel » apparaît dès que `MISTRAL_API_KEY` est là (à défaut `ELEVENLABS_API_KEY`) ; le brief et les actions demandent `ANTHROPIC_API_KEY`. Seules les paroles sont envoyées, pas les silences. Prix public de Voxtral Small Transcribe : 0,004 $ par minute, compté 0,0044 $ sur le serveur européen (`SPEECH_PRICE_USD`), plus quelques centimes de Claude par brief. Tout est compris dans le budget IA.
 - Notifications du navigateur : clés déduites d'APP_SECRET si `VAPID_*` est vide.
 - Sonnerie des applications, même fermées : `APNS_*` et `FCM_SERVICE_ACCOUNT` (voir MAGASINS.md). La même clé Apple sert aux notifications et aux appels.

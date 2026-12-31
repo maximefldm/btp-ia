@@ -20,7 +20,8 @@ export default function PrivacyPolicyPage() {
           <li>Votre compte : nom, email, téléphone si vous le donnez, mot de passe chiffré, connexions (date, adresse IP, appareil).</li>
           <li>Le travail de l&apos;entreprise : clients, chantiers, tâches, devis, factures, dépenses, heures, absences, messages, documents.</li>
           <li>Les photos, vidéos et sons que vous choisissez d&apos;envoyer ou d&apos;enregistrer.</li>
-          <li>Vos appels entre collègues : qui a appelé qui, la date et la durée, gardés un an. La conversation, elle, n&apos;est jamais enregistrée.</li>
+          <li>Vos appels entre collègues : qui a appelé qui, la date et la durée, gardés un an. Le son n&apos;est jamais gardé.</li>
+          <li>Si vous et votre collègue êtes tous les deux d&apos;accord, un appel peut être mis par écrit : le texte, gardé six mois au plus, et un résumé, gardé un an. Vous deux seulement pouvez les lire et les effacer. Vous pouvez refuser, ou arrêter pendant l&apos;appel.</li>
           <li>Votre position n&apos;est pas enregistrée quand vous pointez vos heures, et vous n&apos;êtes jamais suivi.</li>
           <li>L&apos;adresse technique de votre téléphone, si vous activez les notifications.</li>
         </ul>

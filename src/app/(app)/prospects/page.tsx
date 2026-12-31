@@ -6,9 +6,10 @@ import { listProspects, PROSPECT_STATUSES, prospectStats } from "@/server/servic
 import { FileUp } from "lucide-react";
 import { AddPanel } from "@/components/add-panel";
 import { PhotoIntro } from "@/components/photo-card";
+import { Asks } from "@/components/asks";
+import { dayChoices } from "@/lib/ask-quick";
 import { ActionForm } from "@/components/action-form";
-import { ProspectFields } from "@/components/prospect-fields";
-import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td } from "@/components/ui";
+import { Badge, Card, Empty, Field, LinkButton, PageHeader, Select, Table, Td, TextArea } from "@/components/ui";
 import { createProspectAction, importProspectsAction } from "@/app/_actions/prospects";
 import { Bars, PALETTE } from "@/components/charts";
 import { dateFr, PROSPECT_SOURCE, PROSPECT_STATUS } from "@/lib/format";
@@ -29,8 +30,15 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Pr
         subtitle="Annonces de travaux, demandes reçues, prospects et campagnes email. Aucune campagne ne part sans validation."
         actions={
           <>
-            {write && <AddPanel label="Ajouter un prospect"><ActionForm action={createProspectAction} submit="Ajouter">
-                <ProspectFields />
+            {write && <AddPanel label="Ajouter un prospect"><ActionForm action={createProspectAction} hideSubmit>
+                <Asks submit="Ajouter" asks={[
+                  { q: "Un professionnel ou un particulier ?", bare: true, quick: [{ name: "kind", options: [{ value: "company", label: "Un professionnel" }, { value: "individual", label: "Un particulier" }], only: true, go: true }], fields: <Select label="Type" name="kind" options={[{ value: "company", label: "Professionnel" }, { value: "individual", label: "Particulier" }]} /> },
+                  { q: "Comment s'appelle-t-il ?", bare: true, fields: <Field label="Nom (entreprise ou personne)" name="name" required maxLength={200} /> },
+                  { q: "Comment le joindre ?", fields: <><Field label="Contact" name="contactName" /><Field label="Téléphone" name="phone" type="tel" /><Field label="Email" name="email" type="email" /><Field label="Ville" name="city" /></> },
+                  { q: "Comment l'avez-vous connu ?", why: "La loi demande de le savoir avant d'écrire ou d'appeler.", bare: true, quick: [{ name: "legalBasis", options: [{ value: "request", label: "Il m'a contacté" }, { value: "consent", label: "Il a donné son accord" }, { value: "legitimate_interest", label: "C'est un professionnel que je vise" }], only: true, go: true }], fields: <Select label="Base légale" name="legalBasis" defaultValue="legitimate_interest" options={[{ value: "legitimate_interest", label: "Intérêt légitime (professionnel)" }, { value: "consent", label: "Consentement recueilli" }, { value: "request", label: "Demande reçue (réponse seulement)" }]} /> },
+                  { q: "Quand et comment a-t-il donné son accord ?", when: { name: "legalBasis", is: ["consent"] }, fields: <><Field label="Accord donné le" name="consentAt" type="date" /><Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} placeholder="Formulaire du site, salon…" /></> },
+                  { q: "Quand le recontacter ?", why: "Rien n'est obligatoire.", quick: [{ name: "nextActionAt", options: dayChoices() }], fields: <><Field label="Prochaine action le" name="nextActionAt" type="date" /><Field label="Segment" name="segment" placeholder="Syndic, architecte…" /><TextArea label="Notes" name="notes" rows={2} maxLength={4000} className="sm:col-span-2" /></> },
+                ]} />
               </ActionForm></AddPanel>}
             {write && <AddPanel label="Importer un fichier" variant="secondary" icon={<FileUp size={17} aria-hidden />}><ActionForm action={importProspectsAction} submit="Importer" variant="secondary">
                 <div className="space-y-3">

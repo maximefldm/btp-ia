@@ -29,6 +29,7 @@ import { listConversations } from "@/server/ai/assistant";
 import { canWebsite } from "@/server/services/websites";
 import { canConnect } from "@/server/services/connect";
 import { canCall } from "@/server/services/calls";
+import { canAskNotes, noteRecipients, notesOpen } from "@/server/services/call-notes";
 import { CallCenter } from "@/components/call-center";
 import { LiveUpdates } from "@/components/live-updates";
 import { AppBadge, InstallLink } from "@/components/install-app";
@@ -41,10 +42,15 @@ import { dateFr } from "@/lib/format";
 import Link from "@/components/link";
 import { nativeApp } from "@/server/lib/native";
 import { aiRecipients } from "@/server/services/privacy";
+import { Guide } from "@/components/guide";
+import { guidePending, guideView, workerView } from "@/server/services/guide";
 import { logoutAction, switchCompanyAction } from "@/app/_actions/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireCtx();
+  // Première arrivée : la conversation avec l'assistant, et rien d'autre avant la fin, quelle que soit l'adresse demandée.
+  const guide = await guidePending(ctx);
+  if (guide) return <div className="flex min-h-dvh" data-speech={speechConfigured() && can(ctx, "ai.use") ? "" : undefined}><Guide who={guide} view={guide === "owner" ? await guideView(ctx) : await workerView(ctx)} locked /></div>;
   const [companies, [unread], unreadMessages, unreadInbox, highRisks, pendingAbs, talks] = await Promise.all([
     companiesOf(ctx.userId),
     read(ctx, (tx) => tx.select({ n: count() }).from(notifications).where(and(eq(notifications.userId, ctx.userId), isNull(notifications.readAt)))),
@@ -165,7 +171,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </ModuleFrame>
       <LiveUpdates />
       <AppBadge count={unread.n} />
-      {canCall(ctx) && <CallCenter />}
+      {canCall(ctx) && <CallCenter notes={notesOpen(ctx) ? { ask: canAskNotes(ctx), to: noteRecipients() } : undefined} />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && ctx.role !== "client" && <VoiceTalk ready={aiConfigured()} server={speechConfigured()} natural={voiceConfigured()} leader={ctx.role === "owner"} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}

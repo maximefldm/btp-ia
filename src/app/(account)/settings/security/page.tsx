@@ -6,35 +6,38 @@ import { aiRecipients } from "@/server/services/privacy";
 import { saveAiConsentAction } from "@/app/_actions/ai";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, PageHeader } from "@/components/ui";
+import { QuickLoginSetup } from "@/components/quick-login-setup";
+import { passkeyRemoveAction } from "@/app/_actions/passkeys";
+import { listPasskeys, passkeysOn } from "@/server/services/passkeys";
+import { sharedAccount } from "@/server/auth/session";
 import { TotpSetup } from "@/components/totp-setup";
-import { loginCodeReady } from "@/server/services/login-code";
-import { changePasswordAction, deleteAccountAction, logoutAction, emailInsteadOfAppAction } from "@/app/_actions/auth";
+import { changePasswordAction, deleteAccountAction, logoutAction, disableTotpAction } from "@/app/_actions/auth";
 
 export const metadata = { title: "Sécurité" };
 
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ setup2fa?: string }> }) {
   const s = await requireUser();
   const { setup2fa } = await searchParams;
-  // Première connexion : une seule chose à faire, le reste de la page attendra.
+  // Administration de BTP IA (/admin) : seul endroit où la double authentification est imposée.
   // Code juste confirmé : Next.js refait la page dans la réponse, elle doit rester en place jusqu'à l'ouverture de la suite (`useGo`).
-  if (setup2fa && (!s.u.totpEnabled || (await headers()).has("next-action")))
+  if (setup2fa && s.u.isPlatformAdmin && (!s.u.totpEnabled || (await headers()).has("next-action")))
     return (
       <div className="max-w-lg">
-        <PageHeader back={false} title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour les patrons et administrateurs." />
+        <PageHeader back={false} title="Protégez votre compte" subtitle="Une minute, une seule fois. Obligatoire pour l'administration de BTP IA." />
         <Card>
           <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm">
             <li>Installez une application de codes sur votre téléphone, par exemple Google Authenticator ou Microsoft Authenticator (gratuites).</li>
             <li>Appuyez sur le bouton ci-dessous et ajoutez BTP IA dans cette application.</li>
             <li>Recopiez le code à 6 chiffres qu&apos;elle affiche.</li>
           </ol>
-          <TotpSetup next="/signup/pret" />
+          <TotpSetup next="/admin" />
         </Card>
         <p className="mt-3 text-sm text-muted">Ce code vous sera demandé à chaque connexion. Même avec votre mot de passe, personne d&apos;autre ne pourra entrer.</p>
         <form action={logoutAction} className="mt-4"><button className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Se déconnecter</button></form>
       </div>
     );
-  const byEmail = loginCodeReady();
-  const [ctx, onlyOwner] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id)]);
+  const [ctx, onlyOwner, quickHere, keys] = await Promise.all([getCtx({ evenLocked: true }), onlyOwnerSomewhere(s.u.id), passkeysOn(), listPasskeys(s.u.id)]);
+  const quick = quickHere && !sharedAccount(s.u.email);
   return (
     <>
       <PageHeader title="Sécurité du compte" subtitle={s.u.email} />
@@ -42,21 +45,34 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <Card title="Double authentification">
           {s.u.totpEnabled ? (
             <>
-              <p className="text-sm text-ok">Active, avec votre application de codes.</p>
-              {byEmail && (
-                <ActionForm action={emailInsteadOfAppAction} submit="Recevoir plutôt le code par email" variant="secondary" className="mt-3 space-y-2">
-                  <p className="text-sm text-muted">Plus simple : un code par email, seulement quand vous utilisez un nouvel appareil.</p>
-                  <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
-                </ActionForm>
-              )}
+              <p className="text-sm text-ok">Active : un code de votre application est demandé à chaque connexion.</p>
+              <ActionForm action={disableTotpAction} submit="La désactiver" variant="secondary" className="mt-3 space-y-2">
+                <Field label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
+              </ActionForm>
             </>
           ) : (
             <>
-              {byEmail && <p className="mb-3 text-sm">Patrons et administrateurs reçoivent un code par email sur chaque nouvel appareil. Vous pouvez préférer une application de codes :</p>}
+              <p className="mb-3 text-sm">Facultative. À chaque connexion, un code s&apos;ajoute à votre mot de passe. Il faut une application de codes sur votre téléphone.</p>
               <TotpSetup />
             </>
           )}
         </Card>
+        {(quick || keys.length > 0) && (
+          <Card title="Entrer sans mot de passe">
+            <p className="mb-3 text-sm">Avec votre visage, votre empreinte ou le code de votre appareil. Ils n&apos;en sortent jamais. Changer de mot de passe retire tous les appareils.</p>
+            {keys.length > 0 && (
+              <ul className="mb-3 divide-y divide-line border-y border-line">
+                {keys.map((k) => (
+                  <li key={k.id} className="flex items-center gap-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1"><span className="block font-medium">{k.device}</span><span className="text-muted">Activé le {k.createdAt.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}</span></span>
+                    <ActionForm action={passkeyRemoveAction} submit="Retirer" variant="secondary"><input type="hidden" name="id" value={k.id} /></ActionForm>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {quick && <QuickLoginSetup />}
+          </Card>
+        )}
         <Card title="Mot de passe">
           <ActionForm action={changePasswordAction} submit="Modifier" className="space-y-2">
             <Field label="Mot de passe actuel" name="current" type="password" autoComplete="current-password" required />

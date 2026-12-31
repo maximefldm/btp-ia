@@ -2,11 +2,13 @@ import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, text, u
 import { companyId, createdAt, deletedAt, id, ts, updatedAt } from "./_common";
 import { sql } from "drizzle-orm";
 import { clients, sites } from "./core";
-import { siteDrawings } from "./operations";
+import { inboxMessages } from "./integrations";
+import { calls, siteDrawings } from "./operations";
 import type { Permission } from "@/server/permissions/catalog";
 import type { ComparisonPoint } from "@/lib/quality";
 import type { EvidenceKind, EvidenceNature } from "@/lib/evidence";
 import type { CaptureAction, CapturePoint } from "@/lib/capture";
+import type { NoteAction, NoteLine, NotePoint, NoteStatus } from "@/lib/call-notes";
 import type { DrawingData } from "@/lib/drawing";
 import type { RiskCertainty, RiskDatum } from "@/lib/risks";
 import type { SourcingNeed, SourcingResult, SourcingWeights } from "@/lib/sourcing";
@@ -500,4 +502,38 @@ export const siteCaptures = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [index("site_captures_site_idx").on(t.siteId, t.createdAt), index("site_captures_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * Appel écrit. Rien n'est transcrit sans l'accord des deux personnes, et le son n'est jamais gardé.
+ * Un appel pris par l'agent vocal n'a que le brief : son texte reste dans le message reçu.
+ * Le texte part avec la durée « Transcriptions d'appels », le brief avec l'historique de l'appel (un an).
+ */
+export const callNotes = pgTable(
+  "call_notes",
+  {
+    id: id(),
+    companyId: companyId(),
+    callId: uuid("call_id").references(() => calls.id, { onDelete: "cascade" }),
+    inboxMessageId: uuid("inbox_message_id").references(() => inboxMessages.id, { onDelete: "cascade" }),
+    status: text("status").$type<NoteStatus>().notNull().default("asked"),
+    askedBy: uuid("asked_by"), // membre qui a proposé d'écrire l'appel
+    refusedBy: uuid("refused_by"),
+    agreedAt: ts("agreed_at"),
+    lines: jsonb("lines").$type<NoteLine[]>().notNull().default([]),
+    startedAt: ts("started_at"),
+    tries: integer("tries").notNull().default(0),
+    summary: text("summary"),
+    points: jsonb("points").$type<NotePoint[]>().notNull().default([]),
+    actions: jsonb("actions").$type<NoteAction[]>().notNull().default([]),
+    unsure: text("unsure"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("call_notes_call_uq").on(t.callId),
+    uniqueIndex("call_notes_inbox_uq").on(t.inboxMessageId),
+    index("call_notes_company_idx").on(t.companyId, t.createdAt),
+    index("call_notes_open_idx").on(t.createdAt).where(sql`status in ('asked', 'refused', 'on', 'stopped', 'briefing')`),
+  ],
 );

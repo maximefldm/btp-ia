@@ -5,7 +5,7 @@ import { z } from "zod";
 import { and, eq, gt, isNull, like, ne, or, sql } from "drizzle-orm";
 import { generateSecret, generateURI, verify } from "otplib";
 import { db, withSystem, withTenant } from "../db";
-import { automations, clients, companies, invitations, memberships, pushSubscriptions, resourceShares, sessions, users, workers, type CompanySettings } from "../db/schema";
+import { automations, clients, companies, invitations, memberships, pushSubscriptions, resourceShares, passkeys, sessions, users, workers, type CompanySettings } from "../db/schema";
 import { hashPassword, verifyPassword } from "../auth/password";
 import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto";
 import { AppError } from "../lib/errors";
@@ -14,7 +14,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import type { Role } from "../permissions/catalog";
 import { record } from "../events/record";
 import { DEFAULT_AUTOMATIONS } from "./automations";
-import { mutate, parse, read } from "./_base";
+import { mutate, parse } from "./_base";
 import { TRUST_KEYS } from "@/lib/assistant-trust";
 import type { Theme } from "@/lib/theme";
 import { readProfile, TEAM_SIZES } from "@/lib/signup";
@@ -130,6 +130,7 @@ export async function changePassword(userId: string, current: string, next: stri
   await db.transaction(async (tx) => {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
     await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
+    await tx.delete(passkeys).where(eq(passkeys.userId, userId));
   });
   await silenceDevices(userId);
 }
@@ -228,7 +229,7 @@ export async function acceptInvitation(token: string, userId: string) {
 const opt = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
 export const companySettingsInput = z.object({
   name: z.string().trim().min(1).max(200).optional(),
-  siret: z.string().trim().regex(/^\d{14}$/, "SIRET : 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
+  siret: z.string().trim().regex(/^\d{14}$/, "il faut 14 chiffres").nullish().or(z.literal("")).transform((v) => v || null),
   vatNumber: opt(20),
   trades: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   address: opt(300),
@@ -308,11 +309,6 @@ export const DASHBOARD_WIDGETS = [
   { key: "invoices", label: "Factures impayées" },
   { key: "automations", label: "Fait pour vous cette semaine" },
 ] as const;
-
-export async function myPreferences(ctx: Ctx) {
-  const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
-  return m?.p ?? {};
-}
 
 /** Sombre ou clair : retenu dans toutes les entreprises de la personne. */
 export const saveTheme = (userId: string, theme: Theme) =>

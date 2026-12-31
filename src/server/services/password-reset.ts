@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
-import { sessions, users } from "../db/schema";
+import { passkeys, sessions, users } from "../db/schema";
 import { hashPassword } from "../auth/password";
 import { sharedAccount } from "../auth/session";
 import { sendEmail } from "../integrations/email";
@@ -62,7 +62,7 @@ async function deliver(u: User, subject: string, body: string) {
   if (!r.sent) console.error("[mot de passe] email non parti", u.id, r.reason);
 }
 
-/** Code bon : nouveau mot de passe, tous les appareils déconnectés. La double authentification reste demandée ensuite. */
+/** Code bon : nouveau mot de passe, tous les appareils déconnectés. La double authentification reste demandée à ceux qui l'ont activée. */
 export async function finishReset(rawCode: string, next: string): Promise<User> {
   const ask = await currentReset();
   if (!ask) throw new AppError("Ce code n'est plus valable. Demandez-en un nouveau.", "invalid");
@@ -80,7 +80,10 @@ export async function finishReset(rawCode: string, next: string): Promise<User> 
       .set({ passwordHash, failedLogins: 0, lockedUntil: null, emailToConfirm: false, emailCodeHash: null, emailCodeExpiresAt: null, emailCodeTries: 0 })
       .where(and(eq(users.id, u.id), eq(users.passwordHash, u.passwordHash)))
       .returning();
-    if (row) await tx.delete(sessions).where(eq(sessions.userId, u.id));
+    if (row) {
+      await tx.delete(sessions).where(eq(sessions.userId, u.id));
+      await tx.delete(passkeys).where(eq(passkeys.userId, u.id));
+    }
     return row;
   });
   if (!done) throw new AppError("Ce code a déjà servi. Demandez-en un nouveau.", "conflict");

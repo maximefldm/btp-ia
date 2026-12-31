@@ -2,9 +2,9 @@ import Link from "@/components/link";
 import { ArrowDownRight, ArrowUpRight, TriangleAlert, TrendingDown, Wallet } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { cashPlan } from "@/server/services/cash";
+import { cashKnown, cashPlan } from "@/server/services/cash";
 import { AddPanel } from "@/components/add-panel";
-import { CashGuide } from "@/components/cash-guide";
+import { CashFound, CashGuide, StatementDrop } from "@/components/cash-guide";
 import { MoneyCurve } from "@/components/money-curve";
 import { CashSettingsForm } from "@/components/cash-settings";
 import { Card, LinkButton, PageHeader, Stat } from "@/components/ui";
@@ -26,8 +26,14 @@ export default async function CashPage() {
   const billSum = p.toBill.reduce((s, c) => s + c.cents, 0);
   const inSum = p.weeks.reduce((s, w) => s + w.inCents, 0);
   const outSum = p.weeks.reduce((s, w) => s + w.outCents, 0);
+  const known = manage && !p.configured ? await cashKnown(ctx) : null;
+  const vatExempt = !!ctx.settings.legal?.vatExempt;
+  const canImport = manage && can(ctx, "payments.write");
   const settings = manage && (
-    <CashSettingsForm key={JSON.stringify(p.settings)} initial={p.settings} today={p.today} balanceCents={p.configured ? p.balanceCents : null} payrollHint={p.payrollEstimated && p.payrollCents ? euros(p.payrollCents) : null} vatExempt={!!ctx.settings.legal?.vatExempt} />
+    <>
+    {canImport && <div className="mb-6"><StatementDrop /></div>}
+    <CashSettingsForm key={JSON.stringify(p.settings)} initial={p.settings} today={p.today} balanceCents={p.configured ? p.balanceCents : null} payrollHint={p.payrollEstimated && p.payrollCents ? euros(p.payrollCents) : null} vatExempt={vatExempt} />
+    </>
   );
   return (
     <>
@@ -38,9 +44,10 @@ export default async function CashPage() {
             {/* eslint-disable-next-line @next/next/no-img-element -- photo fournie avec l'application. */}
             <img src="/site-artisan/menuisier.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
           </div>
-          <div className="p-5 sm:p-8"><CashGuide today={p.today} payrollHint={p.payrollEstimated && p.payrollCents ? euros(p.payrollCents) : null} vatExempt={!!ctx.settings.legal?.vatExempt} /></div>
+          <div className="p-5 sm:p-8"><CashGuide today={p.today} payroll={known?.payroll ? { cents: known.payroll.cents, from: "bank" } : { cents: p.payrollCents ?? 0, from: p.payrollFrom }} fixed={known?.fixed ?? []} fixedFrom={known?.fixedFrom ?? null} vat={known?.vat ?? null} vatExempt={vatExempt} canImport={canImport} /></div>
         </section>
       ) : <p className="mb-4 rounded-xl border border-line bg-soft px-4 py-3 text-[15px]">Le solde du compte manque. Seul le patron ou un administrateur peut le donner.</p>)}
+      {p.settings?.auto && manage && <CashFound payroll={p.payrollCents ?? 0} fixed={p.settings.fixed} vat={p.settings.vat} balance={euros(p.balanceCents)} />}
       {alarm && (
         <div role="status" className={`mb-4 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${alarm.sure ? "border-danger-line bg-danger-soft" : "border-warn-line bg-warn-soft"}`}>
           <TriangleAlert size={18} className={`mt-0.5 shrink-0 ${alarm.sure ? "text-danger" : "text-warn"}`} aria-hidden />
@@ -54,7 +61,7 @@ export default async function CashPage() {
         <MoneyCurve title={p.configured ? "Votre argent en banque" : "Ce qui va entrer et sortir, en partant de zéro"} relative={!p.configured} main={{ label: "Le plus probable", days: p.likely.days }} worse={{ label: "Si vos clients paient en retard", days: p.careful.days }} compare={p.signed ? { label: "Avec les devis en attente", days: p.signed.days } : undefined} />
       </div>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Aujourd'hui" icon={<Wallet size={14} aria-hidden />} value={p.configured ? euros(p.balanceCents) : "—"} hint={p.configured ? (p.bankUntil ? `relevé importé jusqu'au ${short(p.bankUntil)}` : `solde saisi le ${short(p.settings!.balanceOn)}, mis à jour depuis`) : "solde à renseigner"} />
+        <Stat label="Aujourd'hui" icon={<Wallet size={14} aria-hidden />} value={p.configured ? euros(p.balanceCents) : "—"} hint={p.configured ? (p.bankUntil ? `relevé importé jusqu'au ${short(p.bankUntil)}` : `solde saisi le ${short(p.settings!.balanceOn)}, suit vos encaissements et vos dépenses`) : "solde à renseigner"} />
         <Stat label="Point le plus bas" icon={<TrendingDown size={14} aria-hidden />} tone={p.configured && p.likely.low.balance < 0 ? "danger" : undefined} value={euros(p.likely.low.balance)} hint={`le ${day(p.likely.low.date)}`} />
         <Stat label="Entrées prévues" icon={<ArrowUpRight size={14} aria-hidden />} value={euros(inSum)} hint="sur 13 semaines" />
         <Stat label="Sorties prévues" icon={<ArrowDownRight size={14} aria-hidden />} value={euros(outSum)} hint="sur 13 semaines" />
