@@ -19,7 +19,7 @@ const SHOTS = [
   ["8-terrain", "Pointage et photos, même sans réseau"],
   ["9-assistant", "Demandez, l'assistant s'en charge"],
   ["2-chantiers", "Tous vos chantiers en photos"],
-  ["5-messages", "Emails, WhatsApp, SMS et appels au même endroit"],
+  ["5-messages", "Tous vos messages clients au même endroit"],
 ];
 const font = readFileSync("node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2").toString("base64");
 const head = Math.round(h * 0.17);

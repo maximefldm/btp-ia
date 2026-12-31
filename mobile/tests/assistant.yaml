@@ -8,7 +8,14 @@ name: assistant
     when: { visible: "Tout" }
     commands:
       - tapOn: "Écrire à l.assistant"
-      - extendedWaitUntil: { visible: "L.assistant peut se tromper.*", timeout: 30000 }
+      - extendedWaitUntil: { visible: "Que peut-il faire seul.*|.*on fait quoi.*", timeout: 30000 }
+      # Première ouverture : les choix proposés sont gardés, le bouton est en bas du réglage.
+      - runFlow:
+          when: { visible: "Que peut-il faire seul.*" }
+          commands:
+            - scrollUntilVisible: { element: "C.est parti", direction: DOWN, timeout: 60000 }
+            - tapOn: "C.est parti"
+            - extendedWaitUntil: { notVisible: "Que peut-il faire seul.*", timeout: 30000 }
 - runFlow:
     when: { notVisible: "Tout" }
     commands:
