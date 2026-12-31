@@ -18,8 +18,8 @@ const SHOTS = [
   ["6-devis", "Vos devis, du brouillon à l'accord"],
   ["8-terrain", "Pointage et photos, même sans réseau"],
   ["9-assistant", "Demandez, l'assistant s'en charge"],
-  ["2-chantiers", "Tous vos chantiers sur un calendrier"],
-  ["5-messages", "Les messages rangés par chantier"],
+  ["2-chantiers", "Tous vos chantiers en photos"],
+  ["5-messages", "Emails, WhatsApp, SMS et appels au même endroit"],
 ];
 const font = readFileSync("node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2").toString("base64");
 const head = Math.round(h * 0.17);
