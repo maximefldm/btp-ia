@@ -12,6 +12,7 @@ import { requirePerm, type Ctx } from "../permissions";
 import { findByExternalId, getConnection, patchConnection, providerReady, refuseTestCompany, upsertConnection, type Connection } from "../integrations/connections";
 import { attachNumber, cancelOrder, NOTICE, orderNumber, orderState, type PhoneConfig, type SmsIn } from "../integrations/phone";
 import { mutate, parse, read } from "./_base";
+import { openInboxNote } from "./call-notes";
 import { companyLeaders, ingestInbound } from "./inbox";
 
 /** Numéro de l'entreprise : attribution, appels pris par l'agent vocal, SMS reçus. */
@@ -188,17 +189,18 @@ export async function updateCall(callId: string, history: unknown, at: string) {
   });
 }
 
-/** Fin de l'appel : le message est complet, le patron est prévenu une seule fois. */
+/** Fin de l'appel : le message est complet, le patron est prévenu une seule fois. Renvoie le brief à préparer : il s'ajoutera au message. */
 export async function closeCall(callId: string) {
-  await withSystem(async (tx) => {
+  return withSystem(async (tx) => {
     const [m] = await tx
       .update(inboxMessages)
       .set({ meta: sql`${inboxMessages.meta} - 'open'`, body: sql`case when ${inboxMessages.body} = 'Appel en cours…' then 'Appel sans message' else ${inboxMessages.body} end` })
       .where(and(eq(inboxMessages.channel, "call"), eq(inboxMessages.externalId, callId), sql`${inboxMessages.meta}->>'open' = 'true'`))
       .returning();
-    if (!m) return;
+    if (!m) return null;
     await tx.insert(domainEvents).values({ companyId: m.companyId, type: "inbox.received", entityType: "inbox_message", entityId: m.id, payload: { channel: "call", clientId: m.clientId, from: m.fromAddr }, actorKind: "system" });
     await notify(tx, m.companyId, await companyLeaders(tx, m.companyId), { type: "inbox.received", title: `Appel de ${m.fromAddr ?? "numéro masqué"}`, body: m.body.slice(0, 300), link: `/inbox?m=${m.id}`, priority: 1 });
+    return openInboxNote(tx, m);
   });
 }
 

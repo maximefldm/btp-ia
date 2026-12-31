@@ -2,18 +2,20 @@ import "server-only";
 import { z } from "zod";
 import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { withSystem, type Tx } from "../db";
-import { calls, memberships, siteAssignments, sites, users, workers } from "../db/schema";
+import { callNotes, calls, memberships, siteAssignments, sites, users, workers } from "../db/schema";
 import { accessibleSiteIds, can, requirePerm, type Ctx } from "../permissions";
 import type { Role } from "../permissions/catalog";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { notify } from "../events/processor";
 import { parse, read, zId } from "./_base";
+import { NOTE_OVER } from "@/lib/call-notes";
 import { RING_SECONDS } from "@/lib/calls";
 
 /**
  * Appels voix et vidéo entre membres d'une même entreprise.
- * Le serveur met les deux appareils en relation ; la conversation va ensuite de l'un à l'autre, chiffrée, sans enregistrement.
+ * Le serveur met les deux appareils en relation ; la conversation va ensuite de l'un à l'autre, chiffrée, sans aucun son gardé.
  * L'historique n'est visible que des deux personnes concernées, pas de la direction.
+ * Écrire un appel est à part, avec l'accord des deux : voir call-notes.ts.
  */
 type Call = typeof calls.$inferSelect;
 
@@ -73,10 +75,11 @@ export async function callHistory(ctx: Ctx) {
     const rows = await tx.select().from(calls).where(and(mine(ctx), or(eq(calls.status, "ended"), eq(calls.status, "missed"), eq(calls.status, "declined"), eq(calls.status, "busy")))).orderBy(desc(calls.createdAt)).limit(30);
     const ids = [...new Set(rows.map((c) => (c.callerMembershipId === ctx.membershipId ? c.calleeMembershipId : c.callerMembershipId)))];
     const names = ids.length ? await tx.select({ id: memberships.id, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.companyId, ctx.companyId), inArray(memberships.id, ids))) : [];
+    const written = new Set(rows.length ? (await tx.select({ id: callNotes.callId }).from(callNotes).where(and(inArray(callNotes.callId, rows.map((c) => c.id)), inArray(callNotes.status, NOTE_OVER)))).map((n) => n.id) : []);
     return rows.map((c) => {
       const outgoing = c.callerMembershipId === ctx.membershipId;
       const other = outgoing ? c.calleeMembershipId : c.callerMembershipId;
-      return { id: c.id, outgoing, membershipId: other, name: names.find((n) => n.id === other)?.name ?? "Ancien collègue", video: c.video, status: c.status, at: c.createdAt, seconds: c.answeredAt && c.endedAt ? Math.max(0, Math.round((c.endedAt.getTime() - c.answeredAt.getTime()) / 1000)) : null };
+      return { id: c.id, written: written.has(c.id), outgoing, membershipId: other, name: names.find((n) => n.id === other)?.name ?? "Ancien collègue", video: c.video, status: c.status, at: c.createdAt, seconds: c.answeredAt && c.endedAt ? Math.max(0, Math.round((c.endedAt.getTime() - c.answeredAt.getTime()) / 1000)) : null };
     });
   });
 }
@@ -138,11 +141,14 @@ export async function incomingCall(ctx: Ctx) {
   });
 }
 
-async function loadCall(tx: Tx, ctx: Ctx, id: string) {
+export async function loadCall(tx: Tx, ctx: Ctx, id: string) {
   const [c] = await tx.select().from(calls).where(and(eq(calls.id, parse(zId, id)), mine(ctx))).for("update");
   if (!c) throw notFound("Appel");
   return { c, caller: c.callerMembershipId === ctx.membershipId };
 }
+
+/** L'appel est-il à la personne connectée ? */
+export const ownCall = (ctx: Ctx, id: string) => read(ctx, async (tx) => (await loadCall(tx, ctx, id)).c.id);
 
 /** État d'un appel pour l'un des deux appareils : c'est aussi le signe de vie de celui-ci. */
 export async function callState(ctx: Ctx, id: string, device: string) {
@@ -189,7 +195,7 @@ export async function updateCall(ctx: Ctx, id: string, input: unknown) {
       await set({ status: caller ? "missed" : "declined", endedAt: now, ...wipe });
       if (caller) await missed(tx, c);
     }
-    return { ok: true, missed: c.status === "ringing" && caller, rang: c.status === "ringing" };
+    return { ok: true, over: c.status === "active", missed: c.status === "ringing" && caller, rang: c.status === "ringing" };
   });
 }
 

@@ -8,11 +8,12 @@
 | Donnée | Défaut | Réglable |
 |---|---|---|
 | Position GPS des pointages | 60 jours (les heures restent) | 1 à 365 |
-| Appels (transcriptions) | 180 jours | 1 à 180 |
+| Appels (transcriptions : clients, et collègues qui l'ont accepté) | 180 jours | 1 à 180 |
+| Brief d'un appel entre collègues (résumé, décisions, tâches) | 1 an, avec l'appel | non |
 | Emails, SMS, WhatsApp | 3 ans | 90 jours à 5 ans |
 | Conversations avec l'assistant | 1 an après le dernier message | 7 jours à 3 ans |
 | Notifications, briefs, exécutions d'agents et d'automatisations | 1 an | non |
-| Appels entre collègues (qui, quand, durée ; jamais le contenu) | 1 an | non |
+| Appels entre collègues (qui, quand, durée ; jamais le son) | 1 an | non |
 | Adresse IP du journal | 1 an | non |
 | Journal d'activité, événements | 3 ans | non |
 | Dossiers transmis aux bureaux d'études | 3 ans (lien coupé après 30 jours) | non |
@@ -20,6 +21,13 @@
 | Corbeille des documents | 30 jours (`DOCUMENT_RETENTION_DAYS`) | variable |
 
 Non purgés automatiquement : clients, chantiers, documents, pointages, messagerie interne (dont une position partagée dans un message), mémoire de l'assistant.
+
+## Appels entre collègues mis par écrit (T-168, D-086)
+- Droit : enregistrer des paroles privées sans accord est puni par l'article 226-1 du code pénal ; un dispositif qui collecte des données sur un salarié doit lui être annoncé avant (code du travail, L. 1222-4) ; à partir de 50 salariés, le CSE est consulté. La CNIL interdit l'enregistrement permanent des appels des salariés et recommande 6 mois au plus pour les enregistrements, 1 an pour les documents d'analyse ([page de la CNIL](https://www.cnil.fr/fr/lecoute-et-lenregistrement-des-appels-sur-le-lieu-de-travail), signalée par elle comme en cours de mise à jour). Au 31/12/2026, nous n'avons pas trouvé de recommandation de la CNIL propre à la transcription par IA : à relire quand elle paraîtra.
+- Base légale : intérêt légitime de l'entreprise. L'accord demandé à chaque appel est une garantie de plus, pas la base : un salarié n'est pas toujours libre face à son employeur. D'où un refus sans justification, définitif pour l'appel, et jamais signalé à la direction.
+- Ce que fait l'application : rien n'est transcrit avant les deux accords, chaque téléphone ne transcrit que son propre micro, arrêt possible par chacun, son oublié après transcription, texte et brief lus par les deux personnes seulement, effaçables par l'une ou l'autre, aucun jugement sur le travail ni l'humeur, santé et vie privée écartées du brief.
+- À faire par chaque entreprise : remettre le modèle d'information aux salariés (Paramètres > Données personnelles). Le patron peut couper la fonction au même endroit.
+- Appels pris par l'agent vocal : l'accueil annonce la transcription et le résumé.
 
 ## Effacement
 - Client : `eraseClient`. Les signatures en ligne non finies sont effacées, la preuve d'un devis signé est gardée avec le contrat (nom, email ou téléphone, adresse IP, appareil, dessin). Les photos et documents de ses chantiers, la messagerie interne et les conversations IA qui le citent ne sont pas triés automatiquement.

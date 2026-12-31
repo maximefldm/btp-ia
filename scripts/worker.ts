@@ -17,6 +17,8 @@ import { purgeStaleProspects } from "../src/server/services/prospects";
 import { purgeDocuments } from "../src/server/services/documents";
 import { applyRetention, eraseClosedCompanies } from "../src/server/services/privacy";
 import { deliverPendingEmails } from "../src/server/services/notification-prefs";
+import { closeStaleCalls } from "../src/server/services/calls";
+import { finishNotes } from "../src/server/services/call-notes";
 import { deliverPendingPush } from "../src/server/services/push";
 import { syncAllMailboxes } from "../src/server/services/inbox";
 import { refreshAds } from "../src/server/services/ads";
@@ -76,6 +78,11 @@ void loop("watch", EVERY.documents, runWatch);
 void loop("site-reviews", EVERY.cleanup, reviewChangedSites);
 void loop("automations", EVERY.documents, upgradeDefaultAutomations);
 void loop("push", EVERY.push, () => deliverPendingPush());
+// Appels coupés sans raccrocher, et briefs des appels écrits.
+void loop("calls", 60_000, async () => {
+  await closeStaleCalls();
+  await finishNotes();
+});
 // Boîtes mail connectées par les entreprises (Gmail, Outlook, IMAP) et suivi des factures électroniques.
 void loop("mailboxes", 2 * 60_000, syncAllMailboxes);
 void loop("einvoices", 10 * 60_000, refreshEInvoiceStatuses);

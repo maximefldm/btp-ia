@@ -50,7 +50,7 @@ export function trustGroup(toolName: string): TrustKey {
 export const trustGroups = (ctx: Ctx) => TRUST_KEYS.filter((k) => TOOLS.some((t) => t.kind === "write" && t.name !== "remember" && t.permission && can(ctx, t.permission) && trustGroup(t.name) === k));
 
 /** Exécution contrôlée d'un outil : validation, permissions identiques à l'utilisateur représenté, autonomie, audit. */
-export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opts: { mode: ExecMode; conversationId?: string; force?: boolean; requireApproval?: boolean; meta?: Record<string, unknown> }): Promise<ExecResult> {
+export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opts: { mode: ExecMode; conversationId?: string; force?: boolean; requireApproval?: boolean; meta?: Record<string, unknown>; /** Tirée d'une conversation privée : le journal de l'entreprise n'en garde pas le contenu. */ discreet?: boolean }): Promise<ExecResult> {
   const t = TOOL_MAP.get(name);
   if (!t) return { status: "error", tool: name, error: `Outil inconnu : ${name}` };
   if (t.permission && !can(ctx, t.permission)) return { status: "error", tool: name, error: `Permission manquante : ${PERMISSIONS[t.permission].label}` };
@@ -69,7 +69,7 @@ export async function executeTool(ctx: Ctx, name: string, rawInput: unknown, opt
         .insert(aiPendingActions)
         .values({ companyId: ctx.companyId, userId: ctx.userId, conversationId: opts.conversationId, agent: t.agent, tool: name, input: { ...input, ...(opts.meta ? { _meta: opts.meta } : {}) }, summary })
         .returning();
-      await record(tx, aiCtx, { type: "ai.action_proposed", entityType: "ai_pending_action", entityId: row.id, payload: { tool: name, summary } });
+      await record(tx, aiCtx, { type: "ai.action_proposed", entityType: "ai_pending_action", entityId: row.id, payload: { tool: name, ...(opts.discreet ? {} : { summary }) } });
       return row;
     });
     return { status: "pending_approval", tool: name, pendingActionId: pa.id, summary };

@@ -2,6 +2,8 @@
  * Un appel vu d'un appareil. Le serveur ne sert qu'à la mise en relation (/api/calls) ; la voix et l'image vont
  * directement d'un appareil à l'autre, chiffrées. Une coupure (Wi-Fi vers 4G, tunnel) relance la liaison sans raccrocher.
  */
+import { PhraseListener } from "./call-listen";
+import type { LiveNotes, NoteMove } from "./call-notes";
 import { RING_SECONDS, type CallTarget } from "./calls";
 
 export type CallPhase = "preparing" | "ringing" | "connecting" | "active" | "lost" | "ended";
@@ -18,6 +20,8 @@ export interface CallView {
   since: number | null;
   local: MediaStream | null;
   remote: MediaStream | null;
+  /** Appel écrit : où en est l'accord des deux personnes, et ce qui a été dit. */
+  notes: (LiveNotes & { lost: number }) | null;
 }
 
 const GATHER_MS = 2500;
@@ -64,7 +68,7 @@ async function openMedia(video: boolean, back: boolean) {
 }
 
 export class CallSession {
-  view: CallView = { phase: "preparing", reason: null, muted: false, camera: false, back: false, remoteCamera: false, remoteMuted: false, since: null, local: null, remote: null };
+  view: CallView = { phase: "preparing", reason: null, muted: false, camera: false, back: false, remoteCamera: false, remoteMuted: false, since: null, local: null, remote: null, notes: null };
   readonly caller: boolean;
   private id: string | null;
   private device = crypto.randomUUID();
@@ -77,10 +81,17 @@ export class CallSession {
   private acceptedAt = 0;
   private startedAt = Date.now();
   private over = false;
+  private sound: AudioContext | null = null;
+  private listener: PhraseListener | null = null;
+  private wake: () => void = () => {};
 
   constructor(private target: { to?: string; id?: string }, private changed: () => void) {
     this.caller = !target.id;
     this.id = target.id ?? null;
+  }
+
+  get callId() {
+    return this.id;
   }
 
   private set(v: Partial<CallView>) {
@@ -145,7 +156,8 @@ export class CallSession {
     ch.onopen = () => this.tell();
     ch.onmessage = (e) => {
       try {
-        const m = JSON.parse(e.data) as { camera?: boolean; muted?: boolean; bye?: boolean };
+        const m = JSON.parse(e.data) as { camera?: boolean; muted?: boolean; bye?: boolean; notes?: boolean };
+        if (m.notes) return this.wake(); // du nouveau sur le serveur : on relit tout de suite
         if (m.bye) return this.close("Appel terminé");
         this.set({ remoteCamera: !!m.camera, remoteMuted: !!m.muted });
       } catch {}
@@ -203,8 +215,9 @@ export class CallSession {
   private async follow() {
     while (!this.over) {
       try {
-        const s = await api<{ status: string; rev?: number; sdp?: string | null }>(`/${this.id}?device=${this.device}`);
+        const s = await api<{ status: string; rev?: number; sdp?: string | null; notes?: LiveNotes | null }>(`/${this.id}?device=${this.device}&from=${this.view.notes?.lines.length ?? 0}`);
         if (this.over) return;
+        if (s.notes) this.followNotes(s.notes);
         if (s.status === "declined") return this.close("Appel refusé");
         if (s.status === "missed") return this.close("Pas de réponse");
         if (s.status === "elsewhere") return this.close("Appel pris sur un autre appareil");
@@ -231,13 +244,69 @@ export class CallSession {
       }
       if (this.lostAt && Date.now() - this.lostAt > LOST_MS) return this.drop("La liaison est coupée");
       if (!this.view.since && this.acceptedAt && Date.now() - this.acceptedAt > CONNECT_MS) return this.drop("La liaison n'a pas pu s'établir. Essayez en Wi-Fi, ou rappelez.");
-      await sleep(this.view.phase === "active" ? 4000 : 1000);
+      const pause = this.view.phase !== "active" ? 1000 : this.view.notes?.status === "on" ? 2500 : 4000;
+      await Promise.race([sleep(pause), new Promise<void>((ok) => (this.wake = ok))]);
     }
   }
 
   private drop(reason: string) {
     void this.tellServer();
     this.close(reason);
+  }
+
+  // ---------- Appel écrit ----------
+
+  /** Propose d'écrire l'appel, accepte, refuse ou arrête. À lancer depuis un appui : l'iPhone n'ouvre l'écoute qu'à ce moment. Renvoie un message en cas de refus. */
+  async moveNotes(move: NoteMove): Promise<string | null> {
+    if (move === "ask" || move === "accept") {
+      this.sound ??= new AudioContext();
+      void this.sound.resume().catch(() => {});
+    } else this.hush(false); // l'écoute s'arrête à l'appui, sans attendre le serveur
+    try {
+      await api(`/${this.id}/notes`, { device: this.device, move });
+      return null;
+    } catch (e) {
+      return e instanceof Refused ? e.message : "Erreur technique";
+    } finally {
+      this.poke();
+      this.wake();
+    }
+  }
+
+  private poke() {
+    if (this.state?.readyState === "open") this.state.send(JSON.stringify({ notes: true }));
+  }
+
+  private followNotes(n: LiveNotes) {
+    const old = this.view.notes, lines = [...(old?.lines ?? []), ...n.lines];
+    if (!old || old.status !== n.status || old.mine !== n.mine || n.lines.length) this.set({ notes: { ...n, lines, lost: old?.lost ?? 0 } });
+    const voice = this.view.local?.getAudioTracks()[0];
+    if (n.status === "on" && !this.listener && this.sound && voice) this.listener = new PhraseListener(this.sound, voice, (wav, at) => void this.hear(wav, at));
+    else if (n.status !== "on") this.hush(false);
+  }
+
+  private hush(flush: boolean) {
+    this.listener?.close(flush);
+    this.listener = null;
+  }
+
+  /** Envoie une phrase. Une panne passagère se réessaie ; sinon la personne voit qu'il en manque une. */
+  private async hear(wav: File, startedAt: number) {
+    for (let i = 0; i < 3; i++) {
+      if (i) await sleep(1500 * i);
+      const fd = new FormData();
+      fd.set("audio", wav);
+      fd.set("device", this.device);
+      fd.set("ago", String(Date.now() - startedAt));
+      const res = await fetch(`/api/calls/${this.id}/voice`, { method: "POST", body: fd, signal: AbortSignal.timeout(45_000) }).catch(() => null);
+      if (res?.ok) {
+        this.poke();
+        return this.wake();
+      }
+      if (res?.status === 409) return; // l'accord a été retiré
+      if (res && res.status < 500) break;
+    }
+    if (this.view.notes) this.set({ notes: { ...this.view.notes, lost: this.view.notes.lost + 1 } });
   }
 
   private tell(extra?: { bye: true }) {
@@ -311,6 +380,10 @@ export class CallSession {
   private close(reason: string | null) {
     if (this.over && this.view.phase === "ended") return;
     this.over = true;
+    this.hush(this.view.notes?.status === "on");
+    this.wake();
+    // Le son déjà capté doit encore être converti.
+    setTimeout(() => void this.sound?.close().catch(() => {}), 3000);
     this.view.local?.getTracks().forEach((t) => t.stop());
     const pc = this.pc;
     if (pc) {
