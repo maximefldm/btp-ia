@@ -13,7 +13,7 @@ name: assistant
       - runFlow:
           when: { visible: "Que peut-il faire seul.*" }
           commands:
-            - scrollUntilVisible: { element: "C.est parti", direction: DOWN, timeout: 60000 }
+            - scrollUntilVisible: { element: "C.est parti", direction: DOWN, timeout: 60000, centerElement: true }
             - tapOn: "C.est parti"
             - extendedWaitUntil: { notVisible: "Que peut-il faire seul.*", timeout: 30000 }
 - runFlow:
