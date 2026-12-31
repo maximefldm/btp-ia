@@ -14,7 +14,7 @@ import { Composer } from "./composer";
 import { GuideDemo, hasDemo } from "./guide-demo";
 import { InviteTeam } from "./invite-team";
 import { PushToggle } from "./push-toggle";
-import { choice, field, main } from "./signup-guide";
+import { choice, field, main } from "./signup-brand";
 import { useAssistant } from "./use-assistant";
 import { VoiceButton } from "./voice-button";
 

@@ -17,14 +17,14 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (!inv)
     return (
       <>
-        <h1 className="mb-1 text-lg font-semibold">Invitation introuvable</h1>
+        <h1 className="mb-2 text-3xl font-semibold leading-tight tracking-[-0.02em] text-balance">Invitation introuvable</h1>
         <p className="text-sm text-ink-2">Le code est mal recopié, déjà utilisé, ou il a plus de 7 jours. Vérifiez-le, ou demandez-en un nouveau à votre patron.</p>
       </>
     );
   const session = await getSession();
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Rejoindre {inv.companyName}</h1>
+      <h1 className="mb-2 text-3xl font-semibold leading-tight tracking-[-0.02em] text-balance">Rejoindre {inv.companyName}</h1>
       <p className="mb-4 text-sm text-muted">
         {inv.inv.email ? `Invitation pour ${inv.inv.email}, ` : "Invitation "}en tant que {ROLE_LABELS[inv.inv.role as Role].toLowerCase()}.
       </p>

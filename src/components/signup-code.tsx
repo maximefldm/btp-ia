@@ -3,7 +3,8 @@ import { startTransition, useActionState, useEffect, useState } from "react";
 import { MailCheck } from "lucide-react";
 import clsx from "clsx";
 import { useGo } from "@/components/use-go";
-import { choice, clearDraft, field, main, SignupBrand } from "@/components/signup-guide";
+import { clearDraft } from "@/components/signup-guide";
+import { choice, field, main, SignupBrand } from "@/components/signup-brand";
 import { emailCodeAction, logoutAction } from "@/app/_actions/auth";
 import { isEmail } from "@/lib/signup";
 

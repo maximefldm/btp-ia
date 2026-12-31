@@ -10,7 +10,7 @@ export default async function TotpPage({ searchParams }: { searchParams: Promise
   const [{ next }] = await Promise.all([searchParams, requireSession()]);
   return (
     <>
-      <h1 className="mb-1 text-lg font-semibold">Double authentification</h1>
+      <h1 className="mb-2 text-3xl font-semibold leading-tight tracking-[-0.02em] text-balance">Double authentification</h1>
       <p className="mb-4 text-sm text-muted">Saisissez le code à 6 chiffres de votre application d&apos;authentification.</p>
       <ActionForm action={totpLoginAction} submit="Entrer">
         <input type="hidden" name="next" value={next ?? "/"} />

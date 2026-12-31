@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
 import clsx from "clsx";
-import { choice, clearDraft, main, SignupBrand } from "@/components/signup-guide";
+import { clearDraft } from "@/components/signup-guide";
+import { choice, main, SignupBrand } from "@/components/signup-brand";
 import { saveProfileAction } from "@/app/_actions/onboarding";
 import { PROFILE, type Profile } from "@/lib/signup";
 

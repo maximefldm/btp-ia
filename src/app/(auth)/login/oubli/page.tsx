@@ -13,7 +13,7 @@ export default async function ForgotPage() {
   const contact = ready ? null : await contactEmail();
   return (
     <>
-      <h1 className="mb-2 text-lg font-semibold">{ask ? "Nouveau mot de passe" : "Mot de passe oublié"}</h1>
+      <h1 className="mb-2 text-3xl font-semibold leading-tight tracking-[-0.02em] text-balance">{ask ? "Nouveau mot de passe" : "Mot de passe oublié"}</h1>
       {!ready ? (
         <p className="text-sm">
           L&apos;envoi des codes par email n&apos;est pas encore en service : le mot de passe ne peut pas être changé depuis cette page pour le moment.

@@ -19,5 +19,5 @@ export const cents = (fd: FormData, k: string) => {
 export const list = (fd: FormData, k: string) => fd.getAll(k).filter((v): v is string => typeof v === "string" && v !== "");
 /** Page suivante demandée dans l'adresse : chemin interne uniquement. */
 export const safeNext = (n: string | null) => (n && n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/");
-/** `go` : page à ouvrir par un vrai chargement, après une connexion (voir `useGo`). */
-export type ActionState = { error?: string; ok?: string; go?: string } | null;
+/** `go` : page à ouvrir par un vrai chargement, après une connexion (voir `useGo`). `offer` : proposer d'abord Face ID ou l'empreinte. */
+export type ActionState = { error?: string; ok?: string; go?: string; offer?: boolean } | null;

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, ne } from "drizzle-orm";
 import { withSystem } from "../db";
-import { memberships, pushSubscriptions, sessions, workers } from "../db/schema";
+import { memberships, passkeys, pushSubscriptions, sessions, workers } from "../db/schema";
 import { AppError, forbidden, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read, zId } from "./_base";
@@ -18,6 +18,8 @@ async function cut(ctx: Ctx, userId: string, keepSession: string | null, keepEnd
   const { subs, n } = await withSystem(async (tx) => {
     const mine = own ? eq(sessions.userId, userId) : and(eq(sessions.userId, userId), eq(sessions.companyId, ctx.companyId));
     const gone = await tx.delete(sessions).where(and(mine, keepSession ? ne(sessions.id, keepSession) : undefined)).returning({ id: sessions.id });
+    // Une clé peut suivre la personne sur plusieurs appareils (trousseau iCloud, Google) : elles partent toutes, le mot de passe en refait une.
+    await tx.delete(passkeys).where(eq(passkeys.userId, userId));
     const scope = and(eq(pushSubscriptions.userId, userId), own ? undefined : eq(pushSubscriptions.companyId, ctx.companyId), keepEndpoint ? ne(pushSubscriptions.endpoint, keepEndpoint) : undefined);
     return { subs: await tx.delete(pushSubscriptions).where(scope).returning(), n: gone.length };
   });
@@ -29,7 +31,7 @@ export async function otherSessions(ctx: Ctx, sessionId: string) {
   const rows = await withSystem((tx) => tx.select({ id: sessions.id, at: sessions.createdAt, agent: sessions.userAgent, until: sessions.expiresAt }).from(sessions).where(and(eq(sessions.userId, ctx.userId), ne(sessions.id, sessionId))));
   return rows.filter((r) => r.until > new Date()).sort((a, b) => b.at.getTime() - a.at.getTime()).map(({ id, at, agent }) => ({ id, at, name: deviceName(agent) }));
 }
-const deviceName = (ua: string | null) => {
+export const deviceName = (ua: string | null) => {
   const a = ua ?? "";
   const kind = /iPhone/.test(a) ? "iPhone" : /iPad/.test(a) ? "iPad" : /Android/.test(a) ? "Téléphone Android" : /Windows/.test(a) ? "Ordinateur Windows" : /Macintosh/.test(a) ? "Mac" : "Appareil";
   return /BTPIA-App/.test(a) ? `${kind}, application BTP IA` : kind;
