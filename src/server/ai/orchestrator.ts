@@ -156,18 +156,21 @@ export async function orchestrateAlerts() {
   const deadline = Date.now() + 120_000;
   // Exécutions coupées par l'arrêt de la fonction : libérées, sinon l'entité resterait verrouillée.
   await withSystem((tx) => tx.update(agentRuns).set({ status: "error", error: "Interrompu (durée maximale)", finishedAt: new Date() }).where(and(eq(agentRuns.status, "running"), sql`${agentRuns.createdAt} < now() - interval '15 minutes'`)));
+  // Écartées dans la requête : sinon les alertes d'entreprises sans agents, ou à leur plafond du jour, prennent les 10 places et bloquent toutes les autres.
+  const canRun = sql`coalesce(${companies.settings}->'agents'->>'enabled', 'true') <> 'false'
+    and not coalesce(${companies.settings}->'disabledModules' @> '["ai"]'::jsonb, false)
+    and (select count(*) from ${agentRuns} d where d.company_id = ${companies.id} and d.created_at > now() - interval '24 hours') < coalesce((${companies.settings}->'agents'->>'dailyLimit')::int, ${DEFAULT_DAILY_LIMIT}::int)`;
   const open = await withSystem((tx) =>
     tx
-      .select({ alert: alerts, settings: companies.settings })
+      .select({ alert: alerts })
       .from(alerts)
       .innerJoin(companies, eq(companies.id, alerts.companyId))
-      .where(and(eq(alerts.status, "open"), companyOpen(), inArray(alerts.type, Object.keys(PLAYBOOKS)), sql`not exists (select 1 from ${agentRuns} r where r.company_id = ${alerts.companyId} and r.trigger_key = ${alerts.key})`))
+      .where(and(eq(alerts.status, "open"), companyOpen(), canRun, inArray(alerts.type, Object.keys(PLAYBOOKS)), sql`not exists (select 1 from ${agentRuns} r where r.company_id = ${alerts.companyId} and r.trigger_key = ${alerts.key})`))
       .orderBy(asc(alerts.severity), desc(alerts.lastSeenAt))
       .limit(10),
   );
-  for (const { alert, settings } of open) {
+  for (const { alert } of open) {
     if (Date.now() > deadline) break; // le reste au prochain passage
-    if (settings.agents?.enabled === false) continue;
     const ctx = await actingCtx(alert.companyId);
     if (!ctx) continue;
     await runChain(ctx, {
