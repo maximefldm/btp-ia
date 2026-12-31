@@ -27,6 +27,11 @@ else
   xcrun simctl spawn "$id" defaults write -g AppleLocale -string fr_FR
   xcrun simctl shutdown "$id"; xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
   xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  # Juste après son premier démarrage, le simulateur occupe tout le Mac plusieurs minutes : pilote en retard, appuis perdus. Six minutes d'attente au plus.
+  charge() { sysctl -n vm.loadavg | awk '{print int($2)}'; }
+  echo "Charge du Mac : $(charge), $(sysctl -n hw.ncpu) cœurs"
+  for _ in $(seq 36); do [ "$(charge)" -lt $(($(sysctl -n hw.ncpu) * 2)) ] && break; sleep 10; done
+  echo "Charge au départ des essais : $(charge)"
   xcrun simctl install "$id" build/ios/Build/Products/Debug-iphonesimulator/App.app || exit 1
   dev=(--device "$id")
 fi
@@ -70,6 +75,7 @@ if [ "$who" != android ]; then
     python3 -c 'import json,sys; t=open(sys.argv[1]).read().split("\n",1); d=json.loads(t[1]); print(d.get("procName"), d.get("captureTime"), d.get("exception"), d.get("termination"), d.get("asi")); [print("  ", x.get("symbol")) for x in d["threads"][d.get("faultingThread",0)]["frames"][:30]]' "$f" || head -c 1500 "$f"
   done
 fi
+[ $failed = 1 ] && { echo "== demandes reçues par le serveur"; tail -n +$((seen + 1)) acces.log | head -60; }
 # Connexion jamais passée sur l'appareil Apple : l'appui se perd-il, ou la page ?
 if [ "$who" != android ] && [ $failed = 1 ] && grep -q 'Se connecter\|Marc' "$out/resultat.xml"; then
   echo "== diagnostic $(date -u +%T)" >> acces.log
