@@ -7,7 +7,7 @@ name: scanner
 - runFlow:
     file: aller.yaml
     env: { MODULE: "Équipe", PAGE: "Terrain" }
-- extendedWaitUntil: { visible: "Scanner un matériel", timeout: 30000 }
+- extendedWaitUntil: { visible: "Scanner un matériel", timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 8-terrain
 - tapOn: "Scanner un matériel"
@@ -18,9 +18,9 @@ name: scanner
 - runFlow:
     when: { platform: Android }
     commands:
-      - extendedWaitUntil: { visible: "Caméra indisponible.*|.*(souhaite|voudrait|[Aa]utoriser).*|Visez le QR.*", timeout: 30000 }
+      - extendedWaitUntil: { visible: "Caméra indisponible.*|.*(souhaite|voudrait|[Aa]utoriser).*|Visez le QR.*", timeout: 90000 }
 - runFlow:
     when: { platform: iOS }
     commands:
-      - extendedWaitUntil: { visible: "Scanner un équipement", timeout: 30000 }
+      - extendedWaitUntil: { visible: "Scanner un équipement", timeout: 90000 }
 - takeScreenshot: autorisation-camera

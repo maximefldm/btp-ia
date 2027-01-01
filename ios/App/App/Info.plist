@@ -62,7 +62,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>BTP IA utilise l'appareil photo pour prendre les photos et les vidéos de vos chantiers, par exemple un mur avant et après travaux, lire le QR code d'un appareil ou d'un article, mesurer une pièce pour en faire le plan, montrer une réserve en vidéo et vous montrer en appel vidéo.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>BTP IA utilise votre position quand vous pointez votre arrivée ou votre départ, pour vérifier que vous êtes sur le bon chantier. Elle n'est jamais suivie en continu.</string>
+	<string>BTP IA affiche votre position sur la carte des chantiers quand vous touchez « Ma position ». Elle reste sur votre appareil et n'est jamais enregistrée.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>BTP IA utilise le micro quand vous appelez un collègue, quand vous dictez avec le bouton vocal ou enregistrez une note vocale, et quand vous filmez, pour garder le son de vos vidéos de chantier.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

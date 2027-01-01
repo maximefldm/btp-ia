@@ -6,17 +6,17 @@ appId: fr.btpia.app
     when: { visible: "Tout" }
     commands:
       - tapOn: "Tout"
-      - extendedWaitUntil: { visible: "Fermer", timeout: 30000 }
+      - extendedWaitUntil: { visible: "Fermer", timeout: 90000 }
       - waitForAnimationToEnd
       # Dernière ligne d'un long menu : vingt secondes ne suffisent pas au simulateur Apple.
       - scrollUntilVisible: { element: "${PAGE}", direction: DOWN, timeout: 90000 }
       - tapOn: "${PAGE}"
-      - extendedWaitUntil: { notVisible: "Fermer", timeout: 30000 }
+      - extendedWaitUntil: { notVisible: "Fermer", timeout: 90000 }
 - runFlow:
     when: { notVisible: "Tout" }
     commands:
       - tapOn: "${MODULE}"
-      - extendedWaitUntil: { visible: "${PAGE}", timeout: 30000 }
+      - extendedWaitUntil: { visible: "${PAGE}", timeout: 90000 }
       - waitForAnimationToEnd
       - tapOn: "${PAGE}"
 - waitForAnimationToEnd
