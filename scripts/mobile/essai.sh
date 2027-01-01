@@ -37,6 +37,8 @@ else
   ps -Ao pcpu,comm -r | head -12 | cut -c1-150
   xcrun simctl install "$id" build/ios/Build/Products/Debug-iphonesimulator/App.app || exit 1
   dev=(--device "$id")
+  perl -e 'alarm 480; exec @ARGV' maestro --device "$id" test --test-output-dir "$out/chauffe" scripts/mobile/chauffe.yaml || echo "::warning::Premier lancement trop lent, essais lancés quand même"
+  echo "Charge après le premier lancement : $(charge)"
 fi
 failed=0
 seen=$(cat acces.log 2>/dev/null | wc -l)
