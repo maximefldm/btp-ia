@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { isIosApp, isNative, nativePushBuilt } from "@/lib/native";
+import { disableNativePush, enableNativePush, nativePushOn } from "./native-shell";
 
 const b64ToBytes = (b64: string) => {
   const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
@@ -9,14 +11,23 @@ const b64ToBytes = (b64: string) => {
 type State = "loading" | "unsupported" | "denied" | "off" | "on";
 
 /** Active ou coupe les notifications push sur l'appareil courant. */
-export function PushToggle({ publicKey }: { publicKey: string | null }) {
+export function PushToggle({ publicKey, native }: { publicKey: string | null; native: { ios: boolean; android: boolean } }) {
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [app, setApp] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
+      if (isNative()) {
+        const ready = nativePushBuilt() && (isIosApp() ? native.ios : native.android);
+        const now = ready ? await nativePushOn() : "unsupported";
+        if (!alive) return;
+        setApp(true);
+        setState(now);
+        return;
+      }
       const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
       let next: State = "unsupported";
       if (supported) {
@@ -29,14 +40,15 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [native.ios, native.android]);
 
-  if (!publicKey) return <p className="text-sm text-muted">Les notifications push ne sont pas encore configurées sur ce serveur.</p>;
+  if (!publicKey && !app) return <p className="text-sm text-muted">Les notifications push ne sont pas encore configurées sur ce serveur.</p>;
 
   async function enable() {
     setBusy(true);
     setError(null);
     try {
+      if (app) return setState(await enableNativePush());
       if ((await Notification.requestPermission()) !== "granted") {
         setState("denied");
         return;
@@ -58,6 +70,10 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
     setBusy(true);
     setError(null);
     try {
+      if (app) {
+        await disableNativePush();
+        return setState("off");
+      }
       const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
       if (sub) {
         await fetch("/api/push", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
@@ -72,12 +88,12 @@ export function PushToggle({ publicKey }: { publicKey: string | null }) {
   return (
     <div className="space-y-2 text-sm">
       {state === "loading" && <p className="text-muted">…</p>}
-      {state === "unsupported" && <p className="text-muted">Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d&apos;abord BTP Pro à l&apos;écran d&apos;accueil.</p>}
-      {state === "denied" && <p className="text-muted">Les notifications sont bloquées pour ce site dans les réglages du navigateur.</p>}
+      {state === "unsupported" && <p className="text-muted">{app ? "Vos alertes s'affichent dans l'application, à la page Notifications." : "Ce navigateur ne prend pas en charge les notifications push. Sur iPhone, ajoutez d'abord BTP IA à l'écran d'accueil."}</p>}
+      {state === "denied" && <p className="text-muted">{app ? "Les notifications de BTP IA sont coupées dans les réglages du téléphone." : "Les notifications sont bloquées pour ce site dans les réglages du navigateur."}</p>}
       {state === "off" && (
         <>
           <p className="text-muted">Recevez les alertes sur ce téléphone ou cet ordinateur, même application fermée.</p>
-          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-ink px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
+          <button type="button" onClick={enable} disabled={busy} className="press rounded-lg bg-brand px-3.5 py-2 font-medium text-white disabled:opacity-50">{busy ? "…" : "Activer sur cet appareil"}</button>
         </>
       )}
       {state === "on" && (

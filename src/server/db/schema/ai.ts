@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { companyId, createdAt, id, ts, updatedAt } from "./_common";
 
 /** Outbox d'événements métier : écrits dans la même transaction que la modification. */
@@ -13,6 +13,8 @@ export const domainEvents = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     actorUserId: uuid("actor_user_id"),
     actorKind: text("actor_kind").notNull().default("user"),
+    // Automatisations déjà traversées pour arriver à cet événement : empêche une automatisation de se redéclencher elle-même.
+    automationChain: uuid("automation_chain").array().notNull().default([]),
     processedAt: ts("processed_at"),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
@@ -163,6 +165,8 @@ export type AutomationStep =
   | { type: "delay"; minutes: number }
   | { type: "condition"; field: string; op: "eq" | "neq" | "gt" | "lt" | "exists"; value?: unknown; stopIfFalse?: boolean };
 
+export interface AutomationActionLog { step: number; tool: string; at: string; result: Record<string, unknown>; undoneAt?: string; undoneBy?: string }
+
 /** Moteur d'automatisations événementiel. */
 export const automations = pgTable(
   "automations",
@@ -197,6 +201,8 @@ export const automationRuns = pgTable(
     currentStep: integer("current_step").notNull().default(0),
     resumeAt: ts("resume_at"),
     log: jsonb("log").$type<{ at: string; step: number; message: string; ok: boolean }[]>().notNull().default([]),
+    // Ce que chaque action a renvoyé : sert aux étapes suivantes ({{result.…}}) et au bouton « Défaire ».
+    actions: jsonb("actions").$type<AutomationActionLog[]>().notNull().default([]),
     error: text("error"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -245,9 +251,13 @@ export const aiUsage = pgTable(
     model: text("model").notNull(),
     tokensIn: integer("tokens_in").notNull().default(0),
     tokensOut: integer("tokens_out").notNull().default(0),
+    // Coût estimé en millionièmes de dollar (cache compris) : sert au plafond de dépense.
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
+    // Durée parlée par la voix naturelle : sert aux minutes comprises dans la formule.
+    voiceSeconds: integer("voice_seconds").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt)],
+  (t) => [index("ai_usage_company_idx").on(t.companyId, t.createdAt), index("ai_usage_created_idx").on(t.createdAt)],
 );
 
 /**
@@ -290,12 +300,32 @@ export const simulations = pgTable(
     companyId: companyId(),
     userId: uuid("user_id").notNull(),
     name: text("name").notNull(),
-    kind: text("kind").notNull(), // hire | new_site | equipment
+    kind: text("kind").notNull(), // hire | new_site | equipment | presign | finance
     inputs: jsonb("inputs").$type<Record<string, unknown>>().notNull(),
     result: jsonb("result").$type<Record<string, unknown>>().notNull(),
     createdAt: createdAt(),
   },
   (t) => [index("simulations_company_idx").on(t.companyId, t.createdAt)],
+);
+
+/**
+ * Appareils qui parlent à l'assistant sans ouvrir l'application (raccourci du téléphone, puce, casque…).
+ * Un jeton par appareil, affiché une seule fois ; seule son empreinte est gardée. Mêmes droits que la personne.
+ */
+export const assistantDevices = pgTable(
+  "assistant_devices",
+  {
+    id: id(),
+    companyId: companyId(),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    // Conversation en cours, reprise si la personne reparle dans les minutes qui suivent.
+    conversationId: uuid("conversation_id").references(() => aiConversations.id, { onDelete: "set null" }),
+    lastUsedAt: ts("last_used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("assistant_devices_token_uq").on(t.tokenHash), index("assistant_devices_user_idx").on(t.companyId, t.userId)],
 );
 
 /** Abonnements Web Push (un par appareil et navigateur). */

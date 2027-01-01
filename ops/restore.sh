@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restauration BTP Pro dans une base VIDE (jamais par-dessus la production en service).
+# Restauration BTP IA dans une base VIDE (jamais par-dessus la production en service).
 # Usage : ops/restore.sh <btp-db-*.dump[.gpg]> [btp-files-*.tar.gz[.gpg]]
 # Variables : RESTORE_DATABASE_URL (base cible, rôle propriétaire), STORAGE_LOCAL_DIR (dossier cible des fichiers).
 set -euo pipefail

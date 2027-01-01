@@ -15,7 +15,7 @@ export function PendingAction({ id, summary, agent }: { id: string; summary: str
       </div>
       {!state?.ok && (
         <>
-          <button name="decision" value="approve" disabled={pending} className="press rounded-md bg-ink px-2.5 py-1 text-xs font-medium text-white">
+          <button name="decision" value="approve" disabled={pending} className="press rounded-md bg-brand px-2.5 py-1 text-xs font-medium text-white">
             Valider
           </button>
           <button name="decision" value="reject" disabled={pending} className="press rounded-md border border-line px-2.5 py-1 text-xs">

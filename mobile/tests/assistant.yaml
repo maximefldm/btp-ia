@@ -1,0 +1,24 @@
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: assistant
+---
+- runFlow: ouvrir.yaml
+# Téléphone : la conversation s'ouvre par le clavier. iPad : la zone de saisie est déjà sur l'accueil.
+- runFlow:
+    when: { visible: "Tout" }
+    commands:
+      - tapOn: "Écrire à l.assistant"
+      - extendedWaitUntil: { visible: "Que peut-il faire seul.*|.*on fait quoi.*", timeout: 90000 }
+      # Première ouverture : les choix proposés sont gardés, le bouton est en bas du réglage.
+      - runFlow:
+          when: { visible: "Que peut-il faire seul.*" }
+          commands:
+            - scrollUntilVisible: { element: "C.est parti", direction: DOWN, timeout: 60000, centerElement: true }
+            - tapOn: "C.est parti"
+            - extendedWaitUntil: { notVisible: "Que peut-il faire seul.*", timeout: 90000 }
+- runFlow:
+    when: { notVisible: "Tout" }
+    commands:
+      - assertVisible: "Faire un devis"
+- waitForAnimationToEnd
+- takeScreenshot: 9-assistant

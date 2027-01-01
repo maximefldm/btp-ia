@@ -1,0 +1,61 @@
+# Commun aux parcours : application neuve, connexion du compte de démonstration.
+appId: fr.btpia.app
+---
+- launchApp:
+    clearState: true
+    # Les autorisations sont demandées par le téléphone, comme pour un vrai utilisateur.
+    permissions: { all: unset }
+- extendedWaitUntil:
+    visible: "Oui, je me connecte"
+    timeout: 90000
+- tapOn: "Oui, je me connecte"
+- extendedWaitUntil:
+    visible: "Content de vous revoir.*"
+    timeout: 30000
+- tapOn: "Email"
+- waitForAnimationToEnd
+- inputText: "demo@btp-pro.fr"
+# Simulateur lent : le clavier peut perdre la première frappe.
+- runFlow:
+    when: { notVisible: "demo@btp-pro.fr" }
+    commands:
+      - tapOn: "Email"
+      - waitForAnimationToEnd
+      - inputText: "demo@btp-pro.fr"
+- hideKeyboard:
+    optional: true
+# L'assistant demande l'email, puis le mot de passe.
+- tapOn: "Continuer.*"
+- extendedWaitUntil:
+    visible: "Se connecter"
+    timeout: 30000
+- tapOn: "Mot de passe"
+- inputText: ${PASSWORD}
+- takeScreenshot: clavier
+# iPhone et iPad : touche « Aller » du clavier. Fermer le clavier déplace la page, et l'appui tombait sur « Créer mon compte ».
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - hideKeyboard:
+          optional: true
+      - tapOn: "Se connecter"
+- extendedWaitUntil:
+    visible: "Bon(jour|soir).*Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
+    timeout: 60000
+- tapOn:
+    text: "Plus tard|Not Now"
+    optional: true
+# Au premier passage seulement : l'accord est demandé avant tout envoi à une IA.
+- runFlow:
+    when: { visible: "Autoriser l.assistant IA.*" }
+    commands:
+      - takeScreenshot: accord-ia
+      - tapOn: "Autoriser"
+      - extendedWaitUntil: { notVisible: "Autoriser l.assistant IA.*", timeout: 30000 }
+- extendedWaitUntil:
+    visible: "Bon(jour|soir).*Marc.*"
+    timeout: 60000

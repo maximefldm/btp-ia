@@ -1,0 +1,31 @@
+name: Application Windows
+
+# À la main (Run workflow), ou quand cet essai change : installe BTP IA en ligne sur un vrai Windows avec Edge, l'ouvre et photographie l'écran.
+# Aucune connexion à un compte. Mode d'emploi : BTP_Project/MAGASINS.md.
+on:
+  push:
+    branches: [claude/**]
+    paths: [scripts/windows/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+    inputs:
+      adresse:
+        description: "Adresse de l'application"
+        default: https://btp-pro-liard.vercel.app
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      ADRESSE: ${{ inputs.adresse || 'https://btp-pro-liard.vercel.app' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer et ouvrir
+        shell: pwsh
+        run: scripts/windows/essai.ps1 -Adresse $env:ADRESSE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: essai-windows, path: essais/, if-no-files-found: ignore }

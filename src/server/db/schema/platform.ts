@@ -1,4 +1,5 @@
 import { boolean, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import type { LiveEvent } from "../../lib/realtime";
 import { createdAt, id, ts, updatedAt } from "./_common";
 
 /** Formules commerciales (administration SaaS). Tables hors RLS, accès plateforme uniquement. */
@@ -11,6 +12,8 @@ export const plans = pgTable("plans", {
   maxUsers: integer("max_users"),
   maxStorageMb: integer("max_storage_mb"),
   maxAiTokensMonthly: integer("max_ai_tokens_monthly"),
+  maxWhatsappMonthly: integer("max_whatsapp_monthly"), // vide = plafond par défaut (lib/limits)
+  maxVoiceMinutes: integer("max_voice_minutes"), // voix naturelle de l'assistant, par mois ; vide = plafond par défaut
   features: jsonb("features").$type<Record<string, boolean>>().notNull().default({}),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
@@ -50,13 +53,19 @@ export const supportTickets = pgTable(
     body: text("body").notNull(),
     status: text("status").notNull().default("open"), // open | answered | closed
     priority: integer("priority").notNull().default(2),
+    kind: text("kind").notNull().default("question"), // question | problem | idea
+    /** Page et appareil d'où part la demande, relevés à l'envoi. */
+    context: text("context"),
+    /** Photo ou capture jointe. */
+    fileKey: text("file_key"),
+    fileMime: text("file_mime"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index("support_tickets_company_idx").on(t.companyId, t.createdAt)],
 );
 
-/** Échanges sur un ticket : client (entreprise) ou équipe BTP Pro. */
+/** Échanges sur un ticket : client (entreprise) ou équipe BTP IA. */
 export const supportTicketMessages = pgTable(
   "support_ticket_messages",
   {
@@ -99,3 +108,27 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   resetAt: ts("reset_at").notNull(),
 });
+
+/** Événements du temps réel (identifiants seulement), relus par chaque instance puis effacés après quelques minutes. */
+export const liveEvents = pgTable("live_events", {
+  id: id(),
+  payload: jsonb("payload").$type<LiveEvent>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("live_events_created_idx").on(t.createdAt)]);
+
+/** Conditions et contrat de données acceptés par une entreprise : une ligne par acceptation, jamais modifiée. */
+export const termsAcceptances = pgTable(
+  "terms_acceptances",
+  {
+    id: id(),
+    companyId: uuid("company_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    signer: text("signer").notNull(), // nom et email au moment de l'accord
+    version: text("version").notNull(),
+    textSha256: text("text_sha256").notNull(), // empreinte du texte exact affiché
+    context: text("context").notNull(), // signup | company | subscription | website
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("terms_acceptances_company_idx").on(t.companyId, t.createdAt)],
+);

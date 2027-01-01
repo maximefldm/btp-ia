@@ -1,8 +1,14 @@
 "use server";
 import { requirePlatformAdmin } from "@/server/auth/session";
-import { replyTicketAdmin, requestSupportAccess, savePlan, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin } from "@/server/services/platform";
+import { replyTicketAdmin, requestSupportAccess, savePlan, sendSubscriptionLink, setCompanyStatus, setCompanySubscription, setTicketStatusAdmin, setTrialEnd } from "@/server/services/platform";
 import { cents, list, num, str, type ActionState } from "@/lib/forms";
+import { saveContactEmail } from "@/server/services/contact-email";
 import { run } from "./run";
+
+export async function saveContactEmailAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => ((await saveContactEmail(admin, str(fd, "email") ?? null)) ? "Adresse enregistrée" : "Adresse retirée"));
+}
 
 /** Actions de l'administration SaaS : chaque appel revérifie le statut d'admin plateforme. */
 
@@ -38,11 +44,24 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
       modules: list(fd, "modules"),
       maxUsers: num(fd, "maxUsers"),
       maxStorageMb: num(fd, "maxStorageMb"),
+      quote: str(fd, "quote") === "1",
       maxAiTokensMonthly: num(fd, "maxAiTokensMonthly"),
+      maxWhatsappMonthly: num(fd, "maxWhatsappMonthly"),
+      maxVoiceMinutes: num(fd, "maxVoiceMinutes"),
       active: str(fd, "active") === "1",
     });
     return "Formule enregistrée";
   });
+}
+
+export async function setTrialEndAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => { await setTrialEnd(admin, { companyId: str(fd, "companyId") ?? "", date: str(fd, "date") }); return "Essai modifié"; });
+}
+
+export async function sendSubscriptionLinkAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  return run(async () => `Lien envoyé par email (${await sendSubscriptionLink(admin, str(fd, "companyId") ?? "")} destinataire(s))`);
 }
 
 export async function replyTicketAdminAction(_: ActionState, fd: FormData): Promise<ActionState> {

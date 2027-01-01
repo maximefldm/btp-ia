@@ -1,0 +1,26 @@
+# Le lecteur de QR code du téléphone demande la caméra avec notre explication.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: scanner
+---
+- runFlow: ouvrir.yaml
+- runFlow:
+    file: aller.yaml
+    env: { MODULE: "Équipe", PAGE: "Terrain" }
+- extendedWaitUntil: { visible: "Scanner un matériel", timeout: 90000 }
+- waitForAnimationToEnd
+- takeScreenshot: 8-terrain
+- tapOn: "Scanner un matériel"
+- waitForAnimationToEnd
+- takeScreenshot: scan-page
+- tapOn: "Ouvrir la caméra"
+# Le simulateur Apple n'a pas de caméra et le module répond « annulé » : seule la vraie caméra se vérifie, sur Android simulé et sur un vrai iPhone.
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - extendedWaitUntil: { visible: "Caméra indisponible.*|.*(souhaite|voudrait|[Aa]utoriser).*|Visez le QR.*", timeout: 90000 }
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - extendedWaitUntil: { visible: "Scanner un équipement", timeout: 90000 }
+- takeScreenshot: autorisation-camera

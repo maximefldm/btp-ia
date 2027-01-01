@@ -2,22 +2,25 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { withSystem, withTenant } from "../db";
-import { companies, prospectCampaigns, prospects, prospectTouches } from "../db/schema";
+import { companies, jobAds, prospectCampaigns, prospects, prospectTouches } from "../db/schema";
 import { record } from "../events/record";
-import { sendEmail } from "../integrations/email";
+import { emailReady, sendEmail } from "../integrations/email";
 import { sign, verifySignature } from "../lib/crypto";
 import { AppError, notFound } from "../lib/errors";
 import { requirePerm, type Ctx } from "../permissions";
-import { mutate, parse, read, zEmail, zId, zOptText, zText } from "./_base";
-import { createClient } from "./clients";
+import { mutate, parse, read, zEmail, zId, zOptText, zText, parsePartial } from "./_base";
+import { clientInput, insertClient } from "./clients";
+import { stopContact, withoutStopped } from "./contacts";
+import { bannedTopic } from "@/lib/prospecting";
 import { CLIENT_COLS, mapColumns, norm, parseCsv } from "./onboarding";
 
 /**
  * Prospection : email en priorité, autres canaux journalisés à la main (téléphone, LinkedIn, WhatsApp, rendez-vous)
- * tant qu'aucune intégration officielle n'est branchée. Règles intégrées :
- * - particulier : consentement préalable obligatoire pour l'email ; professionnel : intérêt légitime ;
+ * tant qu'aucune intégration officielle n'est branchée. Publicités : services/ads.ts ; demandes entrantes : services/leads.ts. Règles intégrées :
+ * - campagne email : uniquement vers les prospects dont l'accord préalable est enregistré (date et source), professionnels compris ;
  * - identité réelle de l'entreprise et lien d'opposition dans chaque email ; opposition définitive ;
  * - envoi seulement après validation humaine, plafonné par campagne, sans recontacter avant 30 jours ;
+ * - travaux d'énergie ou d'adaptation du logement : jamais de campagne vers un particulier, même avec son accord (loi n° 2025-594) ;
  * - purge des prospects inactifs depuis 3 ans.
  */
 
@@ -35,16 +38,29 @@ const prospectInput = z.object({
   phone: zOptText(40),
   city: zOptText(120),
   segment: zOptText(80),
-  source: z.enum(["manual", "import", "referral", "website", "ai"]).default("manual"),
-  legalBasis: z.enum(["legitimate_interest", "consent"]).default("legitimate_interest"),
+  source: z.enum(["manual", "import", "referral", "website", "ai", "meta", "google", "leboncoin", "platform", "facebook_group", "tender"]).default("manual"),
+  legalBasis: z.enum(["legitimate_interest", "consent", "request"]).default("legitimate_interest"),
+  consentAt: z.iso.date().nullish(),
+  consentSource: zOptText(300),
   notes: zOptText(4000),
   nextActionAt: z.iso.date().nullish(),
 });
 
-function checkBasis(d: { kind: string; legalBasis: string }) {
-  if (d.kind === "individual" && d.legalBasis !== "consent") {
-    throw new AppError("Un particulier ne peut être prospecté par email qu'avec son accord préalable : indiquez « consentement » ou ne le prospectez pas par email.", "invalid");
+function checkBasis(d: { kind: string; legalBasis: string; consentAt?: unknown; consentSource?: string | null }) {
+  if (d.kind === "individual" && d.legalBasis === "legitimate_interest") {
+    throw new AppError("Un particulier ne peut être prospecté par email qu'avec son accord préalable : indiquez « consentement » ou « demande reçue » s'il vous a contacté en premier (réponse seulement, pas de campagne).", "invalid");
   }
+  if (d.legalBasis === "consent" && !(d.consentAt && d.consentSource)) {
+    throw new AppError("Indiquez la date de l'accord et comment il a été donné (formulaire, échange, salon…) : c'est la preuve demandée en cas de contrôle.", "invalid");
+  }
+}
+
+/** Date d'accord : jamais dans le futur. */
+function consentDate(d?: string | null) {
+  if (!d) return null;
+  const at = new Date(`${d}T12:00:00Z`);
+  if (at.getTime() > Date.now() + 86400000) throw new AppError("La date de l'accord ne peut pas être dans le futur", "invalid");
+  return at;
 }
 
 export async function listProspects(ctx: Ctx, f: { q?: string | null; status?: string | null; segment?: string | null } = {}) {
@@ -91,7 +107,7 @@ export async function createProspect(ctx: Ctx, input: z.input<typeof prospectInp
     }
     const [p] = await tx
       .insert(prospects)
-      .values({ ...d, nextActionAt: d.nextActionAt ? new Date(`${d.nextActionAt}T09:00:00`) : null, companyId: ctx.companyId, createdBy: ctx.userId })
+      .values({ ...d, consentAt: consentDate(d.consentAt), nextActionAt: d.nextActionAt ? new Date(`${d.nextActionAt}T09:00:00`) : null, companyId: ctx.companyId, createdBy: ctx.userId })
       .returning();
     await record(tx, ctx, { type: "prospect.created", entityType: "prospect", entityId: p.id, payload: { name: p.name, source: p.source } });
     return p;
@@ -102,15 +118,16 @@ const updateInput = prospectInput.partial().extend({ id: zId });
 
 export async function updateProspect(ctx: Ctx, input: z.input<typeof updateInput>) {
   requirePerm(ctx, "prospects.write");
-  const { id, ...d } = parse(updateInput, input);
+  const { id } = parse(z.object({ id: zId }), input);
+  const d = parsePartial(prospectInput, input);
   return mutate(ctx, async (tx) => {
     const [cur] = await tx.select().from(prospects).where(and(eq(prospects.id, id), isNull(prospects.deletedAt)));
     if (!cur) throw notFound("Prospect");
-    checkBasis({ kind: d.kind ?? cur.kind, legalBasis: d.legalBasis ?? cur.legalBasis });
-    const { nextActionAt, ...rest } = d;
+    checkBasis({ kind: d.kind ?? cur.kind, legalBasis: d.legalBasis ?? cur.legalBasis, consentAt: d.consentAt !== undefined ? d.consentAt : cur.consentAt, consentSource: d.consentSource !== undefined ? d.consentSource : cur.consentSource });
+    const { nextActionAt, consentAt, ...rest } = d;
     const [p] = await tx
       .update(prospects)
-      .set({ ...rest, ...(nextActionAt !== undefined ? { nextActionAt: nextActionAt ? new Date(`${nextActionAt}T09:00:00`) : null } : {}), updatedAt: new Date() })
+      .set({ ...rest, ...(consentAt !== undefined ? { consentAt: consentDate(consentAt) } : {}), ...(nextActionAt !== undefined ? { nextActionAt: nextActionAt ? new Date(`${nextActionAt}T09:00:00`) : null } : {}), updatedAt: new Date() })
       .where(eq(prospects.id, id))
       .returning();
     await record(tx, ctx, { type: "prospect.updated", entityType: "prospect", entityId: id, audit: false });
@@ -129,10 +146,12 @@ export async function setProspectStatus(ctx: Ctx, input: z.input<typeof statusIn
     const [cur] = await tx.select().from(prospects).where(and(eq(prospects.id, d.id), isNull(prospects.deletedAt)));
     if (!cur) throw notFound("Prospect");
     if (cur.optedOutAt && d.status !== "unsubscribed") throw new AppError("Ce prospect s'est opposé à la prospection : son statut ne peut plus changer", "conflict");
+    if (cur.clientId && d.status !== "unsubscribed") throw new AppError("Ce prospect est déjà devenu client", "conflict");
     await tx
       .update(prospects)
       .set({ status: d.status, refusalReason: d.status === "refused" ? d.refusalReason : null, optedOutAt: d.status === "unsubscribed" ? (cur.optedOutAt ?? new Date()) : cur.optedOutAt, updatedAt: new Date() })
       .where(eq(prospects.id, d.id));
+    if (d.status === "unsubscribed" && cur.email) await stopContact(tx, ctx.companyId, "email", cur.email, "Opposition notée sur la fiche prospect", ctx.userId);
     await record(tx, ctx, { type: `prospect.${d.status}`, entityType: "prospect", entityId: d.id, payload: { refusalReason: d.refusalReason } });
   });
 }
@@ -155,7 +174,8 @@ export async function logTouch(ctx: Ctx, input: z.input<typeof touchInput>) {
     if (!p) throw notFound("Prospect");
     const [t] = await tx.insert(prospectTouches).values({ companyId: ctx.companyId, prospectId: p.id, channel: d.channel, direction: d.direction, subject: d.subject, body: d.body, createdBy: ctx.userId }).returning();
     // Le statut suit l'échange : une réponse reçue fait passer en « a répondu », un rendez-vous en « rendez-vous ».
-    const next =
+    // Déjà client ou opposé à la prospection : l'échange est noté, le statut ne recule pas.
+    const next = p.clientId || p.optedOutAt ? p.status :
       d.channel === "meeting" ? "meeting" : d.direction === "in" && ["new", "contacted"].includes(p.status) ? "replied" : d.direction === "out" && p.status === "new" && d.channel !== "note" ? "contacted" : p.status;
     await tx
       .update(prospects)
@@ -173,14 +193,18 @@ export async function logTouch(ctx: Ctx, input: z.input<typeof touchInput>) {
 
 export async function convertProspect(ctx: Ctx, id: string) {
   requirePerm(ctx, "prospects.write");
-  const { prospect: p } = await getProspect(ctx, id);
-  if (p.clientId) throw new AppError("Déjà converti en client", "conflict");
-  const client = await createClient(ctx, { name: p.name, kind: p.kind === "individual" ? "individual" : "company", contactName: p.contactName, email: p.email, phone: p.phone, city: p.city, source: "prospection", notes: p.notes });
-  await mutate(ctx, async (tx) => {
+  requirePerm(ctx, "clients.write");
+  const pid = parse(zId, id);
+  return mutate(ctx, async (tx) => {
+    // Fiche verrouillée : un double appui ne crée pas deux clients.
+    const [p] = await tx.select().from(prospects).where(and(eq(prospects.id, pid), isNull(prospects.deletedAt))).for("update");
+    if (!p) throw notFound("Prospect");
+    if (p.clientId) throw new AppError("Déjà converti en client", "conflict");
+    const client = await insertClient(tx, ctx, parse(clientInput, { name: p.name, kind: p.kind === "individual" ? "individual" : "company", contactName: p.contactName, email: p.email, phone: p.phone, city: p.city, source: "prospection", notes: p.notes }));
     await tx.update(prospects).set({ status: "converted", clientId: client.id, updatedAt: new Date() }).where(eq(prospects.id, p.id));
     await record(tx, ctx, { type: "prospect.converted", entityType: "prospect", entityId: p.id, payload: { clientId: client.id } });
+    return client;
   });
-  return client;
 }
 
 export async function deleteProspect(ctx: Ctx, id: string) {
@@ -190,6 +214,7 @@ export async function deleteProspect(ctx: Ctx, id: string) {
     // Effacement RGPD : la fiche est supprimée ; seule une empreinte de l'email reste si la personne s'est opposée.
     const [p] = await tx.select().from(prospects).where(eq(prospects.id, pid));
     if (!p) throw notFound("Prospect");
+    await tx.delete(jobAds).where(eq(jobAds.prospectId, pid));
     if (p.optedOutAt) {
       await tx.update(prospects).set({ name: "Opposition", contactName: null, phone: null, city: null, notes: null, email: p.email ? `optout:${sign(p.email.toLowerCase())}` : null, deletedAt: new Date() }).where(eq(prospects.id, pid));
     } else {
@@ -201,7 +226,7 @@ export async function deleteProspect(ctx: Ctx, id: string) {
 
 /* ---------- Import ---------- */
 
-export async function importProspects(ctx: Ctx, text: string, defaults: { segment?: string | null; legalBasis: "legitimate_interest" | "consent" }) {
+export async function importProspects(ctx: Ctx, text: string, defaults: { segment?: string | null; legalBasis: "legitimate_interest" | "consent"; consentAt?: string | null; consentSource?: string | null }) {
   requirePerm(ctx, "prospects.write");
   if (text.length > 2_000_000) throw new AppError("Fichier trop volumineux (2 Mo maximum)", "limit");
   const rows = parseCsv(text);
@@ -222,7 +247,7 @@ export async function importProspects(ctx: Ctx, text: string, defaults: { segmen
     const t = norm(get(r, "kind") ?? "");
     const kind = ["particulier", "individual", "prive"].includes(t) ? "individual" : "company";
     try {
-      await createProspect(ctx, { name, kind, contactName: get(r, "contactName"), email: get(r, "email"), phone: get(r, "phone"), city: get(r, "city"), segment: get(r, "segment") ?? defaults.segment, source: "import", legalBasis: defaults.legalBasis });
+      await createProspect(ctx, { name, kind, contactName: get(r, "contactName"), email: get(r, "email"), phone: get(r, "phone"), city: get(r, "city"), segment: get(r, "segment") ?? defaults.segment, source: "import", legalBasis: defaults.legalBasis, consentAt: defaults.consentAt, consentSource: defaults.consentSource });
       report.created++;
     } catch (e) {
       report.skipped.push({ line: i + 2, reason: e instanceof AppError ? e.message : "Erreur" });
@@ -272,7 +297,7 @@ export async function saveCampaign(ctx: Ctx, input: z.input<typeof campaignInput
   });
 }
 
-/** Destinataires : segment choisi, email présent, pas d'opposition, pas contacté depuis 30 jours. */
+/** Destinataires : segment choisi, accord préalable daté et sourcé, email présent, pas de STOP, pas d'opposition, pas contacté depuis 30 jours. */
 export async function campaignRecipients(ctx: Ctx, campaignId: string) {
   requirePerm(ctx, "prospects.read");
   const id = parse(zId, campaignId);
@@ -280,6 +305,7 @@ export async function campaignRecipients(ctx: Ctx, campaignId: string) {
     const [c] = await tx.select().from(prospectCampaigns).where(eq(prospectCampaigns.id, id));
     if (!c) throw notFound("Campagne");
     const s = c.segment;
+    const banned = bannedTopic(`${c.name} ${c.subject} ${c.body}`);
     const cutoff = new Date(Date.now() - COOLDOWN_DAYS * 86400000);
     const rows = await tx
       .select()
@@ -293,14 +319,17 @@ export async function campaignRecipients(ctx: Ctx, campaignId: string) {
           s.segment ? eq(prospects.segment, s.segment) : undefined,
           s.city ? ilike(prospects.city, s.city) : undefined,
           or(isNull(prospects.lastContactAt), lt(prospects.lastContactAt, cutoff)),
-          // Particuliers : uniquement avec consentement.
-          or(eq(prospects.kind, "company"), eq(prospects.legalBasis, "consent")),
+          banned ? eq(prospects.kind, "company") : undefined,
+          // Accord préalable enregistré pour chaque contact, professionnels compris.
+          eq(prospects.legalBasis, "consent"),
+          isNotNull(prospects.consentAt),
+          isNotNull(prospects.consentSource),
         ),
       )
       .orderBy(asc(prospects.createdAt))
       .limit(MAX_PER_CAMPAIGN);
-    return { campaign: c, recipients: rows };
-  });
+    return { campaign: c, recipients: rows, banned };
+  }).then(async (r) => ({ ...r, recipients: await withoutStopped(ctx.companyId, r.recipients) }));
 }
 
 const fill = (tpl: string, p: { name: string; contactName: string | null; city: string | null }) =>
@@ -316,26 +345,39 @@ export async function sendCampaign(ctx: Ctx, campaignId: string) {
   requirePerm(ctx, "prospects.send");
   const { campaign: c, recipients } = await campaignRecipients(ctx, campaignId);
   if (c.status !== "draft") throw new AppError("Cette campagne a déjà été envoyée", "conflict");
-  if (!recipients.length) throw new AppError("Aucun destinataire éligible (email, opposition, délai de 30 jours entre deux contacts)", "invalid");
-  if (!process.env.EMAIL_PROVIDER) throw new AppError("Aucun service d'envoi d'emails n'est configuré : la campagne reste en brouillon.", "invalid");
+  if (!recipients.length) throw new AppError("Aucun destinataire éligible (accord préalable enregistré, email, opposition, délai de 30 jours entre deux contacts)", "invalid");
+  if (!(await emailReady(ctx.companyId))) throw new AppError("Aucun service d'envoi d'emails n'est configuré : la campagne reste en brouillon.", "invalid");
   const [co] = await withSystem((tx) => tx.select({ name: companies.name, legalName: companies.legalName, address: companies.address, email: companies.email, siret: companies.siret }).from(companies).where(eq(companies.id, ctx.companyId)));
   let sent = 0;
   let failed = 0;
   for (const p of recipients) {
+    // Prospect réservé avant l'envoi : deux appuis sur « Envoyer », ou une reprise, n'écrivent jamais deux fois à la même personne.
+    const [mine] = await withTenant(ctx.companyId, (tx) =>
+      tx
+        .update(prospects)
+        .set({ lastContactAt: new Date() })
+        .where(and(eq(prospects.id, p.id), isNull(prospects.optedOutAt), or(isNull(prospects.lastContactAt), lt(prospects.lastContactAt, new Date(Date.now() - COOLDOWN_DAYS * 86400000)))))
+        .returning({ id: prospects.id }),
+    );
+    if (!mine) continue;
     const footer = [
       "",
       "—",
       `${ctx.userName}, ${co.legalName ?? co.name}${co.siret ? ` (SIRET ${co.siret})` : ""}${co.address ? `, ${co.address}` : ""}`,
-      `Vous recevez ce message car votre activité correspond à nos services. Pour ne plus être contacté : ${unsubscribeLink(ctx.companyId, p.id)}`,
+      `Vous recevez ce message car vous avez accepté d'être contacté. Pour ne plus l'être, répondez STOP ou ouvrez ce lien : ${unsubscribeLink(ctx.companyId, p.id)}`,
     ].join("\n");
     const body = fill(c.body, p) + "\n" + footer;
-    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined });
+    const r = await sendEmail({ to: p.email!, subject: fill(c.subject, p), text: body, replyTo: co.email ?? undefined, companyId: ctx.companyId }).catch(() => ({ sent: false as const }));
     r.sent ? sent++ : failed++;
     await withTenant(ctx.companyId, async (tx) => {
       await tx.insert(prospectTouches).values({ companyId: ctx.companyId, prospectId: p.id, campaignId: c.id, channel: "email", direction: "out", status: r.sent ? "done" : "failed", subject: fill(c.subject, p), body, createdBy: ctx.userId });
-      if (r.sent) await tx.update(prospects).set({ status: p.status === "new" ? "contacted" : p.status, lastContactAt: new Date(), updatedAt: new Date() }).where(eq(prospects.id, p.id));
+      await tx
+        .update(prospects)
+        .set(r.sent ? { status: p.status === "new" ? "contacted" : p.status, updatedAt: new Date() } : { lastContactAt: p.lastContactAt })
+        .where(eq(prospects.id, p.id));
     });
   }
+  if (!sent) throw new AppError(failed ? "Aucun email n'est parti : la campagne reste en brouillon. Vérifiez le service d'envoi puis réessayez." : "Cette campagne est déjà en cours d'envoi", "conflict");
   await mutate(ctx, async (tx) => {
     await tx.update(prospectCampaigns).set({ status: "sent", approvedBy: ctx.userId, sentAt: new Date(), updatedAt: new Date() }).where(eq(prospectCampaigns.id, c.id));
     await record(tx, ctx, { type: "campaign.sent", entityType: "prospect_campaign", entityId: c.id, payload: { sent, failed } });
@@ -401,6 +443,8 @@ export async function unsubscribe(token: string) {
   const v = await verifyUnsubscribe(token);
   if (!v) throw new AppError("Lien invalide", "invalid");
   await withTenant(v.companyId, async (tx) => {
+    const [p] = await tx.select({ email: prospects.email }).from(prospects).where(eq(prospects.id, v.prospectId));
+    if (p?.email) await stopContact(tx, v.companyId, "email", p.email, "Lien de désinscription");
     await tx.update(prospects).set({ status: "unsubscribed", optedOutAt: sql`coalesce(${prospects.optedOutAt}, now())`, nextActionAt: null, updatedAt: new Date() }).where(eq(prospects.id, v.prospectId));
     await tx.insert(prospectTouches).values({ companyId: v.companyId, prospectId: v.prospectId, channel: "email", direction: "in", subject: "Opposition à la prospection", body: "Demande reçue via le lien de désinscription." });
   });

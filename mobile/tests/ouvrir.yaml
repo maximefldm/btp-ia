@@ -1,0 +1,19 @@
+# Commun aux parcours : application fermée puis rouverte, compte déjà connecté par le premier parcours, qui vérifie aussi qu'il le reste.
+appId: fr.btpia.app
+---
+- pressKey: home
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Bon(jour|soir).*Marc.*|Oui, je me connecte"
+    timeout: 90000
+# Seulement si le premier parcours n'a pas pu se connecter : chaque parcours est alors jugé pour lui-même.
+- runFlow:
+    when: { visible: "Oui, je me connecte" }
+    file: connexion.yaml
+- extendedWaitUntil: { visible: "Bon(jour|soir).*Marc.*", timeout: 90000 }
+# iPad : la maison en 3D occupe tout l'appareil simulé quelques secondes, et un appui peut alors se perdre.
+- runFlow:
+    when: { notVisible: "Tout" }
+    commands:
+      - extendedWaitUntil: { visible: "Visiter à pied", timeout: 60000, optional: true }

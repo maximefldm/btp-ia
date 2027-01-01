@@ -1,75 +1,63 @@
-import Link from "next/link";
+import { headers } from "next/headers";
+import { ModuleTabs } from "@/components/nav";
+import Link from "@/components/link";
+import { ChevronLeft, HardHat } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
-import { getConversation, listChannels, channelTitle } from "@/server/services/messaging";
-import { ActionForm } from "@/components/action-form";
-import { ChannelList } from "@/components/channel-list";
+import { orNotFound } from "@/server/lib/page";
+import { canManageChannel, canPost, channelPeople, channelTitle, conversationView, listChannels, listColleagues } from "@/server/services/messaging";
+import { ChannelSettings } from "@/components/channel-settings";
+import { ChatAvatar } from "@/components/chat-parts";
+import { ChatPane } from "@/components/chat-pane";
+import { Conversation } from "@/components/conversation";
 import { LiveRefresh } from "@/components/live-refresh";
-import { MessageComposer } from "@/components/message-composer";
-import { Card } from "@/components/ui";
-import { deleteMessageAction, postMessageAction } from "@/app/_actions/messaging";
+import { callableMember } from "@/server/services/calls";
+import { CallButtons } from "@/components/call-center";
+import { nativeApp } from "@/server/lib/native";
 import { can } from "@/server/permissions";
-import { dateTimeFr } from "@/lib/format";
+import { ROLE_LABELS } from "@/server/permissions/catalog";
 
 export const metadata = { title: "Conversation" };
+
+const ABOUT: Record<string, string> = { site: "Équipe du chantier", subcontractors: "Équipe et sous-traitants", client: "Équipe et client", internal: "Toute l'entreprise", topic: "Conversation ouverte par rôle" };
 
 export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireCtx();
   const { id } = await params;
-  const conv = await getConversation(ctx, id);
-  const rows = await listChannels(ctx);
-  const title = rows.find((r) => r.channel.id === id)?.title ?? channelTitle(conv.channel, conv.siteName);
-  const canWrite = can(ctx, "messaging.write");
-  const canModerate = ctx.role === "owner" || ctx.role === "admin";
+  const conv = await orNotFound(conversationView(ctx, id, { quiet: (await headers()).has("x-btp-keep") }));
+  const { channel } = conv;
+  const [rows, people, native] = await Promise.all([listChannels(ctx), channelPeople(ctx, id), nativeApp()]);
+  const row = rows.find((r) => r.channel.id === id);
+  const title = row?.title ?? channelTitle(channel, conv.siteName);
+  const manage = canManageChannel(ctx, channel);
+  const direct = channel.kind === "direct";
+  const other = direct ? people.find((p) => p.membershipId !== ctx.membershipId) : undefined;
+  const [others, callee] = await Promise.all([
+    manage && channel.kind === "group" ? listColleagues(ctx).then((l) => l.filter((c) => !people.some((p) => p.membershipId === c.membershipId))) : [],
+    other ? callableMember(ctx, other.membershipId) : null,
+  ]);
+  const about = other ? ROLE_LABELS[other.role as keyof typeof ROLE_LABELS] : channel.kind === "group" ? people.map((p) => (p.membershipId === ctx.membershipId ? "Vous" : p.name.split(" ")[0])).join(", ") : channel.readOnly ? "Annonces" : ABOUT[channel.kind];
 
   return (
     <>
-      <LiveRefresh seconds={5} />
-      <div className="grid h-[calc(100vh-7rem)] gap-4 lg:grid-cols-[300px_1fr]">
-        <Card className="hidden overflow-auto p-0! lg:block">
-          <ChannelList rows={rows} activeId={id} />
-        </Card>
-        <section className="flex min-h-0 flex-col rounded-xl border border-line bg-paper">
-          <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-            <Link href="/messages" className="text-sm text-muted lg:hidden" aria-label="Retour aux conversations">
-              ←
-            </Link>
-            <h1 className="flex-1 truncate text-base font-semibold">{title}</h1>
-            {conv.channel.siteId && (
-              <Link href={`/sites/${conv.channel.siteId}`} className="text-sm text-muted hover:underline">
-                Fiche chantier
-              </Link>
-            )}
-          </header>
-          <ol className="flex-1 space-y-3 overflow-auto px-4 py-3" aria-live="polite">
-            {conv.messages.length === 0 && <li className="text-sm text-muted">Aucun message pour l&apos;instant.</li>}
-            {conv.messages.map(({ message: m, authorName }) => {
-              const mine = m.authorMembershipId === ctx.membershipId;
-              return (
-                <li key={m.id} className={mine ? "flex flex-col items-end" : "flex flex-col items-start"}>
-                  <span className="mb-0.5 text-xs text-muted">
-                    {m.authorKind === "ai" ? `Assistant${authorName ? ` (pour ${authorName})` : ""}` : m.authorKind === "system" ? "BTP Pro" : mine ? "Vous" : authorName ?? "—"} · {dateTimeFr(m.createdAt)}
-                  </span>
-                  <div className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${mine ? "bg-ink text-white" : "bg-soft"}`}>
-                    {m.body}
-                    {m.attachments.map((a) => (
-                      <Link key={a.documentId} href={`/documents/${a.documentId}`} className="mt-1 block underline">
-                        {a.name}
-                      </Link>
-                    ))}
-                  </div>
-                  {(mine || canModerate) && (
-                    <ActionForm action={deleteMessageAction} hideSubmit className="mt-0.5">
-                      <input type="hidden" name="id" value={m.id} />
-                      <button className="text-xs text-muted hover:underline">Retirer</button>
-                    </ActionForm>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          {canWrite ? <MessageComposer action={postMessageAction} channelId={id} /> : <p className="border-t border-line p-3 text-sm text-muted">Lecture seule.</p>}
-        </section>
-      </div>
+    <ModuleTabs className="mb-4" />
+    <div className="chat-shell" data-open="">
+      <LiveRefresh seconds={30} />
+      <ChatPane ctx={ctx} rows={rows} activeId={id} className="hidden lg:flex" />
+      <section aria-label={title} className="flex min-h-0 flex-1 flex-col">
+        <header className="relative z-20 flex shrink-0 items-center gap-2.5 border-b border-line bg-card-low px-2 pb-2 pt-[calc(0.5rem+var(--safe-top))] md:px-4 md:py-2.5">
+          <Link href="/messages" aria-label="Retour aux conversations" className="press -mr-1.5 flex h-11 w-9 shrink-0 items-center justify-center lg:hidden"><ChevronLeft size={27} aria-hidden /></Link>
+          <ChatAvatar size={42} kind={channel.kind} readOnly={channel.readOnly} name={title} seed={channel.siteId ?? row?.otherId ?? channel.id} />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-semibold leading-tight">{title}</h1>
+            {about && <p className="truncate text-[13px] text-muted">{about}</p>}
+          </div>
+          {channel.siteId && <Link href={ctx.role === "client" ? "/portal" : `/sites/${channel.siteId}`} aria-label="Voir le chantier" className="press flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-soft text-sm font-medium sm:px-3.5"><HardHat size={18} aria-hidden /><span className="hidden sm:inline">Voir le chantier</span></Link>}
+          {callee && <CallButtons to={callee.membershipId} name={callee.name} compact />}
+          {(people.length > 0 || manage) && !direct && <ChannelSettings channel={channel} people={people} others={others} manage={manage} me={ctx.membershipId} />}
+        </header>
+        <Conversation key={id} channelId={id} messages={conv.messages} more={conv.more} group={!direct} canWrite={can(ctx, "messaging.write") && canPost(ctx, channel)} canModerate={ctx.role === "owner" || ctx.role === "admin"} native={native} readBefore={conv.readBefore?.toISOString() ?? null} closed={channel.readOnly ? "Annonces : seuls les responsables écrivent ici." : "Vous pouvez lire cette conversation, pas y écrire."} />
+      </section>
+    </div>
     </>
   );
 }

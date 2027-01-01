@@ -1,11 +1,13 @@
-import Link from "next/link";
-import { FileText, Image as ImageIcon, Ruler } from "lucide-react";
+import Link from "@/components/link";
+import { Box, FileText, Image as ImageIcon, Map as MapIcon, Play, Ruler } from "lucide-react";
 import { ActionForm } from "@/components/action-form";
-import { Badge, Empty, Field, Select } from "@/components/ui";
-import { createFolderAction, uploadDocumentsAction } from "@/app/_actions/documents";
+import { Badge, Empty, Field } from "@/components/ui";
+import { createFolderAction } from "@/app/_actions/documents";
 import { dateFr } from "@/lib/format";
 
-export const VISIBILITY_LABEL: Record<string, string> = { internal: "Interne", shared: "Partagé sous-traitants", client: "Visible client" };
+import { DOC_CATEGORY, VISIBILITY_LABEL } from "@/lib/format";
+export { VISIBILITY_LABEL };
+export { UploadForm } from "./upload-form";
 
 export type DocRow = {
   id: string;
@@ -14,45 +16,52 @@ export type DocRow = {
   mimeType: string;
   sizeBytes: number;
   siteName?: string | null;
+  clientName?: string | null;
+  versionNo?: number;
   folderId: string | null;
   visibility: string;
   createdAt: Date;
   uploadedByName?: string | null;
+  viewable: boolean;
+  durationS: number | null;
 };
 
 export const fileSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} Ko` : `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`);
-const isImage = (m: string) => ["image/jpeg", "image/png", "image/webp"].includes(m);
 
 /** Grille de photos + liste de fichiers. */
-export function DocumentList({ docs, showSite }: { docs: DocRow[]; showSite?: boolean }) {
+export function DocumentList({ docs, showSite, large }: { docs: DocRow[]; showSite?: boolean; /** Page Documents : de grands aperçus, avec le chantier dessous. */ large?: boolean }) {
   if (!docs.length) return <Empty>Aucun document pour l&apos;instant.</Empty>;
-  const photos = docs.filter((d) => isImage(d.mimeType));
-  const files = docs.filter((d) => !isImage(d.mimeType));
+  const photos = docs.filter((d) => d.viewable);
+  const files = docs.filter((d) => !d.viewable);
   return (
     <div className="space-y-4">
       {photos.length > 0 && (
-        <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+        <ul className={large ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" : "grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6"}>
           {photos.map((p) => (
             <li key={p.id}>
-              <Link href={`/documents/${p.id}`} className="block overflow-hidden rounded-lg border border-line bg-soft" title={p.name}>
+              <Link href={`/documents/${p.id}`} className="relative block overflow-hidden rounded-lg border border-line bg-soft" title={p.name}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- fichier privé servi après contrôle d'accès, pas d'optimisation publique */}
-                <img src={`/api/documents/${p.id}`} alt={p.name} loading="lazy" className="aspect-square w-full object-cover" />
+                <img src={`/api/documents/${p.id}?size=thumb`} alt={p.name} loading="lazy" className={`${large ? "aspect-4/3" : "aspect-square"} w-full object-cover`} />
+                {p.kind === "video" && <span className="absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-semibold tabular-nums text-white"><Play size={11} fill="currentColor" aria-hidden />{p.durationS ? `${Math.floor(p.durationS / 60)}:${String(p.durationS % 60).padStart(2, "0")}` : "Vidéo"}</span>}
               </Link>
+              {large && <p className="mt-1.5 truncate text-sm"><b className="font-semibold">{p.siteName ?? p.clientName ?? p.name}</b> <span className="text-ink-2">{dateFr(p.createdAt)}</span></p>}
             </li>
           ))}
         </ul>
       )}
       {files.length > 0 && (
-        <ul className="divide-y divide-line">
+        <ul className={large ? "card divide-y divide-line px-4 sm:px-5" : "divide-y divide-line"}>
           {files.map((f) => {
-            const Icon = f.kind === "plan" ? Ruler : f.mimeType.startsWith("image/") ? ImageIcon : FileText;
+            const Icon = f.kind === "plan" ? Ruler : f.kind === "model" ? Box : f.kind === "survey" ? MapIcon : f.mimeType.startsWith("image/") ? ImageIcon : FileText;
             return (
               <li key={f.id} className="flex items-center gap-3 py-2 text-sm">
-                <Icon size={16} className="shrink-0 text-muted" aria-hidden />
+                {large ? <span aria-hidden className="tile-module flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"><Icon size={19} /></span> : <Icon size={16} className="shrink-0 text-muted" aria-hidden />}
                 <Link href={`/documents/${f.id}`} className="min-w-0 flex-1 truncate hover:underline">
                   {f.name}
                 </Link>
-                {showSite && f.siteName && <span className="hidden text-xs text-muted sm:inline">{f.siteName}</span>}
+                {(f.versionNo ?? 1) > 1 && <Badge>v{f.versionNo}</Badge>}
+                {["contract", "report"].includes(f.kind) && <Badge tone="blue">{DOC_CATEGORY[f.kind]}</Badge>}
+                {showSite && (f.siteName || f.clientName) && <span className="hidden max-w-48 truncate text-xs text-muted sm:inline">{f.siteName ?? f.clientName}</span>}
                 {f.visibility !== "internal" && <Badge tone="blue">{VISIBILITY_LABEL[f.visibility]}</Badge>}
                 <span className="text-xs text-muted">
                   {fileSize(f.sizeBytes)} · {dateFr(f.createdAt)}
@@ -63,30 +72,6 @@ export function DocumentList({ docs, showSite }: { docs: DocRow[]; showSite?: bo
         </ul>
       )}
     </div>
-  );
-}
-
-export function UploadForm({ siteId, folders, canShare }: { siteId?: string; folders?: { id: string; name: string }[]; canShare: boolean }) {
-  return (
-    <ActionForm action={uploadDocumentsAction} submit="Envoyer">
-      {siteId && <input type="hidden" name="siteId" value={siteId} />}
-      <label className="block text-sm">
-        <span className="mb-1 block text-xs font-medium text-muted">Fichiers ou photos (25 Mo max chacun)</span>
-        <input
-          type="file"
-          name="files"
-          multiple
-          required
-          accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf,.dwg,.docx,.xlsx,.pptx,.odt,.ods"
-          className="block w-full text-sm file:mr-3 file:rounded-lg file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-sm"
-        />
-      </label>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        {folders && folders.length > 0 && <Select label="Dossier" name="folderId" options={[{ value: "", label: "Aucun" }, ...folders.map((f) => ({ value: f.id, label: f.name }))]} />}
-        {canShare && <Select label="Visibilité" name="visibility" options={Object.entries(VISIBILITY_LABEL).map(([value, label]) => ({ value, label }))} />}
-      </div>
-      <Field label="Description (facultatif)" name="description" className="mt-2" />
-    </ActionForm>
   );
 }
 

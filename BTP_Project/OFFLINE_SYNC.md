@@ -1,38 +1,58 @@
 # Hors ligne et synchronisation
 
-État : Développé (espace Terrain). Applications natives : configuration prête, génération à faire sur un poste avec Android Studio / Xcode.
+État : Développé, pour toute l'application (T-154). Essayé réseau réellement coupé dans Chromium, ordinateur et format téléphone ; jamais sur un vrai téléphone.
 
 ## Ce qui marche sans réseau
-L'espace **Terrain** (`/field`), page de démarrage de l'application installée :
-- pointage début / fin (heure réelle de l'action, GPS facultatif) ;
-- tâches du jour : commencer, terminer ;
-- photos de chantier (appareil photo du téléphone) ;
-- message à l'équipe du chantier.
+- **Ouvrir** : presque toutes les pages que la personne a le droit de voir (Terrain, chantiers, plans et 3D, planning, clients, devis, factures, messages, stock, finances…). Une page absente mène à la liste des pages présentes, avec une recherche.
+- **Saisir** : tout formulaire dont l'action est dans `src/app/_actions/offline.ts` : créer et modifier clients, chantiers, tâches, devis, dépenses avec la photo du ticket, absences, pointage, stock, messages, photos, documents, plans.
+- **Enchaîner** : un client, puis son chantier, puis son devis, créés sans réseau : la fiche pas encore envoyée se choisit dans les listes (`local:<id de saisie>`), le serveur fait le lien.
 
-Les autres pages demandent du réseau ; hors ligne, elles renvoient vers une page qui propose l'espace Terrain.
+**Demandent du réseau** : l'IA, les appels, le paiement en ligne, l'émission d'une facture, la signature du client, le PDF calculé par le serveur, les invitations, le portail client.
 
-## Fonctionnement
-- **Instantané** : `GET /api/sync` renvoie la journée de l'utilisateur (chantiers actifs, tâches de J-1 à J+14, pointage en cours), filtrée par ses permissions. Gardé dans IndexedDB.
-- **File locale** : chaque action reçoit un identifiant client (UUID) et part dans IndexedDB, rattachée au compte (`utilisateur:entreprise`). L'écran affiche l'état attendu (affichage optimiste) et le nombre d'envois en attente.
-- **Envoi** : au retour du réseau, au chargement et toutes les 30 s. `POST /api/sync` (lot de 50 opérations, dans l'ordre de saisie) puis `POST /api/sync/photo` (multipart) pour chaque photo.
-- **Exécution unique** : table `sync_mutations` (RLS), index unique `(company_id, client_mutation_id)`. Une ligne « processing » est posée avant l'exécution : un envoi en double, même simultané, ne passe qu'une fois et reçoit le même résultat. Une erreur technique libère la ligne pour un nouvel essai.
-- **Règles serveur** : chaque opération passe par les services métier (permissions, validations, journal). Pointage antidaté : 72 h maximum, jamais dans le futur, sans chevauchement avec une période déjà pointée. Une opération refusée apparaît dans « Saisies refusées » avec le motif.
-- **Service worker** (`public/sw.js`) : ressources statiques Next en cache, page Terrain en cache pour l'ouverture sans réseau. Aucune réponse d'API ni aucun document n'est mis en cache.
-- **Déconnexion** : la page de connexion efface l'instantané, les refus et la page en cache. La file non envoyée reste, rattachée à son compte, et ne part qu'avec ce compte.
+## Pages gardées
+- `GET /api/offline/pages` donne la liste des pages et documents à garder, **calculée avec les droits de la personne**, du plus utile au moins utile (`services/offline-pages.ts`).
+- `lib/offline/prepare.ts` la parcourt en fond : à l'ouverture, puis toutes les 20 minutes, seulement ce qui a changé. Rien en économie de données ou en 2G. Documents et modèles 3D : en Wi-Fi seulement au départ, réglable.
+- Le service worker (`public/sw.js`) garde le HTML rendu par le serveur, seulement s'il porte la marque du compte ouvert (`data-btp-owner`). Ouvrir une conversation en préparation ne la marque pas comme lue.
+- Les scripts de travail (« workers ») sont rendus sans adresse, pour garder les réglages passés après `#` : la carte en dépend.
+
+## Protection de l'appareil
+- Pages, titres, fichiers et saisies en attente sont **chiffrés** (AES-GCM, une clé par compte, non exportable, IndexedDB). Exceptions : les originaux lourds de photos et vidéos en attente d'envoi, et les noms des fichiers techniques.
+- **Code à 6 chiffres**, facultatif (Paramètres, Cet appareil) : la clé est alors enfermée derrière le code (PBKDF2). Demandé après 5 minutes sans toucher l'application ; 10 codes faux effacent tout. Avec du réseau, le serveur répond avant que l'écran de code ne se pose : le code protège l'écran et ce qui est gardé, pas la session. Sans code, seul le verrouillage du téléphone protège.
+- **7 jours** sans contact avec le serveur : tout est effacé à l'ouverture suivante.
+- **Téléphone perdu** : bouton sur la fiche de la personne, ou « Tous les déconnecter » pour ses propres appareils. Sessions coupées tout de suite ; l'appareil s'efface dès qu'il retrouve du réseau (notification d'effacement si elles sont permises, sinon à l'ouverture). Même chose quand un accès est retiré.
+- Changement de compte, déconnexion : pages et clé effacées. Une saisie en attente ne part qu'avec son compte.
+
+## Saisies
+- `ActionForm` retrouve seul le nom de l'action. Une action appelée hors formulaire passe par `act()`. Tout s'écrit d'abord dans la file de l'appareil, puis part par `POST /api/sync`, ou `/api/sync/files` avec des fichiers (4 Mo au plus ; au-delà, passer par Documents ou Photos).
+- **Exécution unique** : table `sync_mutations` (RLS), index unique `(company_id, client_mutation_id)`. Une réponse perdue ne crée pas de doublon.
+- Le serveur rejoue la **même action que la page** : mêmes droits, mêmes contrôles, même journal, au moment de l'envoi. Une saisie refusée reste dans la barre avec son motif ; « Corriger » rouvre le formulaire rempli.
+- Pointage : l'heure de l'appui compte, 72 h au plus.
+- Un envoi vers l'extérieur (devis, relance) resté plus de 48 h en attente demande confirmation.
+- Photos et vidéos : version légère d'abord, original ensuite par morceaux de 5 Mo (`/api/media`).
+- Analyses du serveur (`later: true`) : après les saisies, une par une.
+
+## Conflits (`services/offline-replay.ts`)
+- `EDITS` (client, chantier, tâche, intervenant, article, prospect) : comparaison **champ par champ** entre la fiche vue, la fiche actuelle et la saisie. Deux champs différents : les deux changements sont gardés. Le même champ : la personne choisit entre les deux valeurs.
+- `WATCH` (devis, factures, commandes, absences…) : si quelqu'un d'autre a touché la fiche depuis, confirmation demandée.
+- `VERSIONED` (planning, plans) : même contrôle sur la version.
+- Rien n'est écrasé sans que la personne l'ait vu.
+
+## Ajouter
+- **Une page** : une ligne dans `services/offline-pages.ts`, avec son droit.
+- **Une saisie** : une entrée dans `OFFLINE_FORMS` ou `OFFLINE_CALLS` ; dans `EDITS` ou `WATCH` si elle modifie une fiche. Ne jamais y mettre un paiement, un numéro légal de facture ou une action de sécurité.
 
 ## Applications Android / iOS (Capacitor 9)
 Coque native qui charge le serveur de production (`capacitor.config.ts`) ; le hors ligne est celui décrit ci-dessus.
-1. `CAP_SERVER_URL=https://app.exemple.fr npx cap add android` (et/ou `ios`).
-2. Android : permissions `CAMERA` et `ACCESS_FINE_LOCATION` dans `AndroidManifest.xml`. iOS : `NSCameraUsageDescription` et `NSLocationWhenInUseUsageDescription` dans `Info.plist`.
-3. `npm run mobile:sync`, puis build et signature dans Android Studio / Xcode.
+Construction, signature, essais et fiches : `BTP_Project/MAGASINS.md`. Sur iPhone, le hors ligne exige le domaine du serveur dans `WKAppBoundDomains` (écrit par `npm run mobile:sync`).
 
 ## Limites connues
-- Les conflits de tâches suivent la règle serveur (dernier statut reçu) ; pas de fusion champ par champ.
-- Pas de consultation hors ligne des plans et documents (volume et confidentialité) : à concevoir si besoin (T-049).
-- La synchronisation en arrière-plan quand l'application est fermée dépend du système (Background Sync non disponible sur iOS).
+- Jamais essayé sur un vrai téléphone.
+- Application fermée : l'envoi attend sa réouverture (Background Sync n'existe pas sur iOS).
+- Un iPhone peut effacer les données d'un site jamais rouvert ; l'application des magasins et l'icône installée y échappent davantage.
+- Documents gardés d'avance : 20 Mo par fichier au plus, 150 fichiers au plus, chantiers en cours seulement.
 
-## Plans et documents hors ligne
-- L'instantané terrain liste les plans, documents, contrats et rapports des chantiers actifs que l'utilisateur peut lire (60 au plus, 20 Mo maximum chacun). Les photos et les factures n'y figurent pas.
-- Rien n'est téléchargé automatiquement : l'utilisateur choisit « Garder hors ligne ». Le fichier passe par la route contrôlée `/api/documents/<id>` puis il est stocké dans IndexedDB (magasin `files`, rattaché au compte). Le service worker ne met toujours aucun document en cache.
-- Ouverture sans réseau par une URL `blob:` locale. Le stockage persistant est demandé au navigateur (`navigator.storage.persist`).
-- Ménage : un fichier d'un autre compte, ou absent du dernier instantané reçu en ligne (droits retirés, chantier terminé), est effacé. Tous les fichiers sont effacés à la déconnexion (`clearPersonalData`).
+## Jumeau et « Montrer et dire » (T-107)
+- Pages gardées : `/sites/:id/jumeau`, `/capture`, `/passeports/:id`. L'adresse demandée (`?zone=`, `?site=`) fait foi, même si la copie gardée venait d'une autre pièce.
+- Un envoi part dans l'ordre : fiche, fichiers, enregistrements, analyse. L'analyse attend les fichiers de sa fiche ; l'identifiant est créé sur l'appareil, un double envoi ne crée rien.
+- Un enregistrement reste sur l'appareil tant que la transcription ne répond pas. Le son n'est jamais gardé par le serveur.
+- Demandent du réseau : l'analyse par l'IA, le lien du passeport, le PDF, le rangement d'éléments entre zones.

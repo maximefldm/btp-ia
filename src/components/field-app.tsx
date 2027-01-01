@@ -3,12 +3,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { TASK_STATUS } from "@/lib/format";
 import { queueAdd, queueAll, rejectedAll, rejectedRemove, type QueuedOp, type Rejected } from "@/lib/offline/store";
 import { flush, loadSnapshot, refreshSnapshot, type Snapshot } from "@/lib/offline/sync";
+import { Camera } from "lucide-react";
+import { CameraButton } from "./camera";
+import { UploadStatus } from "./photo-uploads";
 import { FieldDocuments } from "./field-documents";
 
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-const card = "rounded-[var(--radius-card)] border border-line bg-paper p-4";
+const card = "card p-4";
 const input = "w-full rounded-lg border border-line bg-paper px-3 py-2.5 text-base";
-const primary = "press w-full rounded-lg bg-ink px-4 py-3 text-base font-medium text-white disabled:opacity-50";
+const primary = "press w-full rounded-lg bg-brand px-4 py-3 text-base font-medium text-white disabled:opacity-50";
 
 /**
  * Espace terrain utilisable sans réseau : la journée est gardée sur le téléphone, chaque action part
@@ -78,6 +81,7 @@ export function FieldApp() {
 
   const mine = useMemo(() => queue.filter((q) => q.owner === snap?.owner), [queue, snap]);
   const others = queue.length - mine.length;
+  const waiting = mine.filter((q) => q.kind !== "original").length;
 
   // État affiché = instantané serveur + actions encore en file (affichage optimiste).
   const openEntry = useMemo(() => {
@@ -122,12 +126,12 @@ export function FieldApp() {
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
-        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${online ? "border-line" : "border-[#f2d7a6] bg-[#fdf6e9]"}`}>
-          <span aria-hidden className={`h-2 w-2 rounded-full ${online ? "bg-ok" : "bg-[#c98a1b]"}`} />
+        <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${online ? "border-line" : "border-warn-line bg-warn-soft"}`}>
+          <span aria-hidden className={`h-2 w-2 rounded-full ${online ? "bg-ok" : "bg-warn-mark"}`} />
           {online ? "En ligne" : "Hors ligne"}
         </span>
         <span className="text-xs text-muted">Données du {new Date(snap.at).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
-        {mine.length > 0 && <span className="text-xs font-medium">{mine.length} en attente d&apos;envoi</span>}
+        {waiting > 0 && <span className="text-xs font-medium">{waiting} en attente d&apos;envoi</span>}
         {online && (
           <button type="button" onClick={() => void sync(snap)} className="ml-auto rounded-lg border border-line px-3 py-1.5 text-xs">
             Synchroniser
@@ -187,9 +191,7 @@ export function FieldApp() {
                 const fd = new FormData(e.currentTarget);
                 const siteId = String(fd.get("siteId"));
                 const label = `Début de pointage, ${snap.sites.find((s) => s.id === siteId)?.name ?? "chantier"}`;
-                const go = (lat?: number, lng?: number) => void enqueue({ kind: "clock_in", payload: { siteId, latitude: lat ?? null, longitude: lng ?? null }, label }, "Pointage démarré");
-                if (fd.get("gps") && navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => go(p.coords.latitude, p.coords.longitude), () => go(), { timeout: 8000, maximumAge: 60000 });
-                else go();
+                void enqueue({ kind: "clock_in", payload: { siteId }, label }, "Pointage démarré");
               }}
               className="space-y-3"
             >
@@ -198,9 +200,6 @@ export function FieldApp() {
                 <select name="siteId" required className={input}>
                   {siteOptions}
                 </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="gps" /> Joindre ma position
               </label>
               <button className={primary}>Commencer</button>
             </form>
@@ -232,7 +231,7 @@ export function FieldApp() {
                     </button>
                   )}
                   {(st === "todo" || st === "in_progress" || st === "blocked") && (
-                    <button type="button" onClick={() => void enqueue({ kind: "task_status", payload: { taskId: t.id, status: "done" }, label: `Tâche terminée : ${t.title}` }, "Tâche terminée")} className="rounded-lg bg-ink px-3 py-2 text-sm text-white">
+                    <button type="button" onClick={() => void enqueue({ kind: "task_status", payload: { taskId: t.id, status: "done" }, label: `Tâche terminée : ${t.title}` }, "Tâche terminée")} className="rounded-lg bg-brand px-3 py-2 text-sm text-white">
                       Terminée
                     </button>
                   )}
@@ -259,28 +258,12 @@ export function FieldApp() {
 
       {snap.user.canPhoto && snap.sites.length > 0 && (
         <section className={card} aria-labelledby="photo-title">
-          <h2 id="photo-title" className="mb-3 text-sm font-semibold">Photo de chantier</h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const fd = new FormData(form);
-              const file = fd.get("file");
-              if (!(file instanceof File) || !file.size) return setNotice("Choisissez ou prenez une photo.");
-              if (file.size > 25 * 1024 * 1024) return setNotice("Photo trop lourde (25 Mo maximum).");
-              const siteId = String(fd.get("siteId"));
-              const description = String(fd.get("description") ?? "").trim() || null;
-              void enqueue({ kind: "photo", payload: { siteId, description, file, name: file.name || "photo.jpg" }, label: `Photo, ${snap.sites.find((s) => s.id === siteId)?.name ?? "chantier"}` }, "Photo enregistrée").then(() => form.reset());
-            }}
-            className="space-y-3"
-          >
-            <select name="siteId" aria-label="Chantier de la photo" className={input}>
-              {siteOptions}
-            </select>
-            <input name="file" type="file" accept="image/*" capture="environment" aria-label="Photo" className="block w-full text-sm" />
-            <input name="description" placeholder="Légende (facultatif)" maxLength={500} aria-label="Légende" className={input} />
-            <button className={primary}>Ajouter la photo</button>
-          </form>
+          <h2 id="photo-title" className="mb-3 text-sm font-semibold">Photos et vidéos</h2>
+          <UploadStatus />
+          <CameraButton sites={snap.sites} place={{ siteId: openEntry?.siteId ?? snap.sites[0].id }} onDone={(n) => { if (!n) return; setNotice(`${n} prise${n > 1 ? "s" : ""} de vue gardée${n > 1 ? "s" : ""}. ${navigator.onLine ? "Envoi en cours…" : "Envoi dès le retour du réseau."}`); void reload(); void sync(snap); }} className={`${primary} flex items-center justify-center gap-2.5`}>
+            <Camera size={20} aria-hidden />Ouvrir l&apos;appareil photo
+          </CameraButton>
+          <p className="mt-2 text-xs text-muted">Photos et vidéos en qualité d&apos;origine, même sans réseau.</p>
         </section>
       )}
 

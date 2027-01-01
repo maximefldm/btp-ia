@@ -2,7 +2,7 @@
  * Catalogue des permissions. Clé = "module.action" (niveau 3) ou "field.xxx" (niveau 6).
  * Scope : all = toute l'entreprise, assigned = chantiers où l'utilisateur est affecté (niveau 4), own = ses propres données.
  */
-export type Role = "owner" | "admin" | "site_manager" | "worker" | "subcontractor" | "client";
+export type Role = "owner" | "admin" | "site_manager" | "worker" | "subcontractor" | "client" | "office";
 export type Scope = "all" | "assigned" | "own";
 export type Grant = { allowed: boolean; scope: Scope };
 
@@ -21,8 +21,11 @@ export const MODULES = [
   { key: "portal", label: "Portail client" },
   { key: "ai", label: "Assistant IA" },
   { key: "sales", label: "Prospection" },
+  { key: "connect", label: "Appareils connectés" },
 ] as const;
 export type ModuleKey = (typeof MODULES)[number]["key"];
+/** Socle toujours actif : ne peut pas être masqué par une entreprise. */
+export const CORE_MODULES: string[] = ["dashboard", "clients", "planning", "admin"];
 
 export const PERMISSIONS = {
   "clients.read": { module: "clients", label: "Voir les clients" },
@@ -47,6 +50,8 @@ export const PERMISSIONS = {
   "messaging.read": { module: "messaging", label: "Lire les messages" },
   "messaging.write": { module: "messaging", label: "Envoyer des messages" },
   "messaging.channels": { module: "messaging", label: "Créer des canaux" },
+  "inbox.read": { module: "messaging", label: "Lire la boîte de réception (emails, WhatsApp, SMS, appels)" },
+  "inbox.write": { module: "messaging", label: "Répondre aux clients depuis la boîte de réception" },
   "stock.read": { module: "stock", label: "Voir les stocks" },
   "stock.write": { module: "stock", label: "Modifier les stocks" },
   "purchasing.request": { module: "stock", label: "Demander une commande" },
@@ -74,6 +79,8 @@ export const PERMISSIONS = {
   "prospects.read": { module: "sales", label: "Voir les prospects et campagnes" },
   "prospects.write": { module: "sales", label: "Gérer les prospects et préparer les campagnes" },
   "prospects.send": { module: "sales", label: "Valider et envoyer les campagnes" },
+  "devices.read": { module: "connect", label: "Voir les appareils connectés et leurs relevés" },
+  "devices.write": { module: "connect", label: "Relier et régler les appareils connectés" },
   "field.site.budget": { module: "finance", label: "Voir budgets et marges des chantiers" },
   "field.worker.cost": { module: "team", label: "Voir le coût horaire des salariés" },
 } as const;
@@ -117,6 +124,44 @@ export const ROLE_DEFAULTS: Record<Role, Partial<Record<Permission, Grant>>> = {
     "expenses.write": ASSIGNED,
     "ai.use": ALL,
     "automations.read": ALL,
+    "devices.read": ASSIGNED,
+  },
+  // Secrétariat : tout l'administratif courant, sans la rentabilité, les coûts horaires ni les réglages. L'émission d'une facture reste au patron.
+  office: {
+    "clients.read": ALL,
+    "clients.write": ALL,
+    "sites.read": ALL,
+    "sites.write": ALL,
+    "tasks.read": ALL,
+    "tasks.write": ALL,
+    "team.read": ALL,
+    "team.write": ALL,
+    "absences.read": ALL,
+    "absences.write": ALL,
+    "time.read": ALL,
+    "time.write": OWN,
+    "documents.read": ALL,
+    "documents.write": ALL,
+    "messaging.read": ALL,
+    "messaging.write": ALL,
+    "messaging.channels": ALL,
+    "inbox.read": ALL,
+    "inbox.write": ALL,
+    "stock.read": ALL,
+    "purchasing.request": ALL,
+    "quotes.read": ALL,
+    "quotes.write": ALL,
+    "quotes.send": ALL,
+    "invoices.read": ALL,
+    "invoices.write": ALL,
+    "payments.write": ALL,
+    "expenses.read": ALL,
+    "expenses.write": ALL,
+    "prospects.read": ALL,
+    "prospects.write": ALL,
+    "ai.use": ALL,
+    "automations.read": ALL,
+    "devices.read": ALL,
   },
   worker: {
     "sites.read": ASSIGNED,
@@ -159,10 +204,8 @@ export const ROLE_LABELS: Record<Role, string> = {
   owner: "Patron",
   admin: "Administrateur",
   site_manager: "Chef de chantier",
+  office: "Secrétaire",
   worker: "Ouvrier",
   subcontractor: "Sous-traitant",
   client: "Client",
 };
-
-/** Rôles pour lesquels la 2FA est obligatoire. */
-export const MFA_REQUIRED_ROLES: Role[] = ["owner", "admin"];

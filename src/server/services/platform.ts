@@ -23,19 +23,24 @@ import {
 } from "../db/schema";
 import type { PlatformAdmin } from "../auth/session";
 import { notify } from "../events/processor";
+import { sendEmail } from "../integrations/email";
 import { AppError, notFound } from "../lib/errors";
+import { rateLimit } from "../lib/rate-limit";
+import { storage } from "../lib/storage";
 import { MODULES } from "../permissions/catalog";
 import { parse, zId, zOptText, zText } from "./_base";
+import { offerOf } from "./sale-settings";
+import { appUrl } from "./subscription-billing";
 
 /**
- * Administration SaaS (équipe BTP Pro). Hors périmètre entreprise : passe par le contexte système,
+ * Administration SaaS (équipe BTP IA). Hors périmètre entreprise : passe par le contexte système,
  * uniquement derrière requirePlatformAdmin. Chaque action est inscrite au journal d'audit de l'entreprise visée.
  * Les données métier d'une entreprise ne sont lisibles qu'avec un accès support accordé par son patron.
  */
 
 const since30d = () => new Date(Date.now() - 30 * 86400000);
 
-async function audit(tx: Tx, admin: PlatformAdmin, companyId: string | null, action: string, data: Record<string, unknown> = {}, entity?: { type: string; id: string }) {
+export async function audit(tx: Tx, admin: PlatformAdmin, companyId: string | null, action: string, data: Record<string, unknown> = {}, entity?: { type: string; id: string }) {
   await tx.insert(auditLogs).values({ companyId, userId: admin.userId, actor: "platform_admin", action, entityType: entity?.type, entityId: entity?.id, data, ip: admin.ip });
 }
 
@@ -146,6 +151,39 @@ export async function companyDetail(companyId: string) {
   });
 }
 
+/** Lien d'abonnement envoyé aux patrons par email : dans l'application mobile, ni prix ni lien d'achat. */
+export async function sendSubscriptionLink(admin: PlatformAdmin, companyId: string) {
+  const id = parse(zId, companyId);
+  if (!(await offerOf("subscription")).open) throw new AppError("Ouvrez d'abord le paiement de l'abonnement, page Formules", "conflict");
+  if (!(await rateLimit(`sublink:${id}`, 3, 86400_000))) throw new AppError("Lien déjà envoyé trois fois aujourd'hui", "limit");
+  const { company, owners } = await companyDetail(id);
+  if (!owners.length) throw new AppError("Aucun patron actif", "conflict");
+  let sent = 0, reason = "";
+  for (const o of owners) {
+    const r = await sendEmail({
+      to: o.email,
+      onBehalfOf: id,
+      subject: "Votre abonnement BTP IA",
+      text: `Bonjour ${o.name},\n\nVous pouvez choisir la formule de ${company.name} sur notre site, par carte ou par prélèvement sur votre IBAN :\n${appUrl()}/settings/billing\n\nConnectez-vous avec votre compte habituel. Le paiement se fait sur la page sécurisée de Stripe, et vous pouvez arrêter quand vous voulez depuis cette même page.\n\nL'équipe BTP IA`,
+    });
+    if (r.sent) sent++;
+    else reason = r.reason;
+  }
+  if (!sent) throw new AppError(`Email non envoyé : ${reason}`, "conflict");
+  await withSystem((tx) => audit(tx, admin, id, "billing.link_sent", { sent }));
+  return sent;
+}
+
+/** Fin de l'essai gratuit d'une entreprise : prolongé, écourté, ou sans limite si la date est vide. */
+export async function setTrialEnd(admin: PlatformAdmin, input: { companyId: string; date?: string | null }) {
+  const d = parse(z.object({ companyId: zId, date: z.iso.date().nullish() }), input);
+  await withSystem(async (tx) => {
+    const [c] = await tx.update(companies).set({ trialEndsAt: d.date ? new Date(`${d.date}T23:59:59Z`) : null, trialNotice: null }).where(eq(companies.id, d.companyId)).returning({ id: companies.id });
+    if (!c) throw notFound("Entreprise");
+    await audit(tx, admin, d.companyId, "platform.trial_changed", { date: d.date ?? null });
+  });
+}
+
 const statusInput = z.object({ companyId: zId, status: z.enum(["active", "suspended"]), reason: zOptText(500) });
 
 export async function setCompanyStatus(admin: PlatformAdmin, input: z.input<typeof statusInput>) {
@@ -204,7 +242,10 @@ const planInput = z.object({
   maxUsers: z.number().int().min(1).max(100_000).nullish(),
   maxStorageMb: z.number().int().min(1).max(10_000_000).nullish(),
   maxAiTokensMonthly: z.number().int().min(0).max(2_000_000_000).nullish(),
+  maxWhatsappMonthly: z.number().int().min(0).max(1_000_000).nullish(),
+  maxVoiceMinutes: z.number().int().min(0).max(100_000).nullish(),
   active: z.boolean().default(true),
+  quote: z.boolean().default(false), // sur devis : prix de départ, jamais vendu en ligne
 });
 
 export const listPlans = () => withSystem((tx) => tx.select().from(plans).orderBy(plans.priceMonthlyCents));
@@ -219,7 +260,10 @@ export async function savePlan(admin: PlatformAdmin, input: z.input<typeof planI
     maxUsers: d.maxUsers ?? null,
     maxStorageMb: d.maxStorageMb ?? null,
     maxAiTokensMonthly: d.maxAiTokensMonthly ?? null,
+    maxWhatsappMonthly: d.maxWhatsappMonthly ?? null,
+    maxVoiceMinutes: d.maxVoiceMinutes ?? null,
     active: d.active,
+    features: { quote: d.quote },
   };
   return withSystem(async (tx) => {
     const [dup] = await tx.select({ id: plans.id }).from(plans).where(eq(plans.code, d.code));
@@ -278,7 +322,7 @@ export async function replyTicketAdmin(admin: PlatformAdmin, input: z.input<type
     await tx.insert(supportTicketMessages).values({ ticketId: t.id, authorUserId: admin.userId, fromPlatform: true, body: d.body });
     await tx.update(supportTickets).set({ status: d.close ? "closed" : "answered", updatedAt: new Date() }).where(eq(supportTickets.id, t.id));
     if (t.companyId && t.userId) {
-      await notify(tx, t.companyId, [t.userId], { type: "support_reply", title: `Réponse du support : ${t.subject}`, link: `/settings/support#ticket-${t.id}` });
+      await notify(tx, t.companyId, [t.userId], { type: "support_reply", title: `Réponse du support : ${t.subject}`, link: `/aide#ticket-${t.id}` });
     }
     await audit(tx, admin, t.companyId, "platform.ticket_replied", { close: d.close }, { type: "support_ticket", id: t.id });
   });
@@ -291,6 +335,13 @@ export async function setTicketStatusAdmin(admin: PlatformAdmin, ticketId: strin
     if (!t) throw notFound("Ticket");
     await audit(tx, admin, t.companyId, "platform.ticket_status", { status: d.status }, { type: "support_ticket", id: t.id });
   });
+}
+
+/** Photo jointe à une demande : envoyée exprès à l'équipe, elle ne demande pas d'accès aux données de l'entreprise. */
+export async function readTicketFileAdmin(ticketId: string) {
+  const [t] = await withSystem((tx) => tx.select({ key: supportTickets.fileKey, mime: supportTickets.fileMime }).from(supportTickets).where(eq(supportTickets.id, parse(zId, ticketId))));
+  if (!t?.key) throw notFound("Photo");
+  return { mime: t.mime ?? "application/octet-stream", bytes: await storage().get(t.key) };
 }
 
 /* ---------- Accès support ---------- */
@@ -317,7 +368,7 @@ export async function requestSupportAccess(admin: PlatformAdmin, input: z.input<
       );
     if (open) throw new AppError("Une demande est déjà en attente ou un accès est en cours pour cette entreprise", "conflict");
     const [g] = await tx.insert(supportAccessGrants).values({ companyId: d.companyId, adminUserId: admin.userId, reason: d.reason, durationHours: d.durationHours, ticketId: d.ticketId ?? null }).returning();
-    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP Pro demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/settings/support", priority: 1 });
+    await notify(tx, d.companyId, await ownerIds(tx, d.companyId), { type: "support_access_request", title: "Le support BTP IA demande un accès temporaire", body: `${d.reason} (durée demandée : ${d.durationHours} h)`, link: "/aide#acces", priority: 1 });
     await audit(tx, admin, d.companyId, "platform.support_access_requested", { reason: d.reason, durationHours: d.durationHours }, { type: "support_access", id: g.id });
     return g;
   });

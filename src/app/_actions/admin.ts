@@ -2,13 +2,16 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { requireCtx } from "@/server/auth/session";
 import { updateAutomation } from "@/server/services/automations";
-import { inviteMember, updateCompanySettings } from "@/server/services/accounts";
+import { DASHBOARD_WIDGETS, inviteMember, saveDashboardLayout, updateCompanySettings } from "@/server/services/accounts";
+import { CORE_MODULES, MODULES, ROLE_LABELS } from "@/server/permissions/catalog";
 import { mutate } from "@/server/services/_base";
-import { aiMemories, notifications } from "@/server/db/schema";
+import { changeMemory } from "@/server/services/ai-memory";
+import { parse, zId } from "@/server/services/_base";
+import { notifications } from "@/server/db/schema";
 import { requirePerm } from "@/server/permissions";
-import { record } from "@/server/events/record";
 import { list, num, str, type ActionState } from "@/lib/forms";
 import { run } from "./run";
+import { setJob } from "@/server/services/jobs";
 
 export async function toggleAutomationAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
@@ -52,6 +55,12 @@ export async function saveLegalAction(_: ActionState, fd: FormData): Promise<Act
         iban: str(fd, "iban"),
         latePenaltyRate: str(fd, "latePenaltyRate"),
         vatExempt: str(fd, "vatExempt") === "1",
+        vatOnDebits: str(fd, "vatOnDebits") === "1",
+        mediator: str(fd, "mediator"),
+        quoteFee: str(fd, "quoteFee"),
+        rge: str(fd, "rge"),
+        wasteSite: str(fd, "wasteSite"),
+        wasteMethod: str(fd, "wasteMethod"),
       },
     });
   });
@@ -61,9 +70,13 @@ export async function saveAutonomyAction(_: ActionState, fd: FormData): Promise<
   const ctx = await requireCtx();
   requirePerm(ctx, "ai.configure");
   return run(async () => {
-    const keys = ["chat", "clients", "planning", "team", "billing", "finance", "stock", "messaging", "documents", "ai"];
-    const autonomy = Object.fromEntries(keys.map((k) => [k, Math.min(3, Math.max(1, num(fd, k) ?? 2)) as 1 | 2 | 3]));
-    await updateCompanySettings(ctx, { autonomy });
+    const level = (k: string) => Math.min(3, Math.max(1, num(fd, k) ?? 2)) as 1 | 2 | 3;
+    const pick = (keys: string[], prefix = "") => Object.fromEntries(keys.filter((k) => fd.has(prefix + k)).map((k) => [k, level(prefix + k)])) as Record<string, 1 | 2 | 3>;
+    await updateCompanySettings(ctx, {
+      autonomy: { ...ctx.settings.autonomy, ...pick(["chat", "clients", "planning", "team", "billing", "finance", "stock", "messaging", "documents", "sales", "ai"]) },
+      autonomyRoles: { ...(ctx.settings.autonomyRoles as Record<string, 1 | 2 | 3> | undefined), ...pick(Object.keys(ROLE_LABELS), "role_") },
+      ...(fd.has("autoReviewShown") ? { autoReviewSites: fd.has("autoReviewSites") } : {}),
+    });
   });
 }
 
@@ -77,16 +90,8 @@ export async function inviteAction(_: ActionState, fd: FormData): Promise<Action
 
 export async function deleteMemoryAction(_: ActionState, fd: FormData): Promise<ActionState> {
   const ctx = await requireCtx();
-  requirePerm(ctx, "ai.use");
-  return run(async () =>
-    void (await mutate(ctx, async (tx) => {
-      const id = str(fd, "id") ?? "";
-      const active = str(fd, "active");
-      if (active != null) await tx.update(aiMemories).set({ active: active === "1" }).where(eq(aiMemories.id, id));
-      else await tx.delete(aiMemories).where(eq(aiMemories.id, id));
-      await record(tx, ctx, { type: active != null ? "ai.memory_toggled" : "ai.memory_deleted", entityType: "ai_memory", entityId: id });
-    })),
-  );
+  const active = str(fd, "active");
+  return run(async () => changeMemory(ctx, parse(zId, str(fd, "id")), active == null ? undefined : active === "1"));
 }
 
 export async function saveAgentsSettingsAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -94,5 +99,34 @@ export async function saveAgentsSettingsAction(_: ActionState, fd: FormData): Pr
   requirePerm(ctx, "ai.configure");
   return run(async () => {
     await updateCompanySettings(ctx, { agents: { enabled: str(fd, "enabled") === "1", dailyLimit: Math.min(500, Math.max(0, num(fd, "dailyLimit") ?? 20)) } });
+  });
+}
+
+/** Modules désactivés pour l'entreprise : masqués et refusés côté serveur, sans perte de données. */
+export async function saveModulesAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  requirePerm(ctx, "admin.settings");
+  return run(async () => {
+    const enabled = new Set(list(fd, "modules"));
+    const disabledModules = MODULES.filter((m) => !CORE_MODULES.includes(m.key) && !enabled.has(m.key)).map((m) => m.key);
+    await updateCompanySettings(ctx, { disabledModules });
+    return disabledModules.length ? `${disabledModules.length} module(s) masqué(s)` : "Tous les modules sont actifs";
+  });
+}
+
+export async function saveDashboardLayoutAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    const shown = new Set(list(fd, "widgets"));
+    await saveDashboardLayout(ctx, DASHBOARD_WIDGETS.filter((w) => !shown.has(w.key)).map((w) => w.key));
+    return "Tableau de bord enregistré";
+  });
+}
+
+export async function saveJobAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  const ctx = await requireCtx();
+  return run(async () => {
+    await setJob(ctx, str(fd, "kind") ?? "", str(fd, "enabled") === "1", num(fd, "hour"));
+    return "Tâche programmée enregistrée";
   });
 }

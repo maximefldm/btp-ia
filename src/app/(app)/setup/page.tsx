@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { Check } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
@@ -11,25 +11,34 @@ import { completeOnboardingAction, importCsvAction, saveTradesAction } from "@/a
 
 export const metadata = { title: "Configuration" };
 
-export default async function SetupPage() {
+export default async function SetupPage({ searchParams }: { searchParams: Promise<{ vue?: string }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
   if (!can(ctx, "admin.settings")) redirect("/");
+  if ((await searchParams).vue !== "liste") redirect("/decouvrir");
   const st = await onboardingStatus(ctx);
   const next = st.steps.filter((s) => !s.done);
   return (
     <>
       <PageHeader
-        title="Configurer BTP Pro"
-        subtitle={`${st.done} étape(s) sur ${st.total}. Rien n'est obligatoire : l'application est utilisable tout de suite, et vous pouvez revenir ici quand vous voulez.`}
+        title="Configurer BTP IA"
+        subtitle={`${st.done} étapes sur ${st.total}. Rien n'est obligatoire.`}
       />
       <div className="grid gap-4 lg:grid-cols-[1fr_420px]">
         <div className="space-y-4">
+          <Card title="Commencer tout de suite">
+            <p className="mb-3 text-sm text-muted">Le plus rapide pour découvrir BTP IA : faites un vrai devis. Le client se crée en même temps.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/quotes/new" className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Faire mon premier devis</Link>
+              <Link href="/sites/new" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Ajouter un chantier</Link>
+              <Link href="/" className="press rounded-lg border border-line bg-paper px-3.5 py-2 text-sm">Voir l&apos;accueil</Link>
+            </div>
+          </Card>
           <Card title="Votre progression">
             <ol className="divide-y divide-line">
               {st.steps.map((s) => (
                 <li key={s.key} className="flex items-center gap-3 py-2.5">
-                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${s.done ? "border-ink bg-ink text-white" : "border-line"}`} aria-hidden>
+                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${s.done ? "border-brand bg-brand text-white" : "border-line"}`} aria-hidden>
                     {s.done && <Check size={14} />}
                   </span>
                   <span className="min-w-0 flex-1">

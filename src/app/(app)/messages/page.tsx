@@ -1,47 +1,31 @@
+import { ModuleTabs } from "@/components/nav";
+import { MessagesSquare } from "lucide-react";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { listChannels, listColleagues } from "@/server/services/messaging";
-import { ActionForm } from "@/components/action-form";
-import { ChannelList } from "@/components/channel-list";
-import { Card, Field, PageHeader } from "@/components/ui";
+import { listChannels } from "@/server/services/messaging";
+import { ChatPane } from "@/components/chat-pane";
 import { LiveRefresh } from "@/components/live-refresh";
-import { newConversationAction } from "@/app/_actions/messaging";
+import { PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Messages" };
 
-export default async function MessagesPage() {
+export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const ctx = await requireCtx();
   if (!can(ctx, "messaging.read")) return <PageHeader title="Messages" subtitle="Vous n'avez pas accès à la messagerie." />;
+  const q = (await searchParams).q?.trim().slice(0, 100) ?? "";
   const rows = await listChannels(ctx);
-  const colleagues = can(ctx, "messaging.channels") && ctx.role !== "client" && ctx.role !== "subcontractor" ? await listColleagues(ctx) : [];
   return (
     <>
-      <LiveRefresh seconds={10} />
-      <PageHeader title="Messages" subtitle="Conversations de chantier, d'équipe et directes." />
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <Card className="p-0!">
-          <ChannelList rows={rows} />
-        </Card>
-        {colleagues.length > 0 && (
-          <Card title="Nouvelle conversation">
-            <ActionForm action={newConversationAction} submit="Démarrer">
-              <fieldset>
-                <legend className="mb-1 text-xs font-medium text-ink-2">Avec</legend>
-                <ul className="max-h-56 space-y-1 overflow-auto">
-                  {colleagues.map((c) => (
-                    <li key={c.membershipId}>
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="membershipIds" value={c.membershipId} /> {c.name}
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              </fieldset>
-              <Field label="Nom du groupe (facultatif)" name="name" className="mt-2" maxLength={120} />
-            </ActionForm>
-          </Card>
-        )}
+    <ModuleTabs className="mb-4" />
+    <div className="chat-shell">
+      <LiveRefresh seconds={60} />
+      <ChatPane ctx={ctx} rows={rows} q={q} />
+      <div className="chat-wall hidden flex-1 flex-col items-center justify-center gap-3 p-8 text-center lg:flex">
+        <span aria-hidden className="tile flex h-16 w-16 items-center justify-center rounded-full"><MessagesSquare size={28} strokeWidth={1.7} /></span>
+        <p className="text-lg font-semibold">Choisissez une conversation</p>
+        <p className="max-w-xs text-sm text-muted">Chantiers, équipe et collègues : tout ce qui s&apos;est dit reste ici.</p>
       </div>
+    </div>
     </>
   );
 }

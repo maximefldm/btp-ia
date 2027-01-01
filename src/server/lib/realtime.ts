@@ -1,69 +1,58 @@
 import "server-only";
-import { sql } from "drizzle-orm";
-import { Client } from "pg";
-import type { Tx } from "../db";
+import { gt, lt, sql } from "drizzle-orm";
+import { withSystem, type Tx } from "../db";
+import { liveEvents } from "../db/schema";
 
 /**
- * Temps réel par LISTEN/NOTIFY PostgreSQL : fonctionne avec plusieurs instances, sans service en plus.
+ * Temps réel par une petite table relue toutes les 2 secondes : LISTEN/NOTIFY ne traverse pas le pooler de la base en ligne.
+ * Une seule lecture par instance, quel que soit le nombre de personnes connectées.
  * Les événements ne portent que des identifiants : chaque client recharge ensuite par les routes habituelles,
  * qui appliquent les permissions.
  */
 export type LiveEvent = { c: string; k: "notification"; u: string[] } | { c: string; k: "message"; ch: string };
 
-const CHANNEL = "btp_live";
-
-/** À appeler dans la transaction : l'événement part au COMMIT, jamais si la transaction échoue. */
+/** À appeler dans la transaction : l'événement n'existe qu'au COMMIT, jamais si la transaction échoue. */
 export async function publish(tx: Tx, e: LiveEvent) {
-  const payload = JSON.stringify(e);
-  if (payload.length > 7000) return; // limite de NOTIFY : on n'envoie pas de listes géantes
-  await tx.execute(sql`select pg_notify(${CHANNEL}, ${payload})`);
+  await tx.insert(liveEvents).values({ payload: e });
 }
 
-type Listener = (e: LiveEvent) => void;
-const g = globalThis as unknown as { btpLive?: { listeners: Set<Listener>; client: Client | null; connecting: Promise<void> | null } };
-const state = (g.btpLive ??= { listeners: new Set(), client: null, connecting: null });
+const LOOK_MS = 2000;
+/** Relit un peu en arrière : une transaction longue rend son événement visible après de plus récents. */
+const BACK = sql`now() - interval '20 seconds'`;
 
-async function connect() {
-  if (state.client || state.connecting) return state.connecting ?? undefined;
-  state.connecting = (async () => {
-    const client = new Client({ connectionString: process.env.DATABASE_URL });
-    client.on("notification", (m) => {
-      if (m.channel !== CHANNEL || !m.payload) return;
-      let e: LiveEvent;
-      try {
-        e = JSON.parse(m.payload);
-      } catch {
-        return;
-      }
-      for (const l of state.listeners) l(e);
-    });
-    const reset = () => {
-      if (state.client !== client) return;
-      state.client = null;
-      client.end().catch(() => {});
-      // Reconnexion différée tant que des clients écoutent.
-      if (state.listeners.size) setTimeout(() => void connect().catch(() => {}), 3000);
-    };
-    client.on("error", reset);
-    client.on("end", reset);
-    await client.connect();
-    await client.query(`LISTEN ${CHANNEL}`);
-    state.client = client;
-  })().finally(() => {
-    state.connecting = null;
-  });
-  return state.connecting;
+type Listener = (e: LiveEvent) => void;
+type State = { listeners: Set<Listener>; timer: ReturnType<typeof setInterval> | null; busy: boolean; seen: Set<string> };
+const g = globalThis as unknown as { btpLive?: State };
+const state = (g.btpLive ??= { listeners: new Set(), timer: null, busy: false, seen: new Set() });
+
+async function look(silent = false) {
+  if (state.busy) return;
+  state.busy = true;
+  try {
+    const rows = await withSystem((tx) => tx.select({ id: liveEvents.id, payload: liveEvents.payload }).from(liveEvents).where(gt(liveEvents.createdAt, BACK)));
+    const fresh = rows.filter((r) => !state.seen.has(r.id));
+    state.seen = new Set(rows.map((r) => r.id));
+    if (!silent) for (const r of fresh) for (const l of state.listeners) l(r.payload);
+  } catch (e) {
+    console.error("[realtime]", (e as Error).message);
+  } finally {
+    state.busy = false;
+  }
 }
 
 export async function subscribe(l: Listener) {
+  if (!state.timer) {
+    state.timer = setInterval(() => void look(), LOOK_MS);
+    await look(true); // ce qui précède la connexion est déjà dans la page affichée
+  }
   state.listeners.add(l);
-  await connect().catch((e) => console.error("[realtime]", (e as Error).message));
   return () => {
     state.listeners.delete(l);
-    if (!state.listeners.size && state.client) {
-      const c = state.client;
-      state.client = null;
-      c.end().catch(() => {});
+    if (!state.listeners.size && state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
     }
   };
 }
+
+export const purgeLiveEvents = () => withSystem((tx) => tx.delete(liveEvents).where(lt(liveEvents.createdAt, sql`now() - interval '10 minutes'`)));

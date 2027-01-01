@@ -5,6 +5,8 @@ import { rateLimit } from "@/server/lib/rate-limit";
 import { sameOrigin } from "@/server/lib/same-origin";
 import { removePushSubscription, savePushSubscription } from "@/server/services/push";
 
+export const maxDuration = 60;
+
 /** Abonnement (POST) ou désabonnement (DELETE) de l'appareil aux notifications push. */
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Origine refusée" }, { status: 403 });

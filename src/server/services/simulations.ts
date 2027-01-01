@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
+import { dateFr } from "@/lib/format";
 import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
-import { expenses, invoices, simulations, tasks, timeEntries, workers } from "../db/schema";
+import { expenses, invoices, simulations, sites, tasks, timeEntries, workers } from "../db/schema";
 import { record } from "../events/record";
-import { AppError, notFound } from "../lib/errors";
-import { requirePerm, type Ctx } from "../permissions";
+import { AppError, forbidden, notFound } from "../lib/errors";
+import { grantOf, requirePerm, type Ctx } from "../permissions";
 import { mutate, parse, read, zDate, zId, zText } from "./_base";
 import { findConflicts } from "./sites";
 
@@ -19,7 +20,7 @@ const DEFAULT_HOURLY_SALE = 5500; // 55 € HT, si aucune donnée
 const TARGET_MARGIN = 0.2;
 
 export interface SimResult {
-  kind: "hire" | "new_site" | "equipment";
+  kind: "hire" | "new_site" | "equipment" | "presign" | "finance" | "capacity";
   title: string;
   metrics: { key: string; label: string; value: number; unit: "cents" | "percent" | "months" | "hours" | "count" }[];
   verdict: { tone: "ok" | "warn" | "bad"; text: string };
@@ -29,9 +30,16 @@ export interface SimResult {
   simulation: true;
 }
 
+/** Les simulations partent des chiffres de toute l'entreprise : il faut voir toutes les finances. */
+export const canSimulate = (ctx: Ctx) => grantOf(ctx, "finance.read")?.scope === "all";
+function guard(ctx: Ctx) {
+  requirePerm(ctx, "finance.read");
+  if (!canSimulate(ctx)) throw forbidden("Les simulations sont réservées aux personnes qui voient toutes les finances");
+}
+
 /** Situation actuelle de l'entreprise (90 derniers jours) servant de base aux simulations. */
 export async function baseline(ctx: Ctx) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   return read(ctx, async (tx) => {
     const since = new Date(Date.now() - 90 * 86400000);
     const sinceDay = since.toISOString().slice(0, 10);
@@ -51,7 +59,8 @@ export async function baseline(ctx: Ctx) {
     const [backlog] = await tx
       .select({ hours: sql<number>`coalesce(sum(${tasks.estimatedHours}), 0)::float` })
       .from(tasks)
-      .where(and(isNull(tasks.deletedAt), sql`${tasks.status} in ('todo','in_progress','blocked')`, sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= current_date + 60`));
+      .leftJoin(sites, eq(sites.id, tasks.siteId))
+      .where(and(isNull(tasks.deletedAt), isNull(sites.deletedAt), sql`${tasks.status} in ('todo','in_progress','blocked')`, sql`coalesce(${tasks.startDate}, ${tasks.dueDate}) <= current_date + 60`));
     const monthlyRevenue = Math.round(Number(rev.ht) / 3);
     const monthlyCosts = Math.round((Number(exp.ht) + Number(labor.cents)) / 3);
     return {
@@ -194,7 +203,7 @@ export async function simulateNewSite(ctx: Ctx, input: z.input<typeof newSiteInp
     },
     assumptions: [
       `Main-d'œuvre à ${(b.avgHourlyCostCents / 100).toFixed(2).replace(".", ",")} € de l'heure (moyenne de vos salariés)`,
-      `Du ${d.startDate} au ${end}, ${d.workersNeeded} personne(s) par chantier`,
+      `Du ${dateFr(d.startDate)} au ${dateFr(end)}, ${d.workersNeeded} personne(s) par chantier`,
       `Acompte de ${d.depositPercent} % au démarrage, solde encaissé environ ${cashBackDay} jours après le début`,
       "Coûts payés pendant le chantier ; frais généraux non inclus",
     ],
@@ -217,7 +226,7 @@ export const equipmentInput = z.object({
 });
 
 export async function simulateEquipment(ctx: Ctx, input: z.input<typeof equipmentInput>): Promise<SimResult> {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const d = parse(equipmentInput, input);
   const r = d.annualRatePercent / 100 / 12;
   const payment = d.financingMonths ? Math.round(r ? (d.priceCents * r) / (1 - Math.pow(1 + r, -d.financingMonths)) : d.priceCents / d.financingMonths) : 0;
@@ -265,7 +274,7 @@ export async function runSimulation(ctx: Ctx, kind: string, inputs: unknown) {
 
 /** Le scénario est recalculé côté serveur au moment de l'enregistrement : le résultat stocké est fiable. */
 export async function saveScenario(ctx: Ctx, input: z.input<typeof saveInput>) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const d = parse(saveInput, input);
   const result = await runSimulation(ctx, d.kind, d.inputs);
   return mutate(ctx, async (tx) => {
@@ -276,19 +285,19 @@ export async function saveScenario(ctx: Ctx, input: z.input<typeof saveInput>) {
 }
 
 export async function listScenarios(ctx: Ctx) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   return read(ctx, (tx) => tx.select().from(simulations).orderBy(desc(simulations.createdAt)).limit(50));
 }
 
 export async function getScenarios(ctx: Ctx, ids: string[]) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const list = parse(z.array(zId).max(4), ids);
   if (!list.length) return [];
   return read(ctx, (tx) => tx.select().from(simulations).where(inArray(simulations.id, list)));
 }
 
 export async function deleteScenario(ctx: Ctx, id: string) {
-  requirePerm(ctx, "finance.read");
+  guard(ctx);
   const sid = parse(zId, id);
   return mutate(ctx, async (tx) => {
     const r = await tx.delete(simulations).where(eq(simulations.id, sid)).returning({ id: simulations.id });

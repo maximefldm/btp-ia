@@ -1,4 +1,6 @@
-import Link from "next/link";
+import { dueNow } from "@/lib/progress-billing";
+import { Progress, siteColor } from "@/components/charts";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { portalDocuments, portalOverview } from "@/server/services/portal";
@@ -6,7 +8,7 @@ import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { DocumentList } from "@/components/documents";
 import { ActionForm } from "@/components/action-form";
 import { openSiteChannelAction } from "@/app/_actions/messaging";
-import { INVOICE_KIND, INVOICE_STATUS, QUOTE_STATUS, SITE_STATUS, dateFr, euros } from "@/lib/format";
+import { INVOICE_KIND, quoteExpired, quoteStatus, SITE_STATUS, dateFr, euros, invoiceStatus } from "@/lib/format";
 
 export const metadata = { title: "Mon espace" };
 
@@ -15,7 +17,7 @@ export default async function PortalPage() {
   if (ctx.role !== "client") redirect("/");
   const [o, docs] = await Promise.all([portalOverview(ctx), portalDocuments(ctx)]);
   const toSign = o.quotes.filter((q) => q.status === "sent");
-  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && i.totalTtcCents - i.paidCents > 0 && i.status !== "cancelled");
+  const toPay = o.invoices.filter((i) => i.kind !== "credit_note" && dueNow(i).cents > 0 && i.status !== "cancelled");
   return (
     <>
       <PageHeader title={`Bonjour ${ctx.userName.split(" ")[0]}`} subtitle={`Votre espace chez ${ctx.companyName}`} />
@@ -26,10 +28,10 @@ export default async function PortalPage() {
             {toSign.map((q) => (
               <li key={q.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1">
-                  {q.title} · {euros(q.totalTtcCents)} TTC{q.validUntil && ` · valable jusqu'au ${dateFr(q.validUntil)}`}
+                  {q.title} · {euros(q.totalTtcCents)} TTC{q.validUntil && ` · ${quoteExpired(q) ? "n'est plus valable depuis le" : "valable jusqu'au"} ${dateFr(q.validUntil)}`}
                 </span>
-                <Link href={`/portal/quotes/${q.id}`} className="press rounded-lg bg-ink px-3 py-1.5 text-sm font-medium text-white">
-                  Consulter et répondre
+                <Link href={`/portal/quotes/${q.id}`} className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">
+                  {quoteExpired(q) ? "Demander une mise à jour" : "Consulter et répondre"}
                 </Link>
               </li>
             ))}
@@ -46,9 +48,7 @@ export default async function PortalPage() {
                 <li key={s.id}>
                   <span className="font-medium">{s.name}</span>{" "}
                   <Badge tone={SITE_STATUS[s.status]?.tone}>{SITE_STATUS[s.status]?.label ?? s.status}</Badge>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-soft" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Avancement de ${s.name}`}>
-                    <div className="h-full bg-ink" style={{ width: `${s.progress}%` }} />
-                  </div>
+                  <Progress value={s.progress} color={siteColor(s)} label={`Avancement de ${s.name}`} className="mt-1 w-full" />
                   <p className="mt-1 text-xs text-muted">
                     {s.progress} % · du {dateFr(s.startDate)} au {dateFr(s.endDate)}
                   </p>
@@ -71,15 +71,16 @@ export default async function PortalPage() {
                   <span className="flex-1">
                     {INVOICE_KIND[i.kind]} {i.number} · {euros(i.totalTtcCents)} TTC{i.dueDate && i.kind !== "credit_note" ? ` · échéance ${dateFr(i.dueDate)}` : ""}
                   </span>
-                  <Badge tone={INVOICE_STATUS[i.status]?.tone}>{INVOICE_STATUS[i.status]?.label}</Badge>
+                  <Badge tone={invoiceStatus(i).tone}>{invoiceStatus(i).label}</Badge>
                   <a href={`/api/invoices/${i.id}/pdf`} target="_blank" rel="noopener" className="text-sm underline">
                     PDF
                   </a>
+                  {i.payUrl && <a href={i.payUrl} className="press rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">Payer</a>}
                 </li>
               ))}
             </ul>
           )}
-          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + i.totalTtcCents - i.paidCents, 0))}</p>}
+          {toPay.length > 0 && <p className="mt-3 text-sm">Reste à régler : {euros(toPay.reduce((n, i) => n + dueNow(i).cents, 0))}</p>}
         </Card>
         <Card title="Devis">
           {o.quotes.length === 0 ? (
@@ -91,7 +92,7 @@ export default async function PortalPage() {
                   <Link href={`/portal/quotes/${q.id}`} className="flex-1 hover:underline">
                     {q.number} · {q.title} · {euros(q.totalTtcCents)} TTC
                   </Link>
-                  <Badge tone={QUOTE_STATUS[q.status]?.tone}>{QUOTE_STATUS[q.status]?.label}</Badge>
+                  <Badge tone={quoteStatus(q).tone}>{quoteStatus(q).label}</Badge>
                 </li>
               ))}
             </ul>

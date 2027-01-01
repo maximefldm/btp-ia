@@ -9,7 +9,8 @@ import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader } from "@/components/ui";
 import { PendingAction } from "@/components/pending-actions";
 import { listPendingActions } from "@/server/ai/executor";
-import { saveAgentsSettingsAction } from "@/app/_actions/admin";
+import { saveAgentsSettingsAction, saveJobAction } from "@/app/_actions/admin";
+import { listJobs } from "@/server/services/jobs";
 import { dateTimeFr } from "@/lib/format";
 
 export const metadata = { title: "Agents IA" };
@@ -28,6 +29,7 @@ export default async function AgentsPage() {
   const [runs, pending] = await Promise.all([listAgentRuns(ctx), listPendingActions(ctx)]);
   const configured = !!getProvider();
   const s = ctx.settings.agents ?? {};
+  const jobs = can(ctx, "ai.configure") ? await listJobs(ctx) : null;
   return (
     <>
       <PageHeader title="Agents IA" subtitle="Ils surveillent l'entreprise en arrière-plan, se passent le relais et préparent des actions que vous validez." />
@@ -79,12 +81,30 @@ export default async function AgentsPage() {
               </ActionForm>
             </Card>
           )}
+          {jobs && (
+            <Card title="Tâches programmées">
+              <ul className="space-y-3">
+                {jobs.map((j) => (
+                  <li key={j.kind} className="text-sm">
+                    <ActionForm action={saveJobAction} submit="Enregistrer" variant="secondary" className="space-y-1">
+                      <input type="hidden" name="kind" value={j.kind} />
+                      <label className="flex items-center gap-2 font-medium">
+                        <input type="checkbox" name="enabled" value="1" defaultChecked={j.enabled} /> {j.label}
+                      </label>
+                      <p className="text-xs text-muted">{j.description} Dernière exécution : {j.lastRunAt ? dateTimeFr(j.lastRunAt) : "jamais"}.</p>
+                      {j.hour != null && <Field label="Heure d'envoi (heure de Paris)" name="hour" type="number" min={0} max={23} defaultValue={String(j.hour)} />}
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <Card title="L'équipe d'agents">
             <ul className="space-y-3">
               {AGENT_KEYS.map((k) => (
                 <li key={k} className="text-sm">
                   <p className="font-medium">
-                    {AGENTS[k].label} <span className="text-xs font-normal text-muted">· {TOOLS.filter((t) => t.agent === k && t.kind !== "read").length} actions</span>
+                    {AGENTS[k].label} <span className="text-xs font-normal text-muted">· {TOOLS.filter((t) => t.agent === k && t.kind !== "read" && !t.chatOnly).length} actions</span>
                   </p>
                   <p className="text-xs text-muted">{AGENTS[k].mission}</p>
                 </li>

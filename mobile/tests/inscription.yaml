@@ -1,0 +1,38 @@
+# Android seulement (essai.sh) : application neuve, une entreprise crée son compte par l'inscription guidée.
+appId: fr.btpia.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Non, on le crée"
+    timeout: 90000
+- tapOn: "Non, on le crée"
+- extendedWaitUntil: { visible: "Comment vous appelez-vous.*", timeout: 30000 }
+- inputText: "Lea Essai"
+- pressKey: Enter
+- extendedWaitUntil: { visible: ".*nom de votre entreprise.*", timeout: 30000 }
+- inputText: "Essai Simulateur BTP"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Quels travaux faites-vous.*", timeout: 30000 }
+- scrollUntilVisible: { element: "Passer|Continuer", timeout: 30000 }
+- tapOn: "Passer|Continuer"
+- extendedWaitUntil: { visible: "Quelle est la taille.*", timeout: 30000 }
+- scrollUntilVisible: { element: "Passer", timeout: 30000 }
+- tapOn: "Passer"
+- extendedWaitUntil: { visible: "Quelle est votre adresse email.*", timeout: 30000 }
+- inputText: "essai-inscription@btpia.example"
+- pressKey: Enter
+- extendedWaitUntil: { visible: "Presque fini.*", timeout: 30000 }
+- inputText: "essai-simulateur-2026"
+- hideKeyboard:
+    optional: true
+- scrollUntilVisible: { element: "J'accepte, au nom de mon entreprise.*", timeout: 30000 }
+- tapOn: "J'accepte, au nom de mon entreprise.*"
+- scrollUntilVisible: { element: "Créer mon compte", timeout: 30000 }
+- takeScreenshot: inscription
+# Aucun prix ni durée d'essai dans l'application des magasins.
+- assertNotVisible: ".*(€|gratuit|abonnement).*"
+- tapOn: "Créer mon compte"
+# Aucune double vérification imposée : l'assistant se présente tout de suite.
+- extendedWaitUntil: { visible: "Votre compte est créé.*", timeout: 60000 }
+- takeScreenshot: inscription-creee

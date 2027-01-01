@@ -4,11 +4,12 @@ import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { buildFacturXml, facturxSupported, makeFacturX } from "./facturx";
-import type { CompanyLegal } from "../db/schema";
-import { dateFr, euros } from "@/lib/format";
+import type { CompanyLegal, DocLegal } from "../db/schema";
+import { exemptText, mentions, reverseText } from "@/lib/legal-mentions";
+import { dateFr, euros, roundCents } from "@/lib/format";
 
 export interface BillingPdfInput {
-  type: "quote" | "invoice" | "deposit" | "final" | "credit_note";
+  type: "quote" | "invoice" | "deposit" | "progress" | "final" | "credit_note";
   number: string | null;
   title: string;
   issueDate: string | null;
@@ -20,17 +21,32 @@ export interface BillingPdfInput {
   company: { name: string; address: string | null; phone: string | null; email: string | null; siret: string | null; vatNumber: string | null; legal: CompanyLegal };
   client: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null };
   siteName?: string | null;
+  /** Adresse des travaux. */
+  place?: string | null;
+  /** Mentions propres au document. */
+  doc?: DocLegal | null;
   lines: { section?: string | null; label: string; unit: string; quantity: number; unitPriceCents: number; vatRate: number }[];
   totals: { totalHtCents: number; totalVatCents: number; totalTtcCents: number; vatBreakdown: { rate: number; baseCents: number }[] };
   paidCents?: number;
+  /** Sous-traitance : TVA due par le client. */
+  reverseCharge?: boolean;
+  retentionCents?: number;
+  progress?: { number: number; marketHtCents: number; doneHtCents: number } | null;
+  /** Acompte demandé à la signature. wait : contrat signé chez le client, rien avant 7 jours. */
+  deposit?: { percent: number; cents: number; wait: boolean } | null;
   paymentTermsDays: number;
   draft: boolean;
+  /** Exemplaire à signer en ligne. */
+  online?: { consumer: boolean };
+  /** Avec l'information et le formulaire de rétractation : devis d'un particulier. */
+  withdrawal?: boolean;
 }
+export interface SignBox { page: number; x: number; y: number; w: number; h: number }
 
-const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
+const TITLES: Record<BillingPdfInput["type"], string> = { quote: "DEVIS", invoice: "FACTURE", deposit: "FACTURE D'ACOMPTE", progress: "SITUATION DE TRAVAUX", final: "FACTURE DE SOLDE", credit_note: "AVOIR" };
 
 // Les polices standard PDF sont en WinAnsi : on remplace les espaces fines (Intl fr-FR) et tout caractère non encodable.
-const clean = (s: string) =>
+export const clean = (s: string) =>
   s
     .replace(/[\u202f\u00a0\u2009]/g, " ")
     .replace(/[\u2018\u2019]/g, "'")
@@ -40,15 +56,15 @@ const clean = (s: string) =>
     .replace(/[^\x20-\x7e\u00a0-\u00ff\u20ac\u0152\u0153\u0178]/g, "");
 const money = (c: number) => clean(euros(c));
 
-const A4 = { w: 595.28, h: 841.89 };
-const M = 42; // marge
+export const A4 = { w: 595.28, h: 841.89 };
+export const M = 42; // marge
 const INK = rgb(0.07, 0.07, 0.08);
 const MUTED = rgb(0.42, 0.42, 0.45);
 const LINE = rgb(0.86, 0.86, 0.88);
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
-  for (const para of clean(text).split(/\r?\n/)) {
+  for (const para of text.split(/\r?\n/).map(clean)) {
     let line = "";
     for (const word of para.split(/\s+/)) {
       const test = line ? `${line} ${word}` : word;
@@ -71,18 +87,37 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return out;
 }
 
+/** Information et formulaire de rétractation (C. conso. L221-5, L221-18 et s., modèles annexés aux art. R221-1 et R221-3). */
+function withdrawalNotice(d: BillingPdfInput): [string, string][] {
+  const who = [d.company.name, d.company.address?.replace(/\s*\n\s*/g, ", "), d.company.phone, d.company.email].filter(Boolean).join(", ");
+  return [
+    ["Droit de rétractation du client particulier", "Ce droit vaut si vous signez à distance ou hors des locaux de l'entreprise, par exemple chez vous. Vous avez le droit de vous rétracter du présent contrat sans donner de motif dans un délai de quatorze jours. Le délai expire quatorze jours après le jour de la conclusion du contrat ou, si le contrat porte principalement sur la livraison de biens, quatorze jours après leur réception."],
+    ["", `Pour exercer ce droit, vous devez notifier votre décision au moyen d'une déclaration dénuée d'ambiguïté, par lettre ou par courriel, à : ${who}. ${d.online ? "Vous pouvez aussi le faire en ligne avec le bouton « Renoncer au contrat ici », sur la page où vous signez ce devis. " : ""}Vous pouvez utiliser le formulaire ci-dessous, mais ce n'est pas obligatoire. Il suffit d'envoyer votre décision avant la fin du délai.`],
+    ["Effets de la rétractation", "En cas de rétractation, tous les paiements reçus de vous vous sont remboursés sans retard excessif et au plus tard quatorze jours après le jour où l'entreprise est informée de votre décision, avec le même moyen de paiement que celui utilisé, sauf accord de votre part, et sans frais pour vous."],
+    ["", "Si vous avez demandé que les travaux commencent pendant le délai de rétractation, vous devrez payer un montant proportionnel à ce qui a été fait jusqu'à votre décision. Une fois les travaux entièrement exécutés à votre demande expresse, vous perdez ce droit."],
+    ["", "Ce droit ne s'applique pas aux travaux d'entretien ou de réparation à réaliser en urgence à votre domicile et que vous avez expressément demandés, dans la limite des pièces et travaux strictement nécessaires à l'urgence, ni aux biens fabriqués sur mesure."],
+    ["Formulaire de rétractation", "(À compléter et à renvoyer seulement si vous souhaitez vous rétracter.)"],
+    ["", `À l'attention de ${who} :`],
+    ["", `Je vous notifie par la présente ma rétractation du contrat portant sur le devis n° ${d.number}, « ${d.title} ».`],
+    ["", "Devis accepté le : ........................................"],
+    ["", "Nom du client : ........................................"],
+    ["", "Adresse du client : ................................................................................"],
+    ["", "Date et signature (seulement si ce formulaire est envoyé sur papier) :"],
+  ];
+}
+
 const fonts = new Map<string, Uint8Array>();
-function fontFile(name: string) {
+export function fontFile(name: string) {
   let f = fonts.get(name);
   if (!f) fonts.set(name, (f = new Uint8Array(readFileSync(path.join(process.cwd(), "assets/pdf", name)))));
   return f;
 }
 
-export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Promise<Uint8Array> {
+export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date, onBox?: (b: SignBox) => void): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(clean(`${TITLES[d.type]} ${d.number ?? ""} - ${d.company.name}`));
   pdf.setAuthor(clean(d.company.name));
-  pdf.setCreator("BTP Pro");
+  pdf.setCreator("BTP IA");
   // Polices intégrées (sous-ensemble) : exigé par PDF/A, donc par Factur-X.
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(fontFile("LiberationSans-Regular.ttf"), { subset: true });
@@ -108,7 +143,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
       cy -= 11;
     }
   }
-  text(TITLES[d.type], A4.w - M, y, { size: 16, f: bold, right: true });
+  text(d.progress ? `${TITLES[d.type]} N° ${d.progress.number}` : TITLES[d.type], A4.w - M, y, { size: 16, f: bold, right: true });
   text(d.number ? `N° ${d.number}` : "BROUILLON - non numéroté", A4.w - M, y - 17, { size: 10, right: true, color: d.number ? INK : rgb(0.7, 0.1, 0.1) });
   let ry = y - 31;
   const meta: [string, string | null | undefined][] = [
@@ -126,7 +161,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
 
   // ---------- Client ----------
   const boxX = A4.w / 2 + 10;
-  const clientLines = [d.client.name, d.client.contactName && d.client.kind === "company" ? `À l'attention de ${d.client.contactName}` : null, d.client.address, [d.client.postalCode, d.client.city].filter(Boolean).join(" ") || null].filter(Boolean) as string[];
+  const clientLines = [d.client.name, d.client.contactName && d.client.kind === "company" ? `À l'attention de ${d.client.contactName}` : null, d.client.address, [d.client.postalCode, d.client.city].filter(Boolean).join(" ") || null, d.client.siret ? `SIREN ${d.client.siret.replace(/\s/g, "").slice(0, 9)}` : null, d.client.vatNumber ? `TVA ${d.client.vatNumber}` : null].filter(Boolean) as string[];
   const boxH = 18 + clientLines.length * 12;
   page.drawRectangle({ x: boxX, y: y - boxH, width: A4.w - M - boxX, height: boxH, borderColor: LINE, borderWidth: 1 });
   text("CLIENT", boxX + 10, y - 13, { size: 7, f: bold, color: MUTED });
@@ -141,10 +176,14 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
     text(`Chantier : ${d.siteName}`, M, oy, { color: MUTED });
     oy -= 12;
   }
+  if (d.place) for (const w of wrap(`Lieu des travaux : ${d.place}`, font, 9, boxX - M - 20)) {
+    text(w, M, oy, { color: MUTED });
+    oy -= 12;
+  }
   y = Math.min(y - boxH, oy) - 30;
 
   // ---------- Tableau ----------
-  const cols = { label: M, qty: 360, unit: 368, pu: 455, vat: 490, total: A4.w - M };
+  const cols = { label: M, qty: 336, unit: 344, pu: 436, vat: 454, total: A4.w - M };
   const header = () => {
     page.drawRectangle({ x: M, y: y - 6, width: A4.w - 2 * M, height: 18, color: rgb(0.96, 0.96, 0.97) });
     text("Désignation", cols.label + 4, y, { size: 8, f: bold });
@@ -181,7 +220,7 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
     text(l.unit, cols.unit, y);
     text(money(l.unitPriceCents), cols.pu, y, { right: true });
     text(`${clean(l.vatRate.toLocaleString("fr-FR"))} %`, cols.vat + 18, y, { right: true });
-    text(money(Math.round(l.quantity * l.unitPriceCents)), cols.total - 4, y, { right: true });
+    text(money(roundCents(l.quantity * l.unitPriceCents)), cols.total - 4, y, { right: true });
     y -= h;
     page.drawLine({ start: { x: M, y: y + 8 }, end: { x: A4.w - M, y: y + 8 }, thickness: 0.5, color: LINE });
   }
@@ -190,12 +229,17 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
   const exempt = !!d.company.legal.vatExempt;
   const totalRows: [string, string, boolean?][] = [["Total HT", money(d.totals.totalHtCents)]];
   if (!exempt) {
-    for (const v of d.totals.vatBreakdown.filter((b) => b.rate > 0)) totalRows.push([`TVA ${clean(v.rate.toLocaleString("fr-FR"))} % sur ${money(v.baseCents)}`, money(Math.round((v.baseCents * v.rate) / 100))]);
+    for (const v of d.totals.vatBreakdown.filter((b) => b.rate > 0)) totalRows.push([`TVA ${clean(v.rate.toLocaleString("fr-FR"))} % sur ${money(v.baseCents)}`, money(roundCents((v.baseCents * v.rate) / 100))]);
+    if (d.reverseCharge) totalRows.push(["TVA due par le client", money(0)]);
     totalRows.push(["Total TTC", money(d.totals.totalTtcCents), true]);
   }
   if (d.paidCents) {
     totalRows.push(["Déjà réglé", money(d.paidCents)]);
-    totalRows.push(["Reste à payer", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.paidCents), true]);
+    if (!d.retentionCents) totalRows.push(["Reste à payer", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.paidCents), true]);
+  }
+  if (d.retentionCents) {
+    totalRows.push(["Retenue de garantie", money(-d.retentionCents)]);
+    totalRows.push(["À payer maintenant", money((exempt ? d.totals.totalHtCents : d.totals.totalTtcCents) - d.retentionCents - (d.paidCents ?? 0)), true]);
   }
   if (y - totalRows.length * 15 - 20 < footerTop) blankPage();
   y -= 8;
@@ -205,21 +249,26 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
     y -= 15;
   }
   if (exempt) {
-    text("TVA non applicable, art. 293 B du CGI", cols.total - 4, y, { size: 8, color: MUTED, right: true });
+    text(exemptText(d.issueDate), cols.total - 4, y, { size: 8, color: MUTED, right: true });
     y -= 13;
   }
 
   // ---------- Conditions ----------
   const L = d.company.legal;
   const cond: string[] = [];
+  if (d.reverseCharge) cond.push(reverseText(d.issueDate));
+  if (d.progress) cond.push(`Marché : ${money(d.progress.marketHtCents)} HT. Travaux faits à ce jour : ${money(d.progress.doneHtCents)} HT, soit ${clean((d.progress.marketHtCents ? (d.progress.doneHtCents / d.progress.marketHtCents) * 100 : 0).toLocaleString("fr-FR", { maximumFractionDigits: 1 }))} %. Cette situation facture la part qui ne l'était pas encore.`);
+  if (d.retentionCents) cond.push(`Retenue de garantie de ${money(d.retentionCents)}, comprise dans le total TTC : à verser un an après la réception des travaux, sauf opposition motivée du client (loi n° 71-584 du 16 juillet 1971).`);
   if (d.notes) cond.push(d.notes);
   if (d.type === "quote") {
     cond.push(`Devis valable ${d.validUntil ? `jusqu'au ${dateFr(d.validUntil)}` : "30 jours"}. Conditions de paiement : ${d.paymentTermsDays} jours à réception de facture.`);
+    if (d.deposit) cond.push(`Acompte de ${d.deposit.percent} % à la signature, soit ${money(d.deposit.cents)} TTC.${d.deposit.wait ? " Aucun paiement n'est demandé avant la fin du délai légal de 7 jours après la signature." : ""}`);
   } else if (d.type !== "credit_note") {
     cond.push(`Paiement à ${d.paymentTermsDays} jours${d.dueDate ? `, au plus tard le ${dateFr(d.dueDate)}` : ""}. Pas d'escompte pour paiement anticipé.`);
     cond.push(`En cas de retard : pénalités au taux de ${L.latePenaltyRate || "trois fois le taux d'intérêt légal"}, et pour les clients professionnels une indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 et D441-5 du Code de commerce).`);
     if (L.iban) cond.push(`Règlement par virement : IBAN ${L.iban}`);
   }
+  cond.push(...mentions({ type: d.type, company: d.company, client: d.client, place: d.place ?? null, doc: d.doc ?? {}, lines: d.lines, totalHtCents: d.totals.totalHtCents, reverseCharge: !!d.reverseCharge }));
   if (L.insurer) cond.push(`Assurance décennale : ${L.insurer}${L.insurancePolicy ? `, contrat n° ${L.insurancePolicy}` : ""}${L.insuranceCoverage ? `, couverture : ${L.insuranceCoverage}` : ""}.`);
   y -= 6;
   for (const c of cond) {
@@ -233,12 +282,22 @@ export async function renderBillingPdf(d: BillingPdfInput, issuedAt?: Date): Pro
 
   // ---------- Bon pour accord (devis) ----------
   if (d.type === "quote") {
-    if (y - 80 < footerTop) blankPage();
+    const bh = 92;
+    if (y - bh - 10 < footerTop) blankPage();
     y -= 8;
     const bx = A4.w / 2 + 10;
-    page.drawRectangle({ x: bx, y: y - 70, width: A4.w - M - bx, height: 70, borderColor: LINE, borderWidth: 1 });
+    page.drawRectangle({ x: bx, y: y - bh, width: A4.w - M - bx, height: bh, borderColor: LINE, borderWidth: 1 });
+    onBox?.({ page: pdf.getPageCount() - 1, x: bx, y: y - bh, w: A4.w - M - bx, h: bh });
     text("Bon pour accord", bx + 10, y - 14, { f: bold });
     text("Date, nom et signature du client", bx + 10, y - 27, { size: 8, color: MUTED });
+  }
+  if (d.withdrawal || d.online?.consumer) {
+    blankPage();
+    for (const [title, body] of withdrawalNotice(d)) {
+      if (title) { text(title, M, y, { size: 11, f: bold }); y -= 17; }
+      for (const w of wrap(body, font, 9, A4.w - 2 * M)) { text(w, M, y); y -= 12.5; }
+      y -= 9;
+    }
   }
 
   // ---------- Pied de page légal, sur chaque page ----------

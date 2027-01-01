@@ -2,18 +2,19 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { companies, documents, invoices } from "../db/schema";
 import type { Ctx } from "../permissions";
-import { renderBillingPdf, type BillingPdfInput } from "../pdf/billing-pdf";
-import { getInvoice, getQuote } from "./billing";
+import { renderBillingPdf, type BillingPdfInput, type SignBox } from "../pdf/billing-pdf";
+import { tradeName } from "@/lib/legal-mentions";
+import { depositTotal, getInvoice, getQuote } from "./billing";
 import { storeDocument } from "./documents";
 import { mutate, read } from "./_base";
 import { withSystem } from "../db";
 
-async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
+export async function companyInfo(ctx: Ctx): Promise<BillingPdfInput["company"]> {
   const [c] = await withSystem((tx) => tx.select().from(companies).where(eq(companies.id, ctx.companyId)));
-  return { name: c.legalName || c.name, address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
+  return { name: tradeName(c.legalName || c.name, c.settings.legal?.legalForm), address: c.address, phone: c.phone, email: c.email, siret: c.siret, vatNumber: c.vatNumber, legal: c.settings.legal ?? {} };
 }
 
-const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
+export const clientInfo = (c: { kind: string; name: string; contactName: string | null; address: string | null; postalCode: string | null; city: string | null; email: string | null; siret?: string | null; vatNumber?: string | null }) => ({
   kind: c.kind,
   name: c.name,
   contactName: c.contactName,
@@ -26,7 +27,7 @@ const clientInfo = (c: { kind: string; name: string; contactName: string | null;
 });
 
 /** PDF d'un devis (contrôle d'accès par getQuote). */
-export async function quotePdf(ctx: Ctx, id: string) {
+export async function quotePdf(ctx: Ctx, id: string, opts: { final?: boolean; online?: BillingPdfInput["online"]; onBox?: (b: SignBox) => void } = {}) {
   const q = await getQuote(ctx, id);
   const bytes = await renderBillingPdf({
     type: "quote",
@@ -38,11 +39,17 @@ export async function quotePdf(ctx: Ctx, id: string) {
     company: await companyInfo(ctx),
     client: clientInfo(q.client),
     siteName: q.siteName,
+    place: q.place,
+    doc: q.quote.legal,
+    withdrawal: q.client.kind === "individual",
+    deposit: q.quote.depositPercent ? { percent: q.quote.depositPercent, cents: depositTotal(ctx, q.quote, q.lines), wait: q.client.kind === "individual" && (q.quote.signingPlace ?? "home") === "home" } : null,
     lines: q.lines,
     totals: q.totals,
+    reverseCharge: q.quote.reverseCharge,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
-    draft: q.quote.status === "draft",
-  });
+    draft: q.quote.status === "draft" && !opts.final, // final : exemplaire envoyé au client
+    online: opts.online,
+  }, undefined, opts.onBox);
   return { bytes, filename: `Devis ${q.quote.number}.pdf` };
 }
 
@@ -65,8 +72,13 @@ export async function invoicePdf(ctx: Ctx, id: string) {
     company: await companyInfo(ctx),
     client: clientInfo(r.client),
     siteName: r.siteName,
+    place: r.place,
+    doc: r.legal,
     lines: r.lines,
     totals: r.totals,
+    reverseCharge: inv.reverseCharge,
+    retentionCents: inv.retentionCents,
+    progress: inv.progress,
     paidCents: inv.paidCents || undefined,
     paymentTermsDays: ctx.settings.paymentTermsDays ?? 30,
     draft: inv.status === "draft",

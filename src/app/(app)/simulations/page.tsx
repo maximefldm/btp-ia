@@ -1,8 +1,10 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/server/auth/session";
 import { can } from "@/server/permissions";
-import { getScenarios, listScenarios, type SimResult } from "@/server/services/simulations";
+import { canCapacity } from "@/server/services/capacity";
+import { canSimulate, getScenarios, listScenarios, type SimResult } from "@/server/services/simulations";
+import { PhotoCard } from "@/components/photo-card";
 import { ActionForm } from "@/components/action-form";
 import { Simulator } from "@/components/simulator";
 import { Card, Field, PageHeader, Table, Td } from "@/components/ui";
@@ -17,29 +19,37 @@ const KINDS = [
   ["equipment", "Achat de matériel"],
 ] as const;
 
+const CHOICES = [
+  { href: "/finance/simulateur", photo: "charpentiers", title: "Et si… ?", text: "Embaucher, acheter, un client qui ne paie pas : la courbe de votre compte répond tout de suite.", big: true },
+  { href: "/simulations/capacite", photo: "charpente", title: "Peut-on prendre ce chantier ?", text: "Équipe, dates, matériel, et effet sur vos autres chantiers.", big: true },
+  { href: "/simulations/chantier", photo: "cuisine-chene", title: "Ce devis va-t-il rapporter ?", text: "Durée, équipe et marge, en trois scénarios, avant de signer.", big: true },
+  { href: "/simulations?kind=new_site", photo: "maison", title: "Un nouveau chantier", text: "Le détail chiffré : marge, trésorerie, personnes.", big: false },
+  { href: "/simulations?kind=hire", photo: "menuisier", title: "Une embauche", text: "Ce qu'elle coûte et ce qu'elle doit rapporter.", big: false },
+  { href: "/simulations?kind=equipment", photo: "jardin", title: "Un achat de matériel", text: "Comptant ou à crédit, et quand il est remboursé.", big: false },
+];
+
 const inTwoWeeks = () => new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
 
 export default async function SimulationsPage({ searchParams }: { searchParams: Promise<{ kind?: string; compare?: string | string[] }> }) {
   const ctx = await requireCtx();
   if (ctx.role === "client") redirect("/portal");
-  if (!can(ctx, "finance.read")) return <PageHeader title="Simulations" subtitle="Réservé aux personnes qui voient la rentabilité." />;
+  if (!canSimulate(ctx)) return <PageHeader title="Simulations" subtitle="Réservé aux personnes qui voient toutes les finances." />;
   const sp = await searchParams;
-  const kind = KINDS.some(([k]) => k === sp.kind) ? sp.kind! : "new_site";
+  const kind = KINDS.some(([k]) => k === sp.kind) ? sp.kind! : null;
   const compareIds = (Array.isArray(sp.compare) ? sp.compare : sp.compare ? [sp.compare] : []).slice(0, 4);
   const [saved, compared] = await Promise.all([listScenarios(ctx), getScenarios(ctx, compareIds).catch(() => [])]);
   const today = inTwoWeeks();
-  const tab = "rounded-full border border-line px-3 py-1 text-sm aria-[current=page]:bg-ink aria-[current=page]:text-white";
   const results = compared.map((s) => ({ s, r: s.result as unknown as SimResult }));
   const metricKeys = [...new Map(results.flatMap(({ r }) => r.metrics.map((m) => [m.key, m.label] as const))).entries()];
   return (
     <>
-      <PageHeader title="Simulations" subtitle="Mesurez les conséquences d'une décision avant de la prendre. Pour un décalage de chantier, demandez à l'assistant." />
-      <nav aria-label="Type de simulation" className="mb-4 flex flex-wrap gap-2">
-        {KINDS.map(([k, l]) => (
-          <Link key={k} href={`/simulations?kind=${k}`} aria-current={k === kind ? "page" : undefined} className={tab}>{l}</Link>
-        ))}
-      </nav>
-      <Card className="mb-4">
+      <PageHeader title="Simulations" subtitle="Voyez ce que donne une décision avant de la prendre." />
+      {!kind ? (
+        <ul className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {CHOICES.filter((c) => c.href !== "/simulations/capacite" || canCapacity(ctx)).map((c) => <li key={c.href}><PhotoCard href={c.href} photo={`/site-artisan/${c.photo}-p.webp`} title={c.title} tall={c.big}>{c.text}</PhotoCard></li>)}
+        </ul>
+      ) : <p className="mb-4"><Link href="/simulations" className="text-[15px] font-semibold text-accent hover:underline">Toutes les simulations</Link></p>}
+      {kind && <Card className="mb-4" title={KINDS.find(([k]) => k === kind)![1]}>
         {kind === "hire" && (
           <Simulator key="hire" kind="hire" action={simulateAction} saveAction={saveScenarioAction}>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -81,12 +91,10 @@ export default async function SimulationsPage({ searchParams }: { searchParams: 
             </div>
           </Simulator>
         )}
-      </Card>
-      <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
-        <Card title="Scénarios enregistrés">
-          {saved.length === 0 ? (
-            <p className="text-sm text-muted">Enregistrez plusieurs simulations pour les comparer.</p>
-          ) : (
+      </Card>}
+      {saved.length > 0 && <div className="grid items-start gap-4 lg:grid-cols-[340px_1fr]">
+        <Card title="Simulations gardées">
+          {(
             <form className="space-y-2" aria-label="Comparer des scénarios">
               <ul className="space-y-1 text-sm">
                 {saved.map((s) => (
@@ -129,7 +137,7 @@ export default async function SimulationsPage({ searchParams }: { searchParams: 
             </Table>
           </Card>
         )}
-      </div>
+      </div>}
     </>
   );
 }

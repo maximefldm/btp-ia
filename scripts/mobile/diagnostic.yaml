@@ -1,0 +1,18 @@
+# Apple, après un échec à la connexion : l'écran répond-il aux appuis, et le lien vers la connexion ? Rien n'est jugé ici, les images et acces.log répondent.
+appId: fr.btpia.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil: { visible: "Non, on le crée", timeout: 90000 }
+- tapOn: "Non, on le crée"
+- waitForAnimationToEnd
+- takeScreenshot: diagnostic-1-bouton
+- launchApp:
+    clearState: true
+- extendedWaitUntil: { visible: "Oui, je me connecte", timeout: 90000 }
+- tapOn: "Oui, je me connecte"
+- waitForAnimationToEnd: { timeout: 10000 }
+- takeScreenshot: diagnostic-2-lien
+- tapOn: { text: "Oui, je me connecte", optional: true }
+- waitForAnimationToEnd: { timeout: 10000 }
+- takeScreenshot: diagnostic-3-lien-encore

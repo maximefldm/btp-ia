@@ -1,11 +1,11 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { companyDetail, listPlans } from "@/server/services/platform";
 import { AppError } from "@/server/lib/errors";
 import { ROLE_LABELS, type Role } from "@/server/permissions/catalog";
 import { ActionForm } from "@/components/action-form";
 import { Badge, Card, Empty, Field, PageHeader, Select, Stat } from "@/components/ui";
-import { requestAccessAction, setCompanyStatusAction, setSubscriptionAction } from "@/app/_actions/platform";
+import { requestAccessAction, sendSubscriptionLinkAction, setTrialEndAction, setCompanyStatusAction, setSubscriptionAction } from "@/app/_actions/platform";
 import { bytesFr, dateFr, dateTimeFr, grantState, intFr, SUB_STATUS, TICKET_STATUS } from "@/lib/format";
 
 export const metadata = { title: "Entreprise" };
@@ -24,7 +24,7 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
       <PageHeader
         title={c.name}
         subtitle={<>Créée le {dateFr(c.createdAt)}{c.siret ? ` · SIRET ${c.siret}` : ""} · {c.status === "active" ? <Badge tone="green">Active</Badge> : <Badge tone="red">Suspendue</Badge>}</>}
-        actions={active && <Link href={`/admin/companies/${c.id}/support`} className="press rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white">Ouvrir la vue support</Link>}
+        actions={active && <Link href={`/admin/companies/${c.id}/support`} className="press rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white">Ouvrir la vue support</Link>}
       />
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat label="Chantiers" value={usage.sites} />
@@ -45,6 +45,14 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
             <Select label="Statut" name="status" defaultValue={d.subscription?.status ?? "trialing"} options={Object.entries(SUB_STATUS).map(([value, s]) => ({ value, label: s.label }))} />
             <Field label="Fin de période" name="currentPeriodEnd" type="date" defaultValue={d.subscription?.currentPeriodEnd?.toISOString().slice(0, 10)} />
           </ActionForm>
+          <ActionForm action={setTrialEndAction} submit="Modifier l'essai" variant="secondary" className="mt-4 border-t border-line pt-4">
+            <input type="hidden" name="companyId" value={c.id} />
+            <Field label="Fin de l'essai gratuit" name="date" type="date" defaultValue={c.trialEndsAt?.toISOString().slice(0, 10)} hint="Ensuite, l'accès s'arrête jusqu'à l'abonnement, dès que la vente est ouverte. Vide : jamais bloqué." />
+          </ActionForm>
+          <div className="mt-4 border-t border-line pt-4">
+            <p className="text-sm">Le patron s&apos;abonne sur le site. Le lien lui est envoyé par email, avec son nom d&apos;entreprise.</p>
+            <ActionForm action={sendSubscriptionLinkAction} submit="Envoyer le lien d'abonnement" variant="secondary"><input type="hidden" name="companyId" value={c.id} /></ActionForm>
+          </div>
         </Card>
         <Card title="Contacts patron">
           {d.owners.length === 0 ? (
@@ -111,7 +119,7 @@ export default async function AdminCompanyPage({ params }: { params: Promise<{ i
             </ul>
           )}
         </Card>
-        <Card title="Actions de l'équipe BTP Pro">
+        <Card title="Actions de l'équipe BTP IA">
           {d.trail.length === 0 ? (
             <Empty>Aucune action enregistrée.</Empty>
           ) : (

@@ -1,0 +1,17 @@
+# Le contrôleur d'Apple cherche la suppression du compte dans l'application.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: supprimer
+---
+- runFlow: ouvrir.yaml
+- runFlow:
+    file: aller.yaml
+    env: { MODULE: "Paramètres", PAGE: "Paramètres" }
+- waitForAnimationToEnd
+- takeScreenshot: parametres
+# Au milieu de l'écran : sous la barre du bas, l'appui ouvrait « Messages ».
+- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN, timeout: 60000, centerElement: true }
+- tapOn: ".*Sécurité.*"
+- extendedWaitUntil: { visible: "Sécurité du compte", timeout: 90000 }
+- scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN, timeout: 60000 }
+- takeScreenshot: supprimer-compte

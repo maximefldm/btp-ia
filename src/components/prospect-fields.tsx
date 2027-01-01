@@ -1,6 +1,6 @@
 import { Field, Select, TextArea } from "@/components/ui";
 
-type P = { kind?: string; name?: string; contactName?: string | null; email?: string | null; phone?: string | null; city?: string | null; segment?: string | null; legalBasis?: string; notes?: string | null; nextActionAt?: Date | null };
+type P = { kind?: string; name?: string; contactName?: string | null; email?: string | null; phone?: string | null; city?: string | null; segment?: string | null; legalBasis?: string; consentAt?: Date | null; consentSource?: string | null; notes?: string | null; nextActionAt?: Date | null };
 
 /** Champs d'une fiche prospect : uniquement les données utiles à la prospection. */
 export function ProspectFields({ p = {} }: { p?: P }) {
@@ -20,8 +20,11 @@ export function ProspectFields({ p = {} }: { p?: P }) {
         options={[
           { value: "legitimate_interest", label: "Intérêt légitime (professionnel)" },
           { value: "consent", label: "Consentement recueilli" },
+          { value: "request", label: "Demande reçue (réponse seulement)" },
         ]}
       />
+      <Field label="Accord donné le" name="consentAt" type="date" defaultValue={p.consentAt ? p.consentAt.toISOString().slice(0, 10) : ""} />
+      <Field label="Comment l'accord a été donné" name="consentSource" maxLength={300} placeholder="Ex. formulaire du site, salon du 12/03" hint="Obligatoires pour une campagne email ou pour appeler un particulier. Pour un appel, l'accord vaut un an." defaultValue={p.consentSource ?? ""} />
       <Field label="Prochaine action le" name="nextActionAt" type="date" defaultValue={p.nextActionAt ? p.nextActionAt.toISOString().slice(0, 10) : ""} />
       <TextArea label="Notes" name="notes" rows={2} maxLength={4000} defaultValue={p.notes ?? ""} className="sm:col-span-2" />
     </div>

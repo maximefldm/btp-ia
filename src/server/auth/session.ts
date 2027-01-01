@@ -1,4 +1,5 @@
 import "server-only";
+import { isTesterEmail } from "../lib/testers";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { and, eq, gt } from "drizzle-orm";
@@ -8,15 +9,18 @@ import { memberships, sessions, users } from "../db/schema";
 import { randomToken, sha256 } from "../lib/crypto";
 import { loadCtx, type Ctx } from "../permissions";
 import { AppError } from "../lib/errors";
-import { MFA_REQUIRED_ROLES, type Role } from "../permissions/catalog";
+import { emailBlocked } from "../services/email-confirm";
+import { THEME_COOKIE, asTheme, type Theme } from "@/lib/theme";
 
 const COOKIE = "btp_session";
+/** Appareil déjà connecté une fois : il retrouve la connexion, pas les questions de bienvenue. */
+const KNOWN = "btp_known";
 const TTL_MS = 1000 * 60 * 60 * 24 * 14;
 
 export async function createSession(userId: string, companyId: string | null, mfaPassed: boolean) {
   const token = randomToken();
   const h = await headers();
-  await db.insert(sessions).values({
+  const [row] = await db.insert(sessions).values({
     userId,
     companyId,
     tokenHash: sha256(token),
@@ -24,7 +28,7 @@ export async function createSession(userId: string, companyId: string | null, mf
     userAgent: h.get("user-agent")?.slice(0, 300),
     ip: h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
     expiresAt: new Date(Date.now() + TTL_MS),
-  });
+  }).returning({ id: sessions.id });
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -32,6 +36,15 @@ export async function createSession(userId: string, companyId: string | null, mf
     path: "/",
     maxAge: TTL_MS / 1000,
   });
+  (await cookies()).set(KNOWN, "1", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
+  const [pref] = await db.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.userId, userId)).limit(1);
+  await rememberTheme(asTheme(pref?.p.theme));
+  return row.id;
+}
+
+/** Mode sombre ou clair, lu par la page avant son premier affichage. */
+export async function rememberTheme(theme: Theme) {
+  (await cookies()).set(THEME_COOKIE, theme, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365 });
 }
 
 export async function destroySession() {
@@ -59,11 +72,35 @@ export async function updateSession(patch: Partial<{ companyId: string; mfaPasse
   await db.update(sessions).set(patch).where(eq(sessions.id, s.s.id));
 }
 
+/** Page de connexion qui ramène ensuite sur la page demandée (chemin interne uniquement). */
+async function backTo(page: string) {
+  const path = (await headers()).get("x-path") ?? "";
+  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") && path !== "/" && path.length < 500 ? `${page}?next=${encodeURIComponent(path)}` : page;
+}
+
+/** Compte prêté (contrôleurs d'Apple et de Google dans BTP_NO_MFA_EMAILS, testeurs) : son mot de passe vient des réglages, personne ne le change par email. */
+export const sharedAccount = (email: string) => (process.env.BTP_NO_MFA_EMAILS ?? "").toLowerCase().split(/[\s,;]+/).filter(Boolean).includes(email.toLowerCase()) || isTesterEmail(email);
+
+type Session = NonNullable<Awaited<ReturnType<typeof getSession>>>;
+/** Code attendu : seulement chez les personnes qui ont choisi la double authentification dans Paramètres (D-083). */
+export const mfaPending = ({ s, u }: Session) => u.totpEnabled && !s.mfaPassed;
+
+/** Première arrivée sur l'accueil : l'inscription guidée. Un lien précis ou un appareil connu : la connexion. */
+async function entry() {
+  const to = await backTo("/login");
+  return to === "/login" && (await headers()).get("x-path") === "/" && !(await cookies()).has(KNOWN) ? "/signup" : to;
+}
+
 /** Contexte d'exécution de la requête (utilisateur + entreprise + permissions). Redirige si absent. */
-export const requireCtx = cache(async (): Promise<Ctx> => {
+export const requireCtx = cache(() => resolveCtx(false));
+/** Même contexte, essai terminé compris : payer, exporter ou effacer ses données, rien d'autre. */
+export const requireCtxEvenLocked = cache(() => resolveCtx(true));
+
+async function resolveCtx(evenLocked: boolean): Promise<Ctx> {
   const s = await getSession();
-  if (!s) redirect("/login");
-  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  if (!s) redirect(await entry());
+  if (mfaPending(s)) redirect(await backTo("/login/2fa"));
+  if (emailBlocked(s.u)) redirect(await backTo("/signup/code"));
   let companyId = s.s.companyId;
   if (!companyId) {
     const [m] = await db.select().from(memberships).where(and(eq(memberships.userId, s.u.id), eq(memberships.status, "active"))).limit(1);
@@ -71,31 +108,33 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
     companyId = m.companyId;
     await updateSession({ companyId });
   }
-  const ctx = await loadCtx(s.u.id, companyId).catch((e) => {
+  const ctx = await loadCtx(s.u.id, companyId, { evenLocked }).catch((e) => {
     if (e instanceof AppError && e.code === "suspended") redirect("/suspended");
+    if (e instanceof AppError && e.code === "trial_ended") redirect("/essai-termine");
     throw e;
   });
-  // 2FA obligatoire pour patrons et administrateurs : configuration imposée.
-  if (MFA_REQUIRED_ROLES.includes(ctx.role as Role) && !s.u.totpEnabled && process.env.BTP_ALLOW_NO_MFA !== "1") {
-    redirect("/settings/security?setup2fa=1");
-  }
   return ctx;
-});
+}
 
-/** Variante sans exigence de 2FA (page de configuration 2FA elle-même). */
+/** Session ouverte, second contrôle fait ou non : la page qui le demande. */
+export async function requireSession() {
+  return (await getSession()) ?? redirect("/login");
+}
+
+/** Personne connectée, sans entreprise exigée (pages de compte). */
 export async function requireUser() {
   const s = await getSession();
-  if (!s) redirect("/login");
-  if (!s.s.mfaPassed && s.u.totpEnabled) redirect("/login/2fa");
+  if (!s) redirect(await backTo("/login"));
+  if (mfaPending(s)) redirect(await backTo("/login/2fa"));
   return s;
 }
 
 /** Pour les Route Handlers : contexte ou null, sans redirection. */
-export async function getCtx(): Promise<Ctx | null> {
+export async function getCtx(opts: { evenLocked?: boolean } = {}): Promise<Ctx | null> {
   const s = await getSession();
-  if (!s || (!s.s.mfaPassed && s.u.totpEnabled) || !s.s.companyId) return null;
+  if (!s || mfaPending(s) || emailBlocked(s.u) || !s.s.companyId) return null;
   try {
-    return await loadCtx(s.u.id, s.s.companyId);
+    return await loadCtx(s.u.id, s.s.companyId, opts);
   } catch {
     return null;
   }
@@ -108,7 +147,7 @@ export interface PlatformAdmin {
 }
 
 /**
- * Administration SaaS : réservée aux comptes marqués admin plateforme, 2FA obligatoire.
+ * Administration SaaS : réservée aux comptes marqués admin plateforme. Seul endroit où la double authentification est imposée : il donne sur toutes les entreprises.
  * Les autres utilisateurs reçoivent une 404 (l'espace n'est pas signalé).
  */
 export const requirePlatformAdmin = cache(async (): Promise<PlatformAdmin> => {

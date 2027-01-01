@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/ring"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/colorPrimary"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/ring_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="112dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:textColor="#FFFFFF"
+        android:textSize="34sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ring_kind"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:textColor="#D5DAEA"
+        android:textSize="18sp" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/ring_buttons"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="64dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout style="@style/RingColumn">
+
+            <ImageButton
+                android:id="@+id/ring_refuse"
+                style="@style/RingButton"
+                android:background="@drawable/ring_refuse"
+                android:contentDescription="@string/ring_refuse"
+                android:rotation="135" />
+
+            <TextView
+                style="@style/RingLabel"
+                android:importantForAccessibility="no"
+                android:text="@string/ring_refuse" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/RingColumn">
+
+            <ImageButton
+                android:id="@+id/ring_answer"
+                style="@style/RingButton"
+                android:background="@drawable/ring_answer"
+                android:contentDescription="@string/ring_answer" />
+
+            <TextView
+                style="@style/RingLabel"
+                android:importantForAccessibility="no"
+                android:text="@string/ring_answer" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

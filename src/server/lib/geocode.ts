@@ -6,6 +6,7 @@ export interface GeoResult {
   longitude: number;
   city?: string;
   postalCode?: string;
+  inseeCode?: string;
   score: number;
 }
 
@@ -20,7 +21,7 @@ export async function geocode(address: string, limit = 3): Promise<GeoResult[]> 
     const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
     if (!res.ok) return [];
     const json = (await res.json()) as {
-      features: { geometry: { coordinates: [number, number] }; properties: { label: string; city?: string; postcode?: string; score: number } }[];
+      features: { geometry: { coordinates: [number, number] }; properties: { label: string; city?: string; postcode?: string; citycode?: string; score: number } }[];
     };
     return json.features.map((f) => ({
       label: f.properties.label,
@@ -28,6 +29,7 @@ export async function geocode(address: string, limit = 3): Promise<GeoResult[]> 
       latitude: f.geometry.coordinates[1],
       city: f.properties.city,
       postalCode: f.properties.postcode,
+      inseeCode: f.properties.citycode,
       score: f.properties.score,
     }));
   } catch {

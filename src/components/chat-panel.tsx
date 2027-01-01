@@ -1,180 +1,109 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowUp, Paperclip, Sparkles, X } from "lucide-react";
-import { VoiceButton } from "./voice-button";
+import { Maximize2, Plus, Sparkles, X } from "lucide-react";
+import { keepDemand, onAskAssistant, onOpenAssistant, onVoiceTalkClosed, pageStarters, type Demand } from "@/lib/assistant";
+import { AssistantTrustForm } from "./assistant-trust";
+import { ChatMessages } from "./chat-messages";
+import { Composer } from "./composer";
+import { useAssistant } from "./use-assistant";
+import { TalkButton } from "./voice-talk";
+import type { AssistantTrust, TrustKey } from "@/lib/assistant-trust";
 import clsx from "clsx";
 
-type Action = { status: string; tool: string; summary?: string; error?: string; pendingActionId?: string };
-type Msg = { role: "user" | "assistant"; content: string; actions?: Action[] };
+/** Réglage de confiance : `trust` absent = première ouverture, la personne choisit d'abord. */
+export type TrustProps = { groups: TrustKey[]; trust?: AssistantTrust };
 
-const LABEL: Record<string, string> = { executed: "Fait", pending_approval: "À valider", proposed: "Proposé", error: "Échec" };
+/** Salariés : pas de questions sur l'argent ou les absences des autres. */
+export const TEAM_STARTERS = ["Quelles sont mes tâches aujourd'hui ?", "Signale un problème sur mon chantier.", "Il me manque du matériel, prépare la demande."];
+export const DEFAULT_STARTERS = ["Prépare un devis pour un client.", "Quels sont mes chantiers en retard ?", "Qui me doit de l'argent ?", "Paul est absent demain, réorganise les équipes."];
 
-/** Chatbot accessible depuis toutes les pages ; garde le contexte de la page ouverte. */
-const DEFAULT_STARTERS = ["Quels sont mes chantiers en retard ?", "Paul est absent demain, réorganise les équipes.", "Combien ai-je gagné ce mois-ci ?"];
+/** Première ouverture : ce que l'assistant peut faire seul, avant toute demande. */
+export function TrustFirst({ groups, onDone }: { groups: TrustKey[]; onDone: () => void }) {
+  return (
+    <div>
+      <h2 className="mb-1 text-lg font-semibold">Que peut-il faire seul ?</h2>
+      <p className="mb-3 text-sm text-ink-2">Vous pourrez changer d&apos;avis dans Paramètres, Mon assistant.</p>
+      <AssistantTrustForm groups={groups} submit="C'est parti" onSaved={onDone} />
+    </div>
+  );
+}
 
-export function ChatPanel({ inline = false, intro, starters = DEFAULT_STARTERS }: { inline?: boolean; intro?: string; starters?: string[] }) {
-  const [open, setOpen] = useState(inline);
-  const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [attached, setAttached] = useState<{ id: string; name: string }[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
+/** L'assistant à côté de la page ouverte : il la voit, et peut en remplir le formulaire. `inline` : posé dans une page. */
+export function ChatPanel({ inline = false, intro, team = false, starters, confidence }: { inline?: boolean; intro?: string; team?: boolean; starters?: string[]; confidence?: TrustProps }) {
   const path = usePathname();
   const router = useRouter();
-  const end = useRef<HTMLDivElement>(null);
-  // Les navigateurs récents renvoient une promesse depuis scrollIntoView : l'effet ne doit rien renvoyer.
+  const [open, setOpen] = useState(inline);
+  const [chosen, setChosen] = useState(false);
+  const mustChoose = !!confidence?.groups.length && !confidence.trust && !chosen;
+  const { msgs, conversationId, busy, send, reset, load } = useAssistant({ path, page: !inline });
+  const field = useRef<HTMLTextAreaElement>(null);
+  const opener = useRef<Element | null>(null);
+  const held = useRef<Demand | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const suggestions = starters ?? (inline ? null : pageStarters(path)) ?? (team ? TEAM_STARTERS : DEFAULT_STARTERS);
+
+  // Seule la liste des messages défile, jamais la page.
+  useEffect(() => { if (msgs.length) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs]);
+
+  // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.
+  const wasOpen = useRef(open);
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth" });
-  }, [msgs, busy]);
+    if (inline || wasOpen.current === open) return;
+    wasOpen.current = open;
+    if (open) field.current?.focus();
+    else if (opener.current instanceof HTMLElement) opener.current.focus();
+  }, [open, inline]);
 
-  async function send(e?: React.FormEvent) {
-    e?.preventDefault();
-    const typed = input.trim();
-    if ((!typed && !attached.length) || busy || uploading) return;
-    // Les pièces jointes sont désignées par leur identifiant : l'assistant les ouvre avec view_document.
-    const message = [typed || "Analyse la pièce jointe.", ...attached.map((a) => `[Pièce jointe : ${a.name}, document ${a.id}]`)].join("\n");
-    setInput("");
-    setAttached([]);
-    setMsgs((m) => [...m, { role: "user", content: [typed, ...attached.map((a) => `📎 ${a.name}`)].filter(Boolean).join("\n") }]);
-    setBusy(true);
-    try {
-      const siteId = path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1];
-      const res = await fetch("/api/ai/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId, message, path, siteId }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Erreur");
-      setConversationId(data.conversationId);
-      const actions: Action[] = (data.actions ?? []).filter((a: Action) => a.status !== "executed" || !a.tool.startsWith("search_") && !a.tool.startsWith("get_") && !a.tool.startsWith("list_"));
-      setMsgs((m) => [...m, { role: "assistant", content: data.reply || "(pas de réponse)", actions }]);
-      if (actions.length) router.refresh();
-    } catch (err) {
-      setMsgs((m) => [...m, { role: "assistant", content: `⚠ ${err instanceof Error ? err.message : "Erreur"}` }]);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const ask = useCallback((d: Demand) => {
+    if (mustChoose) held.current = d;
+    else void send(d);
+  }, [mustChoose, send]);
+  useEffect(() => (inline ? undefined : onAskAssistant((text) => {
+    // Depuis l'accueil, la conversation prend toute la page : il n'y a rien à garder à côté.
+    if (path === "/") { keepDemand({ text, files: [] }); router.push("/assistant"); return; }
+    setOpen(true);
+    ask({ text, files: [] });
+  })), [inline, path, router, ask]);
+  useEffect(() => (inline ? undefined : onOpenAssistant(() => {
+    if (path === "/") return router.push("/assistant");
+    opener.current = document.activeElement;
+    setOpen(true);
+  })), [inline, path, router]);
 
-  async function attach(file: File) {
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const siteId = path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1];
-      if (siteId) fd.append("siteId", siteId);
-      const res = await fetch("/api/ai/attach", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Envoi impossible");
-      setAttached((a) => [...a, { id: data.id, name: data.name }]);
-    } catch (err) {
-      setMsgs((m) => [...m, { role: "assistant", content: `⚠ ${err instanceof Error ? err.message : "Envoi impossible"}` }]);
-    } finally {
-      setUploading(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
-  }
+  // Conversation à voix haute terminée : elle se relit et continue ici, ou en pleine page là où ce panneau n'existe pas.
+  useEffect(() => (inline ? undefined : onVoiceTalkClosed((id, write) => {
+    if (hasOwnAssistant(path)) { if (write && path !== "/assistant") router.push(`/assistant?c=${id}`); return; }
+    void load(id);
+    if (write) setOpen(true);
+  })), [inline, path, router, load]);
 
+  const tool = "press flex h-9 w-9 items-center justify-center rounded-lg text-ink-2 hover:bg-soft";
   const panel = (
-    <div className={clsx("flex flex-col bg-paper", inline ? "h-[calc(100vh-10rem)] rounded-[var(--radius-card)] border border-line" : "h-full")}>
-      <div className="flex items-center justify-between border-b border-line px-4 py-3">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles size={16} /> Assistant BTP Pro
-        </div>
-        <div className="flex items-center gap-2">
-          {msgs.length > 0 && (
-            <button className="text-xs text-muted hover:text-ink" onClick={() => (setMsgs([]), setConversationId(null))}>
-              Nouvelle conversation
-            </button>
-          )}
-          {!inline && (
-            <button onClick={() => setOpen(false)} aria-label="Fermer l'assistant" className="press rounded-md p-1">
-              <X size={18} />
-            </button>
-          )}
-        </div>
+    <div className={clsx("flex flex-col bg-canvas", inline ? "card h-[calc(100dvh-16.5rem-var(--safe-top,0px)-var(--safe-bottom,0px))] min-h-80 overflow-hidden md:h-[calc(100dvh-13.5rem)]" : "h-full")}>
+      <div className="flex items-center gap-1 border-b border-line py-2 pl-4 pr-2">
+        <span className="flex flex-1 items-center gap-2.5 font-semibold"><span aria-hidden className="brand-fill flex h-8 w-8 items-center justify-center rounded-[10px]"><Sparkles size={16} /></span>Assistant</span>
+        {msgs.length > 0 && <button type="button" onClick={reset} aria-label="Nouvelle conversation" title="Nouvelle conversation" className={tool}><Plus size={19} aria-hidden /></button>}
+        {!inline && <button type="button" onClick={() => { setOpen(false); router.push(conversationId ? `/assistant?c=${conversationId}` : "/assistant"); }} aria-label="Ouvrir en grand" title="Ouvrir en grand" className={tool}><Maximize2 size={17} aria-hidden /></button>}
+        {!inline && <button type="button" onClick={() => setOpen(false)} aria-label="Fermer l'assistant" className={tool}><X size={20} /></button>}
       </div>
-      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {!msgs.length && (
-          <div className="space-y-2 text-sm text-muted">
-            <p>{intro ?? "Donnez une consigne en français, je l'exécute dans les bons modules."}</p>
-            {starters.map((s) => (
-              <button key={s} onClick={() => setInput(s)} className="press block w-full rounded-lg border border-line px-3 py-2 text-left text-ink-2 hover:bg-soft">
-                {s}
-              </button>
-            ))}
+      <div ref={list} className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4" role="log" aria-live="polite" aria-label="Conversation avec l'assistant" tabIndex={0}>
+        {mustChoose ? <TrustFirst groups={confidence!.groups} onDone={() => { setChosen(true); if (held.current) void send(held.current); held.current = null; }} /> : !msgs.length && (
+          <div className="space-y-2.5">
+            <p className="mb-4 text-[15px]">{intro ?? "Je vois la page que vous avez ouverte. Je peux l'expliquer, la remplir ou agir à votre place."}</p>
+            {suggestions.map((s) => <button key={s} type="button" onClick={() => ask({ text: s, files: [] })} className="press block w-full rounded-xl border border-line-2 bg-paper px-4 py-3 text-left text-[15px] font-medium hover:bg-soft">{s}</button>)}
           </div>
         )}
-        {msgs.map((m, i) => (
-          <div key={i} className={clsx("max-w-[92%] text-sm", m.role === "user" ? "ml-auto rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-white" : "")}>
-            <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
-            {m.actions?.length ? (
-              <ul className="mt-2 space-y-1">
-                {m.actions.map((a, j) => (
-                  <li key={j} className="flex items-center gap-2 rounded-md bg-soft px-2 py-1 text-xs">
-                    <span className={clsx("font-medium", a.status === "executed" && "text-ok", a.status === "error" && "text-danger", a.status === "pending_approval" && "text-warn")}>{LABEL[a.status] ?? a.status}</span>
-                    <span className="text-ink-2">{a.summary ?? a.error ?? a.tool}</span>
-                    {a.status === "pending_approval" && (
-                      <Link href="/" className="ml-auto text-accent">
-                        Valider
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ))}
-        {busy && <div className="text-sm text-muted">L&apos;assistant travaille…</div>}
-        <div ref={end} />
+        <ChatMessages onShow={inline ? undefined : () => setOpen(false)} msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
       </div>
-      <form onSubmit={send} className="border-t border-line p-3">
-        {(attached.length > 0 || uploading) && (
-          <ul className="mb-2 flex flex-wrap gap-1.5 text-xs" aria-label="Pièces jointes">
-            {attached.map((a) => (
-              <li key={a.id} className="flex items-center gap-1 rounded-full border border-line bg-soft px-2 py-0.5">
-                <Paperclip size={12} aria-hidden /> {a.name}
-                <button type="button" onClick={() => setAttached((x) => x.filter((y) => y.id !== a.id))} aria-label={`Retirer ${a.name}`} className="ml-0.5 text-muted hover:text-ink"><X size={12} /></button>
-              </li>
-            ))}
-            {uploading && <li className="text-muted">Envoi du fichier…</li>}
-          </ul>
-        )}
-        <div className="flex items-end gap-2 rounded-xl border border-line px-3 py-2 focus-within:border-accent">
-          <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && void attach(e.target.files[0])} aria-hidden tabIndex={-1} />
-          <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || uploading} aria-label="Joindre une photo ou un PDF" title="Joindre une photo, un plan ou un document PDF" className="press rounded-lg p-1.5 text-ink-2 hover:bg-soft disabled:opacity-40">
-            <Paperclip size={16} />
-          </button>
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) send(e);
-            }}
-            rows={1}
-            placeholder="Ex. Crée un chantier pour M. Bernard…"
-            className="max-h-40 flex-1 resize-none bg-transparent text-sm outline-none"
-            aria-label="Message à l'assistant"
-          />
-          <VoiceButton disabled={busy} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} />
-          <button type="submit" disabled={busy || uploading || (!input.trim() && !attached.length)} aria-label="Envoyer" className="press rounded-lg bg-ink p-1.5 text-white disabled:opacity-40">
-            <ArrowUp size={16} />
-          </button>
-        </div>
-      </form>
+      <div className="p-3"><Composer talk={<TalkButton conversationId={conversationId} />} onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Demandez, je m'en occupe" /></div>
     </div>
   );
 
   if (inline) return panel;
-  return (
-    <>
-      {!open && (
-        <button onClick={() => setOpen(true)} className="press fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-medium text-white shadow-lg" aria-label="Ouvrir l'assistant">
-          <Sparkles size={16} /> Assistant
-        </button>
-      )}
-      {open && <div className="fixed inset-y-0 right-0 z-40 w-full border-l border-line shadow-2xl sm:w-[420px]">{panel}</div>}
-    </>
-  );
+  if (hasOwnAssistant(path) || !open) return null;
+  return <div role="dialog" aria-label="Assistant BTP IA" onKeyDown={(e) => e.key === "Escape" && setOpen(false)} className="assistant-side fixed inset-y-0 right-0 z-40 w-full border-l border-line bg-canvas pb-[var(--safe-bottom)] pt-[var(--safe-top)] shadow-2xl sm:w-[460px]">{panel}</div>;
 }
+
+/** Ces pages affichent déjà l'assistant : pas de second bouton. */
+export const hasOwnAssistant = (path: string) => path === "/" || path === "/assistant" || path === "/setup" || path === "/decouvrir";

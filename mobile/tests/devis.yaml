@@ -1,0 +1,21 @@
+# Un PDF s'ouvre dans le lecteur du téléphone, puis l'application est toujours là.
+appId: fr.btpia.app
+androidWebViewHierarchy: devtools
+name: devis
+---
+- runFlow: ouvrir.yaml
+- runFlow:
+    file: aller.yaml
+    env: { MODULE: "Clients", PAGE: "Devis" }
+- extendedWaitUntil: { visible: "Montants HT.*", timeout: 90000 }
+- takeScreenshot: 6-devis
+- tapOn: "DEV-.*"
+- extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 90000 }
+- takeScreenshot: 7-devis-detail
+- tapOn: "PDF.*|.*PDF"
+- extendedWaitUntil:
+    visible: ".*(TVA|Total).*HT.*|.*DEV-.*pdf.*"
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd: { timeout: 15000 }
+- takeScreenshot: pdf-ouvert

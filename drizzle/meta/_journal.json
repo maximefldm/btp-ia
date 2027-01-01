@@ -99,6 +99,335 @@
       "when": 1797695651117,
       "tag": "0013_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797708064083,
+      "tag": "0014_bank",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797709860057,
+      "tag": "0015_message_places",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797710106393,
+      "tag": "0016_member_prefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797772465167,
+      "tag": "0017_integrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797774803322,
+      "tag": "0018_reminders_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797951732277,
+      "tag": "0019_guards_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797964111932,
+      "tag": "0020_ads_and_leads",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797966065092,
+      "tag": "0021_job_ads",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797973148847,
+      "tag": "0022_metiers_btp",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797974417585,
+      "tag": "0023_plan_terrain",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797974477585,
+      "tag": "0024_gdpr_erasure",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797976566949,
+      "tag": "0025_dessin_etudes",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798032787153,
+      "tag": "0026_avoirs_imputes",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798061395157,
+      "tag": "0027_bouton_vocal",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798109985228,
+      "tag": "0028_rendus",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798305426783,
+      "tag": "0029_sept_manques",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798307207647,
+      "tag": "0030_situations_travaux",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798307944086,
+      "tag": "0031_prompt_maitre",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798309019653,
+      "tag": "0032_planning_relances",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798365681948,
+      "tag": "0033_signature_devis",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798379653618,
+      "tag": "0034_fonctions_ia",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798379688995,
+      "tag": "0035_btp_ia_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798382545062,
+      "tag": "0036_qualite_fournisseurs_cloture",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798385619253,
+      "tag": "0037_jumeau_passeport_capture",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798390510786,
+      "tag": "0038_photos_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798408676179,
+      "tag": "0039_revente_connect",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798545600000,
+      "tag": "0040_acces_par_entreprise",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798548544765,
+      "tag": "0041_appels",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798550728244,
+      "tag": "0042_messagerie",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798555073448,
+      "tag": "0043_originaux_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798556972333,
+      "tag": "0044_montee_en_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798564835867,
+      "tag": "0045_avis_google",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798565680891,
+      "tag": "0046_site_web",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798567429780,
+      "tag": "0047_paiements",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798569557192,
+      "tag": "0048_conformite_legale",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798570355850,
+      "tag": "0049_essai_gratuit",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798582759591,
+      "tag": "0050_envois_automatiques",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798583657091,
+      "tag": "0051_publications_reseaux",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798630822466,
+      "tag": "0052_aide_contact",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798638884860,
+      "tag": "0053_plafond_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798640625118,
+      "tag": "0054_paiements_dans_app",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798643881941,
+      "tag": "0055_verification_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798656657209,
+      "tag": "0056_equipe_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1798659907162,
+      "tag": "0057_voix_naturelle",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798744983219,
+      "tag": "0058_connexion_rapide",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798745872808,
+      "tag": "0059_appels_ecrits",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798748111521,
+      "tag": "0060_conditions_acceptees",
+      "breakpoints": true
     }
   ]
 }

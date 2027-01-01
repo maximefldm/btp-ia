@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { and, desc, eq, gte, isNull, lte, ne, sql } from "drizzle-orm";
-import { expenses, invoices, payments, quotes, sites, timeEntries } from "../db/schema";
+import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import type { Tx } from "../db";
+import { documents, expenses, invoiceDue, invoiceOpen, invoices, payments, purchaseOrders, quotes, sites, suppliers, timeEntries } from "../db/schema";
 import { accessibleSiteIds, assertSiteAccess, requirePerm, siteFilter, type Ctx } from "../permissions";
 import { record } from "../events/record";
-import { notFound } from "../lib/errors";
-import { mutate, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
+import { forbidden, notFound } from "../lib/errors";
+import { assertRefs, mutate, parse, read, today, zDate, zId, zOptText, zText } from "./_base";
 
 export const expenseInput = z.object({
   siteId: zId.nullish(),
@@ -25,6 +26,9 @@ export async function createExpense(ctx: Ctx, input: z.input<typeof expenseInput
   const data = parse(expenseInput, input);
   return mutate(ctx, async (tx) => {
     if (data.siteId) await assertSiteAccess(tx, ctx, "expenses.write", data.siteId);
+    await assertRefs(tx, suppliers, [data.supplierId], "Fournisseur");
+    await assertRefs(tx, purchaseOrders, [data.purchaseOrderId], "Commande");
+    await assertRefs(tx, documents, [data.documentId], "Document");
     const [e] = await tx.insert(expenses).values({ ...data, spentOn: data.spentOn ?? today(), companyId: ctx.companyId, createdBy: ctx.userId }).returning();
     await record(tx, ctx, { type: "expense.created", entityType: "expense", entityId: e.id, payload: { siteId: e.siteId, amountHtCents: e.amountHtCents, label: e.label } });
     return e;
@@ -46,10 +50,13 @@ export async function listExpenses(ctx: Ctx, opts: { siteId?: string; from?: str
 }
 
 export async function deleteExpense(ctx: Ctx, id: string) {
-  requirePerm(ctx, "expenses.write");
+  const g = requirePerm(ctx, "expenses.write");
   return mutate(ctx, async (tx) => {
-    const [e] = await tx.delete(expenses).where(eq(expenses.id, id)).returning();
+    const [e] = await tx.select().from(expenses).where(eq(expenses.id, id)).for("update");
     if (!e) throw notFound("Dépense");
+    if (e.siteId) await assertSiteAccess(tx, ctx, "expenses.write", e.siteId);
+    else if (g.scope !== "all") throw forbidden("Une dépense hors chantier nécessite un accès global");
+    await tx.delete(expenses).where(eq(expenses.id, id));
     await record(tx, ctx, { type: "expense.deleted", entityType: "expense", entityId: id, payload: { siteId: e.siteId, amountHtCents: e.amountHtCents } });
     return e;
   });
@@ -65,35 +72,64 @@ export async function siteProfitability(ctx: Ctx, siteId: string) {
   requirePerm(ctx, "finance.read");
   return read(ctx, async (tx) => {
     await assertSiteAccess(tx, ctx, "finance.read", siteId);
-    const [site] = await tx.select().from(sites).where(eq(sites.id, siteId));
-    if (!site) throw notFound("Chantier");
-    const [q] = await tx
-      .select({ ht: sql<number>`coalesce(sum(${quotes.totalHtCents}),0)::int`, cost: sql<number>`coalesce(sum(${quotes.estimatedCostCents}),0)::int`, n: sql<number>`count(*)::int` })
-      .from(quotes)
-      .where(and(eq(quotes.siteId, siteId), eq(quotes.status, "accepted"), isNull(quotes.deletedAt)));
-    const [inv] = await tx
-      .select({ ht: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int`, paid: sql<number>`coalesce(sum(${invoices.paidCents}),0)::int` })
-      .from(invoices)
-      .where(and(eq(invoices.siteId, siteId), sql`${invoices.status} not in ('draft','cancelled')`));
-    const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` }).from(expenses).where(eq(expenses.siteId, siteId));
-    const [lab] = await tx
-      .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int` })
-      .from(timeEntries)
-      .where(and(eq(timeEntries.siteId, siteId), ne(timeEntries.status, "rejected")));
-    const realCost = exp.total + Math.round(lab.cost);
+    const [p] = await profitabilities(tx, [siteId]);
+    if (!p) throw notFound("Chantier");
+    return p;
+  });
+}
+
+/** Rentabilité de plusieurs chantiers, dans l'ordre demandé : cinq lectures en tout, quel que soit leur nombre. Un chantier hors des droits est omis. */
+export async function siteProfitabilities(ctx: Ctx, siteIds: string[]) {
+  requirePerm(ctx, "finance.read");
+  if (!siteIds.length) return [];
+  return read(ctx, async (tx) => {
+    const allowed = await accessibleSiteIds(tx, ctx, "finance.read");
+    return profitabilities(tx, allowed ? siteIds.filter((id) => allowed.includes(id)) : siteIds);
+  });
+}
+
+async function profitabilities(tx: Tx, ids: string[]) {
+  if (!ids.length) return [];
+  const list = await tx.select({ id: sites.id, name: sites.name, budgetCents: sites.budgetCents, progress: sites.progress }).from(sites).where(inArray(sites.id, ids));
+  const qs = await tx
+    .select({ id: quotes.siteId, ht: sql<number>`coalesce(sum(${quotes.totalHtCents}),0)::int`, cost: sql<number>`coalesce(sum(${quotes.estimatedCostCents}),0)::int`, n: sql<number>`count(*)::int` })
+    .from(quotes)
+    .where(and(inArray(quotes.siteId, ids), eq(quotes.status, "accepted"), isNull(quotes.deletedAt)))
+    .groupBy(quotes.siteId);
+  const invs = await tx
+    .select({ id: invoices.siteId, ht: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int`, paid: sql<number>`coalesce(sum(${invoices.paidCents}),0)::int` })
+    .from(invoices)
+    .where(and(inArray(invoices.siteId, ids), sql`${invoices.status} <> 'draft'`))
+    .groupBy(invoices.siteId);
+  const exps = await tx.select({ id: expenses.siteId, total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` }).from(expenses).where(inArray(expenses.siteId, ids)).groupBy(expenses.siteId);
+  const labs = await tx
+    .select({ id: timeEntries.siteId, cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int`, open: sql<number>`count(*) filter (where ${timeEntries.endedAt} is null)::int`, estimated: sql<number>`count(*) filter (where ${timeEntries.status} = 'to_confirm')::int` })
+    .from(timeEntries)
+    .where(and(inArray(timeEntries.siteId, ids), ne(timeEntries.status, "rejected")))
+    .groupBy(timeEntries.siteId);
+  return ids.flatMap((id) => {
+    const site = list.find((s) => s.id === id);
+    if (!site) return [];
+    const q = qs.find((x) => x.id === id) ?? { ht: 0, cost: 0, n: 0 };
+    const inv = invs.find((x) => x.id === id) ?? { ht: 0, paid: 0 };
+    const spent = exps.find((x) => x.id === id)?.total ?? 0;
+    const lab = labs.find((x) => x.id === id) ?? { cost: 0, missingRate: 0, open: 0, estimated: 0 };
+    const labor = Math.round(lab.cost);
+    const realCost = spent + labor;
     const missing: string[] = [];
     if (!q.n) missing.push("Aucun devis accepté : marge prévisionnelle non calculable");
     if (lab.missingRate) missing.push(`${lab.missingRate} pointage(s) sans coût horaire`);
+    if (lab.estimated) missing.push(`${lab.estimated} pointage(s) à l'heure de fin estimée, à confirmer`);
     if (lab.open) missing.push(`${lab.open} pointage(s) non clôturé(s)`);
     const revenue = q.ht || inv.ht;
-    return {
-      site: { id: site.id, name: site.name, budgetCents: site.budgetCents, progress: site.progress },
+    return [{
+      site,
       planned: { revenueHtCents: q.ht, costCents: q.cost, marginCents: q.ht - q.cost, marginRate: q.ht ? (q.ht - q.cost) / q.ht : null },
       actual: {
         invoicedHtCents: inv.ht,
         collectedTtcCents: inv.paid,
-        expensesCents: exp.total,
-        laborCents: Math.round(lab.cost),
+        expensesCents: spent,
+        laborCents: labor,
         totalCostCents: realCost,
         marginCents: revenue - realCost,
         marginRate: revenue ? (revenue - realCost) / revenue : null,
@@ -101,29 +137,33 @@ export async function siteProfitability(ctx: Ctx, siteId: string) {
       budgetUsedRate: site.budgetCents ? realCost / site.budgetCents : null,
       missing,
       assumptions: ["Revenu de référence = devis acceptés HT, sinon facturé HT", "Main-d'œuvre = heures pointées clôturées × coût horaire figé au pointage"],
-    };
+    }];
   });
 }
 
-/** « Combien ai-je réellement gagné cette semaine ? » : distingue facturé, encaissé, dépensé, coûts réels. */
+/** Encaissements des seuls chantiers visibles (un paiement suit le chantier de sa facture). */
+const paymentScope = (ids: string[] | null) => (ids === null ? undefined : sql`${payments.invoiceId} in (select ${invoices.id} from ${invoices} where ${siteFilter(invoices.siteId, ids)})`);
+
+/** « Combien ai-je réellement gagné cette semaine ? » : distingue facturé, encaissé, dépensé, coûts réels. Limité aux chantiers de la personne si elle ne voit pas tout. */
 export async function periodSummary(ctx: Ctx, from: string, to: string) {
   requirePerm(ctx, "finance.read");
   parse(z.object({ from: zDate, to: zDate }), { from, to });
   return read(ctx, async (tx) => {
+    const ids = await accessibleSiteIds(tx, ctx, "finance.read");
     const [inv] = await tx
       .select({ ht: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int`, ttc: sql<number>`coalesce(sum(${invoices.totalTtcCents}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)
-      .where(and(sql`${invoices.status} not in ('draft','cancelled')`, gte(invoices.issueDate, from), lte(invoices.issueDate, to)));
-    const [pay] = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}),0)::int`, n: sql<number>`count(*)::int` }).from(payments).where(and(gte(payments.paidOn, from), lte(payments.paidOn, to)));
-    const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int`, n: sql<number>`count(*)::int` }).from(expenses).where(and(gte(expenses.spentOn, from), lte(expenses.spentOn, to)));
+      .where(and(sql`${invoices.status} <> 'draft'`, gte(invoices.issueDate, from), lte(invoices.issueDate, to), siteFilter(invoices.siteId, ids)));
+    const [pay] = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}),0)::int`, n: sql<number>`count(*)::int` }).from(payments).where(and(gte(payments.paidOn, from), lte(payments.paidOn, to), paymentScope(ids)));
+    const [exp] = await tx.select({ total: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int`, n: sql<number>`count(*)::int` }).from(expenses).where(and(gte(expenses.spentOn, from), lte(expenses.spentOn, to), siteFilter(expenses.siteId, ids)));
     const [lab] = await tx
       .select({ cost: laborSql, missingRate: sql<number>`count(*) filter (where ${timeEntries.hourlyCostCents} is null)::int` })
       .from(timeEntries)
-      .where(and(ne(timeEntries.status, "rejected"), sql`${timeEntries.startedAt}::date >= ${from}`, sql`${timeEntries.startedAt}::date <= ${to}`));
+      .where(and(ne(timeEntries.status, "rejected"), sql`(${timeEntries.startedAt} at time zone 'Europe/Paris')::date >= ${from}`, sql`(${timeEntries.startedAt} at time zone 'Europe/Paris')::date <= ${to}`, siteFilter(timeEntries.siteId, ids)));
     const [unpaid] = await tx
-      .select({ total: sql<number>`coalesce(sum(${invoices.totalTtcCents} - ${invoices.paidCents}),0)::int`, n: sql<number>`count(*)::int` })
+      .select({ total: sql<number>`coalesce(sum(${invoiceDue}),0)::int`, n: sql<number>`count(*)::int` })
       .from(invoices)
-      .where(sql`${invoices.status} in ('issued','partially_paid')`);
+      .where(and(invoiceOpen, siteFilter(invoices.siteId, ids)));
     const laborCents = Math.round(lab.cost);
     const missing: string[] = [];
     if (lab.missingRate) missing.push(`${lab.missingRate} pointage(s) sans coût horaire : main-d'œuvre sous-estimée`);
@@ -151,25 +191,38 @@ export async function periodSummary(ctx: Ctx, from: string, to: string) {
 }
 
 /** Prévision de trésorerie simple : encaissements attendus (échéances) moins dépenses récurrentes estimées. */
-export async function cashForecast(ctx: Ctx, days = 60) {
+
+/**
+ * Séries mensuelles (6 derniers mois par défaut, mois en cours inclus) pour les mini-courbes et graphiques :
+ * facturé HT, encaissé, dépenses HT. Mêmes règles que periodSummary (factures émises, paiements enregistrés).
+ */
+export async function monthlySeries(ctx: Ctx, months = 6) {
   requirePerm(ctx, "finance.read");
+  const n = Math.min(Math.max(months, 2), 24);
+  const now = new Date();
+  const keys = Array.from({ length: n }, (_, k) => {
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - (n - 1 - k), 1));
+    return d.toISOString().slice(0, 7);
+  });
+  const from = `${keys[0]}-01`;
   return read(ctx, async (tx) => {
-    const until = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-    const expected = await tx
-      .select({ dueDate: invoices.dueDate, amount: sql<number>`(${invoices.totalTtcCents} - ${invoices.paidCents})::int`, number: invoices.number })
+    const ids = await accessibleSiteIds(tx, ctx, "finance.read");
+    const inv = await tx
+      .select({ m: sql<string>`to_char(${invoices.issueDate}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${invoices.totalHtCents}),0)::int` })
       .from(invoices)
-      .where(and(sql`${invoices.status} in ('issued','partially_paid')`, lte(invoices.dueDate, until)))
-      .orderBy(invoices.dueDate);
-    const [avg] = await tx
-      .select({ monthly: sql<number>`coalesce(sum(${expenses.amountHtCents}) / 3.0, 0)::float` })
+      .where(and(sql`${invoices.status} <> 'draft'`, gte(invoices.issueDate, from), siteFilter(invoices.siteId, ids)))
+      .groupBy(sql`1`);
+    const pay = await tx
+      .select({ m: sql<string>`to_char(${payments.paidOn}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${payments.amountCents}),0)::int` })
+      .from(payments)
+      .where(and(gte(payments.paidOn, from), paymentScope(ids)))
+      .groupBy(sql`1`);
+    const exp = await tx
+      .select({ m: sql<string>`to_char(${expenses.spentOn}::date, 'YYYY-MM')`, v: sql<number>`coalesce(sum(${expenses.amountHtCents}),0)::int` })
       .from(expenses)
-      .where(sql`${expenses.spentOn} >= current_date - interval '90 days'`);
-    return {
-      horizonDays: days,
-      expectedInflows: expected,
-      expectedInflowCents: expected.reduce((s, e) => s + e.amount, 0),
-      estimatedOutflowCents: Math.round((avg.monthly * days) / 30),
-      assumptions: ["Encaissements = factures émises non soldées selon leur échéance", "Décaissements = moyenne mensuelle des dépenses des 90 derniers jours"],
-    };
+      .where(and(gte(expenses.spentOn, from), siteFilter(expenses.siteId, ids)))
+      .groupBy(sql`1`);
+    const pick = (rows: { m: string; v: number }[], k: string) => rows.find((r) => r.m === k)?.v ?? 0;
+    return keys.map((k) => ({ month: k, invoicedHtCents: pick(inv, k), collectedCents: pick(pay, k), expensesHtCents: pick(exp, k) }));
   });
 }

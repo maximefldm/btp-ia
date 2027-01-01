@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, or, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, withSystem, withTenant } from "../db";
 import * as schema from "../db/schema";
-import { aiConversations, aiMessages, auditLogs, memberships, messages, notifications, pushSubscriptions, sessions, timeEntries, users, workers } from "../db/schema";
+import { aiConversations, aiMessages, auditLogs, callNotes, calls, memberships, messages, notifications, passkeys, pushSubscriptions, sessions, taskComments, timeEntries, users, workerCertifications, workers } from "../db/schema";
 import { record } from "../events/record";
 import { verifyPassword, hashPassword } from "../auth/password";
 import { randomToken } from "../lib/crypto";
@@ -16,8 +16,8 @@ import type { Ctx } from "../permissions";
  * un compte supprimé est anonymisé, les documents de l'entreprise ne sont pas détruits.
  */
 
-const EXCLUDED_TABLES = new Set(["sessions", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
-const SECRET_COLUMNS = new Set(["token_hash", "password_hash", "totp_secret_enc", "storage_key", "client_mutation_id"]);
+const EXCLUDED_TABLES = new Set(["sessions", "passkeys", "push_subscriptions", "sync_mutations", "domain_events", "number_sequences", "rate_limits", "invitations", "support_access_grants", "memberships"]);
+const SECRET_COLUMNS = new Set(["token_hash", "secrets", "password_hash", "totp_secret_enc", "storage_key", "proof_key", "file_key", "client_mutation_id", "code_hash", "presented_pdf", "signed_pdf", "drawing", "logo", "offer_sdp", "answer_sdp"]);
 const MAX_ROWS = 50_000;
 
 function tenantTables() {
@@ -42,11 +42,12 @@ export async function exportCompany(ctx: Ctx) {
   await withTenant(ctx.companyId, async (tx) => {
     for (const { t, cfg } of tenantTables()) {
       const rows = (await tx
-        .select()
+        // Colonnes écartées dès la requête : un devis signé pèse deux PDF.
+        .select(Object.fromEntries(Object.entries(getTableColumns(t)).filter(([, c]) => !SECRET_COLUMNS.has(c.name))))
         .from(t)
         .where(sql`company_id = ${ctx.companyId}`)
         .limit(MAX_ROWS)) as Record<string, unknown>[];
-      if (rows.length) tables[cfg.name] = strip(rows);
+      if (rows.length) tables[cfg.name] = rows;
     }
     await record(tx, ctx, { type: "company.exported", payload: { tables: Object.keys(tables).length } });
   });
@@ -71,6 +72,11 @@ export async function exportMe(userId: string) {
           workerProfile: strip(worker as Record<string, unknown>[]),
           timeEntries: worker.length ? await tx.select().from(timeEntries).where(eq(timeEntries.workerId, worker[0].id)).limit(MAX_ROWS) : [],
           messages: await tx.select({ body: messages.body, createdAt: messages.createdAt, channelId: messages.channelId }).from(messages).where(eq(messages.authorMembershipId, m.membershipId)).limit(MAX_ROWS),
+          calls: await tx.select({ outgoing: sql<boolean>`${calls.callerMembershipId} = ${m.membershipId}`, video: calls.video, status: calls.status, createdAt: calls.createdAt, answeredAt: calls.answeredAt, endedAt: calls.endedAt }).from(calls).where(or(eq(calls.callerMembershipId, m.membershipId), eq(calls.calleeMembershipId, m.membershipId))).limit(MAX_ROWS),
+          // Appels écrits : ses propres phrases et le brief. Celles de l'autre personne sont ses données à elle.
+          writtenCalls: (await tx.select({ n: callNotes }).from(callNotes).innerJoin(calls, eq(calls.id, callNotes.callId)).where(or(eq(calls.callerMembershipId, m.membershipId), eq(calls.calleeMembershipId, m.membershipId))).limit(MAX_ROWS)).map(({ n }) => ({ createdAt: n.createdAt, agreedAt: n.agreedAt, summary: n.summary, points: n.points, myWords: n.lines.filter((l) => l.by === m.membershipId).map((l) => ({ at: new Date(l.at), text: l.text })) })),
+          taskComments: await tx.select({ body: taskComments.body, createdAt: taskComments.createdAt, taskId: taskComments.taskId }).from(taskComments).where(eq(taskComments.userId, userId)).limit(MAX_ROWS),
+          certifications: worker.length ? strip((await tx.select().from(workerCertifications).where(eq(workerCertifications.workerId, worker[0].id))) as Record<string, unknown>[]) : [],
           notifications: await tx.select({ title: notifications.title, body: notifications.body, createdAt: notifications.createdAt }).from(notifications).where(eq(notifications.userId, userId)).limit(MAX_ROWS),
           aiConversations: await tx
             .select({ title: aiConversations.title, role: aiMessages.role, content: aiMessages.content, at: aiMessages.createdAt })
@@ -84,13 +90,25 @@ export async function exportMe(userId: string) {
     );
   }
   const loginSessions = await db.select({ createdAt: sessions.createdAt, ip: sessions.ip, userAgent: sessions.userAgent, expiresAt: sessions.expiresAt }).from(sessions).where(eq(sessions.userId, userId));
-  return { format: "btp-pro-personal-export", version: 1, exportedAt: new Date().toISOString(), profile: u, sessions: loginSessions, companies };
+  const quickLogins = await db.select({ device: passkeys.device, createdAt: passkeys.createdAt, lastUsedAt: passkeys.lastUsedAt }).from(passkeys).where(eq(passkeys.userId, userId));
+  return { format: "btp-pro-personal-export", version: 1, exportedAt: new Date().toISOString(), profile: u, sessions: loginSessions, quickLogins, companies };
 }
 
 /**
  * Suppression du compte personnel : refusée si l'utilisateur est le seul patron d'une entreprise active
  * (il doit d'abord nommer un autre patron ou fermer l'entreprise avec le support).
  */
+/** Nom d'une entreprise dont la personne est le seul patron : son compte ne part qu'avec elle. */
+export async function onlyOwnerSomewhere(userId: string): Promise<string | null> {
+  const [r] = await db
+    .select({ name: schema.companies.name })
+    .from(memberships)
+    .innerJoin(schema.companies, eq(schema.companies.id, memberships.companyId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.role, "owner"), eq(memberships.status, "active"), sql`not exists (select 1 from memberships o where o.company_id = ${memberships.companyId} and o.role = 'owner' and o.status = 'active' and o.user_id <> ${userId})`))
+    .limit(1);
+  return r?.name ?? null;
+}
+
 export async function deleteMyAccount(userId: string, password: string, confirm: string) {
   if (confirm.trim().toUpperCase() !== "SUPPRIMER") throw new AppError("Tapez SUPPRIMER pour confirmer", "invalid");
   const [u] = await db.select().from(users).where(eq(users.id, userId));
@@ -114,6 +132,7 @@ export async function deleteMyAccount(userId: string, password: string, confirm:
       .where(eq(users.id, userId));
     await tx.update(memberships).set({ status: "disabled", updatedAt: new Date() }).where(eq(memberships.userId, userId));
     await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx.delete(passkeys).where(eq(passkeys.userId, userId));
     await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
   });
   for (const m of mems) {

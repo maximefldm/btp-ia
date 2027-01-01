@@ -1,50 +1,31 @@
-"use client";
-import { useActionState } from "react";
+import * as React from "react";
 import type { ActionState } from "@/lib/forms";
-import clsx from "clsx";
+import { offlineName } from "@/app/_actions/offline";
+import { ActionFormClient, type OfflineForm } from "./action-form-client";
 
-/** Formulaire relié à une Server Action, avec affichage du résultat. */
-export function ActionForm({
-  action,
-  children,
-  className,
-  submit = "Enregistrer",
-  variant = "primary",
-  hideSubmit,
-}: {
+export type { OfflineForm };
+export interface ActionFormProps {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   children?: React.ReactNode;
   className?: string;
   submit?: string;
   variant?: "primary" | "secondary" | "danger";
   hideSubmit?: boolean;
-}) {
-  const [state, formAction, pending] = useActionState(action, null);
-  return (
-    <form action={formAction} className={className}>
-      {children}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        {!hideSubmit && (
-          <button
-            type="submit"
-            disabled={pending}
-            className={clsx(
-              "press rounded-lg px-3.5 py-2 text-sm font-medium disabled:opacity-50",
-              variant === "primary" && "bg-ink text-white hover:bg-ink-2",
-              variant === "secondary" && "border border-line bg-paper hover:bg-soft",
-              variant === "danger" && "border border-[#f6d2d2] bg-paper text-danger hover:bg-[#fdeeee]",
-            )}
-          >
-            {pending ? "…" : submit}
-          </button>
-        )}
-        {state?.error && (
-          <p role="alert" className="text-sm text-danger">
-            {state.error}
-          </p>
-        )}
-        {state?.ok && !state.error && <p className="text-sm text-ok">{state.ok}</p>}
-      </div>
-    </form>
-  );
+  offline?: OfflineForm;
+  /** L'action se débrouille seule sans réseau : l'envoi n'est pas arrêté avant elle. */
+  ownQueue?: boolean;
+  /** Après un envoi réussi ou une mise en attente (composants clients seulement). */
+  onSaved?: () => void;
+}
+
+/** Heure du serveur au moment où il écrit la page. Dans un composant client, celle de la page suffit (`seenAt`). */
+const written = () => ("useState" in React ? undefined : new Date().toISOString());
+
+/**
+ * Formulaire relié à une Server Action. Si l'action peut attendre le réseau (`_actions/offline.ts`), la saisie passe
+ * toute seule par la file de l'appareil : rien à écrire dans la page.
+ * Ce fichier n'est volontairement pas un composant client : l'action se reconnaît ici, avant de partir vers le navigateur.
+ */
+export function ActionForm(props: ActionFormProps) {
+  return <ActionFormClient {...props} name={props.offline ? undefined : offlineName(props.action)} writtenAt={written()} />;
 }
