@@ -6,7 +6,7 @@
 | Factures émises non modifiables, corrections par avoir | Développé |
 | Mentions obligatoires sur devis et factures (SIRET, TVA, RCS, assurance décennale, pénalités, indemnité forfaitaire de 40 €, absence d'escompte, franchise de TVA) | Développé, à faire relire par un expert-comptable |
 | Conservation de l'exemplaire émis de chaque facture | Développé (PDF archivé à l'émission) |
-| Géolocalisation du pointage : consentement, information des salariés, pas de suivi continu | Développé côté produit (position demandée au clic, facultative) ; information CSE/salariés à rédiger |
+| Géolocalisation du pointage : consentement, information des salariés, pas de suivi continu | Sans objet : le pointage n'utilise plus la position. Seule la carte la lit, à la demande, sans l'envoyer |
 | Facturation électronique (Factur-X, réforme 2026-2027) | Factur-X 1.0 profil EN 16931 développé (XML joint à chaque facture/avoir émis, PDF/A-3B). XML validé par le schéma XSD Factur-X et les règles officielles EN 16931 (0 erreur). Reste : validation PDF/A par veraPDF, choix et raccordement d'une plateforme agréée (PA) pour la transmission et l'e-reporting. SIREN client requis en B2B (champ ajouté à la fiche client) |
 | RGPD : registre des traitements | Développé pour les entreprises clientes (prérempli, export CSV). Registre de l'éditeur (sous-traitant, art. 30.2) : à tenir par l'éditeur, voir RGPD.md |
 | RGPD : contrats de sous-traitance (art. 28) avec les fournisseurs et avec les entreprises clientes | À signer et à faire valider par un juriste, voir RGPD.md |

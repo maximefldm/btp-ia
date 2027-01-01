@@ -58,7 +58,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 - **Texte promotionnel** : Préparez vos devis, suivez vos chantiers et vos équipes, et dictez vos notes sur place.
 - **Catégorie** : Économie et entreprise. Secondaire : Productivité.
 - **Prix** : gratuite, aucun achat intégré. **Pays** : France pour commencer.
-- **Classification d'âge** : aucune violence ni contenu sensible. Répondre oui à « messagerie entre utilisateurs » et à « assistant IA ». Pas de position partagée entre utilisateurs, sauf le lieu de pointage vu par l'employeur.
+- **Classification d'âge** : aucune violence ni contenu sensible. Répondre oui à « messagerie entre utilisateurs » et à « assistant IA ». Aucune position partagée entre utilisateurs.
 - **Adresses** : confidentialité `/confidentialite`, assistance `/assistance`.
 - **Commerçant (loi européenne DSA)** : oui. Apple affichera l'adresse, le téléphone et l'email de l'éditeur.
 - **Chiffrement** : seulement https, déjà déclaré dans l'application.
@@ -67,7 +67,7 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > BTP IA rassemble le travail d'une entreprise du bâtiment au même endroit : chantiers, équipes, planning, devis, factures, documents et messages.
 >
 > SUR LE CHANTIER
-> • Pointez vos heures, avec ou sans position.
+> • Pointez vos heures en un geste, sans partager votre position.
 > • Prenez vos photos et vos vidéos dans l'application, en qualité d'origine, rangées par jour et par endroit.
 > • Refaites la même vue plus tard avec « Même cadrage », et montrez l'avant et l'après.
 > • Consultez vos tâches et vos plans sans réseau. Vos saisies partent au retour du réseau.
@@ -96,16 +96,16 @@ Le dépôt est public : jamais de clé dans un fichier, et jamais le mot de pass
 > Native features: QR scanner (Tout > Terrain > Scanner un matériel), offline field mode (open Terrain once, then switch to airplane mode), AR view of a project in 3D (Tout > Plans et 3D), PDF viewer and sharing (Tout > Devis > a quote > PDF). "Tout" is the last tab on iPhone; on iPad the menu is always on the left: Terrain is under Équipe, Plans et 3D under Chantiers, Devis under Clients, Appels under Messages.
 > Calls: Tout > Appels lets members of the same company call each other (voice and video over IP). Incoming calls use PushKit and CallKit; the voip and audio background modes serve only this purpose. Audio is never recorded. During a call either person can propose a written transcript: nothing is transcribed until both have agreed in the call screen, which names the providers, and either can stop at any time. To try it: call the second account below, then tap "Écrire l'appel".
 > AI: consent is requested before any data is sent, naming each provider. It can be withdrawn in Sécurité du compte. AI answers can be reported with "Signaler". A message is reported with a long press on it, then "Signaler".
-> Location is optional and read only when the user clocks in or out. There is no tracking.
+> Location is optional and read only when the user taps "Ma position" on the map of projects (Chantiers > Carte). It is shown on the device, never sent to our server nor stored. Clocking in does not use location.
 
 ## Confidentialité, Apple (App Privacy)
-Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonctionnement de l'application** : nom, email, téléphone, adresse, position précise, photos et vidéos, son, messages d'assistance, autres contenus, autres informations financières, identifiant d'utilisateur, identifiant d'appareil, interactions. Même liste que `ios/App/App/PrivacyInfo.xcprivacy` : changer les deux ensemble.
+Suivi publicitaire : non. Tout est **lié à l'identité**, pour le seul **fonctionnement de l'application** : nom, email, téléphone, adresse, photos et vidéos, son, messages d'assistance, autres contenus, autres informations financières, identifiant d'utilisateur, identifiant d'appareil, interactions. Même liste que `ios/App/App/PrivacyInfo.xcprivacy` : changer les deux ensemble. La position n'y est pas : elle sert à la carte, sur l'appareil, sans être envoyée.
 
 ## Sécurité des données, Google
 - Appels mis par écrit (T-168) : la voix est traitée pour être transcrite, sans être gardée, et le texte est gardé. Déjà couvert par « sons » et « messages » ci-dessous, et par « son » et « autres contenus » chez Apple : aucune case de plus.
 - Données collectées : oui. Chiffrées en transit : oui. Suppression possible : oui, `/supprimer-compte`.
 - Partagées : non. Les prestataires (hébergeur, IA) traitent pour notre compte.
-- Position précise (facultative), nom, email, téléphone, adresse, identifiants, autres infos financières, messages, photos, vidéos, sons, fichiers, interactions, identifiant d'appareil.
+- Nom, email, téléphone, adresse, identifiants, autres infos financières, messages, photos, vidéos, sons, fichiers, interactions, identifiant d'appareil.
 - But : fonctionnement de l'application et gestion du compte. Publicité : aucune.
 - Accès à l'application : « tout ou partie est limité », avec le compte de démonstration.
 - Public visé : 18 ans et plus. Contenu généré par IA : oui, avec signalement dans l'application.
