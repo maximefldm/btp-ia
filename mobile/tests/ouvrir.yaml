@@ -11,7 +11,7 @@ appId: fr.btpia.app
 - runFlow:
     when: { visible: "Oui, je me connecte" }
     file: connexion.yaml
-- extendedWaitUntil: { visible: "Bon(jour|soir).*Marc.*", timeout: 30000 }
+- extendedWaitUntil: { visible: "Bon(jour|soir).*Marc.*", timeout: 90000 }
 # iPad : la maison en 3D occupe tout l'appareil simulé quelques secondes, et un appui peut alors se perdre.
 - runFlow:
     when: { notVisible: "Tout" }

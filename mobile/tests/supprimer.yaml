@@ -12,6 +12,6 @@ name: supprimer
 # Au milieu de l'écran : sous la barre du bas, l'appui ouvrait « Messages ».
 - scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN, timeout: 60000, centerElement: true }
 - tapOn: ".*Sécurité.*"
-- extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
+- extendedWaitUntil: { visible: "Sécurité du compte", timeout: 90000 }
 - scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN, timeout: 60000 }
 - takeScreenshot: supprimer-compte

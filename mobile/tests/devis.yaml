@@ -7,10 +7,10 @@ name: devis
 - runFlow:
     file: aller.yaml
     env: { MODULE: "Clients", PAGE: "Devis" }
-- extendedWaitUntil: { visible: "Montants HT.*", timeout: 30000 }
+- extendedWaitUntil: { visible: "Montants HT.*", timeout: 90000 }
 - takeScreenshot: 6-devis
 - tapOn: "DEV-.*"
-- extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 30000 }
+- extendedWaitUntil: { visible: "PDF.*|.*PDF", timeout: 90000 }
 - takeScreenshot: 7-devis-detail
 - tapOn: "PDF.*|.*PDF"
 - extendedWaitUntil:

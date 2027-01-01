@@ -12,17 +12,18 @@ name: parcours
 - waitForAnimationToEnd
 - takeScreenshot: 1-accueil
 - tapOn: "Chantiers"
-- extendedWaitUntil: { visible: "Tous les statuts actifs|Filtrer", timeout: 30000 }
+# Quatre-vingt-dix secondes : le Mac d'essai, très chargé, met parfois plus de trente secondes à dessiner une page déjà reçue.
+- extendedWaitUntil: { visible: "Tous les statuts actifs|Filtrer", timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 2-chantiers
 - tapOn: "Rénovation maison Lambert.*"
-- extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 30000 }
+- extendedWaitUntil: { visible: ".*Claire Lambert.*", timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 3-chantier
 - runFlow:
     file: aller.yaml
     env: { MODULE: "Équipe", PAGE: "Planning" }
-- extendedWaitUntil: { visible: "Cette semaine", timeout: 30000 }
+- extendedWaitUntil: { visible: "Cette semaine", timeout: 90000 }
 - takeScreenshot: 4-planning
 - tapOn: "Messages"
 - waitForAnimationToEnd
