@@ -9,7 +9,8 @@ name: supprimer
     env: { MODULE: "Paramètres", PAGE: "Paramètres" }
 - waitForAnimationToEnd
 - takeScreenshot: parametres
-- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN, timeout: 60000 }
+# Au milieu de l'écran : sous la barre du bas, l'appui ouvrait « Messages ».
+- scrollUntilVisible: { element: ".*Sécurité.*", direction: DOWN, timeout: 60000, centerElement: true }
 - tapOn: ".*Sécurité.*"
 - extendedWaitUntil: { visible: "Sécurité du compte", timeout: 30000 }
 - scrollUntilVisible: { element: "Supprimer mon compte.*", direction: DOWN, timeout: 60000 }

@@ -32,9 +32,17 @@ appId: fr.btpia.app
 - tapOn: "Mot de passe"
 - inputText: ${PASSWORD}
 - takeScreenshot: clavier
-- hideKeyboard:
-    optional: true
-- tapOn: "Se connecter"
+# iPhone et iPad : touche « Aller » du clavier. Fermer le clavier déplace la page, et l'appui tombait sur « Créer mon compte ».
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - pressKey: Enter
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - hideKeyboard:
+          optional: true
+      - tapOn: "Se connecter"
 - extendedWaitUntil:
     visible: "Bon(jour|soir).*Marc.*|Autoriser l.assistant IA.*|Plus tard|Not Now"
     timeout: 60000

@@ -67,7 +67,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Essai sur téléphone simulé
-        timeout-minutes: 35
+        timeout-minutes: 60
         run: |
           SDK="$ANDROID_HOME"; TOOLS=$(dirname "$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager | tail -1)")
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -95,7 +95,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: xcode-27
     # iPhone puis iPad sur la même machine : GitHub prête peu de Mac à la fois.
-    timeout-minutes: 90
+    timeout-minutes: 150
     concurrency: { group: "essai-apple-${{ github.ref }}", cancel-in-progress: false }
     env:
       CAP_SERVER_URL: http://localhost:3000
@@ -126,13 +126,15 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet build
       - name: Installer Maestro
         run: curl -fsSL https://get.maestro.mobile.dev | bash && echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Arrêter l'indexation du Mac, qui ralentit les simulateurs
+        run: sudo mdutil -a -i off || true
       - name: Essai sur iPhone simulé
         id: iphone
-        timeout-minutes: 35
+        timeout-minutes: 60
         run: scripts/mobile/essai.sh "iPhone.*Pro Max"
       - name: Essai sur iPad simulé
         if: always() && steps.iphone.outcome != 'skipped'
-        timeout-minutes: 35
+        timeout-minutes: 60
         run: scripts/mobile/essai.sh "iPad Pro 13-inch"
       - uses: actions/upload-artifact@v4
         if: always()
