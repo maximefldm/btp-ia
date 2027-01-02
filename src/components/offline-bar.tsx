@@ -168,7 +168,7 @@ function Bar({ owner, renderedAt }: { owner: string; renderedAt: string }) {
 
   const conflicts = queue.filter((q): q is ActionOp => q.kind === "action" && !!q.conflict);
   // La carte est en haut de la page : ce bouton y mène, où que la personne soit.
-  const call = conflicts.length > 0 && <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="press fixed inset-x-0 bottom-[calc(6rem+var(--safe-bottom))] z-40 mx-auto w-fit rounded-full bg-ink px-5 py-3 text-sm font-semibold text-on-ink shadow-lg md:bottom-28">{conflicts.length > 1 ? `${conflicts.length} choix à faire` : "Un choix à faire"}</button>;
+  const call = conflicts.length > 0 && <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="press fixed inset-x-0 bottom-[calc(9rem+var(--safe-bottom))] z-40 mx-auto w-fit rounded-full bg-ink px-5 py-3 text-sm font-semibold text-on-ink shadow-lg md:bottom-28">{conflicts.length > 1 ? `${conflicts.length} choix à faire` : "Un choix à faire"}</button>;
   const choices = conflicts.map((op) => <ConflictCard key={op.id} op={op} onDone={() => { void reload(); router.refresh(); }} />);
   if (field) return choices.length ? <section aria-label="Choix à faire" className="mb-4 space-y-3">{choices}{call}</section> : null;
   const pending = queue.filter((q) => !(q.kind === "action" && q.conflict));

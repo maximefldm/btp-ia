@@ -1,9 +1,11 @@
 
+import { host } from "./embed";
+
 /** Lien entre les écrans et l'assistant (navigateur uniquement). */
 const EVENT = "btp:assistant";
 
 /** Ouvre l'assistant et lui envoie la demande. */
-export const askAssistant = (text: string) => window.dispatchEvent(new CustomEvent(EVENT, { detail: text }));
+export const askAssistant = (text: string) => host().dispatchEvent(new CustomEvent(EVENT, { detail: text }));
 export function onAskAssistant(fn: (text: string) => void) {
   const h = (e: Event) => fn(String((e as CustomEvent).detail));
   window.addEventListener(EVENT, h);
@@ -12,7 +14,7 @@ export function onAskAssistant(fn: (text: string) => void) {
 
 /** Ouvre l'assistant sans rien lui demander. */
 const OPEN = "btp:assistant-ouvrir";
-export const openAssistant = () => window.dispatchEvent(new Event(OPEN));
+export const openAssistant = () => host().dispatchEvent(new Event(OPEN));
 export function onOpenAssistant(fn: () => void) {
   window.addEventListener(OPEN, fn);
   return () => window.removeEventListener(OPEN, fn);
@@ -20,14 +22,14 @@ export function onOpenAssistant(fn: () => void) {
 
 /** Conversation à voix haute (components/voice-talk.tsx). À appeler directement dans l'appui sur un bouton : le son en dépend sur iPhone. */
 const TALK = "btp:voix", TALKED = "btp:voix-finie";
-export const openVoiceTalk = (conversationId?: string | null) => window.dispatchEvent(new CustomEvent(TALK, { detail: conversationId ?? null }));
+export const openVoiceTalk = (conversationId?: string | null) => host().dispatchEvent(new CustomEvent(TALK, { detail: conversationId ?? null }));
 export function onOpenVoiceTalk(fn: (conversationId: string | null) => void) {
   const h = (e: Event) => fn((e as CustomEvent<string | null>).detail);
   window.addEventListener(TALK, h);
   return () => window.removeEventListener(TALK, h);
 }
 /** Fin de la conversation à voix haute : elle est déjà enregistrée. `write` : la personne veut la continuer par écrit. */
-export const voiceTalkClosed = (conversationId: string, write: boolean) => window.dispatchEvent(new CustomEvent(TALKED, { detail: { conversationId, write } }));
+export const voiceTalkClosed = (conversationId: string, write: boolean) => host().dispatchEvent(new CustomEvent(TALKED, { detail: { conversationId, write } }));
 export function onVoiceTalkClosed(fn: (conversationId: string, write: boolean) => void) {
   const h = (e: Event) => { const d = (e as CustomEvent<{ conversationId: string; write: boolean }>).detail; fn(d.conversationId, d.write); };
   window.addEventListener(TALKED, h);

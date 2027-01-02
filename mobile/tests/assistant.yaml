@@ -3,11 +3,11 @@ androidWebViewHierarchy: devtools
 name: assistant
 ---
 - runFlow: ouvrir.yaml
-# Téléphone : la conversation s'ouvre par le clavier. iPad : la zone de saisie est déjà sur l'accueil.
+# Téléphone : la conversation s'ouvre par la barre « Écrivez à l'assistant… ». iPad : la zone de saisie est déjà sur l'accueil.
 - runFlow:
     when: { visible: "Tout" }
     commands:
-      - tapOn: "Écrire à l.assistant"
+      - tapOn: "Écrivez à l.assistant.*"
       - extendedWaitUntil: { visible: "Que peut-il faire seul.*|.*on fait quoi.*", timeout: 90000 }
       # Première ouverture : les choix proposés sont gardés, le bouton est en bas du réglage.
       - runFlow:

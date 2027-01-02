@@ -4,9 +4,10 @@ import Link from "@/components/link";
 import { usePathname } from "next/navigation";
 import { ArrowUp, Bell, Sparkles } from "lucide-react";
 import clsx from "clsx";
-import { askAssistant, openAssistant, pageHints } from "@/lib/assistant";
+import { askAssistant, pageHints } from "@/lib/assistant";
 import { FULL_HEIGHT, MODULES, moduleOf } from "@/lib/modules";
 import { hasOwnAssistant } from "./chat-panel";
+import { WriteBar } from "./voice-command";
 import { VoiceButton } from "./voice-button";
 
 /** Question à l'assistant, écrite ou dictée. Le panneau s'ouvre et la demande part tout de suite. */
@@ -40,7 +41,7 @@ export function BellLink({ unread, className }: { unread: number; className?: st
   );
 }
 
-/** L'assistant sur chaque page. Ordinateur : une barre flottante en bas. Téléphone : un bouton rond au-dessus des onglets. */
+/** L'assistant sur chaque page. Ordinateur : une barre flottante en bas. Téléphone : la même barre que sur l'accueil, au-dessus des onglets. */
 export function AssistantDock() {
   const path = usePathname();
   if (hasOwnAssistant(path)) return null;
@@ -49,7 +50,9 @@ export function AssistantDock() {
   return (
     <>
       <AskBar icon placeholder={m?.ask ?? "Demandez, ou dites ce que vous voulez changer"} className="assistant-dock fixed bottom-5 z-20 hidden h-14! w-[min(44rem,calc(100vw-20rem))] rounded-[18px]! pl-4! pr-2.5! md:flex" />
-      <button type="button" onClick={openAssistant} aria-label="Ouvrir l'assistant" className="press brand-fill fixed bottom-[calc(4.75rem+var(--safe-bottom))] right-4 z-20 flex h-14 w-14 items-center justify-center rounded-[18px] shadow-xl md:hidden"><Sparkles size={24} aria-hidden /></button>
+      {/* Place de la barre : le bas de la page reste lisible. */}
+      <div aria-hidden className="assistant-round h-12 md:hidden" />
+      <WriteBar className="assistant-round fixed inset-x-3 bottom-[calc(4.25rem+var(--safe-bottom))] z-20 md:hidden" />
     </>
   );
 }

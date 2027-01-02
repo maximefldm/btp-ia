@@ -28,6 +28,7 @@ import { runPaymentPlans } from "../services/payment-plans";
 import { askDeposits } from "../services/deposits";
 import { runAutoSend } from "../services/auto-send";
 import { expireCompanies } from "../services/expiry";
+import { sendNudges } from "../services/nudges";
 import { remindTrials } from "../services/trials";
 import { tidyRenders } from "../services/renders";
 import { upgradeDefaultAutomations } from "../services/automations";
@@ -75,6 +76,7 @@ const JOBS: { name: string; every: number; run: () => Promise<unknown> }[] = [
   { name: "payment-plans", every: 9 * MIN, run: () => runPaymentPlans() },
   { name: "deposits", every: 14 * MIN, run: () => askDeposits() },
   { name: "trials", every: 59 * MIN, run: remindTrials },
+  { name: "nudges", every: 59 * MIN, run: () => sendNudges() },
   { name: "ads", every: 29 * MIN, run: refreshAds },
   {
     name: "cleanup",

@@ -25,6 +25,7 @@ import { refreshAds } from "../src/server/services/ads";
 import { sendDueSocialPosts } from "../src/server/services/social";
 import { refreshReviews } from "../src/server/services/reviews";
 import { expireCompanies } from "../src/server/services/expiry";
+import { sendNudges } from "../src/server/services/nudges";
 import { remindTrials } from "../src/server/services/trials";
 import { sweepPayments } from "../src/server/services/invoice-payments";
 import { runPaymentPlans } from "../src/server/services/payment-plans";
@@ -101,6 +102,8 @@ void loop("deposits", 15 * 60_000, () => askDeposits());
 // Rappels de rendez-vous, points aux clients, relances de fournisseurs et d'attestations (entreprises qui les ont activés).
 void loop("auto-send", 10 * 60_000, runAutoSend);
 void loop("trials", 60 * 60_000, remindTrials);
+// Conseils que l'assistant écrit de lui-même au patron.
+void loop("nudges", 60 * 60_000, () => sendNudges());
 void loop("renders", 4 * 60_000, tidyRenders);
 // Annonces de travaux : appels d'offres publics (BOAMP), au plus toutes les 3 heures par entreprise.
 void loop("job-ads", 30 * 60_000, refreshJobAds);

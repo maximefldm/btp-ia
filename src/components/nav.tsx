@@ -133,7 +133,7 @@ export function Nav({ items, talks, mobile, footer }: { items: NavItem[]; talks?
   // <dialog> natif : Échap, piège de focus et retour du focus sur le bouton gérés par le navigateur.
   return (
     <>
-      <nav aria-label="Onglets" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-side pb-[var(--safe-bottom)] md:hidden">
+      <nav aria-label="Onglets" className="shell-bar fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-side pb-[var(--safe-bottom)] md:hidden">
         {bottom.map((t) => {
           const Icon = ICONS[t.icon];
           return (

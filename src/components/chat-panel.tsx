@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Maximize2, Plus, Sparkles, X } from "lucide-react";
 import { keepDemand, onAskAssistant, onOpenAssistant, onVoiceTalkClosed, pageStarters, type Demand } from "@/lib/assistant";
 import { AssistantTrustForm } from "./assistant-trust";
-import { ChatMessages } from "./chat-messages";
+import { ChatMessages, follow } from "./chat-messages";
 import { Composer } from "./composer";
 import { useAssistant } from "./use-assistant";
 import { TalkButton } from "./voice-talk";
@@ -44,7 +44,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
   const suggestions = starters ?? (inline ? null : pageStarters(path)) ?? (team ? TEAM_STARTERS : DEFAULT_STARTERS);
 
   // Seule la liste des messages défile, jamais la page.
-  useEffect(() => { if (msgs.length) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs]);
+  useEffect(() => { if (msgs.length) follow(list.current, !!msgs.at(-1)?.views?.length); }, [msgs]);
 
   // Clavier : le focus entre dans le panneau à l'ouverture et revient sur le bouton à la fermeture.
   const wasOpen = useRef(open);
@@ -60,13 +60,15 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
     else void send(d);
   }, [mustChoose, send]);
   useEffect(() => (inline ? undefined : onAskAssistant((text) => {
+    // La conversation en pleine page reçoit elle-même la demande.
+    if (path === "/assistant") return;
     // Depuis l'accueil, la conversation prend toute la page : il n'y a rien à garder à côté.
     if (path === "/") { keepDemand({ text, files: [] }); router.push("/assistant"); return; }
     setOpen(true);
     ask({ text, files: [] });
   })), [inline, path, router, ask]);
   useEffect(() => (inline ? undefined : onOpenAssistant(() => {
-    if (path === "/") return router.push("/assistant");
+    if (path === "/") return router.push("/assistant?ecrire=1");
     opener.current = document.activeElement;
     setOpen(true);
   })), [inline, path, router]);
@@ -96,7 +98,7 @@ export function ChatPanel({ inline = false, intro, team = false, starters, confi
         )}
         <ChatMessages onShow={inline ? undefined : () => setOpen(false)} msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
       </div>
-      <div className="p-3"><Composer talk={<TalkButton conversationId={conversationId} />} onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Demandez, je m'en occupe" /></div>
+      <div className="p-3"><Composer talk={<TalkButton conversationId={conversationId} />} onSend={ask} busy={busy} blocked={mustChoose} field={field} siteId={path.match(/^\/sites\/([0-9a-f-]{36})/)?.[1]} placeholder="Écrivez à l'assistant…" /></div>
     </div>
   );
 

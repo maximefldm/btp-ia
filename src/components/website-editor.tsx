@@ -227,7 +227,7 @@ export function WebsiteEditor({ content, photos, hasReviews, hasAi }: { content:
         <p className="mt-2 text-xs text-muted">Une entreprise qui travaille pour des particuliers doit indiquer son médiateur. SIRET, adresse et assurance viennent des paramètres de l&apos;entreprise.</p>
       </Card>
 
-      <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-paper p-3 shadow-lg md:bottom-4">
+      <div className="sticky bottom-[calc(8.25rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-paper p-3 shadow-lg md:bottom-4">
         <Button type="button" variant="primary" onClick={save} disabled={busy || !dirty}>{busy ? "Un instant…" : "Enregistrer"}</Button>
         {note.error ? <p role="alert" className="text-sm text-danger">{note.error}</p> : <p role="status" className={clsx("text-sm", note.ok && !dirty ? "text-ok" : "text-ink-2")}>{dirty ? "Modifications pas encore enregistrées" : note.ok}</p>}
       </div>

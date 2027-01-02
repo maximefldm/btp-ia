@@ -123,6 +123,9 @@ export async function patchConnection(id: string, patch: Partial<Pick<Connection
 
 export interface OAuthState { c: string; u: string; p: Provider; n: string; e: number }
 export const OAUTH_COOKIE = "btp_oauth";
+/** Conversation avec l'assistant d'où part la connexion : seul un identifiant passe, jamais une adresse. */
+export const OAUTH_TALK = "btp_oauth_talk";
+export const talkBack = (id: string | null | undefined) => (id && /^[0-9a-f-]{36}$/.test(id) ? id : null);
 
 export function makeOAuthState(companyId: string, userId: string, provider: Provider) {
   const st: OAuthState = { c: companyId, u: userId, p: provider, n: randomToken(16), e: Date.now() + 10 * 60_000 };

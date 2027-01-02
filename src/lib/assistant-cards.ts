@@ -100,5 +100,7 @@ const STEPS: Record<string, string> = {
   period_summary: "Je fais les comptes", cash_forecast: "Je regarde la trésorerie", list_documents: "Je cherche le document", view_document: "J'ouvre le document", list_stock: "Je regarde le stock", list_suppliers: "Je lis vos fournisseurs", compute_takeoff: "Je calcule les surfaces", get_drawing: "J'ouvre le plan",
   list_alerts: "Je lis les alertes", list_risks: "Je regarde ce qui peut arriver", list_inbox: "Je lis vos messages", get_inbox_message: "J'ouvre le message", list_appointments: "Je regarde l'agenda", propose_slots: "Je cherche un créneau", app_guide: "Je relis le mode d'emploi", simulate_finances: "Je simule", simulate_quote: "Je simule",
   search_company_memory: "Je cherche dans vos anciens chantiers", onboarding_status: "Je regarde ce qui est déjà réglé", fill_open_form: "Je remplis le formulaire",
+  setup_status: "Je regarde ce qui est déjà réglé", offer_connection: "Je prépare le bouton pour relier", offer_setting: "Je prépare le réglage", show_page: "J'ouvre la page", show_3d: "J'affiche la 3D",
+  simulate_hire: "Je simule l'embauche", simulate_equipment: "Je simule l'achat", simulate_new_site: "Je simule le chantier", check_capacity: "Je vérifie la place dans le planning",
 };
 export const stepLabel = (tool: string, summary?: string) => STEPS[tool] ?? (summary && summary !== tool ? summary : "Je consulte vos données");

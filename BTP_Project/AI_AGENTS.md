@@ -78,3 +78,10 @@ Lecture : `materials_overview`, `handover_status`, `get_dispute`, `check_capacit
 ## « Montrer et dire » (T-107)
 `ai/understand.ts` : une question par fiche (14 images, 2 PDF, texte Word, Excel, OpenDocument, CSV), réponse contrôlée (phrase citée retrouvée dans les propos, sinon retirée et confiance basse). Actions possibles : `create_task`, `set_task_status`, `report_site_event`, `report_defect`, `declare_zone_progress`, `note_placed_material`, `record_equipment`, `report_extra_work`, `send_site_message`, `declare_surplus`, toujours à valider par l'auteur, avec ses droits.
 Outils ajoutés à l'assistant : `site_twin`, `building_passport` (lecture) ; `declare_zone_progress`, `note_placed_material`, `link_to_zone`, `add_building_event` (écriture, selon l'autonomie).
+
+## Tout faire dans la conversation (T-177)
+- Outils de conversation : `setup_status` (ce qui est relié et réglé), `offer_connection` (bouton pour relier), `offer_setting` (réglage avec « Valider »), `show_page` (vraie page de l'application, liste fermée), `show_3d`. Ils n'écrivent rien : seul l'appui de la personne relie ou règle, avec ses droits.
+- `change_drawing` ajoute, déplace ou retire un meuble ; si le mur est pris, ce qui gêne change de mur (`makeRoom`).
+- Retour de Gmail ou d'Outlook : la conversation se rouvre et une phrase fixe relance l'assistant. Un texte venu de l'adresse de la page n'est jamais envoyé à l'IA.
+- « Pas maintenant » : sujet laissé de côté 30 jours. Messages spontanés : `services/nudges.ts`, sans appel à l'IA, tâche de fond `nudges`.
+- Nouvelle connexion : l'ajouter à `linkViews`. Nouveau réglage : l'ajouter à `GUIDE` (`lib/guide.ts`), il devient réglable dans la conversation.

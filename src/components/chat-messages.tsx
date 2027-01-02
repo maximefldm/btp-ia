@@ -5,18 +5,30 @@ import { reportContentAction } from "@/app/_actions/support";
 import { isNative } from "@/lib/native";
 import { ActionForm } from "./action-form";
 import { AssistantActions } from "./assistant-actions";
+import { AssistantViews } from "./assistant-views";
+import type { ChatView } from "@/lib/assistant-views";
 import { Markdown } from "./markdown";
 import type { Msg, Step } from "./use-assistant";
 
+/** Suit la conversation. Une réponse avec un bouton, une maquette ou une page se lit depuis son début, pas depuis le bas. */
+export function follow(box: HTMLElement | null, fromStart: boolean) {
+  if (!box) return;
+  const asked = fromStart ? [...box.querySelectorAll<HTMLElement>("[data-asked]")].at(-1) ?? null : null;
+  box.scrollTo({ top: asked ? box.scrollTop + asked.getBoundingClientRect().top - box.getBoundingClientRect().top - 4 : fromStart ? 0 : box.scrollHeight });
+}
+
+const sameThing = (a: ChatView, b: ChatView) => a.kind === b.kind && (a.kind === "house" ? a.id === (b as typeof a).id : a.kind === "page" && a.href.split("?")[0] === (b as typeof a).href.split("?")[0]);
+
 /** Le fil de la conversation : les demandes à droite, le travail et les réponses de l'assistant en pleine largeur. */
 export function ChatMessages({ msgs, busy, conversationId, onAsk, onShow }: { /** Referme l'assistant pour montrer la page remplie. */ onShow?: () => void; msgs: Msg[]; busy: boolean; conversationId: string | null; onAsk: (text: string) => void }) {
+  const lastAnswer = msgs.findLastIndex((m) => m.role === "assistant");
   return (
     <>
       {msgs.map((m, i) => {
         const live = busy && i === msgs.length - 1;
         if (m.role === "user")
           return (
-            <div key={i} className="ml-auto w-fit max-w-[88%] rounded-3xl rounded-br-lg bg-brand px-4 py-2.5 text-[15px] leading-relaxed text-brand-ink">
+            <div key={i} data-asked className="ml-auto w-fit max-w-[88%] rounded-3xl rounded-br-lg bg-brand px-4 py-2.5 text-[15px] leading-relaxed text-brand-ink">
               {m.files?.map((f) => <span key={f} className="mb-1 mr-1.5 inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-0.5 text-sm"><Paperclip size={13} aria-hidden />{f}</span>)}
               {m.content && <div className="whitespace-pre-wrap">{m.content}</div>}
             </div>
@@ -32,6 +44,8 @@ export function ChatMessages({ msgs, busy, conversationId, onAsk, onShow }: { /*
               {!!m.filled && onShow && <button type="button" onClick={onShow} className="press h-12 w-full rounded-xl bg-brand font-semibold text-brand-ink min-[75rem]:hidden">Voir le formulaire</button>}
               {m.filled === 0 && <p className="text-sm text-ink-2">Je n&apos;ai pas trouvé ces champs sur la page ouverte.</p>}
               {m.actions?.length && conversationId ? <AssistantActions actions={m.actions} conversationId={conversationId} onAsk={busy ? undefined : onAsk} /> : null}
+              {/* La même maison ou la même page, montrée de nouveau plus bas, ne reste qu'à sa dernière place. */}
+              {!!m.views?.length && <AssistantViews views={m.views} conversationId={conversationId} live={i === lastAnswer} old={(v) => msgs.slice(i + 1).some((x) => x.views?.some((w) => sameThing(v, w)))} onAsk={busy ? undefined : onAsk} />}
               {!live && !m.error && m.content && isNative() && (
                 <ActionForm action={reportContentAction} hideSubmit className="[&>div]:mt-0">
                   <input type="hidden" name="kind" value="ai" /><input type="hidden" name="text" value={m.content.slice(0, 4000)} />

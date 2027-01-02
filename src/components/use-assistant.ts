@@ -2,10 +2,11 @@
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fillForm, readPage, type Demand } from "@/lib/assistant";
+import type { ChatView } from "@/lib/assistant-views";
 import type { AssistantAction } from "./assistant-actions";
 
 export type Step = { id: string; label: string; state: "run" | "ok" | "error" };
-export type Msg = { role: "user" | "assistant"; content: string; files?: string[]; actions?: AssistantAction[]; steps?: Step[]; filled?: number; error?: boolean };
+export type Msg = { role: "user" | "assistant"; content: string; files?: string[]; actions?: AssistantAction[]; views?: ChatView[]; steps?: Step[]; filled?: number; error?: boolean };
 
 const FILE = /^\[Pièce jointe : (.+), document [0-9a-f-]{36}\]$/;
 /** Message enregistré : les pièces jointes redeviennent des étiquettes. */
@@ -32,9 +33,9 @@ export function useAssistant({ path, page }: { path: string; /** Joindre ce que 
     const message = [text.trim() || "Analyse la pièce jointe.", ...files.map((a) => `[Pièce jointe : ${a.name}, document ${a.id}]`)].join("\n");
     setMsgs((m) => [...m, { role: "user", content: text.trim(), files: files.map((f) => f.name) }, { role: "assistant", content: "", steps: [] }]);
     setBusy(true);
-    const finish = (d: { conversationId: string; reply: string; actions?: AssistantAction[]; fill?: { label: string; value: string }[] }) => {
+    const finish = (d: { conversationId: string; reply: string; actions?: AssistantAction[]; fill?: { label: string; value: string }[]; views?: ChatView[] }) => {
       const filled = d.fill?.length ? fillForm(path, d.fill) : undefined;
-      last((m) => ({ ...m, content: d.reply || m.content || (d.actions?.length ? "C'est fait." : "Je n'ai pas de réponse. Reformulez votre demande."), actions: d.actions ?? [], filled }));
+      last((m) => ({ ...m, content: d.reply || m.content || (d.actions?.length ? "C'est fait." : "Je n'ai pas de réponse. Reformulez votre demande."), actions: d.actions ?? [], views: d.views, filled }));
       if (turn === current.current) setId(d.conversationId);
       if (page && d.actions?.length) router.refresh();
     };

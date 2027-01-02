@@ -4,10 +4,9 @@ import { autoSendOf, type AutoSend } from "@/lib/auto-send";
 import { APP_GUIDE } from "@/lib/app-guide";
 import { TRUST_KEYS, type TrustKey } from "@/lib/assistant-trust";
 import { euros } from "@/lib/format";
-import { GUIDE, LATER, SEEN, WORKER_GUIDE, type Chapter, type GuideProgress, type Step } from "@/lib/guide";
+import { GUIDE, LATER, SEEN, settingLabel, WORKER_GUIDE, type Chapter, type GuideProgress, type Step } from "@/lib/guide";
 import { PROFILE, readProfile } from "@/lib/signup";
 import type { State } from "@/lib/story";
-import { getSession, sharedAccount } from "../auth/session";
 import { getProvider } from "../ai/providers";
 import { trustGroups } from "../ai/executor";
 import { withSystem } from "../db";
@@ -50,6 +49,8 @@ export async function guidePending(ctx: Ctx): Promise<"owner" | "worker" | null>
     const [m] = await read(ctx, (tx) => tx.select({ p: memberships.preferences }).from(memberships).where(eq(memberships.id, ctx.membershipId)));
     if (m?.p.guided) return null;
   }
+  // Chargé ici seulement : ce module sert aussi au programme de fond (scripts/worker.ts), qui n'a pas de page.
+  const { getSession, sharedAccount } = await import("../auth/session");
   const s = await getSession();
   if (!s || sharedAccount(s.u.email) || (await isTestCompany(ctx.companyId))) return null;
   return ctx.role;
@@ -72,27 +73,39 @@ export async function workerView(ctx: Ctx): Promise<GuideView> {
   };
 }
 
-export async function guideView(ctx: Ctx): Promise<GuideView> {
-  canGuide(ctx);
-  const s = ctx.settings, legal = s.legal ?? {}, progress = s.guide ?? { done: {} }, send = autoSendOf(s), profile = readProfile(s.onboarding?.answers), alone = s.onboarding?.answers?.teamSize === "Juste moi";
-  const [found, setup, mailbox, hints, jobs, native] = await Promise.all([needStates(ctx), onboardingStatus(ctx), getEmailConnection(ctx.companyId), jobSearchHints(ctx), can(ctx, "ai.configure") ? listJobs(ctx) : [], nativeApp()]);
-  const { states, rules } = found, c = setup.company, search = jobSearch(s), pushKey = vapidPublicKey(), providers = aiRecipients(), groups = trustGroups(ctx);
-  const has = (key: string) => !!setup.steps.find((x) => x.key === key)?.done;
-  const brief = jobs.find((j) => j.kind === "daily_brief");
-  const mail = { gmail: providerReady("gmail").ok, outlook: providerReady("outlook").ok, native };
+/** Réglages déjà en place, dans les mots de la découverte : montrés, gardés par « Choisissez pour moi », et repris par l'assistant. */
+function currentChoices(ctx: Ctx, rules: { trigger: string; enabled: boolean }[], brief?: { enabled: boolean; hour: number | null }): Record<string, string | undefined> {
+  const s = ctx.settings, legal = s.legal ?? {}, send = autoSendOf(s), search = jobSearch(s);
   const ruled = (trigger: string) => (rules.length && !rules.some((a) => a.trigger === trigger && a.enabled) ? "no" : undefined);
-  const w = { nom: ctx.userName.split(" ")[0], entreprise: ctx.companyName, ia: providers.map((x) => `${x.name} (${x.use})`).join(", "), metiers: (search.keywords.length ? search.keywords : hints.keywords).join(", ") || "à renseigner" };
-
-  // Réglages déjà en place : montrés, et gardés par « Choisissez pour moi ».
-  const current: Record<string, string | undefined> = {
-    ...Object.fromEntries(TRUST_KEYS.map((k) => [`trust_${k}`, ctx.trust?.[k]])), consent: ctx.aiConsent,
+  return {
+    ...Object.fromEntries(TRUST_KEYS.map((k) => [`trust_${k}`, ctx.trust?.[k]])), consent: ctx.aiConsent, tenders: search.tenders && search.departments.length ? search.departments.join(", ") : undefined,
     vat: legal.vatExempt ? "none" : String(s.defaultVatRate ?? ""), terms: String(s.paymentTermsDays ?? ""), deposit: s.depositPercent == null ? undefined : String(s.depositPercent),
     appointment: send.appointment.on ? String(send.appointment.hours) : undefined, weekly: send.weekly.on ? `${send.weekly.day}-${send.weekly.hour}` : undefined, order: send.order.on ? String(send.order.capCents / 100) : undefined,
     supplier: send.supplier.on ? "yes" : undefined, subs: send.documents.on ? "yes" : undefined, ads: search.autoReply ? "yes" : undefined,
     site: ruled("quote.accepted") ? undefined : level(s.autonomy?.clients), stock: ruled("stock.low") ?? level(s.autonomy?.stock), reminders: ruled("invoice.overdue") ?? (s.reminders && `${s.reminders.first}-${s.reminders.second}`), reminders_send: level(s.autonomy?.billing),
     ...Object.fromEntries(Object.entries(RULE).map(([id, t]) => [id, ruled(t)])),
-    photos: s.autoInspectPhotos ? "yes" : undefined, review: s.autoReviewSites ? "yes" : undefined, agents: s.agents?.enabled === false ? "no" : undefined, brief: brief && (brief.enabled ? String(brief.hour) : "no"),
+    photos: s.autoInspectPhotos ? "yes" : undefined, review: s.autoReviewSites ? "yes" : undefined, advice: s.advice === false ? "no" : s.advice ? "yes" : undefined, agents: s.agents?.enabled === false ? "no" : undefined, brief: brief && (brief.enabled ? String(brief.hour) : "no"),
   };
+}
+
+/** Réglages en place, pour l'assistant : mêmes sujets et mêmes valeurs que la découverte. */
+export async function settingsNow(ctx: Ctx) {
+  canGuide(ctx);
+  const [found, jobs] = await Promise.all([needStates(ctx), can(ctx, "ai.configure") ? listJobs(ctx) : []]);
+  return { current: currentChoices(ctx, found.rules, jobs.find((j) => j.kind === "daily_brief")), states: found.states };
+}
+
+export async function guideView(ctx: Ctx): Promise<GuideView> {
+  canGuide(ctx);
+  const s = ctx.settings, legal = s.legal ?? {}, progress = s.guide ?? { done: {} }, profile = readProfile(s.onboarding?.answers), alone = s.onboarding?.answers?.teamSize === "Juste moi";
+  const [found, setup, mailbox, hints, jobs, native] = await Promise.all([needStates(ctx), onboardingStatus(ctx), getEmailConnection(ctx.companyId), jobSearchHints(ctx), can(ctx, "ai.configure") ? listJobs(ctx) : [], nativeApp()]);
+  const { states, rules } = found, c = setup.company, search = jobSearch(s), pushKey = vapidPublicKey(), providers = aiRecipients(), groups = trustGroups(ctx);
+  const has = (key: string) => !!setup.steps.find((x) => x.key === key)?.done;
+  const brief = jobs.find((j) => j.kind === "daily_brief");
+  const mail = { gmail: providerReady("gmail").ok, outlook: providerReady("outlook").ok, native };
+  const w = { nom: ctx.userName.split(" ")[0], entreprise: ctx.companyName, ia: providers.map((x) => `${x.name} (${x.use})`).join(", "), metiers: (search.keywords.length ? search.keywords : hints.keywords).join(", ") || "à renseigner" };
+
+  const current = currentChoices(ctx, rules, brief);
   const off: Record<string, boolean> = {
     identity: !!(c.siret && c.address), contact: !!(c.phone && c.email), form: !!(legal.legalForm || legal.rcs), insurance: !!legal.insurer, iban: !!legal.iban,
     ...Object.fromEntries(TRUST_KEYS.map((k) => [`trust_${k}`, !!ctx.trust?.[k] || !groups.includes(k)])),
@@ -145,7 +158,7 @@ export async function answerMany(ctx: Ctx, list: { id: string; value?: string; l
 async function apply(ctx: Ctx, id: string, a: GuideAnswer) {
   const v = a.value ?? "", send = autoSendOf(ctx.settings), company = (x: Parameters<typeof updateCompanySettings>[1]) => updateCompanySettings(ctx, x);
   const auto = (x: Partial<AutoSend>) => saveAutoSend(ctx, { ...send, ...x });
-  const one = (...ok: string[]) => { if (!ok.includes(v)) throw new AppError("Choisissez une des réponses proposées", "invalid"); return v; };
+  const one = (...ok: string[]) => { if (!ok.includes(v) && !settingLabel(id, v)) throw new AppError("Choisissez une des réponses proposées", "invalid"); return v; };
   const rule = async (trigger: string, enabled: boolean) => { for (const r of await listAutomations(ctx)) if (r.trigger === trigger && r.enabled !== enabled) await updateAutomation(ctx, r.id, { enabled }); };
   const free = (module: string, n: string) => company({ autonomy: { ...ctx.settings.autonomy, [module]: n === "3" ? 3 : 2 } });
   if (id.startsWith("trust_")) return void (await saveAssistantTrust(ctx, { ...ctx.trust, [id.slice(6) as TrustKey]: one("ask", "auto") }));
@@ -165,7 +178,8 @@ async function apply(ctx: Ctx, id: string, a: GuideAnswer) {
     case "supplier": return auto({ supplier: { on: one("yes", "no") === "yes" } });
     case "subs": return auto({ documents: { on: one("yes", "no") === "yes" } });
     case "tenders": {
-      const departments = (a.fields?.departments ?? "").toUpperCase().split(/[\s,;]+/).filter(Boolean), now = jobSearch(ctx.settings);
+      if (v) one();
+      const departments = (a.fields?.departments ?? (v === "no" ? "" : v)).toUpperCase().split(/[\s,;]+/).filter(Boolean), now = jobSearch(ctx.settings);
       const keywords = now.keywords.length ? now.keywords : (await jobSearchHints(ctx)).keywords;
       // Vide : la recherche est coupée, ce qui était réglé reste.
       if (!departments.length) return ctx.settings.jobSearch ? void (await saveJobSearch(ctx, { ...now, keywords, tenders: false })) : undefined;
@@ -189,6 +203,10 @@ async function apply(ctx: Ctx, id: string, a: GuideAnswer) {
     case "review": return void (await company({ autoReviewSites: one("yes", "no") === "yes" }));
     case "brief": return setJob(ctx, "daily_brief", one("6", "7", "8", "no") !== "no", v === "no" ? null : Number(v));
     case "agents": return void (await company({ agents: { dailyLimit: 50, ...ctx.settings.agents, enabled: one("yes", "no") === "yes" } }));
+    case "advice": {
+      const advice = one("yes", "no") === "yes";
+      return void (await mutate(ctx, (tx) => tx.update(companies).set({ settings: sql`${companies.settings} || ${JSON.stringify({ advice })}::jsonb` }).where(eq(companies.id, ctx.companyId))));
+    }
     case "hide": { const hide = (a.values ?? []).filter((x) => HIDEABLE.includes(x)); return void (await company({ disabledModules: [...(ctx.settings.disabledModules ?? []).filter((x) => !HIDEABLE.includes(x)), ...hide] })); }
   }
 }

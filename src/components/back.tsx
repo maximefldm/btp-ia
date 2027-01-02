@@ -2,15 +2,18 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { embedded } from "@/lib/embed";
 import { isStale, reloadOnce } from "@/lib/fresh";
 
 /** Pages vues dans cet onglet, la dernière à la fin : le bouton Retour ramène à la page d'où l'on vient, filtres compris. */
 type Step = { path: string; url: string; title: string };
 const KEY = "btp-trail";
 const EVENT = "btp-trail";
-const read = () => { try { return sessionStorage.getItem(KEY) ?? "[]"; } catch { return "[]"; } };
+// Page montrée dans la conversation : son propre chemin, gardé en mémoire. Celui de la fenêtre principale ramènerait à l'assistant dans l'assistant.
+let inside = "[]";
+const read = () => { if (embedded()) return inside; try { return sessionStorage.getItem(KEY) ?? "[]"; } catch { return "[]"; } };
 const parse = (s: string): Step[] => { try { return JSON.parse(s); } catch { return []; } };
-const write = (t: Step[]) => { try { sessionStorage.setItem(KEY, JSON.stringify(t.slice(-30))); } catch {} window.dispatchEvent(new Event(EVENT)); };
+const write = (t: Step[]) => { const s = JSON.stringify(t.slice(-30)); if (embedded()) inside = s; else try { sessionStorage.setItem(KEY, s); } catch {} window.dispatchEvent(new Event(EVENT)); };
 const watch = (fn: () => void) => { window.addEventListener(EVENT, fn); return () => window.removeEventListener(EVENT, fn); };
 const title = () => document.title.replace(/ · BTP IA$/, "");
 
@@ -18,6 +21,7 @@ const title = () => document.title.replace(/ · BTP IA$/, "");
 export function Trail() {
   const path = usePathname();
   useEffect(() => {
+    if (embedded()) document.documentElement.dataset.embed = "";
     const t = parse(read());
     if (t.at(-1)?.path !== path) {
       if (t.at(-2)?.path === path) t.pop();
@@ -54,7 +58,7 @@ export function Back() {
   // Page ouverte directement (lien, notification) : on remonte à la page au-dessus.
   const up = path.split("/").slice(0, -1).join("/") || "/";
   return (
-    <button type="button" onClick={() => router.push(from?.url ?? up)} className="press -ml-1.5 mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm font-medium text-ink-2 hover:bg-soft hover:text-ink">
+    <button type="button" onClick={() => router.push(from?.url ?? up)} className={`${from ? "" : "back-up "}press -ml-1.5 mb-2 inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-sm font-medium text-ink-2 hover:bg-soft hover:text-ink`}>
       <ArrowLeft size={17} aria-hidden className="shrink-0" />
       <span className="truncate">Retour{from ? (from.path === "/" ? " à l'accueil" : from.title ? ` : ${from.title}` : "") : ""}</span>
     </button>

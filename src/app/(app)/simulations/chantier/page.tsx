@@ -6,11 +6,13 @@ import { LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Simuler avant de signer" };
 
-export default async function PresignPage({ searchParams }: { searchParams: Promise<{ quote?: string }> }) {
+export default async function PresignPage({ searchParams }: { searchParams: Promise<{ quote?: string; equipe?: string; debut?: string }> }) {
   const ctx = await requireCtx();
   requirePage(ctx, "finance.read");
-  const { quote } = await searchParams;
+  const { quote, equipe, debut } = await searchParams;
   const [setup, choices] = await Promise.all([orNotFound(presignFor(ctx, quote || null)), quotesToSimulate(ctx)]);
+  // Équipe et date dites à l'assistant.
+  const crew = Number(equipe), inputs = { ...setup.inputs, ...(crew >= 1 && crew <= 200 && { crew: Math.round(crew) }), ...(debut && /^\d{4}-\d{2}-\d{2}$/.test(debut) && { startDate: debut }) };
   return (
     <>
       <PageHeader title="Simuler avant de signer" subtitle={setup.quote ? `Devis ${setup.quote.number} · ${setup.client}` : "Durée, équipe, coûts et marge d'un chantier, avant de vous engager."} actions={setup.quote ? <LinkButton href={`/quotes/${setup.quote.id}`}>Voir le devis</LinkButton> : <LinkButton href="/simulations">Simulations</LinkButton>} />
@@ -25,7 +27,7 @@ export default async function PresignPage({ searchParams }: { searchParams: Prom
         </label>
         <button className="press rounded-lg border border-line-2 bg-paper px-3.5 py-2 text-sm font-medium">Reprendre ses chiffres</button>
       </form>
-      <PresignSimulator key={setup.quote?.id ?? "libre"} setup={setup} />
+      <PresignSimulator key={setup.quote?.id ?? "libre"} setup={{ ...setup, inputs }} />
     </>
   );
 }

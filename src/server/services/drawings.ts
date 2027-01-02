@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drawingVersions, siteDrawings, sites } from "../db/schema";
 import { planChanges } from "@/lib/drawing-diff";
 import { COVERS, LIMITS, NETWORKS, ROOFS, cm, placeRoom, roomQuantities, routeNetwork, EMPTY_DRAWING, EXAMPLE_HOUSE, type CoverKind, type DrawingData, type NetworkKind, type RoofKind } from "@/lib/drawing";
-import { FLOORS, ITEMS, STYLES, WALLS, refurnish, resizeItems, withItems, type FloorKind, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
+import { FLOORS, ITEMS, STYLES, WALLS, addItem, makeRoom, refurnish, resizeItems, withItems, type FloorKind, type ItemKind, type StyleKind, type WallKind } from "@/lib/furniture";
 import { addBasement, addFloor, allRooms, houseIssues, levelCount, levelData, putLevel, rankOf, removeLevel, renameLevel, storeys, tidy } from "@/lib/levels";
 import { houseTakeoff, roofQuantities } from "@/lib/roof";
 import { readScan, scanToDrawing } from "@/lib/scan";
@@ -204,6 +204,8 @@ export function drawingSummary(house: DrawingData) {
     walls: cm(rooms.reduce((s, r) => s + r.walls, 0)),
     networks: floors.flatMap(({ name, data }) => data.networks.map((n) => ({ ...tag(name), kind: NETWORKS[n.kind].label, points: n.points.length, length: routeNetwork(data, n)?.length ?? null }))),
     equipment: Object.entries(Object.groupBy(floors.flatMap((f) => f.data.items).filter((i) => "equip" in ITEMS[i.kind]), (i) => ITEMS[i.kind].label)).map(([label, l]) => ({ label, count: l!.length })),
+    // Prises, spots et interrupteurs : trop nombreux, et jamais déplacés un par un en parlant.
+    furniture: floors.flatMap(({ name, data }) => data.rooms.map((r) => ({ ...tag(name), room: r.name, items: data.items.filter((i) => i.roomId === r.id && !["socket", "switch", "spot", "light"].includes(i.kind)).map((i) => ({ id: i.id, kind: i.kind, name: ITEMS[i.kind].label, x: i.x, y: i.y })) }))).filter((r) => r.items.length),
     issues: houseIssues(house),
     toCheck: house.origin && !house.origin.checked ? house.origin.notes : [],
   };
@@ -233,6 +235,8 @@ export async function drawingToPdf(ctx: Ctx, id: string) {
 
 const roomRef = zText(80).describe("Nom exact de la pièce");
 const onLevel = zText(80).optional().describe("Nom du niveau, si la maison en a plusieurs");
+const itemId = z.string().trim().min(1).max(90);
+const itemKind = z.enum(Object.keys(ITEMS) as [ItemKind, ...ItemKind[]]);
 const wallSide = z.enum(["n", "s", "w", "e"]).describe("Mur : n = haut du plan, s = bas, w = gauche, e = droite");
 /** Modifications demandées à l'assistant. Chacune vise une pièce par son nom. */
 export const drawingChange = z.discriminatedUnion("do", [
@@ -243,6 +247,9 @@ export const drawingChange = z.discriminatedUnion("do", [
   z.object({ do: z.literal("finish_room"), room: roomRef, level: onLevel, floor: z.enum(Object.keys(FLOORS) as [FloorKind, ...FloorKind[]]).optional(), paint: z.enum(Object.keys(WALLS) as [WallKind, ...WallKind[]]).optional() }),
   z.object({ do: z.literal("add_opening"), room: roomRef, level: onLevel, kind: z.enum(["door", "window"]), side: wallSide, offset: z.number().min(0).max(100).optional().describe("Distance depuis le coin haut ou gauche du mur, en m ; absent : au milieu"), width: z.number().min(0.3).max(20).optional(), height: z.number().min(0.2).max(10).optional(), sill: z.number().min(0).max(5).optional() }),
   z.object({ do: z.literal("remove_opening"), id: key.describe("Identifiant donné par get_drawing") }),
+  z.object({ do: z.literal("add_item"), room: roomRef, level: onLevel, kind: itemKind.describe("Meuble ou équipement : basin lavabo, basin2 double vasque, shower douche, bath baignoire, wc, towel sèche-serviettes, sink évier, hob four et plaque, island îlot, sofa canapé, bed lit double, wardrobe armoire…"), side: wallSide.optional(), offset: z.number().min(0).max(100).optional().describe("Distance depuis le coin haut ou gauche du mur, en m") }),
+  z.object({ do: z.literal("move_item"), id: itemId.describe("Identifiant donné par get_drawing, dans furniture"), side: wallSide, offset: z.number().min(0).max(100).optional().describe("Distance depuis le coin haut ou gauche du mur, en m ; absent : au milieu") }).describe("Met un meuble contre un autre mur de sa pièce. « à gauche » = w, « à droite » = e, « en face de la porte » = le mur opposé à la porte"),
+  z.object({ do: z.literal("remove_item"), id: itemId }),
   z.object({ do: z.literal("set_height"), height: z.number().min(1).max(20), level: onLevel }),
   z.object({ do: z.literal("set_style"), style: z.enum(Object.keys(STYLES) as [StyleKind, ...StyleKind[]]) }),
   z.object({ do: z.literal("add_level"), where: z.enum(["up", "down"]).describe("up : étage au-dessus du dernier niveau ; down : sous-sol. Les murs extérieurs sont repris, avec un escalier et des pièces proposées") }),
@@ -284,8 +291,8 @@ export async function changeDrawing(ctx: Ctx, id: string, rawChanges: z.input<ty
     if (c.do === "set_roof") { house = { ...house, roof: c.kind === "flat" ? undefined : { pitch: 35, cover: "clay", ...house.roof, kind: c.kind, ...(c.pitch && { pitch: c.pitch }), ...(c.cover && { cover: c.cover }) } }; continue; }
     if (c.do === "set_style") { house = { ...house, style: c.style }; continue; }
     const near = "room" in c ? c.room : c.do === "add_room" ? c.nextTo : undefined, level = "level" in c ? c.level : undefined;
-    const k = c.do === "remove_opening" ? storeys(house).findIndex((l) => l.data.openings.some((o) => o.id === c.id)) : near ? find(near, level) : level ? findLevel(level) : house.buried ?? 0;
-    if (k < 0) throw new AppError("Cette ouverture n'existe plus sur le plan", "invalid");
+    const k = c.do === "move_item" || c.do === "remove_item" ? storeys(house).findIndex((l) => l.data.items.some((i) => i.id === c.id)) : c.do === "remove_opening" ? storeys(house).findIndex((l) => l.data.openings.some((o) => o.id === c.id)) : near ? find(near, level) : level ? findLevel(level) : house.buried ?? 0;
+    if (k < 0) throw new AppError(c.do === "remove_opening" ? "Cette ouverture n'existe plus sur le plan" : "Ce meuble n'existe plus sur le plan", "invalid");
     const d = structuredClone(levelData(house, k)), room = (name: string) => d.rooms.find((r) => r.name.toLowerCase() === name.toLowerCase())!;
     if (c.do === "add_room") {
       if (d.rooms.length >= LIMITS.rooms) throw new AppError(`${LIMITS.rooms} pièces au maximum par plan`, "limit");
@@ -319,6 +326,18 @@ export async function changeDrawing(ctx: Ctx, id: string, rawChanges: z.input<ty
       d.openings.push({ id: crypto.randomUUID(), roomId: r.id, kind: c.kind, side: c.side, offset: cm(c.offset ?? Math.max(0, (len - width) / 2)), width, height: cm(c.height ?? (door ? 2.04 : Math.min(1.2, d.height - sill))), sill });
     } else if (c.do === "remove_opening") {
       d.openings = d.openings.filter((o) => o.id !== c.id);
+    } else if (c.do === "add_item" || c.do === "move_item" || c.do === "remove_item") {
+      const old = c.do === "add_item" ? null : d.items.find((i) => i.id === c.id)!, r = old ? d.rooms.find((x) => x.id === old.roomId)! : room((c as { room: string }).room);
+      // Un choix de la personne ne se fait plus remplacer par l'ameublement automatique.
+      r.auto = false;
+      if (c.do === "remove_item") d.items = d.items.filter((i) => i.id !== c.id);
+      else {
+        if (!old && d.items.length >= LIMITS.items) throw new AppError("Trop de meubles sur ce niveau", "limit");
+        const kind = old?.kind ?? (c as { kind: ItemKind }).kind, it = old ?? { id: crypto.randomUUID(), kind, w: ITEMS[kind].w, d: ITEMS[kind].d };
+        const at = c.side ? makeRoom(d, r, it, c.side, c.offset) : [addItem(d, r, kind, it.id)];
+        if (!at) throw new AppError(`Pas de place contre ce mur pour : ${ITEMS[kind].label.toLowerCase()} (${r.name}). Choisissez un autre mur, ou agrandissez la pièce`, "conflict");
+        d.items = [...d.items.filter((i) => !at.some((x) => x.id === i.id)), ...at];
+      }
     } else d.height = cm(c.height);
     house = putLevel(house, k, d);
   }

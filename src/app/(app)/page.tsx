@@ -26,6 +26,7 @@ import { saveDashboardLayoutAction } from "@/app/_actions/admin";
 import { siteCovers } from "@/server/services/documents";
 import { photoFor } from "@/lib/modules";
 import { TASK_STATUS, dateFr, euros0 } from "@/lib/format";
+import { openNudge } from "@/server/services/nudges";
 import { autoActivity } from "@/server/services/automations";
 
 export const metadata = { title: "Accueil" };
@@ -42,7 +43,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const in7 = new Date(Date.parse(`${today}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 8)}01`;
   const fullFinance = grantOf(ctx, "finance.read")?.scope === "all";
-  const [o, setup, appts, month, series, auto, forecasts, recent, clock, todayTime] = await Promise.all([
+  const [o, setup, appts, month, series, auto, forecasts, recent, clock, todayTime, nudge] = await Promise.all([
     overview(ctx),
     can(ctx, "admin.settings") && !ctx.settings.onboarding?.completed ? onboardingStatus(ctx) : Promise.resolve(null),
     show("appointments") && can(ctx, "tasks.read") ? listAppointments(ctx, { from: today, to: in7 }) : Promise.resolve([]),
@@ -53,6 +54,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     recentNotifications(ctx),
     can(ctx, "time.write") ? currentEntry(ctx) : Promise.resolve(null),
     show("teams") && can(ctx, "team.read") && can(ctx, "time.read") ? listTime(ctx, { from: today, to: today }) : Promise.resolve([]),
+    can(ctx, "admin.settings") && can(ctx, "ai.use") ? openNudge(ctx).catch(() => null) : Promise.resolve(null),
   ]);
   const cur = series?.at(-1);
   const hour = Number(parisParts(new Date()).time.slice(0, 2));
@@ -101,9 +103,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     ...(show("orders") && can(ctx, "stock.write") ? o.pendingOrders.filter((p) => p.status === "requested" || p.status === "approved" || (p.expectedDate && p.expectedDate < o.date)).map((p) => ({ key: p.id, tone: "amber" as const, name: `Commande ${p.number}`, photo: "/site-artisan/briques-p.webp", title: p.status === "requested" ? "Une commande à valider" : p.status === "approved" ? "Une commande à passer" : "Une livraison en retard", detail: p.status === "requested" ? "Elle attend votre accord." : p.status === "approved" ? "Validée, à envoyer au fournisseur." : `Elle était attendue le ${dateFr(p.expectedDate)}.`, href: `/purchases/${p.id}`, label: "Ouvrir la commande" })) : []),
     ...(show("quotes") ? o.quotesToFollow.map((q) => ({ key: q.id, tone: "amber" as const, name: q.clientName ?? q.title, photo: cover(null, q.title), title: `Devis de ${euros0(q.totalHtCents)} sans réponse`, detail: q.title, ask: ready ? `Prépare la relance du devis ${q.number}${q.clientName ? ` de ${q.clientName}` : ""}.` : undefined, label: ready ? "Préparer la relance" : "Relancer", href: `/quotes/${q.id}` })) : []),
   ];
+  // Message que l'assistant a écrit de lui-même, pas encore ouvert.
+  const tip: HomeDecision[] = nudge ? [{ key: nudge.id, tone: "amber", name: "Votre assistant vous a écrit", photo: cover(null, "bureau", nudge.title), title: nudge.title, detail: nudge.body, href: nudge.link!, label: "Lire et répondre" }] : [];
   const pending: HomeDecision[] = show("decisions") ? o.pendingActions.map((p) => ({ key: p.id, tone: "amber", name: "Préparé par l'assistant", photo: cover(typeof p.input.siteId === "string" ? p.input.siteId : null, p.summary), title: p.summary, pending: p.id })) : [];
   // Un ouvrier ne voit que ce qu'on lui a préparé ; les alertes sont sur les pages des chantiers.
-  const toDecide = mySite ? pending : [...decisions.filter((d) => d.tone === "red"), ...pending, ...decisions.filter((d) => d.tone === "amber")];
+  const toDecide = mySite ? pending : [...decisions.filter((d) => d.tone === "red"), ...pending, ...tip, ...decisions.filter((d) => d.tone === "amber")];
 
   const brief = (
     <>
@@ -215,7 +219,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         )}
       </div>
 
-      <div className="space-y-4 pb-16 md:hidden">
+      <div className="space-y-4 pb-28 md:hidden">
         {done}
         <Card title="Notifications" icon={null} actions={<Link href="/notifications" className="text-[13px] text-muted">Tout voir</Link>}>
           {recent.length ? (

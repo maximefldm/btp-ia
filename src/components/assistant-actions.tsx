@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import Link from "@/components/link";
 import type { ShownCard } from "@/lib/assistant-cards";
+import { pageHref } from "@/lib/assistant-views";
+import { House, Page } from "./assistant-views";
 import { RecordCard } from "./record-card";
 import { approveCardAction, decideAction, undoAssistantAction } from "@/app/_actions/ai";
 
@@ -27,6 +29,8 @@ function Row({ a, conversationId, large, onAsk }: { a: AssistantAction; conversa
   const [card, setCard] = useState(a.card);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [here, setHere] = useState(false);
+  const plan = card?.href?.match(/^\/sites\/drawings\/([0-9a-f-]{36})/)?.[1];
   const act = (next: string, call: () => Promise<{ error?: string } | null | undefined>) =>
     start(async () => {
       setError(null);
@@ -50,17 +54,18 @@ function Row({ a, conversationId, large, onAsk }: { a: AssistantAction; conversa
     return (
       <li className={off ? "opacity-60" : undefined}>
         <RecordCard card={card} state={{ label: status === "executed" ? (card.changed ? "Modifié" : "Créé") : (LABEL[status] ?? ""), tone: TONE[status] ?? "text-ink-2" }}>
-          {(wait || (!off && (card.href || a.callId || card.next))) && (
+          {(wait || (!off && ((card.href && !(plan && a.status === "executed")) || a.callId || card.next))) && (
             <div className="flex flex-wrap gap-2">
               {wait && <button type="button" disabled={pending} onClick={() => act("executed", async () => { const r = await approveCardAction(a.pendingActionId!); if (r.card) setCard(r.card); return r; })} className={main}>Valider</button>}
               {wait && <button type="button" disabled={pending} onClick={() => act("rejected", () => decide("reject"))} className={soft}>Refuser</button>}
               {status === "executed" && card.next && onAsk && <button type="button" onClick={() => onAsk(`${card.next!.ask} (${card.kind.toLowerCase()} « ${card.title} »)`)} className={main}>{card.next.label}</button>}
-              {status === "executed" && card.href && <Link href={card.href} className={soft}>Ouvrir</Link>}
+              {status === "executed" && card.href && (plan && a.status === "executed" ? null : pageHref(card.href) ? <button type="button" aria-expanded={here} onClick={() => setHere(!here)} className={soft}>{here ? "Refermer" : plan ? "Voir en 3D" : "Ouvrir ici"}</button> : <Link href={card.href} className={soft}>Ouvrir</Link>)}
               {status === "executed" && a.callId && <button type="button" disabled={pending} onClick={() => act("undone", () => undoAssistantAction(conversationId, a.callId!))} className={soft}>Annuler</button>}
             </div>
           )}
           {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
         </RecordCard>
+        {here && card.href && <div className="mt-2">{plan ? <House id={plan} live /> : <Page href={card.href} title={card.title} live />}</div>}
       </li>
     );
   }

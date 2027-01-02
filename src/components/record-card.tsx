@@ -1,3 +1,4 @@
+import { Children } from "react";
 import { CalendarDays, FileText, HardHat, Package, Receipt, ReceiptText, Ruler, TriangleAlert, UserRound, UsersRound, Wrench, type LucideIcon } from "lucide-react";
 import type { ShownCard } from "@/lib/assistant-cards";
 import { euros } from "@/lib/format";
@@ -31,7 +32,7 @@ export function RecordCard({ card, state, children }: { card: ShownCard; state: 
           {card.totalCents != null && <p className="mt-2.5 flex justify-between border-t border-line pt-2.5 text-base font-semibold"><span>Total HT</span><span className="tabular-nums">{euros(card.totalCents)}</span></p>}
         </div>
       )}
-      {children && <div className="border-t border-line p-3 sm:px-4">{children}</div>}
+      {Children.toArray(children).length > 0 && <div className="border-t border-line p-3 sm:px-4">{children}</div>}
     </article>
   );
 }
