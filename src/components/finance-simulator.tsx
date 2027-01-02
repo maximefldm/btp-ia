@@ -28,19 +28,22 @@ const IDEAS: { key: Key; label: string; icon: LucideIcon; paid?: string; with: s
   { key: "drop", label: "Moins de travail", icon: TrendingDown, with: "Avec moins de travail" },
 ];
 
+/** Chiffres donnés par l'assistant : les questions choisies et les curseurs déjà placés. */
+export interface SimStart { keys: Key[]; set: Partial<FinanceInputs>; hour: Partial<{ cost: number; sale: number; billed: number }> }
+
 /** La trésorerie réelle de l'entreprise, une question à la fois, des curseurs, et la courbe qui suit. Rien n'est modifié dans l'entreprise. */
-export function FinanceSimulator({ base, risks, hireMonthlyCents, configured, assumptions }: { base: FinanceBase; risks: Risk[]; hireMonthlyCents: number; configured: boolean; assumptions: string[] }) {
+export function FinanceSimulator({ base, risks, hireMonthlyCents, configured, assumptions, initial }: { initial?: SimStart; base: FinanceBase; risks: Risk[]; hireMonthlyCents: number; configured: boolean; assumptions: string[] }) {
   const start = useMemo(() => ({ ...defaultFinance(base.plan.start), hireMonthlyCents }), [base, hireMonthlyCents]);
-  const [on, setOn] = useState<Key[]>(["hire"]);
-  const [mix, setMix] = useState(false);
+  const [on, setOn] = useState<Key[]>(initial?.keys.length ? initial.keys : ["hire"]);
+  const [mix, setMix] = useState((initial?.keys.length ?? 0) > 1);
   // Embauche : on raisonne à l'heure, comme sur un devis ; le mois s'en déduit.
-  const [hour, setHour] = useState({ cost: Math.round(hireMonthlyCents / HOURS / 100), sale: 55, billed: 75 });
+  const [hour, setHour] = useState({ cost: Math.round(hireMonthlyCents / HOURS / 100), sale: 55, billed: 75, ...initial?.hour });
   const revenue = (h: typeof hour) => Math.round(h.sale * HOURS * (h.billed / 100) * 100);
   const example = (k: Key): Partial<FinanceInputs> => k === "hire" ? { hires: 1, hireMonthlyCents: Math.round(hour.cost * HOURS * 100), hireRevenueCents: revenue(hour) }
     : k === "machine" ? { purchaseCents: 20_000_00, loanCents: 20_000_00 }
     : k === "site" ? { siteSaleCents: 40_000_00, siteCostCents: 28_000_00, siteDays: 60 }
     : k === "late" ? { lateDays: 30 } : { activityPercent: 70 };
-  const [i, setI] = useState<FinanceInputs>(() => ({ ...start, ...example("hire") }));
+  const [i, setI] = useState<FinanceInputs>(() => Object.assign({}, start, ...on.map(example), initial?.set));
   const set = (p: Partial<FinanceInputs>) => setI((x) => ({ ...x, ...p }));
   const compose = (keys: Key[], months = i.months, withQuotes = i.withQuotes) => { setOn(keys); setI(Object.assign({}, start, { months, withQuotes }, ...keys.map(example))); };
   const pick = (k: Key) => {

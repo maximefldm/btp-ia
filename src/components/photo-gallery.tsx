@@ -161,10 +161,10 @@ export function PhotoGallery({ siteId, siteName, media, tab, open, can }: { site
         </>
       )}
 
-      {can.write && !picking && <CameraButton {...camera} place={{ siteId, zoneId: zone && zone !== "sans" ? zone : null }} onDone={(n) => n && refresh()} className="press brand-fill fixed bottom-[calc(5.5rem+var(--safe-bottom))] left-1/2 z-20 flex h-[68px] w-[68px] -translate-x-1/2 items-center justify-center rounded-full border-4 border-paper shadow-xl sm:hidden"><Camera size={28} aria-hidden /><span className="sr-only">Appareil photo</span></CameraButton>}
+      {can.write && !picking && <CameraButton {...camera} place={{ siteId, zoneId: zone && zone !== "sans" ? zone : null }} onDone={(n) => n && refresh()} className="press brand-fill fixed bottom-[calc(8.5rem+var(--safe-bottom))] left-1/2 z-20 flex h-[68px] w-[68px] -translate-x-1/2 items-center justify-center rounded-full border-4 border-paper shadow-xl sm:hidden"><Camera size={28} aria-hidden /><span className="sr-only">Appareil photo</span></CameraButton>}
 
       {picking && (
-        <div className="fixed inset-x-3 bottom-[calc(5.5rem+var(--safe-bottom))] z-30 mx-auto max-w-xl space-y-3 rounded-2xl border border-line-2 bg-paper p-3 shadow-2xl sm:bottom-6">
+        <div className="fixed inset-x-3 bottom-[calc(8.5rem+var(--safe-bottom))] z-30 mx-auto max-w-xl space-y-3 rounded-2xl border border-line-2 bg-paper p-3 shadow-2xl sm:bottom-6">
           <p className="text-center text-sm font-semibold">{picked.length ? `${picked.length} choisie${picked.length > 1 ? "s" : ""}` : "Touchez les photos à choisir"}</p>
           {asking ? (
             <div className="flex items-center justify-center gap-3"><span className="text-sm">Supprimer pour toute l&apos;équipe ?</span><button type="button" onClick={() => setAsking(false)} className="press min-h-10 rounded-lg border border-line-2 px-4 text-sm font-medium">Garder</button><button type="button" disabled={busy} onClick={() => many(() => orLater(() => deletePhotosAction(picked), "photos_delete", [picked], "Photos supprimées"))} className="press min-h-10 rounded-lg bg-danger-fill px-4 text-sm font-semibold text-white">Supprimer</button></div>

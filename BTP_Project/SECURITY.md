@@ -12,7 +12,7 @@
 - Validation zod de toutes les entrées.
 - Journal d'audit append-only (trigger).
 - Factures émises protégées par trigger.
-- En-têtes : X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy ; `poweredByHeader` désactivé.
+- En-têtes : X-Frame-Options SAMEORIGIN (l'assistant affiche nos propres pages dans la conversation), nosniff, Referrer-Policy, Permissions-Policy ; `poweredByHeader` désactivé.
 - Chat : contrôle d'origine, permission `ai.use`, limite de débit.
 - Server actions Next.js : protection CSRF native (origine). Taille maximale d'envoi 26 Mo.
 - Fichiers : type déterminé sur les premiers octets (le type annoncé est ignoré), liste blanche (PDF, images, DWG, Office), clé de stockage générée par le serveur, téléchargement uniquement via `/api/documents/<id>` après contrôle d'accès, `Content-Disposition` attachment hors images/PDF, CSP `sandbox`, `nosniff`, aucune URL publique.
@@ -39,7 +39,7 @@
 - Plafonds de formule appliqués côté serveur : invitations (clients du portail non comptés), envoi de fichiers, assistant et agents IA.
 
 ## Protections ajoutées (T-040)
-- **CSP stricte** (`src/proxy.ts`) : nonce par requête et `strict-dynamic` pour les scripts, `frame-ancestors 'none'`, `form-action 'self'`, `object-src 'none'`, `connect-src 'self'`. `upgrade-insecure-requests` dès que `APP_URL` est en HTTPS. Les routes `/api/documents` gardent leur propre CSP (bac à sable).
+- **CSP stricte** (`src/proxy.ts`) : nonce par requête et `strict-dynamic` pour les scripts, `frame-ancestors 'self'` (aucun autre site ne peut encadrer l'application), `form-action 'self'`, `object-src 'none'`, `connect-src 'self'`. `upgrade-insecure-requests` dès que `APP_URL` est en HTTPS. Les routes `/api/documents` gardent leur propre CSP (bac à sable).
 - **Limite de débit partagée** en PostgreSQL (`rate_limits`, clés hachées SHA-256) : valable avec plusieurs instances. Connexion : 8 essais / 15 min par email et IP, 40 par IP ; 2FA : 6 / 15 min ; inscription : 5 / h par IP ; code de vérification de l'email : 6 envois / h par compte et par adresse, 6 essais par code, empreinte seule gardée ; recherche d'entreprise avant inscription : 80 / 10 min par IP ; IA : 30 / min ; synchronisation : 60 / min.
 - **Verrouillage de compte** : 10 échecs consécutifs bloquent le compte 15 minutes, même avec le bon mot de passe ; remise à zéro à la connexion réussie. Le hachage est toujours calculé (pas de fuite par le temps de réponse).
 - Le worker purge chaque heure les compteurs et les sessions expirés.

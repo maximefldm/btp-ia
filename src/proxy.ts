@@ -39,7 +39,8 @@ export function proxy(request: NextRequest) {
     "base-uri 'self'",
     // Stripe : un bouton de paiement touché avant la fin du chargement part en formulaire, redirigé vers sa page.
     "form-action 'self' https://checkout.stripe.com https://billing.stripe.com https://connect.stripe.com",
-    "frame-ancestors 'none'",
+    // L'assistant affiche les pages de l'application dans la conversation : même origine seulement.
+    "frame-ancestors 'self'",
     ...(process.env.APP_URL?.startsWith("https:") ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
   const headers = new Headers(request.headers);

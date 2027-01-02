@@ -18,7 +18,7 @@ export async function ConnectLink({ p, brand, label, href }: { p: Provider; bran
   if (await nativeApp()) return p === "outlook" ? null : <p className="text-sm">À relier une fois depuis un ordinateur, dans Paramètres puis Connexions. Ensuite, tout arrive aussi ici.</p>;
   const cls = "press inline-flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-sm font-medium hover:bg-soft";
   return ready ? (
-    <a href={href ?? `/api/integrations/oauth/${p}/start`} target={href ? "_blank" : undefined} rel={href ? "noopener" : undefined} className={cls}>
+    <a href={href ?? `/api/integrations/oauth/${p}/start`} target={href ? "_blank" : "_top"} rel={href ? "noopener" : undefined} className={cls}>
       <BrandIcon brand={brand} size={20} /> {label}
     </a>
   ) : (

@@ -117,6 +117,8 @@ export interface CompanySettings {
   laborHourlyCostCents?: number;
   /** Mentions légales imprimées sur les devis et factures. */
   legal?: CompanyLegal;
+  /** false : l'assistant n'écrit plus au patron de lui-même. */
+  advice?: boolean;
   /** Agents d'arrière-plan : activés par défaut, nombre maximal d'exécutions par 24 h. */
   agents?: { enabled?: boolean; dailyLimit?: number };
   /** Prévision de trésorerie : solde de départ et charges que l'application ne peut pas deviner. */
@@ -183,7 +185,7 @@ export const memberships = pgTable(
     role: roleEnum("role").notNull(),
     status: text("status").notNull().default("active"), // active | disabled
     // Préférences personnelles dans cette entreprise (ex. blocs masqués du tableau de bord)
-    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; /** Petite découverte de l'ouvrier, vue. */ guided?: boolean; aiConsent?: "yes" | "no" }>().notNull().default({}),
+    preferences: jsonb("preferences").$type<{ dashboardHidden?: string[]; theme?: "dark" | "light"; assistantTrust?: AssistantTrust; /** Petite découverte de l'ouvrier, vue. */ guided?: boolean; aiConsent?: "yes" | "no"; /** Conseils de l'assistant refusés : sujet, date. */ tips?: Record<string, string>; /** Messages envoyés de lui-même par l'assistant : sujet, date. */ nudges?: Record<string, string> }>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

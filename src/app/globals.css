@@ -305,6 +305,9 @@ body:has(.assistant-side) .assistant-dock { display: none; }
 /* Conversation pleine page : la liste défile, la zone de saisie reste en bas. */
 .talk-page { display: flex; flex-direction: column; height: calc(100dvh - 10rem - var(--safe-top) - var(--safe-bottom)); }
 @media (min-width: 48rem) { .talk-page { height: calc(100dvh - 2.75rem - var(--safe-top)); margin-bottom: -7rem; } }
+/* Page de l'application montrée dans la conversation : son contenu seul, sans menu ni second assistant. */
+[data-embed] :is(.shell-bar, .assistant-dock, .assistant-round, .ask-line, .voice-bar, .back-up) { display: none !important; }
+[data-embed] #contenu { padding: 1rem 1rem 1.5rem; }
 .doc-sheet { background: #fff; color: #0c0e16; box-shadow: 0 24px 60px #0007; }
 
 /* Conversation à voix haute : un grand rond qui suit la voix (--voice, de 0 à 1). */

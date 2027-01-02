@@ -31,6 +31,7 @@ import { canConnect } from "@/server/services/connect";
 import { canCall } from "@/server/services/calls";
 import { canAskNotes, noteRecipients, notesOpen } from "@/server/services/call-notes";
 import { CallCenter } from "@/components/call-center";
+import { TopOnly } from "@/components/top-only";
 import { LiveUpdates } from "@/components/live-updates";
 import { AppBadge, InstallLink } from "@/components/install-app";
 import { OfflineBar } from "@/components/offline-bar";
@@ -129,7 +130,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen" data-speech={speechConfigured() && can(ctx, "ai.use") ? "" : undefined}>
       <a href="#contenu" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-on-ink">Aller au contenu</a>
-      <aside className="border-r border-line bg-side sticky top-0 hidden h-screen w-62 shrink-0 self-start flex-col px-3 pb-4 pt-[calc(1rem+var(--safe-top))] md:flex">
+      <aside className="shell-bar border-r border-line bg-side sticky top-0 hidden h-screen w-62 shrink-0 self-start flex-col px-3 pb-4 pt-[calc(1rem+var(--safe-top))] md:flex">
         <div className="mb-4 flex items-center gap-2.5 px-1.5">
           <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] brand-fill text-base font-bold">{initial}</span>
           <div className="min-w-0">
@@ -156,7 +157,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <ModuleFrame items={ctx.role === "client" ? [] : items} className="module-page flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-2.5 border-b border-line bg-canvas/85 px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] backdrop-blur-md md:hidden">
+        <header className="shell-bar sticky top-0 z-20 flex items-center gap-2.5 border-b border-line bg-canvas/85 px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] backdrop-blur-md md:hidden">
           <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] brand-fill text-sm font-bold">{initial}</span>
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{ctx.companyName}</span>
           <BellLink unread={unread.n} className="h-10 w-10 rounded-xl" />
@@ -169,12 +170,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {ctx.role !== "client" && can(ctx, "ai.use") && <AssistantDock />}
         </main>
       </ModuleFrame>
+      <TopOnly>
       <LiveUpdates />
       <AppBadge count={unread.n} />
       {canCall(ctx) && <CallCenter notes={notesOpen(ctx) ? { ask: canAskNotes(ctx), to: noteRecipients() } : undefined} />}
       {(await nativeApp()) && can(ctx, "ai.use") && !ctx.aiConsent && aiRecipients().length > 0 && <AiConsent providers={aiRecipients()} />}
       {can(ctx, "ai.use") && ctx.role !== "client" && <VoiceTalk ready={aiConfigured()} server={speechConfigured()} natural={voiceConfigured()} leader={ctx.role === "owner"} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
       {can(ctx, "ai.use") && <ChatPanel team={!can(ctx, "finance.read")} confidence={{ groups: trustGroups(ctx), trust: ctx.trust }} />}
+      </TopOnly>
     </div>
   );
 }

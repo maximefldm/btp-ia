@@ -33,12 +33,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // Les documents (PDF) s'affichent dans l'application : même origine autorisée, tout le reste refusé.
-        source: "/((?!api/documents/).*)",
-        headers: [{ key: "X-Frame-Options", value: "DENY" }],
-      },
-      {
-        source: "/api/documents/:id",
+        // Documents et pages montrés dans la conversation avec l'assistant : même origine autorisée, tout autre site refusé.
+        source: "/(.*)",
         headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
       {

@@ -132,6 +132,7 @@ export const GUIDE: Chapter[] = [
   ] },
   { key: "controle", name: "Vous gardez la main", steps: [
     { id: "agents", best: "yes", name: "Travailler pendant votre absence", need: "ai", say: ["Je peux aussi travailler sans que vous soyez là : lire un message qui arrive, préparer la suite, analyser un problème. Au réveil, les propositions vous attendent."], more: ["Je prépare, vous validez dans « À décider ». Vous voyez tout ce que j'ai fait dans Paramètres, Agents IA."], ask: "Voulez-vous que je prépare le travail en votre absence ?", options: [YES("Je m'y mets dès le prochain message."), NO("D'accord, je n'agis que sur votre demande.")] },
+    { id: "advice", best: "yes", name: "Mes conseils", need: "ai", say: ["Quand je vois de quoi vous faire gagner du temps, je vous l'écris moi-même : une facture à relancer, un compte à relier, un réglage utile. Le bouton pour le faire est dans le message."], more: ["Exemple : trois factures sont en retard et votre boîte mail n'est pas reliée. Je vous le dis, vous la reliez dans la conversation, et les relances partent de votre adresse.", "Un message tous les trois jours au plus, jamais le soir ni le week-end. Si vous répondez « Pas maintenant », je n'en reparle pas pendant un mois."], ask: "Voulez-vous que je vous écrive quand j'ai une idée utile ?", options: [YES("Je vous écrirai seulement quand cela peut vraiment vous aider."), NO("D'accord, j'attends que vous me parliez.")] },
     { id: "journal", name: "Tout voir, tout défaire", say: ["Chaque chose que je fais est écrite dans un journal : quoi, quand, pourquoi. Presque tout ce que je fais seul s'annule pendant 7 jours avec le bouton « Défaire ».", "Supprimer, payer, émettre une facture : jamais sans vous."], more: ["Le journal et tous les réglages d'aujourd'hui sont dans Paramètres, Automatisations. Chaque automatisation a son interrupteur."] },
     { id: "hide", name: "Alléger le menu", say: ["Dernier réglage. Si une partie ne vous sert pas, je la cache pour que l'écran reste simple. Rien n'est effacé, on la remet quand vous voulez."], ask: "Que voulez-vous cacher ?", many: true, options: [{ value: "sales", label: "Trouver des clients" }, { value: "connect", label: "Appareils connectés" }, { value: "stock", label: "Matériel et stock" }, { value: "time", label: "Pointage des heures" }, { value: "team", label: "Équipe" }, { value: "portal", label: "Espace client" }] },
   ] },
@@ -159,3 +160,27 @@ export function inOrder<T extends { key: string }>(chapters: T[], pain: string[]
 export interface GuideProgress { done: Record<string, string>; later?: string[]; finished?: boolean }
 export const SEEN = "Compris";
 export const LATER = "Je répondrai plus tard";
+
+const hour = (h: number) => `${h} h`;
+const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi"];
+/**
+ * Ce que veut dire la valeur d'un réglage, en clair. Les réponses proposées par la découverte ne sont pas les seules : l'assistant règle aussi « 250 € » ou « 10 puis 20 jours ».
+ * null : valeur refusée. C'est aussi le contrôle fait avant d'enregistrer.
+ */
+export function settingLabel(id: string, value: string): string | null {
+  const o = GUIDE.flatMap((c) => c.steps).find((x) => x.id === id)?.options?.find((x) => x.value === value);
+  const n = /^\d{1,5}$/.test(value) ? Number(value) : -1, pair = value.match(/^(\d{1,3})-(\d{1,3})$/), a = Number(pair?.[1]), b = Number(pair?.[2]);
+  switch (id) {
+    // 60 jours : délai le plus long permis entre professionnels.
+    case "terms": return o?.label ?? (n >= 1 && n <= 60 ? `${n} jours` : null);
+    case "deposit": return o?.label ?? (n >= 1 && n <= 100 ? `${n} %` : null);
+    case "order": return value === "no" ? o!.label : n >= 10 && n <= 10_000 ? `Jusqu'à ${n.toLocaleString("fr-FR")} € par commande, ${(n * 4).toLocaleString("fr-FR")} € par mois` : null;
+    case "reminders": return o?.label ?? (pair && a >= 1 && a <= 90 && b > a && b <= 120 ? `${a} puis ${b} jours` : null);
+    case "brief": return o?.label ?? (n >= 0 && n <= 23 ? hour(n) : null);
+    case "weekly": return o?.label ?? (pair && a >= 1 && a <= 5 && b >= 8 && b <= 19 ? `Chaque ${DAYS[a - 1]} à ${hour(b)}` : null);
+    case "tenders": { const list = value.toUpperCase().split(/[\s,;]+/).filter(Boolean); return value === "no" ? "Aucune recherche" : list.length && list.length <= 20 && list.every((x) => /^(\d{2,3}|2[AB])$/.test(x)) ? `Départements ${list.join(", ")}` : null; }
+  }
+  return o?.label ?? null;
+}
+/** Réglages que l'assistant propose avec un bouton. Les autres sujets sont des explications, des formulaires ou des questions sur l'entreprise. */
+export const SETTING_IDS = GUIDE.flatMap((c) => c.steps).filter((x) => x.id === "tenders" || (x.ask && x.options && !x.many && !x.widget && !["pain", "theme", "consent"].includes(x.id))).map((x) => x.id);

@@ -31,6 +31,9 @@ import * as onboardingSvc from "../services/onboarding";
 import * as supportSvc from "../services/support";
 import { nativeApp } from "../lib/native";
 import { APP_GUIDE } from "@/lib/app-guide";
+import { LINK_KEYS, pageHref } from "@/lib/assistant-views";
+import { SETTING_IDS, settingLabel } from "@/lib/guide";
+import { linkViews, settingViews } from "../services/assistant-views";
 import { TICKET_KINDS, type TicketKind } from "@/lib/format";
 import * as prospectsSvc from "../services/prospects";
 import * as adsSvc from "../services/ads";
@@ -622,14 +625,14 @@ export const TOOLS: ToolDef[] = [
   }),
   tool({
     name: "change_drawing",
-    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, hauteur sous plafond, style, ajouter un étage ou un sous-sol avec escalier, toit plat ou en pente (tuiles, ardoise). Si le plan a plusieurs niveaux, précise level. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
+    description: "Modifie un plan existant : ajouter, agrandir, renommer ou supprimer une pièce, changer sol et murs, ajouter ou retirer une porte ou une fenêtre, ajouter, déplacer ou retirer un meuble ou un équipement (lavabo, douche, canapé… ; ce qui gêne contre le mur choisi change de place tout seul, dis-le), hauteur sous plafond, style, ajouter un étage ou un sous-sol avec escalier, toit plat ou en pente (tuiles, ardoise). Si le plan a plusieurs niveaux, précise level. Appelle get_drawing avant. Tout ou rien : si une modification est impossible, rien ne change et l'erreur dit pourquoi. N'invente aucune dimension.",
     agent: "sites",
     kind: "write",
     permission: "documents.write",
     input: z.object({ id: zId, changes: z.array(drawingsSvc.drawingChange).min(1).max(30) }),
     run: async (ctx, i) => {
       const d = await drawingsSvc.changeDrawing(ctx, i.id, i.changes);
-      return { id: d.id, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}?vue=3d` };
+      return { id: d.id, name: d.name, ...drawingsSvc.drawingSummary(d.data), url: `/sites/drawings/${d.id}?vue=3d` };
     },
     summarize: (i) => `Modifier un plan (${i.changes.length} changement(s))`,
   }),
@@ -2413,6 +2416,63 @@ export const TOOLS: ToolDef[] = [
       const native = await nativeApp().catch(() => false);
       return APP_GUIDE.filter((g) => (!g.permission || can(ctx, g.permission)) && !(g.webOnly && native)).map(({ where, href, how }) => ({ where, href, how }));
     },
+  }),
+  tool({
+    name: "setup_status",
+    description: "État réel de tout ce qui se relie (boîte mail, WhatsApp, téléphone, avis Google, réseaux, banque, paiement par carte, facture électronique, publicités, demandes de travaux, notifications) et de tous les réglages, avec les valeurs possibles. À lire pour « qu'est-ce qui n'est pas branché », « configure tout », ou avant offer_setting si la valeur n'est pas évidente.",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({}),
+    run: async (ctx) => {
+      const [links, settings] = await Promise.all([linkViews(ctx), settingViews(ctx)]);
+      return { accounts: links.map(({ key, name, gain, state, detail }) => ({ key, name, gain, state, detail })), settings: settings.map((s) => ({ id: s.id, name: s.name, question: s.about, current: s.currentLabel, values: s.options, needs: s.needs })), legend: "on relié, off à relier, waiting en cours, broken à reconnecter, soon pas encore ouvert par BTP IA, computer depuis un ordinateur, denied réservé au patron" };
+    },
+  }),
+  tool({
+    name: "offer_connection",
+    description: "Affiche dans la conversation un bouton pour relier chaque service nommé, avec son état réel. Dès qu'une demande a besoin d'un compte pas relié, ou que la personne veut relier quelque chose. Ne relie rien : la personne touche le bouton, puis la conversation reprend. Ne demande jamais un mot de passe ou une clé par message.",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({ services: z.array(z.enum(LINK_KEYS)).min(1).max(LINK_KEYS.length) }),
+    run: async (ctx, i) => ({ shown: (await linkViews(ctx, i.services)).map(({ key, name, state, detail }) => ({ key, name, state, detail })), note: "Boutons affichés sous ta réponse. soon : pas encore ouvert par BTP IA, dis-le sans promettre de date. denied : seul le patron peut le faire, propose de le prévenir." }),
+  }),
+  tool({
+    name: "offer_setting",
+    description: `Affiche un ou plusieurs réglages à valider d'un geste, valeur proposée déjà choisie. Rien n'est changé avant l'appui sur « Valider ». Sujets : ${SETTING_IDS.join(", ")}. Valeurs libres acceptées : order = euros par commande (« 300 ») ; reminders = « 10-20 » jours ; terms = jours, 60 au plus ; deposit = % ; brief = heure ; weekly = « jour-heure », 1 lundi à 5 vendredi ; tenders = départements « 69, 38 ». Sinon yes ou no, 2 (je prépare, vous validez) ou 3 (tout seul), ask ou auto pour trust_*.`,
+    agent: "admin",
+    kind: "read",
+    permission: "admin.settings",
+    chatOnly: true,
+    input: z.object({ settings: z.array(z.object({ id: z.enum(SETTING_IDS as [string, ...string[]]), value: z.string().max(200).optional().describe("Valeur proposée ; absente : la personne choisit") })).min(1).max(6) }),
+    run: async (ctx, i) => {
+      const wrong = i.settings.find((s) => s.value && !settingLabel(s.id, s.value));
+      if (wrong) throw new AppError(`Valeur impossible pour ${wrong.id} : « ${wrong.value} ». Lis setup_status pour les valeurs acceptées.`, "invalid");
+      return { shown: (await settingViews(ctx, i.settings)).map((s) => ({ id: s.id, name: s.name, current: s.currentLabel, proposed: s.value && settingLabel(s.id, s.value), needs: s.needs })), saved: false, note: "Affiché sous ta réponse, à valider par la personne. needs : compte à relier pour que le réglage serve, propose-le avec offer_connection." };
+    },
+  }),
+  tool({
+    name: "show_page",
+    description: "Ouvre une vraie page de l'application dans la conversation : planning, factures, trésorerie, simulateur, fiche d'un chantier, réglages sans bouton dédié… Adresse prise dans app_guide ou dans l'url donnée par un outil. À préférer à « allez dans le menu ».",
+    agent: "admin",
+    kind: "read",
+    chatOnly: true,
+    input: z.object({ href: z.string().max(400).describe("Adresse interne, ex. /planning ou /sites/<id>"), title: z.string().trim().min(1).max(80).describe("Titre affiché, en français") }),
+    run: async (_ctx, i) => {
+      if (!pageHref(i.href)) throw new AppError("Cette page ne s'affiche pas dans la conversation. Donne plutôt son lien.", "invalid");
+      return { shown: true };
+    },
+  }),
+  tool({
+    name: "show_3d",
+    description: "Affiche dans la conversation la maquette 3D d'un plan existant, que la personne fait tourner. Inutile après create_drawing, change_drawing ou drawing_from_plan : la 3D s'affiche déjà.",
+    agent: "sites",
+    kind: "read",
+    permission: "documents.read",
+    chatOnly: true,
+    input: z.object({ id: zId }),
+    run: async (ctx, i) => ({ shown: (await drawingsSvc.getDrawing(ctx, i.id)).name }),
   }),
   tool({
     name: "fill_open_form",

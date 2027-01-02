@@ -9,6 +9,8 @@ import { openMicrophone, type Microphone } from "@/lib/microphone";
 import { createSpeaker, unlockVoice, type Speaker } from "@/lib/speaker";
 import { ActionForm } from "./action-form";
 import { AssistantActions, type AssistantAction } from "./assistant-actions";
+import { AssistantViews } from "./assistant-views";
+import type { ChatView } from "@/lib/assistant-views";
 import { AssistantTrustForm } from "./assistant-trust";
 import type { TrustProps } from "./chat-panel";
 import { noteRecipients, sendNoteAction } from "@/app/_actions/ai";
@@ -44,6 +46,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
   const [heard, setHeard] = useState("");
   const [reply, setReply] = useState("");
   const [actions, setActions] = useState<AssistantAction[]>([]);
+  const [views, setViews] = useState<ChatView[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kept, setKept] = useState<File | null>(null);
@@ -94,7 +97,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
     setConversationId(id);
     setHeard("");
     setReply("");
-    setActions([]);
+    setActions([]); setViews([]);
     setKept(null);
     setFiles([]);
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -159,7 +162,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
         onText: (t) => {
           if (live.turn !== turn) return;
           live.lastVoice = Date.now();
-          if (live.step === "listening") { setReply(""); setActions([]); setStep("hearing"); }
+          if (live.step === "listening") { setReply(""); setActions([]); setViews([]); setStep("hearing"); }
           setHeard(t);
         },
         onEnd: (t, err) => {
@@ -210,7 +213,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
     live.mic?.ignore();
     setHeard(text);
     setReply("");
-    setActions([]);
+    setActions([]); setViews([]);
     setError(null);
     if (!ready) return pause();
     setStep("working");
@@ -238,6 +241,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
       setConversationId(data.conversationId);
       setReply(data.reply);
       setActions(data.actions ?? []);
+      setViews(data.views ?? []);
       await wait;
       if (live.turn !== turn) return;
       setStep("speaking");
@@ -340,9 +344,9 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
           </div>
         ) : (
           <>
-            <div className={clsx("flex shrink-0 justify-center", actions.length || !ready ? "py-6" : "py-[6vh]")}>
+            <div className={clsx("flex shrink-0 justify-center", actions.length || views.length || !ready ? "py-6" : "py-[6vh]")}>
               <button type="button" onClick={tapOrb} disabled={step === "starting" || step === "transcribing" || step === "working"} aria-label={step === "speaking" ? "Couper l'assistant" : step === "paused" ? "Reprendre la conversation" : "J'ai fini de parler"} className="rounded-full">
-                <span ref={orb} data-step={step} className={clsx("voice-orb", (actions.length > 0 || (!ready && heard)) && "voice-orb-small")} />
+                <span ref={orb} data-step={step} className={clsx("voice-orb", (actions.length > 0 || views.length > 0 || (!ready && heard)) && "voice-orb-small")} />
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto text-center">
@@ -352,6 +356,7 @@ export function VoiceTalk({ ready, server, natural, leader, confidence }: VoiceT
               {reply && <p className="mt-3 whitespace-pre-wrap text-2xl font-medium leading-snug [overflow-wrap:anywhere]">{reply}</p>}
               {!heard && !reply && step !== "paused" && <p className="mt-3 text-lg text-ink-2">{leader ? "« Et demain, je commence par quoi ? »" : "« Dis au patron que le chantier est terminé, on part »"}</p>}
               {actions.length > 0 && conversationId && <div className="mt-4 text-left"><AssistantActions large actions={actions} conversationId={conversationId} /></div>}
+              {views.length > 0 && <div className="mt-4 text-left"><AssistantViews key={reply} views={views} conversationId={conversationId} live /></div>}
               {step === "paused" && kept && <button type="button" onClick={() => void resend()} className="press mt-4 h-14 w-full rounded-xl border border-line-2 text-lg font-semibold">Renvoyer ma phrase</button>}
               {step === "paused" && heard && (!ready || (error && !reply)) && <SendNote key={heard} text={heard} ready={ready} />}
               {phoneVoice && step === "listening" && <p className="mt-4 text-sm text-muted">Je parle avec la voix de votre appareil pour le moment.</p>}

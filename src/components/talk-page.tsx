@@ -4,10 +4,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { MessagesSquare, Plus, Send, SquarePen } from "lucide-react";
 import Link from "@/components/link";
 import type { ShownCard } from "@/lib/assistant-cards";
-import { onVoiceTalkClosed, takeDemand, type Demand } from "@/lib/assistant";
+import { onAskAssistant, onVoiceTalkClosed, takeDemand, type Demand } from "@/lib/assistant";
 import { euros } from "@/lib/format";
 import { DEFAULT_STARTERS, TEAM_STARTERS, TrustFirst, type TrustProps } from "./chat-panel";
-import { ChatMessages } from "./chat-messages";
+import { LINKED } from "./assistant-views";
+import { ChatMessages, follow } from "./chat-messages";
 import { Composer } from "./composer";
 import { useAssistant } from "./use-assistant";
 import { TalkButton } from "./voice-talk";
@@ -24,7 +25,10 @@ export function TalkPage({ name, company, talks, team, confidence }: { name: str
   const { msgs, conversationId, busy, loading, send, reset, load } = useAssistant({ path: "/assistant", page: false });
   const held = useRef<Demand | null>(null), list = useRef<HTMLDivElement>(null), opened = useRef<string | null>(null);
 
-  const ask = (d: Demand) => { if (mustChoose) held.current = d; else void send(d); };
+  const linked = query.get("ok"), failed = query.get("error");
+  // Liaison refusée : dit une fois, effacé au message suivant.
+  const [notice, setNotice] = useState<string | null>(failed?.slice(0, 200) ?? null);
+  const ask = (d: Demand) => { setNotice(null); if (mustChoose) held.current = d; else void send(d); };
   const askNow = useRef(ask);
   useEffect(() => { askNow.current = ask; });
 
@@ -56,7 +60,17 @@ export function TalkPage({ name, company, talks, team, confidence }: { name: str
   }), [load, router]);
   // Demande écrite sur l'accueil.
   useEffect(() => { const d = takeDemand(); if (d) askNow.current(d); }, []);
-  useEffect(() => { if (msgs.length) list.current?.scrollTo({ top: list.current.scrollHeight }); }, [msgs]);
+  // Question posée depuis une page affichée dans la conversation.
+  useEffect(() => onAskAssistant((text) => askNow.current({ text, files: [] })), []);
+  // Retour de Gmail, d'Outlook ou d'un autre service : la conversation rouverte, l'assistant reprend sa tâche. Seule une phrase fixe part, jamais un texte de l'adresse.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if ((!linked && !failed) || !conversationId || loading || resumed.current) return;
+    resumed.current = true;
+    router.replace(`/assistant?c=${conversationId}`, { scroll: false });
+    if (linked) askNow.current({ text: LINKED, files: [] });
+  }, [linked, failed, conversationId, loading, router]);
+  useEffect(() => { if (msgs.length) follow(list.current, !!msgs.at(-1)?.views?.length); }, [msgs]);
 
   const doc = useMemo<ShownCard | null>(() => msgs.flatMap((m) => m.actions ?? []).findLast((a) => a.card?.lines && ["executed", "pending_approval"].includes(a.status))?.card ?? null, [msgs]);
   const empty = !msgs.length && !loading;
@@ -89,7 +103,8 @@ export function TalkPage({ name, company, talks, team, confidence }: { name: str
               <ChatMessages msgs={msgs} busy={busy} conversationId={conversationId} onAsk={(text) => ask({ text, files: [] })} />
             </div>
           )}
-          <Composer talk={<TalkButton conversationId={conversationId} />} big={empty} onSend={(d) => { setPast(false); ask(d); }} busy={busy || loading} blocked={mustChoose} draft={draft} autoFocus={!!draft} placeholder={empty ? "Dites ce qu'il faut faire" : "Continuez la conversation"} />
+          {notice && <p role="alert" className="mb-2 rounded-xl border border-warn-line bg-warn-soft px-3.5 py-2.5 text-[15px]">Le compte n&apos;a pas pu être relié : {notice}. Vous pouvez réessayer avec le bouton ci-dessus.</p>}
+          <Composer talk={<TalkButton conversationId={conversationId} />} big={empty} onSend={(d) => { setPast(false); ask(d); }} busy={busy || loading} blocked={mustChoose} draft={draft} autoFocus={!!draft || query.has("ecrire")} placeholder="Écrivez à l'assistant…" />
           <p className="mt-2 text-center text-xs text-muted">L&apos;assistant peut se tromper. Relisez avant d&apos;envoyer.</p>
         </div>
         {doc && <Sheet card={doc} company={company} onAsk={busy ? undefined : (text) => ask({ text, files: [] })} />}

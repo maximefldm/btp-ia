@@ -516,6 +516,42 @@ export function addItem(d: DrawingData, r: Room, kind: ItemKind, id: string): It
   return { id, roomId: r.id, kind, ...f.items[f.items.length - 1].at };
 }
 
+/** Pose un objet contre le mur demandé, à l'endroit libre le plus proche de `offset` (distance depuis l'angle haut ou gauche) ou du milieu. null : pas de place. */
+export function placeItem(d: DrawingData, r: Room, i: Pick<Item, "id" | "kind" | "w" | "d">, side: Side, offset?: number): Item | null {
+  const f = new Filler(r, roomGaps(d, r), d.items.filter((o) => o.roomId === r.id && o.id !== i.id), d.wells), want = offset ?? sideLength(r, side) / 2;
+  if (!f.wall(i.kind, (s) => (s.side === side ? -Math.abs(s.along - want) : null), i.w, i.d)) return null;
+  return { id: i.id, roomId: r.id, kind: i.kind, ...f.items[0].at };
+}
+
+/**
+ * Comme placeItem, mais si le mur est déjà pris, ce qui gêne va contre un autre mur : « mets le lavabo à gauche » déplace aussi la baignoire.
+ * Rend les meubles de la pièce changés de place, l'objet demandé en premier. null : même ainsi, rien ne tient.
+ */
+export function makeRoom(d: DrawingData, r: Room, i: Pick<Item, "id" | "kind" | "w" | "d">, side: Side, offset?: number): Item[] | null {
+  const direct = placeItem(d, r, i, side, offset);
+  if (direct) return [direct];
+  const others = d.items.filter((o) => o.roomId === r.id && o.id !== i.id && !def(o.kind).layer && !isStairs(o.kind));
+  const far = (o: Item) => { const q = footprint(o); return side === "n" ? q.y0 : side === "s" ? r.d - q.y1 : side === "w" ? q.x0 : r.w - q.x1; };
+  const close = others.sort((a, b) => far(a) - far(b)).slice(0, 6);
+  const groups = [...close.map((o) => [o]), ...close.flatMap((a, k) => close.slice(k + 1).map((b) => [a, b]))];
+  for (const moved of groups) {
+    let left: DrawingData = { ...d, items: d.items.filter((o) => o.id !== i.id && !moved.includes(o)) };
+    const first = placeItem(left, r, i, side, offset);
+    if (!first) continue;
+    left = { ...left, items: [...left.items, first] };
+    const out = [first];
+    // Les plus encombrants d'abord : ils ont le moins de choix.
+    for (const o of [...moved].sort((a, b) => b.w * b.d - a.w * a.d)) {
+      const at = ALL_SIDES.map((x) => placeItem(left, r, o, x)).find(Boolean);
+      if (!at) break;
+      left = { ...left, items: [...left.items, at] };
+      out.push(at);
+    }
+    if (out.length === moved.length + 1) return out;
+  }
+  return null;
+}
+
 /** Déplace un objet : dans la pièce sous le pointeur, dos au mur s'il s'y pose, aligné sur ses voisins (10 cm). `x`, `y` : position dans le plan. */
 export function moveItem(d: DrawingData, i: Item, x: number, y: number): Item {
   const own = d.rooms.find((r) => r.id === i.roomId);

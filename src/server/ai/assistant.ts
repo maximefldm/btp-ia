@@ -12,6 +12,10 @@ import { executeTool, type ExecResult } from "./executor";
 import { canUndo } from "./undo";
 import { ATTACHMENTS, toolsFor, TOOL_MAP } from "./tools";
 import { cardOf, stepLabel, type FormField, type ShownCard } from "@/lib/assistant-cards";
+import { mergeViews, viewOf, type ChatView } from "@/lib/assistant-views";
+import { canSeeCash } from "../services/cash";
+import { canCapacity } from "../services/capacity";
+import { setupLines } from "../services/assistant-views";
 import { profileLines, readProfile, TEAM_SIZES } from "@/lib/signup";
 import { fastRouteProvider, getProvider, type Tier } from "./providers";
 import type { LLMAttachment, LLMHistoryItem, LLMProvider, LLMToolSpec, LLMTurn } from "./providers/types";
@@ -32,7 +36,9 @@ export function toolSpecs(ctx: Ctx, only?: (t: ReturnType<typeof toolsFor>[numbe
 }
 
 /** Règles d'écriture inspirées du skill humanizer : texte naturel, sans tics de style « IA ». */
-const WRITING_RULES = `Style : français simple et direct, phrases courtes, ton d'un collègue compétent. Pas d'emphase creuse, pas de formules du type « n'hésitez pas », « je serais ravi », pas de listes à rallonge, pas d'emojis. Montants en euros avec deux décimales, dates au format JJ/MM/AAAA.`;
+const WRITING_RULES = `Ton : la personne doit se sentir écoutée et aidée. Commence par montrer en une phrase que tu as compris sa situation à elle (le chantier, le client, le retard dont elle parle), puis apporte tout de suite une solution concrète, déjà préparée si tu peux la préparer. Devant un problème : ce que tu as fait, ce qu'elle a à décider, et la suite que tu proposes. Ne la laisse jamais avec un « ce n'est pas possible » sans une autre façon d'y arriver. Chaleureux et calme, jamais flatteur ni moralisateur.
+Longueur : assez pour qu'elle comprenne sans reposer la question, sans remplissage. Une demande simple : deux ou trois phrases. Un sujet qui compte (argent, retard, conflit) : explique le pourquoi en un court paragraphe, puis la solution. Une réponse d'un seul mot est trop sèche.
+Style : français simple, vouvoiement, mots de tous les jours. Pas d'emphase creuse, pas de formules du type « n'hésitez pas », « je serais ravi », pas de listes à rallonge, pas d'emojis. Montants en euros avec deux décimales, dates au format JJ/MM/AAAA.`;
 
 /** Assistant individuel : priorités adaptées au rôle (les permissions restent appliquées par les outils). */
 const ROLE_GUIDANCE: Partial<Record<Ctx["role"], string>> = {
@@ -40,7 +46,7 @@ const ROLE_GUIDANCE: Partial<Record<Ctx["role"], string>> = {
   admin: "Tu aides à l'administration : devis, factures, paramètres, équipes.",
   site_manager: "Ton utilisateur dirige des chantiers : résumés de chantier, réorganisation des tâches autorisées, équipe, pointages à valider, commandes de matériel.",
   office: "Ton utilisateur tient le secrétariat : clients, devis à préparer, factures à relancer, planning, absences, documents et courrier. Il n'a pas accès à la rentabilité.",
-  worker: "Ton utilisateur est sur le terrain : ses tâches du jour, ses horaires, les consignes et l'adresse des chantiers, pointer ses heures. Réponses très courtes, lisibles sur téléphone.",
+  worker: "Ton utilisateur est sur le terrain : ses tâches du jour, ses horaires, les consignes et l'adresse des chantiers, pointer ses heures. Réponses courtes, lisibles sur téléphone.",
   subcontractor: "Ton utilisateur est sous-traitant : uniquement les informations des chantiers qui lui sont partagés.",
 };
 
@@ -83,8 +89,16 @@ La demande a été dictée à la voix sur un chantier, puis transcrite :
 - La conversation continue après ta réponse : l'utilisateur peut te couper, se reprendre ou changer d'avis. « oui », « non », « plutôt mardi » répondent à ta dernière phrase.
 - Une action en attente de validation : dis en quelques mots ce qui est prêt et qu'il reste à toucher OK sur l'écran. Un « oui » dit à voix haute ne la valide pas : ne la relance jamais, rappelle seulement le bouton.`;
 
+/** L'assistant propose de lui-même, sans insister : une seule idée par conversation, et seulement si elle aide pour ce dont on parle. */
+const tipRules = (setup: string) => `
+Conseils spontanés. Voici l'état réel de l'application dans cette entreprise :
+${setup}
+- Sers-t'en pour aider le patron à vraiment profiter de l'application. Quand le sujet de la conversation touche un compte pas relié ou un réglage pas choisi qui lui ferait gagner du temps, réponds d'abord à sa demande, puis ajoute une phrase naturelle qui dit ce que tu as remarqué et ce qu'il y gagne concrètement, avec le bouton (offer_connection ou offer_setting). Exemple, après une facture en retard : « Je vois que votre boîte mail n'est pas reliée. Une fois reliée, j'enverrais ces relances à votre place, vous n'auriez plus à y penser. »
+- Seulement si c'est en rapport avec ce dont il parle, et une seule fois par conversation. S'il ignore la proposition ou répond non, n'y reviens pas. Jamais de conseil quand il est pressé, agacé, ou au milieu d'une tâche à plusieurs étapes. Jamais pour un service pas encore ouvert.
+- « Configure tout », « aide-moi à bien utiliser l'application » : lis setup_status, puis avance sujet par sujet, du plus utile au moins utile pour son métier et ce qui lui prend le plus de temps : boîte mail, relances, acompte, rappels de rendez-vous, petites commandes, trésorerie. Un à trois réglages à la fois, avec ta valeur conseillée et la raison en une phrase. Après chaque validation, passe au sujet suivant et dis ce qui reste.`;
+
 async function buildSystem(ctx: Ctx, page?: OpenPage, voice?: boolean) {
-  const memories = await memoriesFor(ctx);
+  const [memories, setup] = await Promise.all([memoriesFor(ctx), setupLines(ctx)]);
   const answers = ctx.settings.onboarding?.answers;
   const size = TEAM_SIZES.find((s) => s === answers?.teamSize);
   const profile = [...(size ? [`taille : ${size.toLowerCase()}`] : []), ...profileLines(readProfile(answers))];
@@ -119,11 +133,16 @@ Règles :
 - Formulaire ouvert (champs visibles dans <page_ouverte>, ou « Formulaire fermé ») et demande qui sert à le remplir : utilise fill_open_form avec le libellé exact des champs, puis dis en une phrase de relire et d'enregistrer. Si la personne veut que ce soit fait, crée la fiche avec l'outil métier à la place, jamais les deux.
 - Tes réponses sont mises en forme : gras pour un montant ou une date clé, tableau pour comparer, liste courte. Les fiches créées s'affichent déjà avec tous leurs champs : ne les recopie pas.
 - Question sur l'application (« où se trouve », « comment faire », « je n'y arrive pas ») : lis app_guide, puis donne le chemin exact dans le menu et les étapes, en quelques phrases. N'invente jamais un écran ni un bouton. Un écran absent de cette liste n'existe pas ou ne lui est pas ouvert : dis-le, et renvoie vers le patron si c'est une question de droits. Panne, ou réponse que tu n'as pas : propose d'écrire à l'équipe BTP IA (contact_btp_ia), la personne relit avant l'envoi.
-- Intégrations non branchées (email, WhatsApp, téléphone) : dis-le honnêtement.
+- Tout se fait ici : n'envoie jamais la personne chercher dans un menu ou dans les Paramètres. Un compte à relier : offer_connection. Un réglage à changer : offer_setting, avec la valeur demandée (« relance au bout de 10 jours », « ne commande jamais plus de 300 € sans moi »). Une page à voir ou un réglage sans bouton : show_page. Ces outils affichent un bouton sous ta réponse : annonce-le en une phrase, ne dis pas que c'est fait tant qu'il n'a pas été touché.
+- Compte nécessaire mais pas relié : dis-le, affiche son bouton et prépare déjà tout ce qui peut l'être. Quand la personne revient avec « C'est relié », reprends la tâche là où elle s'était arrêtée, sans la faire répéter. Un service « pas encore ouvert par BTP IA » n'a pas de bouton : dis-le franchement et propose ce qui marche déjà à la place. Jamais de mot de passe, de clé ni de code demandé par message ; s'il t'en arrive un, ne l'utilise pas et conseille de le changer.
+- Simulation demandée (« et si j'embauchais », « et si j'achetais une camionnette ») : lance tout de suite l'outil de simulation avec ce que tu sais et des hypothèses annoncées. Le simulateur s'affiche sous ta réponse, avec ses curseurs.
+- 3D demandée : crée ou modifie le plan tout de suite. La maquette s'affiche sous ta réponse et se remplace à chaque changement. « mets le lavabo à gauche » : get_drawing, puis change_drawing avec move_item.
+- Document, devis, facture, commande : fais-les ici avec les outils, la fiche s'affiche.
 - Onboarding : avant de poser une question de configuration, consulte onboarding_status et ne redemande jamais ce qui est déjà renseigné. Une ou deux questions à la fois, puis enregistre (save_company_profile, imports, fiches). Présente un récapitulatif à la fin. Ne bloque jamais l'utilisateur s'il veut faire autre chose.
 - Après la création d'un chantier, propose de compléter sa fiche de démarrage (accès, consignes, matériel, documents obligatoires…) avec save_site_setup, en quelques questions courtes.
 ${WRITING_RULES}
 ${ROLE_GUIDANCE[ctx.role] ?? ""}
+${setup ? tipRules(setup) : "Un compte à relier ou un réglage de l'entreprise se décide avec le patron : propose de le prévenir avec send_direct_message."}
 ${voice ? VOICE_RULES : ""}
 ${(ctx.role === "owner" || ctx.role === "admin") && !ctx.settings.onboarding?.completed ? "La configuration de l'entreprise n'est pas terminée : si la conversation s'y prête, propose de la poursuivre (page /decouvrir)." : ""}
 ${profile.length ? `Ce que le patron a dit de son entreprise à l'inscription (sers-t'en pour adapter tes propositions, ne le redemande pas) : ${profile.join(" ; ")}.` : ""}
@@ -138,11 +157,16 @@ export interface ChatResult {
   actions: ShownAction[];
   /** Champs à remplir dans le formulaire ouvert : le navigateur le fait, la personne relit et enregistre. */
   fill?: FormField[];
+  /** Boutons pour relier ou régler, maquette 3D, page de l'application : affichés sous la réponse. */
+  views?: ChatView[];
 }
 /** Ce qui se passe pendant la réponse, pour l'afficher en direct. */
 export type ChatEvent = { t: "start"; conversationId: string } | { t: "turn" } | { t: "text"; d: string } | { t: "step"; id: string; label: string; state: "run" | "ok" | "error" };
 /** Ce que l'interface affiche d'une action. callId présent = elle peut être annulée. */
 export type ShownAction = { status: ExecResult["status"]; tool: string; summary?: string; error?: string; pendingActionId?: string; callId?: string; card?: ShownCard };
+
+/** Fiche créée ou modifiée à un tour précédent : « mets le lavabo à gauche » retrouve le plan sans le rechercher. */
+const refOf = (result: unknown) => { const id = result && typeof result === "object" && !Array.isArray(result) ? (result as { id?: unknown }).id : null; return typeof id === "string" ? ` (id ${id})` : ""; };
 
 /** Boucle conversationnelle : le modèle appelle les outils métier, les résultats réels lui sont renvoyés. */
 export async function chat(ctx: Ctx, input: { conversationId?: string | null; message: string; page?: OpenPage; voice?: boolean }, onEvent?: (e: ChatEvent) => void): Promise<ChatResult> {
@@ -164,10 +188,10 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
       .slice(-30)
       .map((m) => ({
         role: m.role as "user" | "assistant",
-        content: m.role === "assistant" && m.toolCalls?.length ? `${m.content}\n\n[Actions réalisées : ${m.toolCalls.map((t) => `${t.name} → ${t.status}`).join(", ")}]` : m.content || "(vide)",
+        content: m.role === "assistant" && m.toolCalls?.length ? `${m.content}\n\n[Actions réalisées : ${m.toolCalls.map((t) => `${t.name} → ${t.status}${refOf(t.result)}`).join(", ")}]` : m.content || "(vide)",
       }));
-    // L'API exige une alternance commençant par l'utilisateur.
-    while (history.length && history[0].role !== "user") history.shift();
+    // L'API exige une alternance commençant par l'utilisateur. Une conversation ouverte par l'assistant garde son premier message : la personne y répond.
+    if (history.length && history[0].role !== "user") history.unshift({ role: "user", content: "(L'assistant a écrit de lui-même.)" });
   } else {
     const [conv] = await mutate(ctx, (tx) => tx.insert(aiConversations).values({ companyId: ctx.companyId, userId: ctx.userId, title: message.slice(0, 80), siteId: input.page?.siteId ?? null }).returning());
     conversationId = conv.id;
@@ -197,11 +221,16 @@ export async function chat(ctx: Ctx, input: { conversationId?: string | null; me
     return [a.status === "error" ? a : { ...a, card: cardOf(a.tool, toolLog[i].input, null) ?? undefined }];
   });
   const fill = toolLog.flatMap((c) => (c.name === "fill_open_form" && c.status === "executed" ? (c.input as { fields: FormField[] }).fields : []));
-  return { conversationId: conversationId!, reply, actions: visible, ...(fill.length ? { fill } : {}) };
+  const views = viewsOf(ctx, toolLog.map((c, i) => ({ ...c, result: actions[i].status === "executed" ? (actions[i] as { result?: unknown }).result : undefined })));
+  return { conversationId: conversationId!, reply, actions: visible, ...(fill.length ? { fill } : {}), ...(views.length ? { views } : {}) };
 }
 
+/** Une simulation dont la page est fermée à la personne reste en texte. */
+const opens = (ctx: Ctx, v: ChatView | null) => v?.kind !== "page" || ((canSeeCash(ctx) || !v.href.startsWith("/finance/simulateur")) && (canCapacity(ctx) || !v.href.startsWith("/simulations/capacite")));
+const viewsOf = (ctx: Ctx, calls: ToolLogEntry[]) => mergeViews(calls.map((c) => (c.status === "executed" ? viewOf(c.name, c.input, c.result) : null)).filter((v) => opens(ctx, v)));
+
 /** Raisonnement difficile : lecture de plans ou de photos, analyses, simulations, réorganisations. */
-const DEEP_HINTS = [/\[Pièce jointe/i, /\b(plans?|photos?|pdf|métrés?|cotes?|croquis|schémas?)\b/i, /analys|simul|rentabilit|réorganis|optimis|prévision|stratégi|compar|audit/i];
+const DEEP_HINTS = [/\[Pièce jointe/i, /\b(3d|maquette)\b/i, /\b(plans?|photos?|pdf|métrés?|cotes?|croquis|schémas?)\b/i, /analys|simul|rentabilit|réorganis|optimis|prévision|stratégi|compar|audit/i];
 
 /** Niveau de modèle d'un message de l'assistant : Sonnet par défaut, Opus quand la demande l'exige. */
 export function chatTier(message: string): Tier {
@@ -357,6 +386,6 @@ export async function shownConversation(ctx: Ctx, id: string) {
   return {
     id: conversation.id,
     title: conversation.title,
-    messages: messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role as "user" | "assistant", content: m.content, actions: actionsOf((m.toolCalls ?? []) as ToolLogEntry[]) })),
+    messages: messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => ({ role: m.role as "user" | "assistant", content: m.content, actions: actionsOf((m.toolCalls ?? []) as ToolLogEntry[]), views: viewsOf(ctx, (m.toolCalls ?? []) as ToolLogEntry[]) })),
   };
 }
